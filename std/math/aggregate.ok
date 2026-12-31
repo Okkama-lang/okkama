@@ -87,14 +87,10 @@ object ExtremesBy<T, K: Comparing<K>> {
     }
 
     // The first item with the least key; EmptySequence when there are none.
-    minimum() is T {
-        self.extreme(Order.less);
-    }
+    minimum() is T { self.extreme(Order.less); }
 
     // The first item with the greatest key; EmptySequence when there are none.
-    maximum() is T {
-        self.extreme(Order.greater);
-    }
+    maximum() is T { self.extreme(Order.greater); }
 
     // One walk: an item replaces the best so far only when its key orders
     // `wanted` against the best key, so the first of equal keys stays; every
@@ -127,31 +123,25 @@ object Numbers {
     }
 
     // The plain sum.
-    sum() is float {
-        origin.reduce(0.0) -> total, item {
-            total + item;
-        };
-    }
+    sum() is float { origin.reduce(0.0) -> total, item { total + item; }; }
 
     // The sum with compensated rounding, as Python's math.fsum.
     accurate_sum() is float {
         origin.reduce(RunningSum(sum: 0.0, correction: 0.0)) -> total, item {
             total.addition(item);
-        }.sum();
+        }
+            .sum();
     }
 
     // The product.
-    product() is float {
-        origin.reduce(1.0) -> product, item {
-            product * item;
-        };
-    }
+    product() is float { origin.reduce(1.0) -> product, item { product * item; }; }
 
     // The square root of the sum of squares, without overflow along the way.
     hypotenuse() is float {
         origin.reduce(RunningNorm(scale: 0.0, squares: 1.0)) -> state, item {
             state.addition(item);
-        }.norm();
+        }
+            .norm();
     }
 }
 
@@ -168,17 +158,18 @@ object Vectors {
 
     // The dot product.
     dot() is float {
-        StrictlyZipped(left: left, right: right).reduce(0.0) -> total, pair {
-            total + pair.first() * pair.second();
-        };
+        StrictlyZipped(left: left, right: right)
+            .reduce(0.0) -> total, pair { total + pair.first() * pair.second(); };
     }
 
     // The Euclidean distance between them.
     distance() is float {
         confirm left.size() == right.size() else throw UnequalSizes.unequal;
-        (0..left.size()).reduce(RunningNorm(scale: 0.0, squares: 1.0)) -> state, index {
-            state.addition(left.item(index) - right.item(index));
-        }.norm();
+        (0..left.size())
+            .reduce(RunningNorm(scale: 0.0, squares: 1.0)) -> state, index {
+                state.addition(left.item(index) - right.item(index));
+            }
+            .norm();
     }
 }
 
@@ -203,9 +194,7 @@ hidden object RunningSum {
         RunningSum(sum: revised, correction: correction + error);
     }
 
-    sum() is float {
-        total + correction;
-    }
+    sum() is float { total + correction; }
 
     hidden magnitude(value is float) is float {
         if value < 0.0 {

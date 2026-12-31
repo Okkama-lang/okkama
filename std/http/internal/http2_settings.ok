@@ -27,44 +27,28 @@ object Http2PeerSettings {
     }
 
     // The header table size.
-    header_table() is int {
-        header_table;
-    }
+    header_table() is int { header_table; }
 
     // The initial stream window.
-    initial_window() is int {
-        initial_window;
-    }
+    initial_window() is int { initial_window; }
 
     // The largest frame payload.
-    frame_size() is int {
-        frame_size;
-    }
+    frame_size() is int { frame_size; }
 
     // The most concurrent streams.
-    streams() is int {
-        streams;
-    }
+    streams() is int { streams; }
 
     // The largest header list.
-    header_list() is int {
-        header_list;
-    }
+    header_list() is int { header_list; }
 
     // Whether a stream limit was advertised.
-    streams_limited() is bool {
-        streams_limited;
-    }
+    streams_limited() is bool { streams_limited; }
 
     // Whether a header-list limit was advertised.
-    header_list_limited() is bool {
-        header_list_limited;
-    }
+    header_list_limited() is bool { header_list_limited; }
 
     // Whether push is enabled.
-    push_enabled() is bool {
-        push_enabled;
-    }
+    push_enabled() is bool { push_enabled; }
 
     // These settings with one more applied; Http2Fault for a value out of
     // range.
@@ -152,13 +136,9 @@ object ReceivedHttp2Settings {
         for (0..(payload.size() / 6).int()) -> row {
             let offset = row * 6;
             let identifier = Binary(bytes: payload.slice(offset, offset + 2), order: ByteOrder.big)
-                .int(
-                    Signedness.unsigned
-                );
+                .int(Signedness.unsigned);
             let value = Binary(bytes: payload.slice(offset + 2, offset + 6), order: ByteOrder.big)
-                .int(
-                    Signedness.unsigned
-                );
+                .int(Signedness.unsigned);
             state = state.setting(identifier, value, from_server);
         }
         state;

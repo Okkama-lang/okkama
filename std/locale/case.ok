@@ -44,14 +44,10 @@ object LocalizedCase {
     }
 
     // It in uppercase.
-    upper() is string {
-        CaseRules(language: language, characters: text.characters()).uppered();
-    }
+    upper() is string { CaseRules(language: language, characters: text.characters()).uppered(); }
 
     // It in title case: each word begins with its title case, the rest lower.
-    title() is string {
-        CaseRules(language: language, characters: text.characters()).titled();
-    }
+    title() is string { CaseRules(language: language, characters: text.characters()).titled(); }
 }
 
 // The language's conditional mappings over the characters of one text; the
@@ -69,17 +65,14 @@ hidden object CaseRules {
     // before is lowercase text standing in front of it, which the final sigma
     // looks at.
     lowered(start is int, end is int, before is string) is string {
-        let pieces is @string = (start..end).map() -> index {
-            self.lower_piece(index: index, start: start, end: end);
-        };
+        let pieces is @string = (start..end)
+            .map() -> index { self.lower_piece(index: index, start: start, end: end); };
         let whole = (before + pieces.join("")).lower();
         whole.slice(before.length(), whole.length());
     }
 
     uppered() is string {
-        let pieces is @string = (0..characters.size()).map() -> index {
-            self.upper_piece(index);
-        };
+        let pieces is @string = (0..characters.size()).map() -> index { self.upper_piece(index); };
         pieces.join("").upper();
     }
 
@@ -248,9 +241,7 @@ hidden object CaseRules {
     }
 
     // Whether characters[index] belongs to a word.
-    hidden word(index is int) is bool {
-        self.word_character(index) || self.joiner(index);
-    }
+    hidden word(index is int) is bool { self.word_character(index) || self.joiner(index); }
 
     hidden word_character(index is int) is bool {
         let category = category_code(characters[index]);

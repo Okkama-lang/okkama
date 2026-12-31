@@ -483,9 +483,7 @@ hidden object ShutdownLogs does LogWriting {
 
     write(record is LogRecord) is void {}
 
-    enabled(name is LogName, level is LogLevel) is bool {
-        true;
-    }
+    enabled(name is LogName, level is LogLevel) is bool { true; }
 
     async drain() is void {
         confirm state.value() == 2 else throw RequestLogFailure.broken;
@@ -499,13 +497,9 @@ hidden enum RequestLogFailure is Error = (broken);
 hidden object RefusingRequestLogs does LogWriting {
     RefusingRequestLogs();
 
-    write(record is LogRecord) is void {
-        throw RequestLogFailure.broken;
-    }
+    write(record is LogRecord) is void { throw RequestLogFailure.broken; }
 
-    enabled(name is LogName, level is LogLevel) is bool {
-        true;
-    }
+    enabled(name is LogName, level is LogLevel) is bool { true; }
 
     async drain() is void {}
 }
@@ -532,17 +526,13 @@ hidden object RequestLogProbe {
         throw RequestLogFailure.broken;
     }
 
-    async late(request is WebRequest) is Responding {
-        LateRequestReply();
-    }
+    async late(request is WebRequest) is Responding { LateRequestReply(); }
 
     async unavailable(request is WebRequest) is Responding {
         throw Exception.status(503, "unavailable");
     }
 
-    async conflict(request is WebRequest) is Responding {
-        throw Exception.status(409, "conflict");
-    }
+    async conflict(request is WebRequest) is Responding { throw Exception.status(409, "conflict"); }
 
     async taken(request is WebRequest) is Responding {
         TextReply(text: "taken", status: Status.conflict);
@@ -553,21 +543,15 @@ hidden object RequestLogProbe {
 hidden object WireFailures {
     WireFailures();
 
-    async escaped(request is WebRequest) is Responding {
-        LateRequestReply();
-    }
+    async escaped(request is WebRequest) is Responding { LateRequestReply(); }
 
-    async late(request is WebRequest) is Responding {
-        throw TimedOut.elapsed;
-    }
+    async late(request is WebRequest) is Responding { throw TimedOut.elapsed; }
 
     async invalid(request is WebRequest) is Responding {
         throw InvalidHttpMessage.because("bad chunk");
     }
 
-    async paused(request is WebRequest) is Responding {
-        throw HttpServerBodyTimedOut.elapsed;
-    }
+    async paused(request is WebRequest) is Responding { throw HttpServerBodyTimedOut.elapsed; }
 
     async large(request is WebRequest) is Responding {
         throw Http1LimitExceeded.kind("body_bytes");
@@ -577,17 +561,13 @@ hidden object WireFailures {
         throw Http1LimitExceeded.kind("header_bytes");
     }
 
-    async broken(request is WebRequest) is Responding {
-        throw RequestLogFailure.broken;
-    }
+    async broken(request is WebRequest) is Responding { throw RequestLogFailure.broken; }
 }
 
 hidden object LateRequestReply does Responding {
     LateRequestReply();
 
-    response() is Response {
-        throw Exception.status(409, "late conflict");
-    }
+    response() is Response { throw Exception.status(409, "late conflict"); }
 }
 
 hidden object Greetings {
@@ -604,9 +584,7 @@ hidden object Greetings {
         TextReply(text: (await request.text(1024)).upper(), status: Status.created);
     }
 
-    async long(request is WebRequest) is Responding {
-        TextReply("tea ".repeat(2000));
-    }
+    async long(request is WebRequest) is Responding { TextReply("tea ".repeat(2000)); }
 
     async missing(request is WebRequest) is Responding {
         TextReply(
@@ -676,12 +654,8 @@ async test "a web application routes requests over loopback and drains" {
     let answer = await socket.next();
     test.is(
         match answer {
-            case Maybe.some(message) {
-                message.json().text("shout");
-            }
-            else {
-                "closed";
-            }
+            case Maybe.some(message) { message.json().text("shout"); }
+            else { "closed"; }
         },
         "HI"
     );

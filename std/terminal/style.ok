@@ -52,38 +52,20 @@ object NamedColor does TerminalColor {
     }
 
     // The color.
-    color() is BasicColor {
-        value;
-    }
+    color() is BasicColor { value; }
 
     // The escape code for depth, as background or foreground; "" when colors
     // are off.
     code(depth is TerminalColorDepth, background is bool) is string {
         let index = match value {
-            case BasicColor.black {
-                0;
-            }
-            case BasicColor.red {
-                1;
-            }
-            case BasicColor.green {
-                2;
-            }
-            case BasicColor.yellow {
-                3;
-            }
-            case BasicColor.blue {
-                4;
-            }
-            case BasicColor.magenta {
-                5;
-            }
-            case BasicColor.cyan {
-                6;
-            }
-            case BasicColor.white {
-                7;
-            }
+            case BasicColor.black { 0; }
+            case BasicColor.red { 1; }
+            case BasicColor.green { 2; }
+            case BasicColor.yellow { 3; }
+            case BasicColor.blue { 4; }
+            case BasicColor.magenta { 5; }
+            case BasicColor.cyan { 6; }
+            case BasicColor.white { 7; }
         };
         (index + if background {
             40;
@@ -105,9 +87,7 @@ object IndexedColor does TerminalColor {
     }
 
     // The index.
-    index() is int {
-        value;
-    }
+    index() is int { value; }
 
     // The escape code for depth, as background or foreground; "" when colors
     // are off.
@@ -174,17 +154,11 @@ object RgbColor does TerminalColor {
 
     // The red, green and blue bytes.
     cap Channels {
-        red is byte {
-            red;
-        }
+        red is byte { red; }
 
-        green is byte {
-            green;
-        }
+        green is byte { green; }
 
-        blue is byte {
-            blue;
-        }
+        blue is byte { blue; }
     }
 }
 
@@ -234,9 +208,7 @@ hidden object IndexedRgb {
         }
     }
 
-    basic() is int {
-        origin.basic();
-    }
+    basic() is int { origin.basic(); }
 }
 
 hidden object ColorRgb {
@@ -259,12 +231,13 @@ hidden object ColorRgb {
             [0, 128, 128],
             [192, 192, 192]
         ];
-        let best = (0..8).reduce(ColorDistance(index: 0, distance: 195076)) -> old, index {
-            old.closer(
-                index,
-                self.distance(palette[index][0], palette[index][1], palette[index][2])
-            );
-        };
+        let best = (0..8)
+            .reduce(ColorDistance(index: 0, distance: 195076)) -> old, index {
+                old.closer(
+                    index,
+                    self.distance(palette[index][0], palette[index][1], palette[index][2])
+                );
+            };
         best.index();
     }
 
@@ -337,9 +310,7 @@ hidden object ColorCubeIndex {
         };
     }
 
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 }
 
 hidden object ColorDistance {
@@ -357,9 +328,7 @@ hidden object ColorDistance {
         }
     }
 
-    index() is int {
-        at;
-    }
+    index() is int { at; }
 }
 
 // A foreground, a background and attributes.
@@ -375,9 +344,7 @@ object TextStyle {
     ) {
         let size = attributes.size();
         confirm size >= 0 && size <= 6 else throw InvalidTerminalStyle.invalid;
-        let snapshot is @TextAttribute = (0..size).map() -> index {
-            attributes.item(index);
-        };
+        let snapshot is @TextAttribute = (0..size).map() -> index { attributes.item(index); };
         for (0..size) -> index {
             for (0..index) -> previous {
                 confirm (snapshot[index] != snapshot[previous])
@@ -390,42 +357,24 @@ object TextStyle {
     }
 
     // The foreground.
-    foreground() is TerminalColor {
-        foreground;
-    }
+    foreground() is TerminalColor { foreground; }
 
     // The background.
-    background() is TerminalColor {
-        background;
-    }
+    background() is TerminalColor { background; }
 
     // The attributes.
-    attributes() is Sequencing<TextAttribute> {
-        attributes;
-    }
+    attributes() is Sequencing<TextAttribute> { attributes; }
 
     // The escape codes for depth.
     code(depth is TerminalColorDepth) is string {
         let values is @string = attributes.map() -> attribute {
             match attribute {
-                case TextAttribute.bold {
-                    "1";
-                }
-                case TextAttribute.dim {
-                    "2";
-                }
-                case TextAttribute.italic {
-                    "3";
-                }
-                case TextAttribute.underline {
-                    "4";
-                }
-                case TextAttribute.reverse {
-                    "7";
-                }
-                case TextAttribute.strike {
-                    "9";
-                }
+                case TextAttribute.bold { "1"; }
+                case TextAttribute.dim { "2"; }
+                case TextAttribute.italic { "3"; }
+                case TextAttribute.underline { "4"; }
+                case TextAttribute.reverse { "7"; }
+                case TextAttribute.strike { "9"; }
             }
         };
         let prefix = if values.size() > 0 {
@@ -450,14 +399,10 @@ object StyledText {
     }
 
     // The text.
-    text() is string {
-        origin;
-    }
+    text() is string { origin; }
 
     // The style.
-    style() is TextStyle {
-        style;
-    }
+    style() is TextStyle { style; }
 
     // The text with escape codes for depth and a reset after it; plain text
     // when colors are off.
@@ -518,8 +463,6 @@ test "a style joins attributes and colors; styled text resets after itself" {
 
 test "every color is a TerminalColor that answers its own SGR code" {
     let colors is @TerminalColor = [DefaultColor(), NamedColor(BasicColor.green), IndexedColor(2)];
-    let codes is @string = colors.map() -> color {
-        color.code(TerminalColorDepth.basic, false);
-    };
+    let codes is @string = colors.map() -> color { color.code(TerminalColorDepth.basic, false); };
     test.is(codes, ["39", "32", "32"]);
 }

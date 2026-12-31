@@ -132,14 +132,10 @@ object BufferedReading does Reading, Closing {
     }
 
     // Whether the cache is closed.
-    closed() is bool {
-        buffer_state_closed(cache);
-    }
+    closed() is bool { buffer_state_closed(cache); }
 
     // Drops the cache; origin stays open.
-    close() is void {
-        buffer_state_close(cache);
-    }
+    close() is void { buffer_state_close(cache); }
 }
 
 // At most limit bytes of origin, over all reads together.
@@ -217,9 +213,7 @@ object ByteSnapshot does ByteSource {
     }
 
     // The bytes.
-    bytes() is @byte {
-        value;
-    }
+    bytes() is @byte { value; }
 }
 
 // One write sent to several outputs in order.
@@ -233,9 +227,7 @@ object TeeWriting does Writing {
 
     // Writes one snapshot of source to each destination; the first failure
     // stops the rest.
-    write(source is ByteSource) is void {
-        self.write(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write(source.bytes()); }
 
     // Writes the bytes to each destination; the first failure stops the rest.
     write(bytes is @byte) is void {
@@ -258,9 +250,7 @@ object Discarding does Writing {
     Discarding();
 
     // Reads source.bytes() once and drops them.
-    write(source is ByteSource) is void {
-        source.bytes();
-    }
+    write(source is ByteSource) is void { source.bytes(); }
 
     // Drops the bytes.
     write(bytes is @byte) is void {
@@ -287,9 +277,7 @@ object LimitedAsyncReading does AsyncReading {
     }
 
     // How many bytes the limit still allows.
-    remaining() is int {
-        left.value();
-    }
+    remaining() is int { left.value(); }
 
     // At most size bytes and no more than the limit has left; [] once it is used
     // up or origin ends.
@@ -335,9 +323,7 @@ object CountingAsyncReading does AsyncReading {
     }
 
     // The bytes counted so far.
-    count() is int {
-        counted.value();
-    }
+    count() is int { counted.value(); }
 
     // origin's read of at most size bytes, counted once it is delivered.
     async bytes(size is int) is @byte {
@@ -426,14 +412,10 @@ object BufferedAsyncWriting does AsyncWriting {
     }
 
     // How many bytes wait in the buffer.
-    buffered() is int {
-        held.value().size();
-    }
+    buffered() is int { held.value().size(); }
 
     // Writes source.bytes(), taken once.
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     // Puts bytes in the buffer, or sends the buffer and them on when they do not
     // fit.
@@ -579,13 +561,9 @@ hidden object DecoratorTestPieces does AsyncReading {
         }
     }
 
-    count() is int {
-        reads.value();
-    }
+    count() is int { reads.value(); }
 
-    limits() is @int {
-        asked.value();
-    }
+    limits() is @int { asked.value(); }
 }
 
 // Writes kept in order; the write at fail_at puts out half its bytes and fails.
@@ -604,9 +582,7 @@ hidden object DecoratorTestSink does AsyncWriting {
         self.fail_at = fail_at;
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         let opening = gate.wait();
@@ -621,13 +597,9 @@ hidden object DecoratorTestSink does AsyncWriting {
         self;
     }
 
-    bytes() is @byte {
-        kept.value();
-    }
+    bytes() is @byte { kept.value(); }
 
-    writes() is @int {
-        sizes.value();
-    }
+    writes() is @int { sizes.value(); }
 }
 
 // Opens gate when it runs: the last of a group of futures started together,

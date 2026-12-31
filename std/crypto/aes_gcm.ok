@@ -29,14 +29,10 @@ object AesGcm does Sealing {
     }
 
     // How many bytes a nonce has.
-    nonce_size() is int {
-        12;
-    }
+    nonce_size() is int { 12; }
 
     // How many bytes the tag adds.
-    tag_size() is int {
-        16;
-    }
+    tag_size() is int { 16; }
 
     // "aes-128-gcm" or "aes-256-gcm".
     algorithm() is string {
@@ -54,7 +50,8 @@ object AesGcm does Sealing {
         HostOperation(
             operation: "aead-seal:" + self.algorithm(),
             arguments: [key.export_bytes(), nonce, aad, plaintext]
-        ).bytes();
+        )
+            .bytes();
     }
 
     // The plaintext of sealed; AuthenticationFailed when it or aad was changed.
@@ -62,7 +59,8 @@ object AesGcm does Sealing {
         HostOperation(
             operation: "aead-open:" + self.algorithm(),
             arguments: [key.export_bytes(), nonce, aad, sealed]
-        ).bytes();
+        )
+            .bytes();
     }
 
     // Text, as UTF-8: cipher.sealed(nonce, "record 7", "balance: 42").
@@ -82,12 +80,8 @@ object AesGcm does Sealing {
 }
 
 test "AES-GCM matches the GCM specification test case 2" {
-    let zeros is @byte = (0..16).map() -> i {
-        0.byte();
-    };
-    let nonce is @byte = (0..12).map() -> i {
-        0.byte();
-    };
+    let zeros is @byte = (0..16).map() -> i { 0.byte(); };
+    let nonce is @byte = (0..12).map() -> i { 0.byte(); };
     let sealed = AesGcm(SecretBytes(zeros)).sealed(nonce, [], zeros);
     test.is(
         HexEncoded(sealed).string(),
@@ -97,12 +91,8 @@ test "AES-GCM matches the GCM specification test case 2" {
 }
 
 test "AES-GCM rejects tampering and wrong sizes" {
-    let key is @byte = (0..32).map() -> i {
-        i.byte();
-    };
-    let nonce is @byte = (0..12).map() -> i {
-        7.byte();
-    };
+    let key is @byte = (0..32).map() -> i { i.byte(); };
+    let nonce is @byte = (0..12).map() -> i { 7.byte(); };
     let cipher = AesGcm(SecretBytes(key));
     let sealed = cipher.sealed(nonce, [1.byte()], [5.byte(), 6.byte()]);
     test.is(sealed.size(), 18);

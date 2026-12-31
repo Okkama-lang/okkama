@@ -46,24 +46,16 @@ object TextWebSocketMessage does WebSocketMessage {
     }
 
     // WebSocketMessageKind.text.
-    kind() is WebSocketMessageKind {
-        WebSocketMessageKind.text;
-    }
+    kind() is WebSocketMessageKind { WebSocketMessageKind.text; }
 
     // The text.
-    text() is string {
-        origin;
-    }
+    text() is string { origin; }
 
     // WebSocketMessageIsNotBinary.
-    bytes() is @byte {
-        throw WebSocketMessageIsNotBinary.not_binary;
-    }
+    bytes() is @byte { throw WebSocketMessageIsNotBinary.not_binary; }
 
     // The text parsed as JSON.
-    json() is Json {
-        ParsedJson(origin).root();
-    }
+    json() is Json { ParsedJson(origin).root(); }
 }
 
 // A binary message.
@@ -76,24 +68,16 @@ object BinaryWebSocketMessage does WebSocketMessage {
     }
 
     // WebSocketMessageKind.binary.
-    kind() is WebSocketMessageKind {
-        WebSocketMessageKind.binary;
-    }
+    kind() is WebSocketMessageKind { WebSocketMessageKind.binary; }
 
     // WebSocketMessageIsNotText.
-    text() is string {
-        throw WebSocketMessageIsNotText.not_text;
-    }
+    text() is string { throw WebSocketMessageIsNotText.not_text; }
 
     // The bytes.
-    bytes() is @byte {
-        origin;
-    }
+    bytes() is @byte { origin; }
 
     // WebSocketMessageIsNotText.
-    json() is Json {
-        throw WebSocketMessageIsNotText.not_text;
-    }
+    json() is Json { throw WebSocketMessageIsNotText.not_text; }
 }
 
 // How large messages and frames may be, and how many wait to be read.
@@ -123,19 +107,13 @@ object WebSocketLimits {
     }
 
     // Bytes per message.
-    message_bytes() is int {
-        message_bytes;
-    }
+    message_bytes() is int { message_bytes; }
 
     // Bytes per frame and messages queued.
     cap Limits {
-        frame_bytes is int {
-            frame_bytes;
-        }
+        frame_bytes is int { frame_bytes; }
 
-        queue is int {
-            queue;
-        }
+        queue is int { queue; }
     }
 }
 
@@ -164,13 +142,9 @@ object WebSocketClose {
 
     // The code and the reason.
     cap Close {
-        code is int {
-            code;
-        }
+        code is int { code; }
 
-        reason is string {
-            reason;
-        }
+        reason is string { reason; }
     }
 }
 

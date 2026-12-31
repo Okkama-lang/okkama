@@ -48,9 +48,7 @@ object Logger does Logging {
     }
 
     // Drains the shared destination, including records from child loggers.
-    async drain() is void {
-        await target.drain();
-    }
+    async drain() is void { await target.drain(); }
 
     // Logs message at debug with fields; below the level it is one comparison
     // and nothing is built.
@@ -140,9 +138,7 @@ object Logger does Logging {
 
     // Would a record of this level be written? Ask it before building costly
     // fields: if log.enabled(LogLevel.debug) { ... }.
-    enabled(level is LogLevel) is bool {
-        self.passes(level) && target.enabled(name, level);
-    }
+    enabled(level is LogLevel) is bool { self.passes(level) && target.enabled(name, level); }
 
     // The logger of a part, to the same destination at the same level:
     // Logger("shop").child("db") is "shop.db".
@@ -152,9 +148,7 @@ object Logger does Logging {
     }
 
     // Its name.
-    name() is LogName {
-        name;
-    }
+    name() is LogName { name; }
 
     // The logger's own level comes first, so a call below it is one comparison.
     hidden passes(given is LogLevel) is bool {
@@ -253,13 +247,9 @@ hidden object LoggerDrainProbe does LogWriting {
 
     write(record is LogRecord) is void {}
 
-    enabled(name is LogName, level is LogLevel) is bool {
-        false;
-    }
+    enabled(name is LogName, level is LogLevel) is bool { false; }
 
-    async drain() is void {
-        count.replace(count.value() + 1);
-    }
+    async drain() is void { count.replace(count.value() + 1); }
 }
 
 async test "loggers children and decorators delegate drain even when disabled" {

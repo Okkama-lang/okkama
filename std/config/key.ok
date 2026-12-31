@@ -23,9 +23,7 @@ object SettingKey does Comparing<SettingKey> {
             confirm part != "" else throw InvalidSettingKey.because("empty key segment");
             part;
         };
-        let length = snapshot.reduce(0) -> used, part {
-            used + part.length();
-        };
+        let length = snapshot.reduce(0) -> used, part { used + part.length(); };
         confirm length <= 4096 else throw InvalidSettingKey.because("key exceeds 4096 scalars");
         parts = snapshot;
     }
@@ -41,22 +39,16 @@ object SettingKey does Comparing<SettingKey> {
             confirm part != "" else throw InvalidSettingKey.because("empty key segment");
             part;
         };
-        let length = snapshot.reduce(0) -> used, part {
-            used + part.length();
-        };
+        let length = snapshot.reduce(0) -> used, part { used + part.length(); };
         confirm length <= 4096 else throw InvalidSettingKey.because("key exceeds 4096 scalars");
         parts = snapshot;
     }
 
     // Its parts.
-    segments() is Sequencing<string> {
-        parts;
-    }
+    segments() is Sequencing<string> { parts; }
 
     // The parts joined with `.`.
-    string() is string {
-        parts.join(".");
-    }
+    string() is string { parts.join("."); }
 
     // Orders part by part.
     order(other is SettingKey) is Order {

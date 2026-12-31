@@ -28,19 +28,13 @@ object HttpResponseObservation {
     }
 
     // Whether it is watching.
-    active() is bool {
-        armed.ready();
-    }
+    active() is bool { armed.ready(); }
 
     // Whether any response byte came.
-    received() is bool {
-        observed.value().ready();
-    }
+    received() is bool { observed.value().ready(); }
 
     // Notes that a byte came.
-    receive() is void {
-        observed.value().set();
-    }
+    receive() is void { observed.value().set(); }
 
     // origin, noting what it reads.
     reading(origin is AsyncReading) is AsyncReading {
@@ -118,9 +112,7 @@ hidden object HttpObservedWriting does AsyncWriting {
         self.observation = observation;
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         try {

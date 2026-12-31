@@ -35,9 +35,7 @@ object LogName does Comparing<LogName> {
     }
 
     // The segments.
-    segments() is Sequencing<string> {
-        key.segments();
-    }
+    segments() is Sequencing<string> { key.segments(); }
 
     // Joined once per name: thresholds look loggers up by it (#180).
     string() is string {
@@ -46,9 +44,7 @@ object LogName does Comparing<LogName> {
     }
 
     // Orders segment by segment.
-    order(other is LogName) is Order {
-        key.order(SettingKey(other.segments()));
-    }
+    order(other is LogName) is Order { key.order(SettingKey(other.segments())); }
 }
 
 // A name one segment below another.

@@ -57,9 +57,7 @@ role ReadingArchive {
             stored_closed.replace(true);
         }
 
-        closed() is bool {
-            stored_closed.value();
-        }
+        closed() is bool { stored_closed.value(); }
     }
 }
 
@@ -102,9 +100,7 @@ role WritingArchive {
             stored_closed.replace(true);
         }
 
-        closed() is bool {
-            stored_closed.value();
-        }
+        closed() is bool { stored_closed.value(); }
     }
 }
 
@@ -152,14 +148,10 @@ object ArchiveReading does ReadingArchive, Closing {
     }
 
     // Closes it.
-    close() is void {
-        status.closing().close();
-    }
+    close() is void { status.closing().close(); }
 
     // Whether it is closed.
-    closed() is bool {
-        status.closing().closed();
-    }
+    closed() is bool { status.closing().closed(); }
 
     destroy {
         self.close();
@@ -223,14 +215,10 @@ object ArchiveWriting does WritingArchive, Closing {
     }
 
     // Closes it.
-    close() is void {
-        status.closing().close();
-    }
+    close() is void { status.closing().close(); }
 
     // Whether it is closed.
-    closed() is bool {
-        status.closing().closed();
-    }
+    closed() is bool { status.closing().closed(); }
 
     destroy {
         self.close();

@@ -8,34 +8,18 @@ object IanaLanguages {
     IanaLanguages();
 
     // The registry's file date.
-    version() is string {
-        "2026-09-17";
-    }
+    version() is string { "2026-09-17"; }
 
     // The preferred value of tag among the subtags of kind, or tag itself.
     alias(kind is string, tag is string) is string {
         let values is %string:string = match kind {
-            case "extlang" {
-                IANA_EXTLANG_ALIASES;
-            }
-            case "grandfathered" {
-                IANA_GRANDFATHERED_ALIASES;
-            }
-            case "language" {
-                IANA_LANGUAGE_ALIASES;
-            }
-            case "redundant" {
-                IANA_REDUNDANT_ALIASES;
-            }
-            case "region" {
-                IANA_REGION_ALIASES;
-            }
-            case "variant" {
-                IANA_VARIANT_ALIASES;
-            }
-            else {
-                IANA_NO_ALIASES;
-            }
+            case "extlang" { IANA_EXTLANG_ALIASES; }
+            case "grandfathered" { IANA_GRANDFATHERED_ALIASES; }
+            case "language" { IANA_LANGUAGE_ALIASES; }
+            case "redundant" { IANA_REDUNDANT_ALIASES; }
+            case "region" { IANA_REGION_ALIASES; }
+            case "variant" { IANA_VARIANT_ALIASES; }
+            else { IANA_NO_ALIASES; }
         };
         if values.has(tag) {
             values[tag];
@@ -83,9 +67,7 @@ object IanaLanguageDataVersion {
     IanaLanguageDataVersion();
 
     // The registry's file date.
-    string() is string {
-        "2026-09-17";
-    }
+    string() is string { "2026-09-17"; }
 }
 
 hidden const IANA_EXTLANG_ALIASES = [

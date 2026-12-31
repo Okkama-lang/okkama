@@ -132,34 +132,22 @@ object XmlRpcInteger does XmlRpcValue {
     }
 
     // The value.
-    int() is int {
-        origin;
-    }
+    int() is int { origin; }
 
     // XmlRpcKind.integer.
-    kind() is XmlRpcKind {
-        XmlRpcKind.integer;
-    }
+    kind() is XmlRpcKind { XmlRpcKind.integer; }
 
     // Calls the writer's integer callback.
-    print(to is XmlRpcWriting) is void {
-        to.integer(origin);
-    }
+    print(to is XmlRpcWriting) is void { to.integer(origin); }
 
     // Not text: WrongXmlRpcValue.
-    text() is string {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.integer);
-    }
+    text() is string { throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.integer); }
 
     // Not boolean: WrongXmlRpcValue.
-    bool() is bool {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.integer);
-    }
+    bool() is bool { throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.integer); }
 
     // Not floating: WrongXmlRpcValue.
-    decimal() is Decimal {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.integer);
-    }
+    decimal() is Decimal { throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.integer); }
 
     // Not datetime: WrongXmlRpcValue.
     local_date_time() is LocalDateTime {
@@ -167,9 +155,7 @@ object XmlRpcInteger does XmlRpcValue {
     }
 
     // Not binary: WrongXmlRpcValue.
-    bytes() is @byte {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.integer);
-    }
+    bytes() is @byte { throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.integer); }
 
     // Not an array: WrongXmlRpcValue.
     item(index is int) is XmlRpcValue {
@@ -192,34 +178,22 @@ object XmlRpcBoolean does XmlRpcValue {
     }
 
     // The value.
-    bool() is bool {
-        origin;
-    }
+    bool() is bool { origin; }
 
     // XmlRpcKind.boolean.
-    kind() is XmlRpcKind {
-        XmlRpcKind.boolean;
-    }
+    kind() is XmlRpcKind { XmlRpcKind.boolean; }
 
     // Calls the writer's boolean callback.
-    print(to is XmlRpcWriting) is void {
-        to.boolean(origin);
-    }
+    print(to is XmlRpcWriting) is void { to.boolean(origin); }
 
     // Not text: WrongXmlRpcValue.
-    text() is string {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.boolean);
-    }
+    text() is string { throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.boolean); }
 
     // Not integer: WrongXmlRpcValue.
-    int() is int {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.boolean);
-    }
+    int() is int { throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.boolean); }
 
     // Not floating: WrongXmlRpcValue.
-    decimal() is Decimal {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.boolean);
-    }
+    decimal() is Decimal { throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.boolean); }
 
     // Not datetime: WrongXmlRpcValue.
     local_date_time() is LocalDateTime {
@@ -227,9 +201,7 @@ object XmlRpcBoolean does XmlRpcValue {
     }
 
     // Not binary: WrongXmlRpcValue.
-    bytes() is @byte {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.boolean);
-    }
+    bytes() is @byte { throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.boolean); }
 
     // Not an array: WrongXmlRpcValue.
     item(index is int) is XmlRpcValue {
@@ -252,39 +224,25 @@ object XmlRpcText does XmlRpcValue {
     }
 
     // The text.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 
     // XmlRpcKind.text.
-    kind() is XmlRpcKind {
-        XmlRpcKind.text;
-    }
+    kind() is XmlRpcKind { XmlRpcKind.text; }
 
     // Calls the writer's text callback.
-    print(to is XmlRpcWriting) is void {
-        to.text(origin);
-    }
+    print(to is XmlRpcWriting) is void { to.text(origin); }
 
     // The text.
-    text() is string {
-        origin;
-    }
+    text() is string { origin; }
 
     // Not integer: WrongXmlRpcValue.
-    int() is int {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.text);
-    }
+    int() is int { throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.text); }
 
     // Not boolean: WrongXmlRpcValue.
-    bool() is bool {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.text);
-    }
+    bool() is bool { throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.text); }
 
     // Not floating: WrongXmlRpcValue.
-    decimal() is Decimal {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.text);
-    }
+    decimal() is Decimal { throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.text); }
 
     // Not datetime: WrongXmlRpcValue.
     local_date_time() is LocalDateTime {
@@ -292,9 +250,7 @@ object XmlRpcText does XmlRpcValue {
     }
 
     // Not binary: WrongXmlRpcValue.
-    bytes() is @byte {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.text);
-    }
+    bytes() is @byte { throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.text); }
 
     // Not an array: WrongXmlRpcValue.
     item(index is int) is XmlRpcValue {
@@ -317,39 +273,25 @@ object XmlRpcFloat does XmlRpcValue {
     }
 
     // The value.
-    float() is float {
-        origin;
-    }
+    float() is float { origin; }
 
     // XmlRpcKind.floating.
-    kind() is XmlRpcKind {
-        XmlRpcKind.floating;
-    }
+    kind() is XmlRpcKind { XmlRpcKind.floating; }
 
     // Calls the writer's floating callback.
-    print(to is XmlRpcWriting) is void {
-        to.floating(Decimal(origin.string()));
-    }
+    print(to is XmlRpcWriting) is void { to.floating(Decimal(origin.string())); }
 
     // Not text: WrongXmlRpcValue.
-    text() is string {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.floating);
-    }
+    text() is string { throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.floating); }
 
     // Not integer: WrongXmlRpcValue.
-    int() is int {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.floating);
-    }
+    int() is int { throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.floating); }
 
     // Not boolean: WrongXmlRpcValue.
-    bool() is bool {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.floating);
-    }
+    bool() is bool { throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.floating); }
 
     // The exact decimal value.
-    decimal() is Decimal {
-        Decimal(origin.string());
-    }
+    decimal() is Decimal { Decimal(origin.string()); }
 
     // Not datetime: WrongXmlRpcValue.
     local_date_time() is LocalDateTime {
@@ -357,9 +299,7 @@ object XmlRpcFloat does XmlRpcValue {
     }
 
     // Not binary: WrongXmlRpcValue.
-    bytes() is @byte {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.floating);
-    }
+    bytes() is @byte { throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.floating); }
 
     // Not an array: WrongXmlRpcValue.
     item(index is int) is XmlRpcValue {
@@ -385,34 +325,22 @@ object XmlRpcDouble does XmlRpcValue {
     }
 
     // The value.
-    decimal() is Decimal {
-        origin;
-    }
+    decimal() is Decimal { origin; }
 
     // XmlRpcKind.floating.
-    kind() is XmlRpcKind {
-        XmlRpcKind.floating;
-    }
+    kind() is XmlRpcKind { XmlRpcKind.floating; }
 
     // Calls the writer's floating callback.
-    print(to is XmlRpcWriting) is void {
-        to.floating(origin);
-    }
+    print(to is XmlRpcWriting) is void { to.floating(origin); }
 
     // Not text: WrongXmlRpcValue.
-    text() is string {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.floating);
-    }
+    text() is string { throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.floating); }
 
     // Not integer: WrongXmlRpcValue.
-    int() is int {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.floating);
-    }
+    int() is int { throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.floating); }
 
     // Not boolean: WrongXmlRpcValue.
-    bool() is bool {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.floating);
-    }
+    bool() is bool { throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.floating); }
 
     // Not datetime: WrongXmlRpcValue.
     local_date_time() is LocalDateTime {
@@ -420,9 +348,7 @@ object XmlRpcDouble does XmlRpcValue {
     }
 
     // Not binary: WrongXmlRpcValue.
-    bytes() is @byte {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.floating);
-    }
+    bytes() is @byte { throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.floating); }
 
     // Not an array: WrongXmlRpcValue.
     item(index is int) is XmlRpcValue {
@@ -447,44 +373,28 @@ object XmlRpcDateTime does XmlRpcValue {
     }
 
     // The value.
-    local_date_time() is LocalDateTime {
-        origin;
-    }
+    local_date_time() is LocalDateTime { origin; }
 
     // XmlRpcKind.datetime.
-    kind() is XmlRpcKind {
-        XmlRpcKind.datetime;
-    }
+    kind() is XmlRpcKind { XmlRpcKind.datetime; }
 
     // Calls the writer's datetime callback.
-    print(to is XmlRpcWriting) is void {
-        to.datetime(origin);
-    }
+    print(to is XmlRpcWriting) is void { to.datetime(origin); }
 
     // Not text: WrongXmlRpcValue.
-    text() is string {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.datetime);
-    }
+    text() is string { throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.datetime); }
 
     // Not integer: WrongXmlRpcValue.
-    int() is int {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.datetime);
-    }
+    int() is int { throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.datetime); }
 
     // Not boolean: WrongXmlRpcValue.
-    bool() is bool {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.datetime);
-    }
+    bool() is bool { throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.datetime); }
 
     // Not floating: WrongXmlRpcValue.
-    decimal() is Decimal {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.datetime);
-    }
+    decimal() is Decimal { throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.datetime); }
 
     // Not binary: WrongXmlRpcValue.
-    bytes() is @byte {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.datetime);
-    }
+    bytes() is @byte { throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.datetime); }
 
     // Not an array: WrongXmlRpcValue.
     item(index is int) is XmlRpcValue {
@@ -507,39 +417,25 @@ object XmlRpcBinary does XmlRpcValue {
     }
 
     // The bytes.
-    bytes() is @byte {
-        origin;
-    }
+    bytes() is @byte { origin; }
 
     // XmlRpcKind.binary.
-    kind() is XmlRpcKind {
-        XmlRpcKind.binary;
-    }
+    kind() is XmlRpcKind { XmlRpcKind.binary; }
 
     // Calls the writer's binary callback.
-    print(to is XmlRpcWriting) is void {
-        to.binary(origin);
-    }
+    print(to is XmlRpcWriting) is void { to.binary(origin); }
 
     // Not text: WrongXmlRpcValue.
-    text() is string {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.binary);
-    }
+    text() is string { throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.binary); }
 
     // Not integer: WrongXmlRpcValue.
-    int() is int {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.binary);
-    }
+    int() is int { throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.binary); }
 
     // Not boolean: WrongXmlRpcValue.
-    bool() is bool {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.binary);
-    }
+    bool() is bool { throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.binary); }
 
     // Not floating: WrongXmlRpcValue.
-    decimal() is Decimal {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.binary);
-    }
+    decimal() is Decimal { throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.binary); }
 
     // Not datetime: WrongXmlRpcValue.
     local_date_time() is LocalDateTime {
@@ -565,9 +461,7 @@ object XmlRpcArray does XmlRpcValue {
     XmlRpcArray(values is Sequencing<XmlRpcValue>) {
         let count = values.size();
         confirm count >= 0 && count <= 4096 else throw XmlRpcLimitExceeded.kind("container_items");
-        let copied is @XmlRpcValue = (0..count).map() -> index {
-            values.item(index);
-        };
+        let copied is @XmlRpcValue = (0..count).map() -> index { values.item(index); };
         origin = copied;
     }
 
@@ -576,46 +470,30 @@ object XmlRpcArray does XmlRpcValue {
         let listed is @XmlRpcValue = values...;
         let count = listed.size();
         confirm count >= 0 && count <= 4096 else throw XmlRpcLimitExceeded.kind("container_items");
-        let copied is @XmlRpcValue = (0..count).map() -> index {
-            listed.item(index);
-        };
+        let copied is @XmlRpcValue = (0..count).map() -> index { listed.item(index); };
         origin = copied;
     }
 
     // The values.
-    values() is Sequencing<XmlRpcValue> {
-        origin;
-    }
+    values() is Sequencing<XmlRpcValue> { origin; }
 
     // XmlRpcKind.array.
-    kind() is XmlRpcKind {
-        XmlRpcKind.array;
-    }
+    kind() is XmlRpcKind { XmlRpcKind.array; }
 
     // Calls the writer's elements callback.
-    print(to is XmlRpcWriting) is void {
-        to.elements(origin);
-    }
+    print(to is XmlRpcWriting) is void { to.elements(origin); }
 
     // Not text: WrongXmlRpcValue.
-    text() is string {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.array);
-    }
+    text() is string { throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.array); }
 
     // Not integer: WrongXmlRpcValue.
-    int() is int {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.array);
-    }
+    int() is int { throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.array); }
 
     // Not boolean: WrongXmlRpcValue.
-    bool() is bool {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.array);
-    }
+    bool() is bool { throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.array); }
 
     // Not floating: WrongXmlRpcValue.
-    decimal() is Decimal {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.array);
-    }
+    decimal() is Decimal { throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.array); }
 
     // Not datetime: WrongXmlRpcValue.
     local_date_time() is LocalDateTime {
@@ -623,9 +501,7 @@ object XmlRpcArray does XmlRpcValue {
     }
 
     // Not binary: WrongXmlRpcValue.
-    bytes() is @byte {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.array);
-    }
+    bytes() is @byte { throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.array); }
 
     // The value at index; WrongXmlRpcValue.position when there is none.
     item(index is int) is XmlRpcValue {
@@ -651,14 +527,10 @@ object XmlRpcMember {
     }
 
     // Its name.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // Its value.
-    value() is XmlRpcValue {
-        value;
-    }
+    value() is XmlRpcValue { value; }
 }
 
 // An XML-RPC struct.
@@ -677,9 +549,7 @@ object XmlRpcStruct does XmlRpcValue {
         };
         // Sort only immutable names for uniqueness; members keep source order.
         // All source/name budgets still run before duplicate validation.
-        let names is @string = copied.map() -> entry {
-            entry.name();
-        };
+        let names is @string = copied.map() -> entry { entry.name(); };
         let ordered = names.ordering();
         for (0..ordered.size()) -> index {
             if index > 0 {
@@ -703,9 +573,7 @@ object XmlRpcStruct does XmlRpcValue {
         };
         // Sort only immutable names for uniqueness; members keep source order.
         // All source/name budgets still run before duplicate validation.
-        let names is @string = copied.map() -> entry {
-            entry.name();
-        };
+        let names is @string = copied.map() -> entry { entry.name(); };
         let ordered = names.ordering();
         for (0..ordered.size()) -> index {
             if index > 0 {
@@ -717,39 +585,25 @@ object XmlRpcStruct does XmlRpcValue {
     }
 
     // The members, in order.
-    values() is Sequencing<XmlRpcMember> {
-        origin;
-    }
+    values() is Sequencing<XmlRpcMember> { origin; }
 
     // XmlRpcKind.structure.
-    kind() is XmlRpcKind {
-        XmlRpcKind.structure;
-    }
+    kind() is XmlRpcKind { XmlRpcKind.structure; }
 
     // Calls the writer's members callback.
-    print(to is XmlRpcWriting) is void {
-        to.members(origin);
-    }
+    print(to is XmlRpcWriting) is void { to.members(origin); }
 
     // Not text: WrongXmlRpcValue.
-    text() is string {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.structure);
-    }
+    text() is string { throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.structure); }
 
     // Not integer: WrongXmlRpcValue.
-    int() is int {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.structure);
-    }
+    int() is int { throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.structure); }
 
     // Not boolean: WrongXmlRpcValue.
-    bool() is bool {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.structure);
-    }
+    bool() is bool { throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.structure); }
 
     // Not floating: WrongXmlRpcValue.
-    decimal() is Decimal {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.structure);
-    }
+    decimal() is Decimal { throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.structure); }
 
     // Not datetime: WrongXmlRpcValue.
     local_date_time() is LocalDateTime {
@@ -757,9 +611,7 @@ object XmlRpcStruct does XmlRpcValue {
     }
 
     // Not binary: WrongXmlRpcValue.
-    bytes() is @byte {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.structure);
-    }
+    bytes() is @byte { throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.structure); }
 
     // Not an array: WrongXmlRpcValue.
     item(index is int) is XmlRpcValue {
@@ -783,34 +635,22 @@ object XmlRpcNil does XmlRpcValue {
     XmlRpcNil();
 
     // XmlRpcKind.nil_value.
-    kind() is XmlRpcKind {
-        XmlRpcKind.nil_value;
-    }
+    kind() is XmlRpcKind { XmlRpcKind.nil_value; }
 
     // Calls the writer's nil_value callback.
-    print(to is XmlRpcWriting) is void {
-        to.nil_value();
-    }
+    print(to is XmlRpcWriting) is void { to.nil_value(); }
 
     // Not text: WrongXmlRpcValue.
-    text() is string {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.nil_value);
-    }
+    text() is string { throw WrongXmlRpcValue.kind(XmlRpcKind.text, XmlRpcKind.nil_value); }
 
     // Not integer: WrongXmlRpcValue.
-    int() is int {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.nil_value);
-    }
+    int() is int { throw WrongXmlRpcValue.kind(XmlRpcKind.integer, XmlRpcKind.nil_value); }
 
     // Not boolean: WrongXmlRpcValue.
-    bool() is bool {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.nil_value);
-    }
+    bool() is bool { throw WrongXmlRpcValue.kind(XmlRpcKind.boolean, XmlRpcKind.nil_value); }
 
     // Not floating: WrongXmlRpcValue.
-    decimal() is Decimal {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.nil_value);
-    }
+    decimal() is Decimal { throw WrongXmlRpcValue.kind(XmlRpcKind.floating, XmlRpcKind.nil_value); }
 
     // Not datetime: WrongXmlRpcValue.
     local_date_time() is LocalDateTime {
@@ -818,9 +658,7 @@ object XmlRpcNil does XmlRpcValue {
     }
 
     // Not binary: WrongXmlRpcValue.
-    bytes() is @byte {
-        throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.nil_value);
-    }
+    bytes() is @byte { throw WrongXmlRpcValue.kind(XmlRpcKind.binary, XmlRpcKind.nil_value); }
 
     // Not an array: WrongXmlRpcValue.
     item(index is int) is XmlRpcValue {
@@ -844,21 +682,15 @@ object XmlRpcCall {
         self.method = method;
         let count = parameters.size();
         confirm count >= 0 && count <= 4096 else throw XmlRpcLimitExceeded.kind("parameters");
-        let copied is @XmlRpcValue = (0..count).map() -> index {
-            parameters.item(index);
-        };
+        let copied is @XmlRpcValue = (0..count).map() -> index { parameters.item(index); };
         self.parameters = copied;
     }
 
     // The method name.
-    method() is string {
-        method;
-    }
+    method() is string { method; }
 
     // The parameters.
-    parameters() is Sequencing<XmlRpcValue> {
-        parameters;
-    }
+    parameters() is Sequencing<XmlRpcValue> { parameters; }
 
     // The parameter at position (from 0); WrongXmlRpcValue.position when there
     // is none: call.parameter(0).text().
@@ -901,13 +733,9 @@ object XmlRpcFault {
 
     // The code and the message.
     cap Fault {
-        code is int {
-            code;
-        }
+        code is int { code; }
 
-        text is string {
-            message;
-        }
+        text is string { message; }
     }
 }
 
@@ -932,19 +760,13 @@ object XmlRpcSuccess does XmlRpcResult {
     }
 
     // XmlRpcResultKind.success.
-    kind() is XmlRpcResultKind {
-        XmlRpcResultKind.success;
-    }
+    kind() is XmlRpcResultKind { XmlRpcResultKind.success; }
 
     // The value.
-    value() is XmlRpcValue {
-        origin;
-    }
+    value() is XmlRpcValue { origin; }
 
     // WrongXmlRpcResult: a success has no fault.
-    fault() is XmlRpcFault {
-        throw WrongXmlRpcResult.mismatch;
-    }
+    fault() is XmlRpcFault { throw WrongXmlRpcResult.mismatch; }
 }
 
 // A call that failed with a fault, XmlRpcFailure(XmlRpcFault(code: -32601,
@@ -958,19 +780,13 @@ object XmlRpcFailure does XmlRpcResult {
     }
 
     // XmlRpcResultKind.fault.
-    kind() is XmlRpcResultKind {
-        XmlRpcResultKind.fault;
-    }
+    kind() is XmlRpcResultKind { XmlRpcResultKind.fault; }
 
     // WrongXmlRpcResult: a fault has no value.
-    value() is XmlRpcValue {
-        throw WrongXmlRpcResult.mismatch;
-    }
+    value() is XmlRpcValue { throw WrongXmlRpcResult.mismatch; }
 
     // The fault.
-    fault() is XmlRpcFault {
-        origin;
-    }
+    fault() is XmlRpcFault { origin; }
 }
 
 // How deep and large a call or response may be.
@@ -1024,14 +840,10 @@ object XmlRpcLimits {
     }
 
     // Bytes of text in all.
-    text_bytes() is int {
-        text_bytes;
-    }
+    text_bytes() is int { text_bytes; }
 
     // Bytes of binary in all.
-    binary_bytes() is int {
-        binary_bytes;
-    }
+    binary_bytes() is int { binary_bytes; }
 
     // The largest document these limits allow, at most 16 MiB.
     wire_bytes() is int {
@@ -1046,17 +858,11 @@ object XmlRpcLimits {
 
     // The depth, the number of values and whether nil is allowed.
     cap Limits {
-        depth is int {
-            depth;
-        }
+        depth is int { depth; }
 
-        values is int {
-            values;
-        }
+        values is int { values; }
 
-        nil_enabled is bool {
-            nil_enabled;
-        }
+        nil_enabled is bool { nil_enabled; }
     }
 }
 
@@ -1102,9 +908,7 @@ hidden object XmlRpcUsage {
         binary.replace(binary.value() + bytes);
     }
 
-    limits() is XmlRpcLimits {
-        limits;
-    }
+    limits() is XmlRpcLimits { limits; }
 }
 
 hidden object XmlRpcXmlText {
@@ -1132,9 +936,7 @@ hidden object XmlRpcWire {
         used = Atomic(0);
     }
 
-    usage() is XmlRpcUsage {
-        usage;
-    }
+    usage() is XmlRpcUsage { usage; }
 
     append(text is string) is void {
         let count = Utf8Encoded(text).bytes().size();
@@ -1157,9 +959,7 @@ hidden object XmlRpcWire {
         self.append("<" + tag + ">" + value + "</" + tag + ">");
     }
 
-    bytes() is @byte {
-        Utf8Encoded(output.value()).bytes();
-    }
+    bytes() is @byte { Utf8Encoded(output.value()).bytes(); }
 }
 
 hidden object XmlRpcNodeWriting does XmlRpcWriting {
@@ -1286,9 +1086,7 @@ hidden object XmlRpcDoubleText {
         }
         else {
             exponent;
-        })).map() -> index {
-            "0";
-        };
+        })).map() -> index { "0"; };
         if point <= 0 {
             sign + "0." + zeros.join("").slice(0, -point) + digits;
         }
@@ -1313,9 +1111,7 @@ hidden object XmlRpcPadded {
 
     string() is string {
         let digits = value.string();
-        let zeros is @string = (0..width - digits.length()).map() -> index {
-            "0";
-        };
+        let zeros is @string = (0..width - digits.length()).map() -> index { "0"; };
         zeros.join("") + digits;
     }
 }
@@ -1333,14 +1129,10 @@ hidden object XmlRpcDateText {
         XmlRpcPadded(value: date::Calendar::year, width: 4).string() + XmlRpcPadded(
             value: date::Calendar::month,
             width: 2
-        ).string() + XmlRpcPadded(
-            value: date::Calendar::day,
-            width: 2
-        ).string() + "T" + XmlRpcPadded(value: time::Clock::hour, width: 2)
-            .string() + ":" + XmlRpcPadded(
-                value: time::Clock::minute,
-                width: 2
-            )
+        )
+            .string() + XmlRpcPadded(value: date::Calendar::day, width: 2)
+            .string() + "T" + XmlRpcPadded(value: time::Clock::hour, width: 2)
+            .string() + ":" + XmlRpcPadded(value: time::Clock::minute, width: 2)
             .string() + ":" + XmlRpcPadded(value: time::Clock::second, width: 2).string();
     }
 }
@@ -1453,21 +1245,11 @@ hidden object XmlRpcXmlDecoded {
                     else throw InvalidXmlRpc.because("unfinished or excessive XML reference");
                 let entity = tokens[0];
                 let value = match entity {
-                    case "amp" {
-                        "&";
-                    }
-                    case "lt" {
-                        "<";
-                    }
-                    case "gt" {
-                        ">";
-                    }
-                    case "quot" {
-                        "\"";
-                    }
-                    case "apos" {
-                        "'";
-                    }
+                    case "amp" { "&"; }
+                    case "lt" { "<"; }
+                    case "gt" { ">"; }
+                    case "quot" { "\""; }
+                    case "apos" { "'"; }
                     else {
                         try {
                             PlistXmlSource(source: "", base: 0).decoded("&" + entity + ";", 0);
@@ -1645,12 +1427,9 @@ hidden object XmlRpcParsing {
                         }
                         self.close("array");
                     }
-                    let reverse is @XmlRpcValue = collected.value().map() -> value {
-                        value;
-                    };
-                    let ordered is @XmlRpcValue = (0..reverse.size()).map() -> index {
-                        reverse[reverse.size() - index - 1];
-                    };
+                    let reverse is @XmlRpcValue = collected.value().map() -> value { value; };
+                    let ordered is @XmlRpcValue = (0..reverse.size())
+                        .map() -> index { reverse[reverse.size() - index - 1]; };
                     XmlRpcArray(ordered);
                 }
                 case "struct" {
@@ -1676,12 +1455,9 @@ hidden object XmlRpcParsing {
                         }
                         self.close("struct");
                     }
-                    let reverse is @XmlRpcMember = collected.value().map() -> member {
-                        member;
-                    };
-                    let ordered is @XmlRpcMember = (0..reverse.size()).map() -> index {
-                        reverse[reverse.size() - index - 1];
-                    };
+                    let reverse is @XmlRpcMember = collected.value().map() -> member { member; };
+                    let ordered is @XmlRpcMember = (0..reverse.size())
+                        .map() -> index { reverse[reverse.size() - index - 1]; };
                     XmlRpcStruct(ordered);
                 }
                 case "string" {
@@ -1707,10 +1483,11 @@ hidden object XmlRpcParsing {
                     XmlRpcDateTime(XmlRpcParsedDate(self.text_element(tag)).local_date_time());
                 }
                 case "base64" {
-                    let text = self.text_element(tag).replace(" ", "").replace("\t", "").replace(
-                        "\r",
-                        ""
-                    ).replace("\n", "");
+                    let text = self.text_element(tag)
+                        .replace(" ", "")
+                        .replace("\t", "")
+                        .replace("\r", "")
+                        .replace("\n", "");
                     let remaining = usage.limits().binary_bytes();
                     confirm text.length() <= ((remaining + 2) / 3).int() * 4
                         else throw XmlRpcLimitExceeded.kind("binary_bytes");
@@ -1728,9 +1505,7 @@ hidden object XmlRpcParsing {
                         else throw InvalidXmlRpc.because("nil disabled or nonempty");
                     XmlRpcNil();
                 }
-                else {
-                    throw InvalidXmlRpc.because("unsupported type or attributes");
-                }
+                else { throw InvalidXmlRpc.because("unsupported type or attributes"); }
             };
             scalar;
         }
@@ -1768,12 +1543,9 @@ hidden object XmlRpcParsing {
         }
         self.close("methodCall");
         self.done();
-        let reverse is @XmlRpcValue = values.value().map() -> value {
-            value;
-        };
-        let ordered is @XmlRpcValue = (0..reverse.size()).map() -> index {
-            reverse[reverse.size() - index - 1];
-        };
+        let reverse is @XmlRpcValue = values.value().map() -> value { value; };
+        let ordered is @XmlRpcValue = (0..reverse.size())
+            .map() -> index { reverse[reverse.size() - index - 1]; };
         XmlRpcCall(method: name, parameters: ordered);
     }
 
@@ -1814,9 +1586,7 @@ object ParsedXmlRpcCall {
     }
 
     // The call; InvalidXmlRpc for a document that is not one.
-    call() is XmlRpcCall {
-        XmlRpcParsing(bytes: bytes, limits: limits).call();
-    }
+    call() is XmlRpcCall { XmlRpcParsing(bytes: bytes, limits: limits).call(); }
 }
 
 hidden object ParsedXmlRpcResult {
@@ -1828,9 +1598,7 @@ hidden object ParsedXmlRpcResult {
         self.limits = limits;
     }
 
-    response() is XmlRpcResult {
-        XmlRpcParsing(bytes: bytes, limits: limits).response();
-    }
+    response() is XmlRpcResult { XmlRpcParsing(bytes: bytes, limits: limits).response(); }
 }
 
 hidden object XmlRpcIntegerText {
@@ -1854,9 +1622,7 @@ hidden object XmlRpcIntegerText {
         XmlRpcInteger(self.value);
     }
 
-    int() is int {
-        value;
-    }
+    int() is int { value; }
 }
 
 hidden object XmlRpcParsedDouble {
@@ -1917,9 +1683,7 @@ hidden object XmlRpcParsedDouble {
         XmlRpcDouble(self.value);
     }
 
-    decimal() is Decimal {
-        value;
-    }
+    decimal() is Decimal { value; }
 }
 
 hidden object XmlRpcParsedDate {
@@ -1951,9 +1715,7 @@ hidden object XmlRpcParsedDate {
         };
     }
 
-    local_date_time() is LocalDateTime {
-        value;
-    }
+    local_date_time() is LocalDateTime { value; }
 }
 
 hidden object XmlRpcFaultCapture does XmlRpcWriting {
@@ -1983,43 +1745,30 @@ hidden object XmlRpcFaultCapture does XmlRpcWriting {
             let member = values.item(index);
             confirm member.name() == "faultCode" || member.name() == "faultString"
                 else throw InvalidXmlRpc.because("unknown fault member");
-            member.value().print(
-                XmlRpcFaultScalar(name: member.name(), code: code, message: message)
-            );
+            member.value()
+                .print(XmlRpcFaultScalar(name: member.name(), code: code, message: message));
         }
     }
 
-    integer(value is int) is void {
-        throw InvalidXmlRpc.because("fault must be a struct");
-    }
+    integer(value is int) is void { throw InvalidXmlRpc.because("fault must be a struct"); }
 
-    boolean(value is bool) is void {
-        throw InvalidXmlRpc.because("fault must be a struct");
-    }
+    boolean(value is bool) is void { throw InvalidXmlRpc.because("fault must be a struct"); }
 
-    text(value is string) is void {
-        throw InvalidXmlRpc.because("fault must be a struct");
-    }
+    text(value is string) is void { throw InvalidXmlRpc.because("fault must be a struct"); }
 
-    floating(value is Decimal) is void {
-        throw InvalidXmlRpc.because("fault must be a struct");
-    }
+    floating(value is Decimal) is void { throw InvalidXmlRpc.because("fault must be a struct"); }
 
     datetime(value is LocalDateTime) is void {
         throw InvalidXmlRpc.because("fault must be a struct");
     }
 
-    binary(value is @byte) is void {
-        throw InvalidXmlRpc.because("fault must be a struct");
-    }
+    binary(value is @byte) is void { throw InvalidXmlRpc.because("fault must be a struct"); }
 
     elements(values is Sequencing<XmlRpcValue>) is void {
         throw InvalidXmlRpc.because("fault must be a struct");
     }
 
-    nil_value() is void {
-        throw InvalidXmlRpc.because("fault must be a struct");
-    }
+    nil_value() is void { throw InvalidXmlRpc.because("fault must be a struct"); }
 }
 
 hidden object XmlRpcFaultScalar does XmlRpcWriting {
@@ -2050,9 +1799,7 @@ hidden object XmlRpcFaultScalar does XmlRpcWriting {
         throw InvalidXmlRpc.because("scalar fault member required");
     }
 
-    boolean(value is bool) is void {
-        throw InvalidXmlRpc.because("scalar fault member required");
-    }
+    boolean(value is bool) is void { throw InvalidXmlRpc.because("scalar fault member required"); }
 
     floating(value is Decimal) is void {
         throw InvalidXmlRpc.because("scalar fault member required");
@@ -2062,17 +1809,13 @@ hidden object XmlRpcFaultScalar does XmlRpcWriting {
         throw InvalidXmlRpc.because("scalar fault member required");
     }
 
-    binary(value is @byte) is void {
-        throw InvalidXmlRpc.because("scalar fault member required");
-    }
+    binary(value is @byte) is void { throw InvalidXmlRpc.because("scalar fault member required"); }
 
     elements(values is Sequencing<XmlRpcValue>) is void {
         throw InvalidXmlRpc.because("scalar fault member required");
     }
 
-    nil_value() is void {
-        throw InvalidXmlRpc.because("scalar fault member required");
-    }
+    nil_value() is void { throw InvalidXmlRpc.because("scalar fault member required"); }
 }
 
 // Something that answers XML-RPC calls.
@@ -2437,10 +2180,8 @@ test "XMLRPC keeps the carriage returns of text, names and faults" {
             XmlRpcStruct(XmlRpcMember(name: "x\ry", value: XmlRpcInteger(1)))
         ]
     );
-    let again = ParsedXmlRpcCall(
-        XmlRpcCallWire(call, XmlRpcLimits()).bytes(),
-        XmlRpcLimits()
-    ).call();
+    let again = ParsedXmlRpcCall(XmlRpcCallWire(call, XmlRpcLimits()).bytes(), XmlRpcLimits())
+        .call();
     test.ok(again.parameter(0).text() == "a\r\nb\r");
     test.is(again.parameter(1).member("x\ry").int(), 1);
     let fault = XmlRpcFailure(XmlRpcFault(code: 1, message: "a\r\nb"));

@@ -71,9 +71,7 @@ hidden object RegexPartsCursor does Cursor<string> {
         self.final = final;
     }
 
-    available() is bool {
-        !final;
-    }
+    available() is bool { !final; }
 
     item() is string {
         confirm self.available() else throw IterationEnded.ended;
@@ -112,9 +110,7 @@ hidden object RegexPartsCursor does Cursor<string> {
         }
     }
 
-    hidden separated() is bool {
-        remaining != 0 && separators.available();
-    }
+    hidden separated() is bool { remaining != 0 && separators.available(); }
 }
 
 // A negative limit.
@@ -122,9 +118,7 @@ enum InvalidRegexSplitLimit is Error = (limit(limit is int));
 
 test "parts keep empty fields and honour a limit" {
     let text = (parts is Iterating<string>) is string {
-        parts.map() -> part {
-            "[" + part + "]";
-        }.join("");
+        parts.map() -> part { "[" + part + "]"; }.join("");
     };
     test.is(text(RegexParts(origin: ",a,,b,", regex: Regex(","))), "[][a][][b][]");
     test.is(
@@ -156,12 +150,10 @@ test "a regex splits the way RegexParts does" {
         ["😀", "a😀😀b"],
     ] -> pair {
         let regex = Regex(pair[0]);
-        let eager = regex.parts(pair[1]).map() -> part {
-            "[" + part + "]";
-        }.join("");
-        let lazy = RegexParts(origin: pair[1], regex: regex).map() -> part {
-            "[" + part + "]";
-        }.join("");
+        let eager = regex.parts(pair[1]).map() -> part { "[" + part + "]"; }.join("");
+        let lazy = RegexParts(origin: pair[1], regex: regex)
+            .map() -> part { "[" + part + "]"; }
+            .join("");
         test.is(eager, lazy);
     }
 }

@@ -37,7 +37,8 @@ hidden object WebSocketAccept {
     string() is string {
         Base64Encoded(
             Sha1(AsciiEncoded(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").bytes()).bytes()
-        ).string();
+        )
+            .string();
     }
 }
 
@@ -68,9 +69,7 @@ object WebSocketProtocols {
     }
 
     // The names, in order.
-    values() is @string {
-        origin;
-    }
+    values() is @string { origin; }
 
     // The names joined with `, `.
     string() is string {
@@ -85,9 +84,7 @@ object WebSocketProtocols {
     }
 
     // Whether value is one of them.
-    contains(value is string) is bool {
-        origin.contains(value);
-    }
+    contains(value is string) is bool { origin.contains(value); }
 }
 
 // Bounded field/token parsing without silently joining singleton fields.
@@ -210,13 +207,9 @@ object WebSocketClientHandshake {
         let key = Base64Encoded(nonce).string();
         let checked = WebSocketProtocols(protocols);
         let fields = headers.addition(Header(name: HeaderName("Host"), value: parts.authority()))
-            .addition(
-                Header(name: HeaderName("Upgrade"), value: "websocket")
-            )
+            .addition(Header(name: HeaderName("Upgrade"), value: "websocket"))
             .addition(Header(name: HeaderName("Connection"), value: "Upgrade"))
-            .addition(
-                Header(name: HeaderName("Sec-WebSocket-Key"), value: key)
-            )
+            .addition(Header(name: HeaderName("Sec-WebSocket-Key"), value: key))
             .addition(Header(name: HeaderName("Sec-WebSocket-Version"), value: "13"));
         let complete = if protocols.size() == 0 {
             fields;
@@ -245,9 +238,7 @@ object WebSocketClientHandshake {
     }
 
     // The GET with Upgrade, the key and the protocols.
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 
     // The subprotocol response chose ("" for none); WebSocketFailure when the
     // answer is not a valid 101 for this key.
@@ -302,9 +293,7 @@ object WebSocketServerHandshake {
     }
 
     // The subprotocols the client offered.
-    protocols() is @string {
-        offered.values();
-    }
+    protocols() is @string { offered.values(); }
 
     // The 101 that accepts it with protocol ("" for none).
     response(protocol is string) is Response {

@@ -47,13 +47,9 @@ role ArchiveEntry {
     accept(to is ArchiveEntryVisitor) is void;
 
     fake {
-        path() is ArchivePath {
-            ArchivePath("entry");
-        }
+        path() is ArchivePath { ArchivePath("entry"); }
 
-        kind() is ArchiveEntryKind {
-            ArchiveEntryKind.file;
-        }
+        kind() is ArchiveEntryKind { ArchiveEntryKind.file; }
 
         metadata() is ArchiveMetadata {
             ArchiveMetadata(
@@ -107,29 +103,19 @@ object ArchiveFile does ArchiveEntry {
     }
 
     // Its name in the archive.
-    path() is ArchivePath {
-        origin;
-    }
+    path() is ArchivePath { origin; }
 
     // What it is.
-    kind() is ArchiveEntryKind {
-        ArchiveEntryKind.file;
-    }
+    kind() is ArchiveEntryKind { ArchiveEntryKind.file; }
 
     // Its mode, time, owner and comment.
-    metadata() is ArchiveMetadata {
-        attributes;
-    }
+    metadata() is ArchiveMetadata { attributes; }
 
     // Its bytes, the same each time.
-    data() is @byte {
-        content;
-    }
+    data() is @byte { content; }
 
     // Calls the visitor's one callback for this kind.
-    accept(to is ArchiveEntryVisitor) is void {
-        to.file(self);
-    }
+    accept(to is ArchiveEntryVisitor) is void { to.file(self); }
 }
 
 // A directory.
@@ -144,24 +130,16 @@ object ArchiveDirectory does ArchiveEntry {
     }
 
     // Its name in the archive.
-    path() is ArchivePath {
-        origin;
-    }
+    path() is ArchivePath { origin; }
 
     // What it is.
-    kind() is ArchiveEntryKind {
-        ArchiveEntryKind.directory;
-    }
+    kind() is ArchiveEntryKind { ArchiveEntryKind.directory; }
 
     // Its mode, time, owner and comment.
-    metadata() is ArchiveMetadata {
-        attributes;
-    }
+    metadata() is ArchiveMetadata { attributes; }
 
     // Calls the visitor's one callback for this kind.
-    accept(to is ArchiveEntryVisitor) is void {
-        to.directory(self);
-    }
+    accept(to is ArchiveEntryVisitor) is void { to.directory(self); }
 }
 
 // A symbolic link and its target.
@@ -177,29 +155,19 @@ object ArchiveSymbolicLink does ArchiveEntry {
     }
 
     // Its name in the archive.
-    path() is ArchivePath {
-        origin;
-    }
+    path() is ArchivePath { origin; }
 
     // What it is.
-    kind() is ArchiveEntryKind {
-        ArchiveEntryKind.symbolic_link;
-    }
+    kind() is ArchiveEntryKind { ArchiveEntryKind.symbolic_link; }
 
     // Its mode, time, owner and comment.
-    metadata() is ArchiveMetadata {
-        attributes;
-    }
+    metadata() is ArchiveMetadata { attributes; }
 
     // Where it points, as stored.
-    target() is ArchivePath {
-        destination;
-    }
+    target() is ArchivePath { destination; }
 
     // Calls the visitor's one callback for this kind.
-    accept(to is ArchiveEntryVisitor) is void {
-        to.symbolic_link(self);
-    }
+    accept(to is ArchiveEntryVisitor) is void { to.symbolic_link(self); }
 }
 
 // A second name for an earlier member.
@@ -215,29 +183,19 @@ object ArchiveHardLink does ArchiveEntry {
     }
 
     // Its name in the archive.
-    path() is ArchivePath {
-        origin;
-    }
+    path() is ArchivePath { origin; }
 
     // What it is.
-    kind() is ArchiveEntryKind {
-        ArchiveEntryKind.hard_link;
-    }
+    kind() is ArchiveEntryKind { ArchiveEntryKind.hard_link; }
 
     // Its mode, time, owner and comment.
-    metadata() is ArchiveMetadata {
-        attributes;
-    }
+    metadata() is ArchiveMetadata { attributes; }
 
     // The member it names.
-    target() is ArchivePath {
-        destination;
-    }
+    target() is ArchivePath { destination; }
 
     // Calls the visitor's one callback for this kind.
-    accept(to is ArchiveEntryVisitor) is void {
-        to.hard_link(self);
-    }
+    accept(to is ArchiveEntryVisitor) is void { to.hard_link(self); }
 }
 
 // A named pipe.
@@ -252,24 +210,16 @@ object ArchiveFifo does ArchiveEntry {
     }
 
     // Its name in the archive.
-    path() is ArchivePath {
-        origin;
-    }
+    path() is ArchivePath { origin; }
 
     // What it is.
-    kind() is ArchiveEntryKind {
-        ArchiveEntryKind.fifo;
-    }
+    kind() is ArchiveEntryKind { ArchiveEntryKind.fifo; }
 
     // Its mode, time, owner and comment.
-    metadata() is ArchiveMetadata {
-        attributes;
-    }
+    metadata() is ArchiveMetadata { attributes; }
 
     // Calls the visitor's one callback for this kind.
-    accept(to is ArchiveEntryVisitor) is void {
-        to.fifo(self);
-    }
+    accept(to is ArchiveEntryVisitor) is void { to.fifo(self); }
 }
 
 // Device metadata only: validate kind before numbers; preserve all nonnegative
@@ -301,34 +251,22 @@ object ArchiveDevice does ArchiveEntry {
     }
 
     // Its name in the archive.
-    path() is ArchivePath {
-        origin;
-    }
+    path() is ArchivePath { origin; }
 
     // character_device or block_device.
-    kind() is ArchiveEntryKind {
-        entry_kind;
-    }
+    kind() is ArchiveEntryKind { entry_kind; }
 
     // Its mode, time, owner and comment.
-    metadata() is ArchiveMetadata {
-        attributes;
-    }
+    metadata() is ArchiveMetadata { attributes; }
 
     // The major device number.
-    major() is int {
-        major_number;
-    }
+    major() is int { major_number; }
 
     // The minor device number.
-    minor() is int {
-        minor_number;
-    }
+    minor() is int { minor_number; }
 
     // Calls the visitor's device callback.
-    accept(to is ArchiveEntryVisitor) is void {
-        to.device(self);
-    }
+    accept(to is ArchiveEntryVisitor) is void { to.device(self); }
 }
 
 // A device of a kind that is not a device, or numbers out of range.

@@ -47,9 +47,7 @@ object Adler32 does Checksumming {
     }
 
     // Computed by the runtime (#193).
-    checksum() is int {
-        checksum_adler32(origin, initial);
-    }
+    checksum() is int { checksum_adler32(origin, initial); }
 
     // The checksum of everything fed so far and then origin.
     state(origin is @byte) is ^Adler32 {

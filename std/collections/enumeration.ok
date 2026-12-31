@@ -49,14 +49,10 @@ object Indexed<T> {
     }
 
     // Its position.
-    index() is int {
-        offset;
-    }
+    index() is int { offset; }
 
     // The item.
-    item() is T {
-        origin;
-    }
+    item() is T { origin; }
 }
 
 // The items of origin with their positions: `for Enumerated(origin: names) ->
@@ -86,9 +82,7 @@ hidden object EnumerationCursor<T> does Cursor<Indexed<T>> {
 
     EnumerationCursor(:origin, :position);
 
-    available() is bool {
-        origin.available();
-    }
+    available() is bool { origin.available(); }
 
     item() is Indexed<T> {
         confirm self.available() else throw IterationEnded.ended;
@@ -118,15 +112,15 @@ enum EnumerationOverflow is Error = (index(index is int));
 
 test "enumerated numbers items from zero or a chosen start" {
     test.is(
-        Enumerated(origin: ["a", "b", "c"]).map() -> indexed {
-            indexed.index().string() + indexed.item();
-        }.join(","),
+        Enumerated(origin: ["a", "b", "c"])
+            .map() -> indexed { indexed.index().string() + indexed.item(); }
+            .join(","),
         "0a,1b,2c"
     );
     test.is(
-        Enumerated(origin: ["x", "y"], start: 1).map() -> line {
-            line.index().string() + ":" + line.item();
-        }.join(" "),
+        Enumerated(origin: ["x", "y"], start: 1)
+            .map() -> line { line.index().string() + ":" + line.item(); }
+            .join(" "),
         "1:x 2:y"
     );
     let first = Enumerated(origin: ["a", "b"]).cursor();

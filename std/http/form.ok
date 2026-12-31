@@ -70,29 +70,19 @@ object FormLimits {
     }
 
     // Bytes per text field.
-    field_bytes() is int {
-        field_bytes;
-    }
+    field_bytes() is int { field_bytes; }
 
     // Bytes per file.
-    file_bytes() is int {
-        file_bytes;
-    }
+    file_bytes() is int { file_bytes; }
 
     // Bytes in all.
-    total_bytes() is int {
-        total_bytes;
-    }
+    total_bytes() is int { total_bytes; }
 
     // The number of fields and of files.
     cap Limits {
-        fields is int {
-            fields;
-        }
+        fields is int { fields; }
 
-        files is int {
-            files;
-        }
+        files is int { files; }
     }
 }
 
@@ -170,9 +160,7 @@ object ParsedMultipartForm {
     }
 
     // The parts.
-    parts() is MultipartParts {
-        session;
-    }
+    parts() is MultipartParts { session; }
 }
 
 hidden object FormBoundary {
@@ -197,9 +185,7 @@ hidden object FormBoundary {
         self.origin = origin;
     }
 
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // A fixed window retains at most marker+256 padding+closing/CRLF octets.
@@ -215,17 +201,11 @@ hidden object FormBoundarySpot {
         self.ending = ending;
     }
 
-    position() is int {
-        position;
-    }
+    position() is int { position; }
 
-    width() is int {
-        width;
-    }
+    width() is int { width; }
 
-    ending() is bool {
-        ending;
-    }
+    ending() is bool { ending; }
 }
 
 hidden object FormBoundarySearch {
@@ -306,17 +286,11 @@ hidden object MultipartSession does MultipartParts {
         self.state = state;
     }
 
-    closed() is bool {
-        state.closed();
-    }
+    closed() is bool { state.closed(); }
 
-    close() is void {
-        state.close();
-    }
+    close() is void { state.close(); }
 
-    async settled() is bool {
-        await state.settled();
-    }
+    async settled() is bool { await state.settled(); }
 
     async part() is FormPart {
         state.advance_allowed();
@@ -376,9 +350,7 @@ hidden object MultipartState {
         busy = Atomic(false);
     }
 
-    closed() is bool {
-        stopped.ready() || ended.ready();
-    }
+    closed() is bool { stopped.ready() || ended.ready(); }
 
     register(operation is FormDraining) is void {
         confirm active.value().size() == 0
@@ -386,9 +358,7 @@ hidden object MultipartState {
         active.replace([operation]);
     }
 
-    released() is void {
-        active.replace([]);
-    }
+    released() is void { active.replace([]); }
 
     close() is void {
         if !stopped.ready() {
@@ -465,7 +435,8 @@ hidden object MultipartState {
                 marker: "--" + boundary,
                 initial: true,
                 eof: eof.ready()
-            ).first();
+            )
+                .first();
             if found.size() > 0 {
                 let spot = found[0];
                 confirm discarded.value() + spot.position() <= 8192
@@ -621,7 +592,8 @@ hidden object MultipartState {
                 marker: marker,
                 initial: false,
                 eof: eof.ready()
-            ).first();
+            )
+                .first();
             if available.size() > 0 {
                 let spot = available[0];
                 safe.replace(spot.position());
@@ -660,37 +632,21 @@ hidden object MultipartFormPart does FormPart {
         input = FormPartInput(part: self, owner: owner);
     }
 
-    id() is int {
-        id;
-    }
+    id() is int { id; }
 
-    name() is string {
-        details.name();
-    }
+    name() is string { details.name(); }
 
-    file() is bool {
-        details.file();
-    }
+    file() is bool { details.file(); }
 
-    filename() is string {
-        details.filename();
-    }
+    filename() is string { details.filename(); }
 
-    headers() is Headers {
-        details.headers();
-    }
+    headers() is Headers { details.headers(); }
 
-    body() is BodyReading {
-        input;
-    }
+    body() is BodyReading { input; }
 
-    ended() is bool {
-        ending.ready();
-    }
+    ended() is bool { ending.ready(); }
 
-    finished() is void {
-        ending.set();
-    }
+    finished() is void { ending.set(); }
 
     charge(count is int) is void {
         confirm count <= maximum - used.value()
@@ -715,9 +671,7 @@ hidden object FormPartInput does BodyReading {
         stopped = Event();
     }
 
-    closed() is bool {
-        stopped.ready() || owner.closed();
-    }
+    closed() is bool { stopped.ready() || owner.closed(); }
 
     close() is void {
         if !stopped.ready() {
@@ -773,9 +727,7 @@ hidden object FormHeaders {
         fields = Headers(entries: entries, limits: HeaderLimits(64, 16384));
     }
 
-    headers() is Headers {
-        fields;
-    }
+    headers() is Headers { fields; }
 }
 
 hidden object FormDispositionRules {
@@ -840,9 +792,8 @@ hidden object FormMetadata {
         confirm names.size() == 1 && filenames.size() <= 1
             else throw InvalidMultipartForm.because("name/filename cardinality");
         name = FormMetadataText(origin: names[0], maximum: 256).string();
-        let files is @string = (0..filenames.size()).map() -> index {
-            FormMetadataText(origin: filenames[index], maximum: 1024).string();
-        };
+        let files is @string = (0..filenames.size())
+            .map() -> index { FormMetadataText(origin: filenames[index], maximum: 1024).string(); };
         filename = files;
         confirm !headers.membership(HeaderName("Content-Transfer-Encoding"))
             else throw InvalidMultipartForm.because("form transfer encoding unsupported");
@@ -860,22 +811,16 @@ hidden object FormMetadata {
         self.headers = headers;
     }
 
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
-    file() is bool {
-        filename.size() == 1;
-    }
+    file() is bool { filename.size() == 1; }
 
     filename() is string {
         confirm filename.size() == 1 else throw MissingFormFilename.missing;
         filename[0];
     }
 
-    headers() is Headers {
-        headers;
-    }
+    headers() is Headers { headers; }
 }
 
 // RFC7578 disposition: ASCII tokens, byte-preserving quoted parameter values.
@@ -888,13 +833,9 @@ hidden object FormParameter {
         self.value = value;
     }
 
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
-    value() is string {
-        value;
-    }
+    value() is string { value; }
 }
 
 hidden object FormDisposition {
@@ -936,21 +877,13 @@ hidden object FormDisposition {
         entries = collected.value();
     }
 
-    kind() is string {
-        kind;
-    }
+    kind() is string { kind; }
 
-    parameters() is FormDisposition {
-        self;
-    }
+    parameters() is FormDisposition { self; }
 
     values(name is string) is @string {
-        let found = entries.filter() -> entry {
-            entry.name() == name;
-        };
-        let results is @string = found.map() -> entry {
-            entry.value();
-        };
+        let found = entries.filter() -> entry { entry.name() == name; };
+        let results is @string = found.map() -> entry { entry.value(); };
         results;
     }
 }
@@ -964,18 +897,14 @@ hidden object FormDispositionScan {
         position = Atomic(0);
     }
 
-    ended() is bool {
-        position.value() == origin.length();
-    }
+    ended() is bool { position.value() == origin.length(); }
 
     scalar() is string {
         confirm !self.ended() else throw InvalidMultipartForm.because("unfinished disposition");
         origin.slice(position.value(), position.value() + 1);
     }
 
-    advance() is void {
-        position.replace(position.value() + 1);
-    }
+    advance() is void { position.replace(position.value() + 1); }
 
     space() is void {
         loop {
@@ -1039,9 +968,7 @@ hidden object FormMetadataText {
         };
     }
 
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 }
 
 // A text field of a multipart form.
@@ -1126,13 +1053,9 @@ hidden object FormTextCharset {
         value = selected;
     }
 
-    declared() is bool {
-        declared;
-    }
+    declared() is bool { declared; }
 
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 }
 
 hidden object FormCharset {
@@ -1146,9 +1069,7 @@ hidden object FormCharset {
         self.charset = lower;
     }
 
-    name() is string {
-        charset;
-    }
+    name() is string { charset; }
 
     decoded(bytes is @byte) is string {
         if charset == "utf-8" {
@@ -1188,9 +1109,7 @@ object ParsedUrlEncodedForm {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        origin.closed();
-    }
+    closed() is bool { origin.closed(); }
 
     // Stops reading.
     close() is void {
@@ -1238,7 +1157,8 @@ object ParsedUrlEncodedForm {
                 origin: Latin1Encoded(text.value()).bytes(),
                 maximum_parameters: limits::Limits::fields,
                 maximum_bytes: cap
-            ).parameters();
+            )
+                .parameters();
         }
         catch e is QueryLimitExceeded {
             throw FormLimitExceeded.kind("fields");
@@ -1349,9 +1269,7 @@ hidden object FormGroupDrain<T> does FormDraining {
         self.group = group;
     }
 
-    cancel() is void {
-        group.cancel();
-    }
+    cancel() is void { group.cancel(); }
 
     async settled() is bool {
         await group.wait();
@@ -1367,9 +1285,7 @@ hidden object FormRegistration {
         state.register(operation);
     }
 
-    close() is void {
-        state.released();
-    }
+    close() is void { state.released(); }
 }
 
 hidden object FormOperationCleanup {
@@ -1436,15 +1352,13 @@ async test "a multipart form reads parts after padded boundaries and quoted para
     let two = second.body();
     test.is(Utf8Decoded(await two.bytes(100)).string(), "two");
     test.is((await two.bytes(100)).size(), 0);
-    test.ok(
-        try {
-            FormDispositionRules("form-data; name*=UTF-8''x");
-            false;
-        }
-        catch e is InvalidMultipartForm {
-            true;
-        }
-    );
+    test.ok(try {
+        FormDispositionRules("form-data; name*=UTF-8''x");
+        false;
+    }
+    catch e is InvalidMultipartForm {
+        true;
+    });
 }
 
 async test "a text field without a charset is UTF-8, in its name as well" {
@@ -1455,7 +1369,8 @@ async test "a text field without a charset is UTF-8, in its name as well" {
         origin: ByteBody(Utf8Encoded(wire).bytes()).reading(),
         boundary: "b",
         limits: FormLimits()
-    ).parts();
+    )
+        .parts();
     let first = await parts.part();
     test.is(first.name() + " = " + (await FormText(first).text()), "имя = Привет");
     let second = await parts.part();

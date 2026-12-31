@@ -52,13 +52,9 @@ object Redirects {
 
     // The limit and whether https may go to http.
     cap Rules {
-        limit is int {
-            limit;
-        }
+        limit is int { limit; }
 
-        https_downgrade is bool {
-            https_downgrade;
-        }
+        https_downgrade is bool { https_downgrade; }
     }
 }
 
@@ -118,12 +114,14 @@ object Redirecting does Exchanging {
                 base: effective::Head::target.url(),
                 location: candidates.item(0),
                 policy: policy
-            ).url();
+            )
+                .url();
             let following = RedirectRequest(
                 origin: effective,
                 destination: destination,
                 status: status
-            ).request();
+            )
+                .request();
             let key = RedirectKey(following).string();
             confirm accumulated.size() < 20 else throw TooManyRedirects.exceeded;
             let extended is @ExchangeHop = accumulated + [ExchangeHop(
@@ -151,22 +149,14 @@ hidden object RedirectState {
         repeated = false;
     }
 
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 
-    history() is @ExchangeHop {
-        history;
-    }
+    history() is @ExchangeHop { history; }
 
-    followed() is int {
-        followed;
-    }
+    followed() is int { followed; }
 
     // Whether the request is one that was sent before.
-    repeated() is bool {
-        repeated;
-    }
+    repeated() is bool { repeated; }
 
     following(request is Request, history is @ExchangeHop, key is string) is ^RedirectState {
         let seen is @string = visited + [key];
@@ -197,9 +187,7 @@ hidden object RedirectHistory {
         items = snapshot;
     }
 
-    items() is @ExchangeHop {
-        items;
-    }
+    items() is @ExchangeHop { items; }
 }
 
 hidden object RedirectDestination {
@@ -233,9 +221,7 @@ hidden object RedirectDestination {
         );
     }
 
-    url() is UrlParts {
-        url;
-    }
+    url() is UrlParts { url; }
 }
 
 hidden object RedirectRequest {
@@ -262,33 +248,29 @@ hidden object RedirectRequest {
         let without_host = HeadersWithout(
             origin: origin::Head::headers,
             names: [HeaderName("Host")]
-        ).headers();
+        )
+            .headers();
         let payload_fields = if rewritten {
-            HeadersWithout(
-                origin: without_host,
-                names: [
-                    HeaderName("Content-Length"),
-                    HeaderName("Transfer-Encoding"),
-                    HeaderName("Content-Type"),
-                    HeaderName("Content-Encoding"),
-                    HeaderName("Expect")
-                ]
-            ).headers();
+            HeadersWithout(origin: without_host, names: [
+                HeaderName("Content-Length"),
+                HeaderName("Transfer-Encoding"),
+                HeaderName("Content-Type"),
+                HeaderName("Content-Encoding"),
+                HeaderName("Expect")
+            ]).headers();
         }
         else {
             without_host;
         };
         let fields = if HttpClientKey(origin::Head::target.url()).string() != HttpClientKey(
             destination
-        ).string() {
-            HeadersWithout(
-                origin: payload_fields,
-                names: [
-                    HeaderName("Authorization"),
-                    HeaderName("Cookie"),
-                    HeaderName("Proxy-Authorization")
-                ]
-            ).headers();
+        )
+            .string() {
+            HeadersWithout(origin: payload_fields, names: [
+                HeaderName("Authorization"),
+                HeaderName("Cookie"),
+                HeaderName("Proxy-Authorization")
+            ]).headers();
         }
         else {
             payload_fields;
@@ -302,9 +284,7 @@ hidden object RedirectRequest {
         );
     }
 
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 }
 
 hidden object RedirectKey {
@@ -322,18 +302,12 @@ hidden object RedirectKey {
         };
         key = MethodName(request::Head::method).string() + " " + HttpClientKey(url).string() +
             path + match parts::Parts::query {
-            case Maybe.some(query) {
-                "?" + query;
-            }
-            else {
-                "";
-            }
+            case Maybe.some(query) { "?" + query; }
+            else { ""; }
         };
     }
 
-    string() is string {
-        key;
-    }
+    string() is string { key; }
 }
 
 // Closes the body of a redirect response that is not handed out.

@@ -37,14 +37,8 @@ hidden object CacheAdmissionKey {
         let buffer = ByteBuffer();
         defer buffer.closing().close();
         let writer = buffer.writing();
-        writer.write(
-            ByteSnapshot(
-                Latin1Encoded(
-                    MethodName(request::Head::method).string() + "\n" +
-                        request::Head::target.string() + "\n"
-                ).bytes()
-            )
-        );
+        writer.write(ByteSnapshot(Latin1Encoded(MethodName(request::Head::method).string() + "\n" +
+            request::Head::target.string() + "\n").bytes()));
         for request::Head::headers.entries() -> field {
             writer.write(
                 ByteSnapshot(
@@ -55,9 +49,7 @@ hidden object CacheAdmissionKey {
         value = HexEncoded(native_crypto.digest("sha256", buffer.content().bytes())).string();
     }
 
-    key() is string {
-        value;
-    }
+    key() is string { value; }
 }
 
 // The admission slots of a cache, one per key in use.
@@ -92,18 +84,15 @@ object CacheAdmissions {
     released(slot is CacheAdmissionSlot) is void {
         slot.leave();
         if slot.users() == 0 {
-            let remaining is @CacheAdmissionSlot = entries.value().filter() -> item {
-                item.key() != slot.key();
-            };
+            let remaining is @CacheAdmissionSlot = entries.value()
+                .filter() -> item { item.key() != slot.key(); };
             entries.replace(remaining);
             slot.retire();
         }
     }
 
     // How many slots are in use.
-    size() is int {
-        entries.value().size();
-    }
+    size() is int { entries.value().size(); }
 }
 
 // The slot of one cache key: who waits on it and what was published.
@@ -125,9 +114,7 @@ object CacheAdmissionSlot {
     }
 
     // The revision of the last publication.
-    publication() is int {
-        publication.value();
-    }
+    publication() is int { publication.value(); }
 
     // Publishes entry at revision.
     publish(entry is CachedHttpEntry, revision is int) is void {
@@ -153,14 +140,10 @@ object CacheAdmissionSlot {
     }
 
     // The key.
-    key() is string {
-        key;
-    }
+    key() is string { key; }
 
     // How many bookings hold it.
-    users() is int {
-        users.value();
-    }
+    users() is int { users.value(); }
 
     // One more user.
     join() is void {
@@ -169,14 +152,10 @@ object CacheAdmissionSlot {
     }
 
     // One user fewer.
-    leave() is void {
-        users.replace(users.value() - 1);
-    }
+    leave() is void { users.replace(users.value() - 1); }
 
     // Waits for the slot's lock.
-    async guard() is LockGuard {
-        await lock.guard();
-    }
+    async guard() is LockGuard { await lock.guard(); }
 }
 
 // A request's hold on a slot.
@@ -195,24 +174,16 @@ object CacheAdmissionBooking does Closing {
     }
 
     // What others published meanwhile.
-    published() is @CacheValidatedEntry {
-        slot.following(joined);
-    }
+    published() is @CacheValidatedEntry { slot.following(joined); }
 
     // Publishes entry at revision.
-    publish(entry is CachedHttpEntry, revision is int) is void {
-        slot.publish(entry, revision);
-    }
+    publish(entry is CachedHttpEntry, revision is int) is void { slot.publish(entry, revision); }
 
     // Waits for the slot's lock.
-    async guard() is LockGuard {
-        await slot.guard();
-    }
+    async guard() is LockGuard { await slot.guard(); }
 
     // Whether it was closed.
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
     // Releases it.
     close() is void {
@@ -237,19 +208,13 @@ object CacheAdmissionLease does Closing {
     }
 
     // What others published meanwhile.
-    published() is @CacheValidatedEntry {
-        booking.published();
-    }
+    published() is @CacheValidatedEntry { booking.published(); }
 
     // Publishes entry at revision.
-    publish(entry is CachedHttpEntry, revision is int) is void {
-        booking.publish(entry, revision);
-    }
+    publish(entry is CachedHttpEntry, revision is int) is void { booking.publish(entry, revision); }
 
     // Whether it was closed.
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
     // Releases it.
     close() is void {
@@ -305,14 +270,10 @@ object CacheValidatedEntry {
     }
 
     // The entry.
-    entry() is CachedHttpEntry {
-        entry;
-    }
+    entry() is CachedHttpEntry { entry; }
 
     // The revision.
-    revision() is int {
-        revision;
-    }
+    revision() is int { revision; }
 }
 
 hidden object AdmissionTesting {
@@ -378,9 +339,10 @@ async test "an anchor releases its leases unless they were retained, and too man
     CacheAdmissionAnchor(leases: [lease], retained: Event()).close();
     test.ok(lease.closed());
     test.is(admissions.size(), 0);
-    let held is @CacheAdmissionBooking = (0..256).map() -> index {
-        admissions.booking(Request(url: "http://example.test/" + index.string()));
-    };
+    let held is @CacheAdmissionBooking = (0..256)
+        .map() -> index {
+            admissions.booking(Request(url: "http://example.test/" + index.string()));
+        };
     test.throws(CacheAdmissionExceeded) {
         admissions.booking(Request(url: "http://example.test/one-more"));
     };

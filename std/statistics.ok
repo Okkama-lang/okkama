@@ -65,9 +65,7 @@ object Sample {
     }
 
     // How many values.
-    size() is int {
-        self.values().size();
-    }
+    size() is int { self.values().size(); }
 
     // The arithmetic mean.
     mean() is float {
@@ -147,9 +145,7 @@ object Sample {
     }
 
     hidden nonnegative(message is string) is void {
-        confirm self.values().reduce(true) -> valid, item {
-            valid && item >= 0.0;
-        }
+        confirm self.values().reduce(true) -> valid, item { valid && item >= 0.0; }
             else throw StatisticsError.because(message);
     }
 }
@@ -186,9 +182,7 @@ hidden object FloatValues {
     floats() is @float {
         let empty is @float = [];
         if values.cursor().available() {
-            values.map() -> item {
-                item;
-            };
+            values.map() -> item { item; };
         }
         else {
             empty;
@@ -212,14 +206,10 @@ object Modes<T> does Sequencing<T>, Iterating<T>, Sizing {
     }
 
     // Walks the modes.
-    cursor() is Cursor<T> {
-        ModesCursor(values: self.origin(), position: 0);
-    }
+    cursor() is Cursor<T> { ModesCursor(values: self.origin(), position: 0); }
 
     // How many values tie for most frequent.
-    size() is int {
-        self.origin().size();
-    }
+    size() is int { self.origin().size(); }
 
     // The mode at index.
     item(index is int) is T {
@@ -251,9 +241,7 @@ hidden object ModesCursor<T> does Cursor<T> {
         self.position = position;
     }
 
-    available() is bool {
-        position < origin.size();
-    }
+    available() is bool { position < origin.size(); }
 
     item() is T {
         confirm self.available() else throw IterationEnded.ended;
@@ -286,13 +274,8 @@ hidden object ModeValues<T> {
             empty;
         }
         else {
-            frequencies
-                .filter() -> frequency {
-                    frequency.amount() == largest;
-                }
-                .map() -> frequency {
-                    frequency.item();
-                };
+            frequencies.filter() -> frequency { frequency.amount() == largest; }
+                .map() -> frequency { frequency.item(); };
         }
     }
 }
@@ -353,24 +336,16 @@ object FittedLine {
     }
 
     // The y of the line at x.
-    prediction(at is float) is float {
-        gradient * at + offset;
-    }
+    prediction(at is float) is float { gradient * at + offset; }
 
     // observed minus the prediction at x.
-    residual(at is float, observed is float) is float {
-        observed - self.prediction(at);
-    }
+    residual(at is float, observed is float) is float { observed - self.prediction(at); }
 
     // The line, y = slope * x + intercept.
     cap Line {
-        slope is float {
-            gradient;
-        }
+        slope is float { gradient; }
 
-        intercept is float {
-            offset;
-        }
+        intercept is float { offset; }
     }
 }
 
@@ -436,12 +411,7 @@ test "too few values and negative means are refused" {
 }
 
 test "modes keep the order values first appear in" {
-    test.is(
-        Modes(values: ["b", "a", "b", "a", "c"]).map() -> m {
-            m;
-        },
-        ["b", "a"]
-    );
+    test.is(Modes(values: ["b", "a", "b", "a", "c"]).map() -> m { m; }, ["b", "a"]);
     test.is(Modes(values: [3, 1, 3]).first(), 3);
     test.is(Modes(values: [3, 1, 3]).size(), 1);
     let nothing is @int = [];

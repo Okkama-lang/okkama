@@ -123,9 +123,7 @@ object WebSocketOutput {
                     ticket.cancel();
                 }
             }
-            jobs.replace(jobs.value().filter() -> ticket {
-                !ticket.cancelled();
-            });
+            jobs.replace(jobs.value().filter() -> ticket { !ticket.cancelled(); });
             for current.value() -> ticket {
                 if ticket.opcode() < 8 || ticket.opcode() == 9 {
                     ticket.cancel();
@@ -265,19 +263,13 @@ object WebSocketOutputTicket {
     }
 
     // The opcode.
-    opcode() is int {
-        opcode;
-    }
+    opcode() is int { opcode; }
 
     // The payload.
-    payload() is @byte {
-        payload;
-    }
+    payload() is @byte { payload; }
 
     // Whether it was cancelled.
-    cancelled() is bool {
-        cancellation.ready();
-    }
+    cancelled() is bool { cancellation.ready(); }
 
     // Cancels it unless it started.
     cancel() is void {
@@ -288,9 +280,7 @@ object WebSocketOutputTicket {
     }
 
     // Marks it written.
-    completed() is void {
-        finished.set();
-    }
+    completed() is void { finished.set(); }
 
     // Marks it failed.
     failed() is void {
@@ -317,9 +307,7 @@ object WebSocketOutputTicket {
     }
 
     // Waits for it; true when written, WebSocketOutputCancelled otherwise.
-    async delivered() is bool {
-        await self.operation();
-    }
+    async delivered() is bool { await self.operation(); }
 
     hidden operation() is Future<bool> {
         let known = waiting.value();
@@ -363,18 +351,14 @@ hidden object OutputTestWire does AsyncWriting {
         buffer = ByteBuffer();
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         buffer.writing().write(bytes);
         self;
     }
 
-    bytes() is @byte {
-        buffer.content().bytes();
-    }
+    bytes() is @byte { buffer.content().bytes(); }
 }
 
 async test "a writer cuts a message into frames, sends control frames and stops when finished" {
@@ -389,13 +373,10 @@ async test "a writer cuts a message into frames, sends control frames and stops 
     let writing = spawn running();
     test.is(await output.message(TextWebSocketMessage("abcde")).delivered(), true);
     test.is(await output.control(9, [7.byte()]).delivered(), true);
-    test.is(
-        wire.bytes(),
-        WebSocketFrame(1, false, [97.byte(), 98.byte()]).bytes([]) +
-            WebSocketFrame(0, false, [99.byte(), 100.byte()]).bytes([]) +
-            WebSocketFrame(0, true, [101.byte()]).bytes([]) +
-            WebSocketFrame(9, true, [7.byte()]).bytes([])
-    );
+    test.is(wire.bytes(), WebSocketFrame(1, false, [97.byte(), 98.byte()]).bytes([]) +
+        WebSocketFrame(0, false, [99.byte(), 100.byte()]).bytes([]) +
+        WebSocketFrame(0, true, [101.byte()]).bytes([]) +
+        WebSocketFrame(9, true, [7.byte()]).bytes([]));
     output.finish();
     test.is(await writing, true);
 }

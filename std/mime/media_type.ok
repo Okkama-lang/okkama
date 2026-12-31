@@ -37,14 +37,10 @@ object MimeParameter {
     }
 
     // Its name, lowercase.
-    name() is string {
-        key;
-    }
+    name() is string { key; }
 
     // Its value.
-    value() is string {
-        text;
-    }
+    value() is string { text; }
 }
 
 // The parameters of a media type or disposition, in order.
@@ -68,16 +64,12 @@ object MimeParameters {
     }
 
     // Every parameter.
-    entries() is Sequencing<MimeParameter> {
-        origin;
-    }
+    entries() is Sequencing<MimeParameter> { origin; }
 
     // Whether one has that name.
     membership(name is string) is bool {
         let key = MimeToken(name).string();
-        origin.reduce(false) -> found, entry {
-            found || entry.name() == key;
-        };
+        origin.reduce(false) -> found, entry { found || entry.name() == key; };
     }
 
     // The first value of name; MissingMimeParameter when there is none.
@@ -94,12 +86,8 @@ object MimeParameters {
     // Every value of name.
     values(name is string) is Sequencing<string> {
         let key = MimeToken(name).string();
-        let matching is @MimeParameter = origin.filter() -> entry {
-            entry.name() == key;
-        };
-        let values is @string = matching.map() -> entry {
-            entry.value();
-        };
+        let matching is @MimeParameter = origin.filter() -> entry { entry.name() == key; };
+        let values is @string = matching.map() -> entry { entry.value(); };
         values;
     }
 
@@ -112,13 +100,13 @@ object MimeParameters {
                 entry.name() + "*=UTF-8''" + PercentEncoded(
                     origin: value,
                     component: UrlComponent.data
-                ).string();
+                )
+                    .string();
             }
             else {
                 let tokens = MimeTokenCodes();
-                let valid = value.characters().reduce(true) -> valid, character {
-                    valid && tokens.token(character.code());
-                };
+                let valid = value.characters()
+                    .reduce(true) -> valid, character { valid && tokens.token(character.code()); };
                 let token = value.length() > 0 && valid;
                 let quoted = if token {
                     value;
@@ -153,7 +141,8 @@ object MediaType {
             origin: origin,
             maximum_parameters: limits::Limits::parameters,
             maximum_bytes: limits::Limits::bytes
-        ).media_type();
+        )
+            .media_type();
         major = parsed.type();
         minor = parsed.subtype();
         entries = parsed.parameters();
@@ -169,9 +158,7 @@ object MediaType {
     }
 
     // Its parameters.
-    parameters() is MimeParameters {
-        entries;
-    }
+    parameters() is MimeParameters { entries; }
 
     // The type as a header writes it.
     string() is string {
@@ -185,13 +172,9 @@ object MediaType {
 
     // The type and subtype.
     cap Type {
-        type is string {
-            major;
-        }
+        type is string { major; }
 
-        subtype is string {
-            minor;
-        }
+        subtype is string { minor; }
     }
 }
 
@@ -218,13 +201,9 @@ object MediaTypeLimits {
 
     // The limits.
     cap Limits {
-        parameters is int {
-            maximum_parameters;
-        }
+        parameters is int { maximum_parameters; }
 
-        bytes is int {
-            maximum_bytes;
-        }
+        bytes is int { maximum_bytes; }
     }
 }
 
@@ -297,9 +276,7 @@ object MimeToken {
     }
 
     // The token.
-    string() is string {
-        text;
-    }
+    string() is string { text; }
 }
 
 hidden object MimeSnapshot {
@@ -318,9 +295,7 @@ hidden object MimeSnapshot {
         confirm count >= 0
             else throw InvalidArgument.because("MIME source size must be nonnegative");
         confirm count <= maximum else throw MimeLimitExceeded.kind("parameters");
-        let entries is @MimeParameter = (0..count).map() -> index {
-            origin.item(index);
-        };
+        let entries is @MimeParameter = (0..count).map() -> index { origin.item(index); };
         entries;
     }
 }
@@ -336,9 +311,7 @@ object MimeItems<T> {
     }
 
     // How many.
-    size() is int {
-        reversed.size();
-    }
+    size() is int { reversed.size(); }
 
     // These items and one more.
     following(item is T) is ^MimeItems<T> {
@@ -347,12 +320,9 @@ object MimeItems<T> {
 
     // The items.
     entries() is @T {
-        let reverse is @T = reversed.map() -> item {
-            item;
-        };
-        let ordered is @T = (0..reverse.size()).map() -> index {
-            reverse[reverse.size() - index - 1];
-        };
+        let reverse is @T = reversed.map() -> item { item; };
+        let ordered is @T = (0..reverse.size())
+            .map() -> index { reverse[reverse.size() - index - 1]; };
         ordered;
     }
 }
@@ -367,9 +337,7 @@ object MimePosition {
     }
 
     // The index.
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 
     // At index.
     following(index is int) is ^MimePosition {
@@ -386,13 +354,9 @@ hidden object MimeScanned {
         self.end = end;
     }
 
-    text() is string {
-        text;
-    }
+    text() is string { text; }
 
-    end() is int {
-        end;
-    }
+    end() is int { end; }
 }
 
 // A parsed type or disposition and its parameters; used inside mime.
@@ -408,19 +372,13 @@ object MimeParsed {
     }
 
     // The type.
-    type() is string {
-        major;
-    }
+    type() is string { major; }
 
     // The subtype.
-    subtype() is string {
-        minor;
-    }
+    subtype() is string { minor; }
 
     // The parameters.
-    parameters() is MimeParameters {
-        entries;
-    }
+    parameters() is MimeParameters { entries; }
 }
 
 // The shared parser of media types and dispositions.
@@ -625,9 +583,10 @@ hidden object MimeWireParameter {
                 && digits.length() <= maximum_sections.string().length()
                 && (digits.length() == 1 || !digits.starts_with("0"))
                 else throw InvalidMediaType.located(offset, "invalid continuation index");
-            let valid = digits.characters().reduce(true) -> valid, character {
-                valid && character.code() >= 48 && character.code() <= 57;
-            };
+            let valid = digits.characters()
+                .reduce(true) -> valid, character {
+                    valid && character.code() >= 48 && character.code() <= 57;
+                };
             confirm valid && (parts.size() == 2 || parts[2] == "")
                 else throw InvalidMediaType.located(offset, "invalid continuation index");
             let parsed = try {
@@ -646,25 +605,15 @@ hidden object MimeWireParameter {
         }
     }
 
-    name() is string {
-        key;
-    }
+    name() is string { key; }
 
-    value() is string {
-        text;
-    }
+    value() is string { text; }
 
-    section() is int {
-        number;
-    }
+    section() is int { number; }
 
-    encoded() is bool {
-        encoded;
-    }
+    encoded() is bool { encoded; }
 
-    offset() is int {
-        position;
-    }
+    offset() is int { position; }
 }
 
 hidden object MimeAssembly {
@@ -683,16 +632,15 @@ hidden object MimeAssembly {
             let group is @MimeWireParameter = origin.filter() -> other {
                 other.name() == entry.name();
             };
-            let extended is @MimeWireParameter = group.filter() -> other {
-                other.section() != -2;
-            };
+            let extended is @MimeWireParameter = group.filter() -> other { other.section() != -2; };
             if extended.size() == 0 {
                 output = output.following(MimeParameter(name: entry.name(), value: entry.value()));
             }
             else {
-                let prior = (0..index).reduce(false) -> found, position {
-                    found || origin[position].name() == entry.name();
-                };
+                let prior = (0..index)
+                    .reduce(false) -> found, position {
+                        found || origin[position].name() == entry.name();
+                    };
                 if !prior {
                     output = output.following(
                         MimeParameter(name: entry.name(), value: MimeExtended(extended).string())
@@ -713,9 +661,7 @@ hidden object MimeExtended {
 
     string() is string {
         let offset = origin[0].offset();
-        let single is @MimeWireParameter = origin.filter() -> part {
-            part.section() == -1;
-        };
+        let single is @MimeWireParameter = origin.filter() -> part { part.section() == -1; };
         confirm single.size() == 0 || (single.size() == 1 && origin.size() == 1)
             else throw InvalidMediaType.located(offset, "conflicting extended parameters");
         let ordered is @MimeWireParameter = if single.size() == 1 {
@@ -762,9 +708,7 @@ hidden object MimeExtended {
         }
         let bytes = output.content().bytes();
         if prefix.charset() != "utf-8" {
-            let ascii = bytes.reduce(true) -> valid, octet {
-                valid && octet.int() < 128;
-            };
+            let ascii = bytes.reduce(true) -> valid, octet { valid && octet.int() < 128; };
             confirm ascii
                 else throw InvalidMediaType.located(
                     offset,
@@ -829,13 +773,9 @@ hidden object MimeCharset {
         }
     }
 
-    charset() is string {
-        encoding;
-    }
+    charset() is string { encoding; }
 
-    name() is string {
-        text;
-    }
+    name() is string { text; }
 }
 
 hidden object MimeExtendedBytes {
@@ -916,15 +856,13 @@ test "a parameter value holds any text but controls" {
         MediaType("text/plain; title*=UTF-8'ru'%D0%BC%D0%B8%D1%80").parameters().first("title"),
         "мир"
     );
-    test.ok(
-        try {
-            MediaType("text/plain; title*=UTF-8'r_u'x");
-            false;
-        }
-        catch e is InvalidMediaType {
-            true;
-        }
-    );
+    test.ok(try {
+        MediaType("text/plain; title*=UTF-8'r_u'x");
+        false;
+    }
+    catch e is InvalidMediaType {
+        true;
+    });
     test.is(MimeToken("Text-Plain").string(), "text-plain");
     test.ok(
         MimeCharacter("a").token() && !MimeCharacter("/").token() && !MimeCharacter("ж").token()

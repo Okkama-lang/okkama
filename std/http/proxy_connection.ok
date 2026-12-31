@@ -150,7 +150,8 @@ hidden object HttpProxyConnecting does HttpConversationConnecting {
             options: TcpOptions(),
             delay: Duration(seconds: rat(250, 1000)),
             clock: clock
-        ).connection();
+        )
+            .connection();
         pending.replace([opening]);
         raw.start(opening);
         let tcp = await opening;
@@ -184,7 +185,8 @@ hidden object HttpProxyConnecting does HttpConversationConnecting {
             target: target,
             fields: fields,
             limits: client.limits().http1()
-        ).ready();
+        )
+            .ready();
         await tunneling;
         let adopted is FutureGroup<HttpConversationAcquisition> = FutureGroup();
         let empty_acquired is @Future<HttpConversationAcquisition> = [];
@@ -203,7 +205,8 @@ hidden object HttpProxyConnecting does HttpConversationConnecting {
             policy: tls,
             client: client,
             clock: clock
-        ).acquisition();
+        )
+            .acquisition();
         acquisition_pending.replace([adapting]);
         adopted.start(adapting);
         let acquired = await adapting;
@@ -232,9 +235,7 @@ hidden object ProxyRoutingTesting {
         );
     }
 
-    one() is Set<HttpVersion> {
-        OrderedSet([HttpVersion.http_1_1]);
-    }
+    one() is Set<HttpVersion> { OrderedSet([HttpVersion.http_1_1]); }
 }
 
 test "a proxy routing allows a connection only to the proxy's address and refuses an HTTP/1.1-less http target" {
@@ -279,9 +280,8 @@ async test "a proxy routing connects to the proxy and forwards an http request i
         last if head.value().contains("\r\n\r\n");
     }
     test.ok(head.value().starts_with("GET http://origin.test/page HTTP/1.1\r\n"));
-    await wire.output().write(
-        Utf8Encoded("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").bytes()
-    );
+    await wire.output()
+        .write(Utf8Encoded("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").bytes());
     let exchange = await answer;
     test.is(exchange.response()::Head::status, Status.no_content);
     acquired.session().close();

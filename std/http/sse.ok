@@ -134,25 +134,15 @@ object ServerEvent {
     // Its data, type, id and whether one was given, and whether it is a
     // comment.
     cap Event {
-        data is string {
-            data;
-        }
+        data is string { data; }
 
-        event is string {
-            event;
-        }
+        event is string { event; }
 
-        identifier is string {
-            identifier;
-        }
+        identifier is string { identifier; }
 
-        identifier_supplied is bool {
-            identifier_supplied;
-        }
+        identifier_supplied is bool { identifier_supplied; }
 
-        keep_alive is bool {
-            keep_alive;
-        }
+        keep_alive is bool { keep_alive; }
     }
 }
 
@@ -196,9 +186,7 @@ hidden object EventRetry {
         };
     }
 
-    milliseconds() is int {
-        milliseconds;
-    }
+    milliseconds() is int { milliseconds; }
 }
 
 hidden object ServerEventWire {
@@ -214,9 +202,7 @@ hidden object ServerEventWire {
         }
         let lines = origin::Event::data.replace("\r\n", "\n").replace("\r", "\n").split("\n");
         confirm lines.size() <= 65536 else throw EventStreamLimit.kind("data_lines");
-        let data is @string = lines.map() -> line {
-            "data: " + line + "\n";
-        };
+        let data is @string = lines.map() -> line { "data: " + line + "\n"; };
         let type = if origin::Event::event == "message" {
             "";
         }
@@ -271,9 +257,7 @@ hidden object EventGroup<T> does EventDraining {
         self.group = group;
     }
 
-    cancel() is void {
-        group.cancel();
-    }
+    cancel() is void { group.cancel(); }
 
     async settled() is bool {
         await group.wait();
@@ -296,9 +280,7 @@ hidden object EventRegistration {
         owner.register(operation);
     }
 
-    close() is void {
-        owner.release();
-    }
+    close() is void { owner.release(); }
 }
 
 hidden object EventOperation {
@@ -317,13 +299,9 @@ hidden object EventOperation {
         active.replace([operation]);
     }
 
-    release() is void {
-        active.replace([]);
-    }
+    release() is void { active.replace([]); }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
     close() is void {
         if !stopped.ready() {
@@ -372,9 +350,7 @@ object ServerEvents {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        operations.closed() || eof.ready();
-    }
+    closed() is bool { operations.closed() || eof.ready(); }
 
     // Stops reading.
     close() is void {
@@ -385,14 +361,10 @@ object ServerEvents {
     }
 
     // Waits for the reads still running.
-    async settled() is bool {
-        await operations.settled();
-    }
+    async settled() is bool { await operations.settled(); }
 
     // The last id received, for Last-Event-ID.
-    last_identifier() is string {
-        published_identifier.value();
-    }
+    last_identifier() is string { published_identifier.value(); }
 
     // The next event; EventStreamEnded at the end, EventStreamBusy while
     // another read runs.
@@ -464,18 +436,19 @@ object ServerEvents {
                 type.replace(value);
             }
             if name == "id" {
-                let valid = Utf8Encoded(value).bytes().reduce(true) -> valid, octet {
-                    valid && octet.int() != 0;
-                };
+                let valid = Utf8Encoded(value)
+                    .bytes()
+                    .reduce(true) -> valid, octet { valid && octet.int() != 0; };
                 if valid {
                     ServerEventMetadata(value);
                     identifier.replace(value);
                 }
             }
             if name == "retry" && value != "" {
-                let digits = value.characters().reduce(true) -> valid, character {
-                    valid && character.code() >= 48 && character.code() <= 57;
-                };
+                let digits = value.characters()
+                    .reduce(true) -> valid, character {
+                        valid && character.code() >= 48 && character.code() <= 57;
+                    };
                 if digits {
                     let amount = Number(value).int();
                     let bounded = if amount.order((2147483647)) == Order.greater {
@@ -657,19 +630,13 @@ object EventBody does BodyOpening {
     }
 
     // UnknownBodyLength.
-    length() is int {
-        throw UnknownBodyLength.unknown;
-    }
+    length() is int { throw UnknownBodyLength.unknown; }
 
     // false.
-    replayable() is bool {
-        false;
-    }
+    replayable() is bool { false; }
 
     // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
     // Starts writing; a second call is BodyAlreadyOpened.
     reading() is BodyReading {
@@ -697,9 +664,7 @@ hidden object EventBodyInput does BodyReading {
         ended = Event();
     }
 
-    closed() is bool {
-        operations.closed();
-    }
+    closed() is bool { operations.closed(); }
 
     close() is void {
         operations.close();
@@ -809,17 +774,13 @@ async test "an event stream reads retry digits and replaces ill-formed UTF-8" {
 async test "an event is read whatever the length of its line, up to the limit of its data" {
     for [8186, 8200, 100000, 1048576] -> size {
         let channel is Channel<ServerEvent> = Channel(1);
-        let text = Latin1Decoded((0..size).map() -> _index {
-            120.byte();
-        }).string();
+        let text = Latin1Decoded((0..size).map() -> _index { 120.byte(); }).string();
         await channel.sending().send(ServerEvent(text));
         channel.sending().close();
         let events = ServerEvents(EventBody(channel.receiving()).reading());
         test.is((await events.event())::Event::data.length(), size);
     }
-    let wire = Utf8Encoded("data: ").bytes() + (0..1048580).map() -> _index {
-        120.byte();
-    };
+    let wire = Utf8Encoded("data: ").bytes() + (0..1048580).map() -> _index { 120.byte(); };
     test.throws(EventStreamLimit) {
         await ServerEvents(ByteBody(wire).reading()).event();
     };

@@ -110,9 +110,7 @@ hidden object PemSourcesCursor does Cursor<PemBlock> {
         self.position = position;
     }
 
-    available() is bool {
-        position < origin.size();
-    }
+    available() is bool { position < origin.size(); }
 
     item() is PemBlock {
         confirm self.available() else throw IterationEnded.ended;
@@ -137,9 +135,7 @@ hidden object PemBlockCursor does Cursor<PemBlock> {
         self.size = size;
     }
 
-    available() is bool {
-        position < size;
-    }
+    available() is bool { position < size; }
 
     item() is PemBlock {
         confirm self.available() else throw IterationEnded.ended;
@@ -159,7 +155,8 @@ test "PEM snapshot cursors keep independent ordered branches" {
     let text = PemEncoded(kind: "ONE", data: [65.byte()]).string() + PemEncoded(
         kind: "TWO",
         data: [66.byte()]
-    ).string();
+    )
+        .string();
     let first = PemBlocks(text).cursor();
     let second = first.successor();
     test.is(first.item().kind(), "ONE");

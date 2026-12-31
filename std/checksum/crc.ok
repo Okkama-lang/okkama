@@ -47,9 +47,7 @@ object Crc32 does Checksumming {
     }
 
     // Computed by the runtime (#193), the same CRC as eight bit steps a byte.
-    checksum() is int {
-        checksum_crc32(origin, initial);
-    }
+    checksum() is int { checksum_crc32(origin, initial); }
 
     // The checksum of everything fed so far and then origin.
     state(origin is @byte) is ^Crc32 {
@@ -87,9 +85,7 @@ object Crc16Ccitt does Checksumming {
     }
 
     // Computed by the runtime (#193).
-    checksum() is int {
-        checksum_crc16(origin, initial);
-    }
+    checksum() is int { checksum_crc16(origin, initial); }
 
     // The checksum of everything fed so far and then origin.
     state(origin is @byte) is ^Crc16Ccitt {

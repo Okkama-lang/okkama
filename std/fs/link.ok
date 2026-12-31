@@ -40,9 +40,7 @@ object SymbolicLink {
     }
 
     // Where the link is.
-    path() is Path {
-        origin;
-    }
+    path() is Path { origin; }
 
     // Whether a link is there, even a broken one.
     existence() is bool {

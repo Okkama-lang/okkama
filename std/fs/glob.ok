@@ -74,9 +74,7 @@ hidden object MatchingPathCursor does Cursor<Path> {
 
     MatchingPathCursor(:paths, :position);
 
-    available() is bool {
-        position < paths.size();
-    }
+    available() is bool { position < paths.size(); }
 
     item() is Path {
         confirm self.available() else throw IterationEnded.ended;
@@ -113,28 +111,26 @@ test "patterns match inside one segment; ** crosses segments; results are sorted
         File(path: Path(root.string() + "/" + name), mode: FileMode.writing).text().write("");
     }
     let found = (pattern is string) is @string {
-        MatchingPaths(root: Directory(path: root), pattern: pattern).map() -> path {
-            path.string().slice(root.string().length() + 1, path.string().length());
-        };
+        MatchingPaths(root: Directory(path: root), pattern: pattern)
+            .map() -> path {
+                path.string().slice(root.string().length() + 1, path.string().length());
+            };
     };
     test.is(
         found("src/*.ok"),
         ["src/.hidden.ok", "src/main.ok", "src/util-test.ok", "src/util.ok"]
     );
     test.is(found("**/*-test.ok"), ["src/net/tcp-test.ok", "src/util-test.ok"]);
-    test.is(
-        found("src/**"),
-        [
-            "src",
-            "src/.hidden.ok",
-            "src/main.ok",
-            "src/net",
-            "src/net/tcp-test.ok",
-            "src/net/tcp.ok",
-            "src/util-test.ok",
-            "src/util.ok"
-        ]
-    );
+    test.is(found("src/**"), [
+        "src",
+        "src/.hidden.ok",
+        "src/main.ok",
+        "src/net",
+        "src/net/tcp-test.ok",
+        "src/net/tcp.ok",
+        "src/util-test.ok",
+        "src/util.ok"
+    ]);
     test.is(found("src/????.ok"), ["src/main.ok", "src/util.ok"]);
     test.is(found("logs/202[4-6]-[!0]?-*.log"), ["logs/2025-10-b.log"]);
     test.is(found("logs/202[4-6]-*.log"), ["logs/2025-01-a.log", "logs/2025-10-b.log"]);
@@ -166,9 +162,7 @@ test "a link to a directory is a root like any other" {
     File(path: root.child("site").child("a.css"), mode: FileMode.writing).text().write("");
     SymbolicLink(path: root.child("current")).create(Path("site"));
     let found = MatchingPaths(root: Directory(path: root.child("current")), pattern: "*.css")
-        .map() -> path {
-            path.name();
-        };
+        .map() -> path { path.name(); };
     test.is(found, ["a.css"]);
     scratch.close();
 }

@@ -120,36 +120,24 @@ object CachedHttpEntry {
     // Whether a private cache may keep it: the response allows it and Vary is
     // not `*`.
     storable() is bool {
-        let wildcard = vary.reduce(false) -> found, name {
-            found || name.string() == "*";
-        };
+        let wildcard = vary.reduce(false) -> found, name { found || name.string() == "*"; };
         cacheable && !wildcard;
     }
 
     // The request.
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 
     // The response.
-    response() is ClientResponse {
-        result;
-    }
+    response() is ClientResponse { result; }
 
     // The body.
-    bytes() is @byte {
-        bytes;
-    }
+    bytes() is @byte { bytes; }
 
     // The trailers.
-    trailers() is Headers {
-        trailers;
-    }
+    trailers() is Headers { trailers; }
 
     // When it came.
-    timing() is CacheResponseTiming {
-        timing;
-    }
+    timing() is CacheResponseTiming { timing; }
 
     // Its Date, or when it came.
     dated() is Instant {
@@ -164,19 +152,13 @@ object CachedHttpEntry {
     }
 
     // The field names its Vary lists.
-    vary() is @HeaderName {
-        vary;
-    }
+    vary() is @HeaderName { vary; }
 
     // Its freshness.
-    freshness() is CacheFreshness {
-        freshness;
-    }
+    freshness() is CacheFreshness { freshness; }
 
     // The absolute URL of the request.
-    key() is string {
-        request::Head::target.string();
-    }
+    key() is string { request::Head::target.string(); }
 
     // Whether other has the same method and URL, the same Authorization and
     // Cookie, and the same values of the Vary fields.
@@ -195,7 +177,8 @@ object CachedHttpEntry {
                 left: request::Head::headers,
                 right: other::Head::headers,
                 name: name
-            ).matches() {
+            )
+                .matches() {
                 return false;
             }
         }
@@ -204,7 +187,8 @@ object CachedHttpEntry {
                 left: request::Head::headers,
                 right: other::Head::headers,
                 name: name
-            ).matches() {
+            )
+                .matches() {
                 return false;
             }
         }
@@ -216,7 +200,8 @@ object CachedHttpEntry {
         if self.key() != other.key()
             || MethodName(request::Head::method).string() != MethodName(
                 other.request()::Head::method
-            ).string()
+            )
+            .string()
             || vary.size() != other.vary().size() {
             return false;
         }
@@ -231,9 +216,7 @@ object CachedHttpEntry {
     // How many bytes it takes.
     cost() is int {
         128 + self.key().length() + bytes.size() + CacheHeaderSize(request::Head::headers).size() +
-            CacheHeaderSize(
-                result::Head::headers
-            ).size() + CacheHeaderSize(trailers).size();
+            CacheHeaderSize(result::Head::headers).size() + CacheHeaderSize(trailers).size();
     }
 
     // A fresh response for request at now, with its Age field.
@@ -242,7 +225,8 @@ object CachedHttpEntry {
         let fields = ReplacedHeader(
             origin: result::Head::headers,
             entry: Header(name: HeaderName("Age"), value: current.string())
-        ).headers();
+        )
+            .headers();
         let dated = if fields.membership(HeaderName("Date")) {
             fields;
         }
@@ -354,9 +338,7 @@ object MemoryHttpCache does ResponseCaching, Closing {
             return;
         }
         let old = cell.value();
-        let kept is @CachedHttpEntry = old.filter() -> item {
-            !item.same(entry);
-        };
+        let kept is @CachedHttpEntry = old.filter() -> item { !item.same(entry); };
         let count = CacheStorageSelection(entries: kept, budget: maximum - amount).offset();
         let revised is @CachedHttpEntry = kept.drop(count) + [entry];
         cell.replace(revised);
@@ -370,16 +352,12 @@ object MemoryHttpCache does ResponseCaching, Closing {
         }
         revision.replace(revision.value() + 1);
         let target = request::Head::target.string();
-        let kept is @CachedHttpEntry = cell.value().filter() -> item {
-            item.key() != target;
-        };
+        let kept is @CachedHttpEntry = cell.value().filter() -> item { item.key() != target; };
         cell.replace(kept);
     }
 
     // A number that grows with every change.
-    revision() is int {
-        revision.value();
-    }
+    revision() is int { revision.value(); }
 
     // Stores entry if nothing changed since revision.
     conditional_store(entry is CachedHttpEntry, revision is int) is void {
@@ -389,19 +367,13 @@ object MemoryHttpCache does ResponseCaching, Closing {
     }
 
     // How many bytes it may hold.
-    budget() is int {
-        maximum;
-    }
+    budget() is int { maximum; }
 
     // How many entries it holds.
-    size() is int {
-        cell.value().size();
-    }
+    size() is int { cell.value().size(); }
 
     // Whether it was closed.
-    closed() is bool {
-        cell.closed();
-    }
+    closed() is bool { cell.closed(); }
 
     // Closes it and forgets everything; CacheClosed after.
     close() is void {
@@ -414,9 +386,7 @@ hidden object CacheStorageSelection {
     has offset is int;
 
     CacheStorageSelection(entries is @CachedHttpEntry, budget is int) {
-        let total = entries.reduce(0) -> sum, item {
-            sum + item.cost();
-        };
+        let total = entries.reduce(0) -> sum, item { sum + item.cost(); };
         let state = CacheStoragePosition(offset: 0, cost: total);
         loop {
             last if state.cost() <= budget;
@@ -425,9 +395,7 @@ hidden object CacheStorageSelection {
         offset = state.offset();
     }
 
-    offset() is int {
-        offset;
-    }
+    offset() is int { offset; }
 }
 
 hidden object CacheStoragePosition {
@@ -438,13 +406,9 @@ hidden object CacheStoragePosition {
         self.cost = cost;
     }
 
-    offset() is int {
-        offset;
-    }
+    offset() is int { offset; }
 
-    cost() is int {
-        cost;
-    }
+    cost() is int { cost; }
 
     following(removed is int) is ^CacheStoragePosition {
         ^offset = offset + 1;
@@ -473,9 +437,7 @@ hidden object CacheVary {
         names = parsed.values();
     }
 
-    names() is @HeaderName {
-        names;
-    }
+    names() is @HeaderName { names; }
 }
 
 hidden object CacheFieldMatching {
@@ -514,9 +476,10 @@ hidden object CacheHeaderSize {
     }
 
     size() is int {
-        origin.entries().reduce(0) -> total, field {
-            total + field.name().string().length() + field.value().length() + 4;
-        };
+        origin.entries()
+            .reduce(0) -> total, field {
+                total + field.name().string().length() + field.value().length() + 4;
+            };
     }
 }
 
@@ -526,14 +489,12 @@ hidden object CacheMemoryBudget {
     CacheMemoryBudget(maximum is int) {
         confirm maximum.sign() >= 0 && maximum.order((1073741824)) != Order.greater
             else throw InvalidCachedResponse.invalid;
-        value = AsciiEncoded(maximum.string()).bytes().reduce(0) -> sum, octet {
-            sum * 10 + octet.int() - 48;
-        };
+        value = AsciiEncoded(maximum.string())
+            .bytes()
+            .reduce(0) -> sum, octet { sum * 10 + octet.int() - 48; };
     }
 
-    bytes() is int {
-        value;
-    }
+    bytes() is int { value; }
 }
 
 hidden object CachedByteBody does BodyOpening {
@@ -545,18 +506,12 @@ hidden object CachedByteBody does BodyOpening {
         self.trailers = trailers;
     }
 
-    length() is int {
-        (bytes.size());
-    }
+    length() is int { (bytes.size()); }
 
-    replayable() is bool {
-        true;
-    }
+    replayable() is bool { true; }
 
     // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
     reading() is BodyReading {
         let input = ByteBodyInput(bytes);
@@ -609,9 +564,7 @@ object CacheStoredHeaders {
                 count = count.following(0);
             }
         }
-        let present is @HeaderName = names.values().filter() -> name {
-            origin.membership(name);
-        };
+        let present is @HeaderName = names.values().filter() -> name { origin.membership(name); };
         let clean = HeadersWithout(origin: origin, names: present).headers();
         let excluded is @HeaderName = [
             HeaderName("Connection"),
@@ -624,16 +577,12 @@ object CacheStoredHeaders {
             HeaderName("Proxy-Authenticate"),
             HeaderName("Proxy-Authorization")
         ];
-        let selected is @HeaderName = excluded.filter() -> name {
-            clean.membership(name);
-        };
+        let selected is @HeaderName = excluded.filter() -> name { clean.membership(name); };
         result = HeadersWithout(origin: clean, names: selected).headers();
     }
 
     // origin without hop-by-hop fields and those Connection names.
-    headers() is Headers {
-        result;
-    }
+    headers() is Headers { result; }
 }
 
 hidden object CacheAdmissionControl {
@@ -753,11 +702,13 @@ test "a memory cache serves a fresh entry with an Age, refuses what it must not 
     test.is(cache.size(), 1);
     test.ok(cache.response(request)::Head::headers.membership(HeaderName("Age")));
     test.is(cache.revision(), 0);
-    cache.store(testing.entry(
-        "http://example.test/n",
-        Headers(Header(name: HeaderName("Cache-Control"), value: "no-store")),
-        "x"
-    ));
+    cache.store(
+        testing.entry(
+            "http://example.test/n",
+            Headers(Header(name: HeaderName("Cache-Control"), value: "no-store")),
+            "x"
+        )
+    );
     test.is(cache.size(), 1);
     cache.invalidate(request);
     test.is(cache.size(), 0);

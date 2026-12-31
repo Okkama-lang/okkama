@@ -43,14 +43,10 @@ object LogStyle {
     }
 
     // The level.
-    level() is LogLevel {
-        level;
-    }
+    level() is LogLevel { level; }
 
     // The style.
-    style() is TextStyle {
-        style;
-    }
+    style() is TextStyle { style; }
 }
 
 // Styles by level.
@@ -60,9 +56,7 @@ object LogStyles {
     // The styles, at most 5; InvalidLogStyles beyond.
     LogStyles(styles is Sequencing<LogStyle>) {
         confirm styles.size() >= 0 && styles.size() <= 5 else throw InvalidLogStyles.invalid;
-        let snapshot is @LogStyle = (0..styles.size()).map() -> index {
-            styles.item(index);
-        };
+        let snapshot is @LogStyle = (0..styles.size()).map() -> index { styles.item(index); };
         for (0..snapshot.size()) -> index {
             for (0..index) -> previous {
                 confirm snapshot[index].level() != snapshot[previous].level()
@@ -76,9 +70,7 @@ object LogStyles {
     LogStyles(styles is ...LogStyle) {
         let listed is @LogStyle = styles...;
         confirm listed.size() >= 0 && listed.size() <= 5 else throw InvalidLogStyles.invalid;
-        let snapshot is @LogStyle = (0..listed.size()).map() -> index {
-            listed.item(index);
-        };
+        let snapshot is @LogStyle = (0..listed.size()).map() -> index { listed.item(index); };
         for (0..snapshot.size()) -> index {
             for (0..index) -> previous {
                 confirm snapshot[index].level() != snapshot[previous].level()
@@ -171,21 +163,15 @@ object StderrLogs does LogWriting {
     }
 
     // All names and levels are eligible, even when the host buffer is full.
-    enabled(name is LogName, level is LogLevel) is bool {
-        true;
-    }
+    enabled(name is LogName, level is LogLevel) is bool { true; }
 
     // Waits for previously accepted lines, at most two seconds on the host.
     // A failed sink (including EPIPE) is silent; timeout may leave lines pending.
-    async drain() is void {
-        await log_drain();
-    }
+    async drain() is void { await log_drain(); }
 
     // Cumulative process-wide losses from overflow or sink failure, not just
     // this destination's; capped at 2^63 - 1. Reading does not reset the count.
-    dropped() is int {
-        log_dropped();
-    }
+    dropped() is int { log_dropped(); }
 }
 
 // Records as text lines on a stream.
@@ -212,9 +198,7 @@ object TextStreamLogs does LogWriting {
     }
 
     // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
-        true;
-    }
+    enabled(name is LogName, level is LogLevel) is bool { true; }
 }
 
 // Records as JSON lines on a stream.
@@ -236,9 +220,7 @@ object JsonStreamLogs does LogWriting {
     }
 
     // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
-        true;
-    }
+    enabled(name is LogName, level is LogLevel) is bool { true; }
 }
 
 // Records as styled text lines on a terminal.
@@ -268,9 +250,7 @@ object TextTerminalLogs does LogWriting {
     }
 
     // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
-        true;
-    }
+    enabled(name is LogName, level is LogLevel) is bool { true; }
 }
 
 // Records as styled JSON lines on a terminal.
@@ -298,9 +278,7 @@ object JsonTerminalLogs does LogWriting {
     }
 
     // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
-        true;
-    }
+    enabled(name is LogName, level is LogLevel) is bool { true; }
 }
 
 test "stream writers put one line per record on their output" {
@@ -320,9 +298,9 @@ test "stream writers put one line per record on their output" {
     let json = ByteBuffer();
     JsonStreamLogs(json.writing()).write(record);
     test.ok(
-        Utf8Decoded(json.content().bytes()).string().starts_with(
-            "{\"time\":\"2023-11-14T22:13:20Z\",\"level\":\"INFO\""
-        )
+        Utf8Decoded(json.content().bytes())
+            .string()
+            .starts_with("{\"time\":\"2023-11-14T22:13:20Z\",\"level\":\"INFO\"")
     );
     let styles = LogStyles(
         LogStyle(
@@ -593,7 +571,8 @@ test "StderrLogs' one-call text line equals TextLogLine's, or declines" {
                 "m",
                 LogFields().values()::Node::state
             )
-        ).string(),
+        )
+            .string(),
         "1970-01-01T00:00:00Z level=INFO name=\"a\" process=" + big.string() +
             " message=\"m\" fields={}\n"
     );

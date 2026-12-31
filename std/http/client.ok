@@ -124,11 +124,8 @@ object HttpClient does Exchanging, Closing {
             clock: clock
         );
         transport = built;
-        chain = ClientChain(
-            transport: built,
-            redirects: redirects,
-            limit: limits.body_bytes()
-        ).exchanging();
+        chain = ClientChain(transport: built, redirects: redirects, limit: limits.body_bytes())
+            .exchanging();
     }
 
     // The same, keeping cookies in cookies.
@@ -156,28 +153,21 @@ object HttpClient does Exchanging, Closing {
             redirects: redirects,
             cookies: cookies,
             limit: limits.body_bytes()
-        ).exchanging();
+        )
+            .exchanging();
     }
 
     // Whether it was closed.
-    closed() is bool {
-        transport.closed();
-    }
+    closed() is bool { transport.closed(); }
 
     // Closes every connection; ClientClosed after.
-    close() is void {
-        transport.close();
-    }
+    close() is void { transport.close(); }
 
     // Sends request; its target must be an absolute http or https URL.
-    async response(request is Request) is ClientResponse {
-        await chain.response(request);
-    }
+    async response(request is Request) is ClientResponse { await chain.response(request); }
 
     // GET url.
-    async get(url is string) is ClientResponse {
-        await chain.response(Request(url: url));
-    }
+    async get(url is string) is ClientResponse { await chain.response(Request(url: url)); }
 
     // HEAD url.
     async head(url is string) is ClientResponse {
@@ -283,9 +273,7 @@ hidden object ClientChain {
         chain = DecodingExchanging(origin: routed, limit: limit);
     }
 
-    exchanging() is Exchanging {
-        chain;
-    }
+    exchanging() is Exchanging { chain; }
 }
 
 // Asks for Brotli and gzip and decodes them (#186, #184). A request without an
@@ -343,7 +331,8 @@ hidden object DecodingExchanging does Exchanging {
         let headers = HeadersWithout(
             origin: response::Head::headers,
             names: [HeaderName("Content-Encoding"), HeaderName("Content-Length")]
-        ).headers();
+        )
+            .headers();
         let decoded = Response(
             status: response::Head::status,
             headers: headers,
@@ -527,10 +516,8 @@ object HttpTransport does Exchanging, Closing {
                     routing[0].allowed(direct.url(), acquired.details(), policy.access());
                 }
                 else {
-                    policy.access().allowed(
-                        direct.url(),
-                        acquired.details().endpoints().remote_endpoint()
-                    );
+                    policy.access()
+                        .allowed(direct.url(), acquired.details().endpoints().remote_endpoint());
                 };
                 confirm allowed else throw EndpointDenied.denied;
             }
@@ -550,15 +537,9 @@ object HttpTransport does Exchanging, Closing {
                     throw HttpStaleConnection.after(gone.text());
                 }
                 match gone {
-                    case HttpPeerGoneBeforeResponse.reset(cause) {
-                        throw cause;
-                    }
-                    case HttpPeerGoneBeforeResponse.closed(cause) {
-                        throw cause;
-                    }
-                    case HttpPeerGoneBeforeResponse.truncated(cause) {
-                        throw cause;
-                    }
+                    case HttpPeerGoneBeforeResponse.reset(cause) { throw cause; }
+                    case HttpPeerGoneBeforeResponse.closed(cause) { throw cause; }
+                    case HttpPeerGoneBeforeResponse.truncated(cause) { throw cause; }
                 }
             };
             operation.published(exchange);
@@ -621,10 +602,8 @@ object HttpTransport does Exchanging, Closing {
             let lease = await reserving;
             let acquired = lease.acquired();
             if lease.reused() {
-                confirm policy.access().allowed(
-                    direct.url(),
-                    acquired.details().endpoints().remote_endpoint()
-                )
+                confirm policy.access()
+                    .allowed(direct.url(), acquired.details().endpoints().remote_endpoint())
                     else throw EndpointDenied.denied;
             }
             let waiting = acquired.session().exchange(direct.request());
@@ -643,15 +622,9 @@ object HttpTransport does Exchanging, Closing {
                     throw HttpStaleConnection.after(gone.text());
                 }
                 match gone {
-                    case HttpPeerGoneBeforeResponse.reset(cause) {
-                        throw cause;
-                    }
-                    case HttpPeerGoneBeforeResponse.closed(cause) {
-                        throw cause;
-                    }
-                    case HttpPeerGoneBeforeResponse.truncated(cause) {
-                        throw cause;
-                    }
+                    case HttpPeerGoneBeforeResponse.reset(cause) { throw cause; }
+                    case HttpPeerGoneBeforeResponse.closed(cause) { throw cause; }
+                    case HttpPeerGoneBeforeResponse.truncated(cause) { throw cause; }
                 }
             };
             operation.published(exchange);
@@ -716,10 +689,8 @@ object HttpTransport does Exchanging, Closing {
         );
         let acquired = lease.acquired();
         if lease.reused() {
-            confirm policy.access().allowed(
-                direct.url(),
-                acquired.details().endpoints().remote_endpoint()
-            )
+            confirm policy.access()
+                .allowed(direct.url(), acquired.details().endpoints().remote_endpoint())
                 else throw EndpointDenied.denied;
         }
         acquired.begin();
@@ -739,15 +710,9 @@ object HttpTransport does Exchanging, Closing {
                 throw HttpStaleConnection.after(gone.text());
             }
             match gone {
-                case HttpPeerGoneBeforeResponse.reset(cause) {
-                    throw cause;
-                }
-                case HttpPeerGoneBeforeResponse.closed(cause) {
-                    throw cause;
-                }
-                case HttpPeerGoneBeforeResponse.truncated(cause) {
-                    throw cause;
-                }
+                case HttpPeerGoneBeforeResponse.reset(cause) { throw cause; }
+                case HttpPeerGoneBeforeResponse.closed(cause) { throw cause; }
+                case HttpPeerGoneBeforeResponse.truncated(cause) { throw cause; }
             }
         };
         confirm !self.closed() else throw ClientClosed.closed;
@@ -805,13 +770,9 @@ hidden object HttpClientIdle {
         self.transport = transport;
     }
 
-    key() is string {
-        key;
-    }
+    key() is string { key; }
 
-    transport() is HttpClientTransport {
-        transport;
-    }
+    transport() is HttpClientTransport { transport; }
 }
 
 hidden object HttpClientState does Closing {
@@ -835,13 +796,9 @@ hidden object HttpClientState does Closing {
         idle = Atomic(empty);
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    capacity() is Semaphore {
-        capacity;
-    }
+    capacity() is Semaphore { capacity; }
 
     // A new connection: its transport belongs to the task that keeps it
     // (#1309); the pool and the requests borrow it. The connection is opened
@@ -873,9 +830,8 @@ hidden object HttpClientState does Closing {
     }
 
     remove(position is int) is void {
-        let kept is @HttpClientOperation = operations.value().filter() -> operation {
-            operation.position() != position;
-        };
+        let kept is @HttpClientOperation = operations.value()
+            .filter() -> operation { operation.position() != position; };
         operations.replace(kept);
     }
 
@@ -893,20 +849,17 @@ hidden object HttpClientState does Closing {
         idle.replace(available);
         for (0..available.size()) -> index {
             if available[index].key() == key {
-                let rest is @HttpClientIdle = (0..available.size()).filter() -> offset {
-                    offset != index;
-                }.map() -> offset {
-                    available[offset];
-                };
+                let rest is @HttpClientIdle = (0..available.size())
+                    .filter() -> offset { offset != index; }
+                    .map() -> offset { available[offset]; };
                 idle.replace(rest);
                 return [available[index].transport()];
             }
         }
         if available.size() > 0 {
             available[0].transport().close();
-            let rest is @HttpClientIdle = (1..available.size()).map() -> index {
-                available[index];
-            };
+            let rest is @HttpClientIdle = (1..available.size())
+                .map() -> index { available[index]; };
             idle.replace(rest);
         }
         let empty is @HttpClientTransport = [];
@@ -987,17 +940,11 @@ hidden object HttpClientOperation does Closing {
         exchanges = FutureGroup();
     }
 
-    position() is int {
-        position;
-    }
+    position() is int { position; }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    exchanges() is FutureGroup<Http1Exchange> {
-        exchanges;
-    }
+    exchanges() is FutureGroup<Http1Exchange> { exchanges; }
 
     async acquisition(
         key is string,
@@ -1130,13 +1077,9 @@ hidden object HttpClientAcquired {
         self.reused = reused;
     }
 
-    acquired() is Http1Acquisition {
-        acquired;
-    }
+    acquired() is Http1Acquisition { acquired; }
 
-    reused() is bool {
-        reused;
-    }
+    reused() is bool { reused; }
 }
 
 // A connection of the pool. Its task, in the client's transports group, owns
@@ -1231,9 +1174,7 @@ hidden object HttpClientTransport {
     }
 
     // Names its opening's task.
-    hold(opening is Future<bool>) is void {
-        openings.replace([opening]);
-    }
+    hold(opening is Future<bool>) is void { openings.replace([opening]); }
 
     async acquisition() is Http1Acquisition {
         await ready.wait();
@@ -1323,9 +1264,7 @@ hidden object HttpClientSignal {
         self.ready = ready;
     }
 
-    close() is void {
-        ready.set();
-    }
+    close() is void { ready.set(); }
 }
 
 hidden object HttpClientTransportSettlement {
@@ -1345,17 +1284,13 @@ hidden object HttpClientTransportSettlement {
 hidden object HttpClientPermitDisposal {
     HttpClientPermitDisposal();
 
-    release(permit is Permit) is void {
-        permit.close();
-    }
+    release(permit is Permit) is void { permit.close(); }
 }
 
 hidden object HttpClientAcquisitionDisposal {
     HttpClientAcquisitionDisposal();
 
-    release(acquired is Http1Acquisition) is void {
-        acquired.session().close();
-    }
+    release(acquired is Http1Acquisition) is void { acquired.session().close(); }
 }
 
 hidden object HttpClientStartupCleanup {
@@ -1430,18 +1365,12 @@ hidden object HttpClientBody does BodyOpening {
         opened = Atomic(false);
     }
 
-    length() is int {
-        origin.length();
-    }
+    length() is int { origin.length(); }
 
-    replayable() is bool {
-        false;
-    }
+    replayable() is bool { false; }
 
     // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
     reading() is BodyReading {
         confirm !operation.closed() else throw BodyClosed.closed;
@@ -1489,9 +1418,7 @@ hidden object HttpClientReading does BodyReading {
         complete = Event();
     }
 
-    closed() is bool {
-        operation.closed() || origin.closed();
-    }
+    closed() is bool { operation.closed() || origin.closed(); }
 
     close() is void {
         if !complete.ready() {
@@ -1500,9 +1427,7 @@ hidden object HttpClientReading does BodyReading {
         }
     }
 
-    trailers() is Headers {
-        origin.trailers();
-    }
+    trailers() is Headers { origin.trailers(); }
 
     async bytes(amount is int) is @byte {
         confirm amount > 0 else throw InvalidReadLimit.limit(amount);
@@ -1636,13 +1561,9 @@ hidden object Http2DirectRequest {
         url = destination;
     }
 
-    url() is UrlParts {
-        url;
-    }
+    url() is UrlParts { url; }
 
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 }
 
 // How the shared pool reaches an origin: directly (HTTP/2 only when
@@ -1711,13 +1632,9 @@ hidden object HttpSharedClientIdle {
         self.transport = transport;
     }
 
-    key() is string {
-        key;
-    }
+    key() is string { key; }
 
-    transport() is HttpSharedClientTransport {
-        transport;
-    }
+    transport() is HttpSharedClientTransport { transport; }
 }
 
 // The pool of the HTTP/2 and mixed clients. Every conversation holds one of
@@ -1755,13 +1672,9 @@ hidden object HttpSharedClientState does Closing {
         shared = Atomic(empty);
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    capacity() is Semaphore {
-        capacity;
-    }
+    capacity() is Semaphore { capacity; }
 
     operation() is HttpSharedClientOperation {
         confirm !self.closed() else throw ClientClosed.closed;
@@ -1777,9 +1690,9 @@ hidden object HttpSharedClientState does Closing {
     }
 
     remove(position is int) is void {
-        operations.replace(operations.value().filter() -> operation {
-            operation.position() != position;
-        });
+        operations.replace(
+            operations.value().filter() -> operation { operation.position() != position; }
+        );
     }
 
     take(key is string, url is UrlParts) is HttpSharedClientSelected {
@@ -1790,9 +1703,7 @@ hidden object HttpSharedClientState does Closing {
                 entry.transport().close();
             }
         }
-        let live is @HttpSharedClientIdle = old.filter() -> entry {
-            !entry.transport().closed();
-        };
+        let live is @HttpSharedClientIdle = old.filter() -> entry { !entry.transport().closed(); };
         shared.replace(live);
         for live -> entry {
             if entry.key() == key
@@ -1803,9 +1714,7 @@ hidden object HttpSharedClientState does Closing {
             }
         }
         // Evict only idle conversations, never another request's shared owner.
-        let disposable = live.filter() -> entry {
-            entry.transport().users() == 0;
-        };
+        let disposable = live.filter() -> entry { entry.transport().users() == 0; };
         if live.size() >= connections && disposable.size() == 0 {
             // No new connection fits: wait for the least used one of this origin.
             let queued = live.filter() -> entry {
@@ -1876,13 +1785,9 @@ hidden object HttpSharedClientSelected {
         self.reused = reused;
     }
 
-    transport() is HttpSharedClientTransport {
-        transport;
-    }
+    transport() is HttpSharedClientTransport { transport; }
 
-    reused() is bool {
-        reused;
-    }
+    reused() is bool { reused; }
 }
 
 hidden object HttpSharedClientOperation does Closing {
@@ -1916,26 +1821,16 @@ hidden object HttpSharedClientOperation does Closing {
         exchanges = FutureGroup();
     }
 
-    position() is int {
-        position;
-    }
+    position() is int { position; }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    exchanges() is FutureGroup<HttpConversationExchange> {
-        exchanges;
-    }
+    exchanges() is FutureGroup<HttpConversationExchange> { exchanges; }
 
     // The reservation its request awaits.
-    reserved(pending is Future<HttpSharedClientAcquired>) is void {
-        reserving.replace([pending]);
-    }
+    reserved(pending is Future<HttpSharedClientAcquired>) is void { reserving.replace([pending]); }
 
-    published(exchange is HttpConversationExchange) is void {
-        held.replace([exchange]);
-    }
+    published(exchange is HttpConversationExchange) is void { held.replace([exchange]); }
 
     async acquisition(
         key is string,
@@ -2083,13 +1978,9 @@ hidden object HttpSharedClientAcquired {
         self.reused = reused;
     }
 
-    acquired() is HttpConversationAcquisition {
-        acquired;
-    }
+    acquired() is HttpConversationAcquisition { acquired; }
 
-    reused() is bool {
-        reused;
-    }
+    reused() is bool { reused; }
 }
 
 // A conversation of the shared pool, owned by its task in the client's
@@ -2154,9 +2045,7 @@ hidden object HttpSharedClientTransport {
         }
     }
 
-    retain() is void {
-        refs.replace(refs.value() + 1);
-    }
+    retain() is void { refs.replace(refs.value() + 1); }
 
     // Whether a request already holds it and it cannot take another at once:
     // HTTP/1.1, or still connecting unless the pool only multiplexes.
@@ -2171,9 +2060,7 @@ hidden object HttpSharedClientTransport {
         !values[0].session().multiplexed();
     }
 
-    users() is int {
-        refs.value();
-    }
+    users() is int { refs.value(); }
 
     release() is void {
         confirm refs.value() > 0;
@@ -2296,9 +2183,7 @@ hidden object HttpSharedClientTransport {
     }
 
     // Names its opening's task.
-    hold(opening is Future<bool>) is void {
-        openings.replace([opening]);
-    }
+    hold(opening is Future<bool>) is void { openings.replace([opening]); }
 
     // Why the task ended without a permit or a conversation.
     async ending() is void {
@@ -2364,9 +2249,7 @@ hidden object HttpSharedClientSignal {
         self.ready = ready;
     }
 
-    close() is void {
-        ready.set();
-    }
+    close() is void { ready.set(); }
 }
 
 hidden object HttpSharedClientStartupCleanup {
@@ -2409,18 +2292,12 @@ hidden object HttpSharedClientBody does BodyOpening {
         opened = Atomic(false);
     }
 
-    length() is int {
-        origin.length();
-    }
+    length() is int { origin.length(); }
 
-    replayable() is bool {
-        false;
-    }
+    replayable() is bool { false; }
 
     // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
     reading() is BodyReading {
         confirm !operation.closed() else throw BodyClosed.closed;
@@ -2468,9 +2345,7 @@ hidden object HttpSharedClientReading does BodyReading {
         complete = Event();
     }
 
-    closed() is bool {
-        operation.closed() || origin.closed();
-    }
+    closed() is bool { operation.closed() || origin.closed(); }
 
     close() is void {
         if !complete.ready() {
@@ -2479,9 +2354,7 @@ hidden object HttpSharedClientReading does BodyReading {
         }
     }
 
-    trailers() is Headers {
-        origin.trailers();
-    }
+    trailers() is Headers { origin.trailers(); }
 
     async bytes(amount is int) is @byte {
         confirm amount > 0 else throw InvalidReadLimit.limit(amount);
@@ -2554,13 +2427,9 @@ hidden object HttpMixedDirectRequest {
         url = target.url();
     }
 
-    url() is UrlParts {
-        url;
-    }
+    url() is UrlParts { url; }
 
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 }
 
 // No connection could take the request.
@@ -2588,9 +2457,9 @@ hidden object LoopbackRequest {
             received.replace(received.value() + Utf8Decoded(chunk).string());
             let parts = received.value().split("\r\n\r\n");
             if parts.size() >= 2 {
-                let lengths = parts[0].split("\r\n").filter() -> line {
-                    line.lower().starts_with("content-length:");
-                };
+                let lengths = parts[0]
+                    .split("\r\n")
+                    .filter() -> line { line.lower().starts_with("content-length:"); };
                 let expected = if lengths.size() == 1 {
                     Number(lengths[0].split(":")[1].trim()).int();
                 }
@@ -2625,9 +2494,13 @@ async test "a client gets text and posts JSON through its shortcuts" {
     defer one.close();
     let asked = await LoopbackRequest(one.input()).text();
     test.ok(asked.starts_with("GET /hello HTTP/1.1\r\n"));
-    await one.output().write(Utf8Encoded(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 6\r\nConnection: close\r\n\r\nhéllo"
-    ).bytes());
+    await one.output()
+        .write(
+            Utf8Encoded(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 6\r\nConnection: close\r\n\r\nhéllo"
+            )
+                .bytes()
+        );
     let page = await getting;
     test.is(page::Head::status, Status.ok);
     test.is(await page.text(), "héllo");
@@ -2642,9 +2515,13 @@ async test "a client gets text and posts JSON through its shortcuts" {
     test.ok(sent.starts_with("POST /orders HTTP/1.1\r\n"));
     test.ok(sent.lower().contains("content-type: application/json\r\n"));
     test.ok(sent.ends_with("\r\n\r\n{\"id\":7}"));
-    await two.output().write(Utf8Encoded(
-        "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 9\r\nConnection: close\r\n\r\n{\"id\":7}\n"
-    ).bytes());
+    await two.output()
+        .write(
+            Utf8Encoded(
+                "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 9\r\nConnection: close\r\n\r\n{\"id\":7}\n"
+            )
+                .bytes()
+        );
     let created = await posting;
     test.is(created::Head::status, Status.created);
     test.is(created::Head::class, StatusClass.successful);
@@ -2684,17 +2561,23 @@ async test "a client follows redirects and carries its cookies when told" {
     defer one.close();
     test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /start HTTP/1.1\r\n"));
     let second = spawn accepting();
-    await one.output().write(Utf8Encoded(
-        "HTTP/1.1 302 Found\r\nLocation: /next\r\nSet-Cookie: seen=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-    ).bytes());
+    await one.output()
+        .write(
+            Utf8Encoded(
+                "HTTP/1.1 302 Found\r\nLocation: /next\r\nSet-Cookie: seen=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+                .bytes()
+        );
     let two = await second;
     defer two.close();
     let followed = await LoopbackRequest(two.input()).text();
     test.ok(followed.starts_with("GET /next HTTP/1.1\r\n"));
     test.ok(followed.lower().contains("cookie: seen=1\r\n"));
-    await two.output().write(Utf8Encoded(
-        "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndone"
-    ).bytes());
+    await two.output()
+        .write(
+            Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndone")
+                .bytes()
+        );
     let page = await getting;
     test.is(page::Head::status, Status.ok);
     test.is(page::Exchange::history.size(), 1);
@@ -2714,9 +2597,8 @@ hidden object LoopbackOnce {
         let accepted = await listener.connection();
         defer accepted.close();
         let asked = await LoopbackRequest(accepted.input()).text();
-        await accepted.output().write(
-            Utf8Encoded("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").bytes()
-        );
+        await accepted.output()
+            .write(Utf8Encoded("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").bytes());
         let answered = await page;
         test.is(answered::Head::code, 204);
         asked;
@@ -2736,10 +2618,14 @@ async test "shortcuts and composed requests go out the same way: content, forms,
     let patch is async (string, Content, Headers) is ClientResponse = client.patch;
     let send is async (Request) is ClientResponse = client.response;
     let shortcut = await once.heard(spawn post(base + "/orders", JsonBody(order), Headers()));
-    let composed = await once.heard(spawn send(Request(
-        head: RequestHead(url: base + "/orders", method: Method.post),
-        content: JsonBody(order)
-    )));
+    let composed = await once.heard(
+        spawn send(
+            Request(
+                head: RequestHead(url: base + "/orders", method: Method.post),
+                content: JsonBody(order)
+            )
+        )
+    );
     test.is(composed, shortcut);
     test.ok(shortcut.starts_with("POST /orders HTTP/1.1\r\n"));
     test.ok(shortcut.lower().contains("\r\ncontent-type: application/json\r\n"));
@@ -2756,19 +2642,26 @@ async test "shortcuts and composed requests go out the same way: content, forms,
         spawn patch(base + "/notes/1", BytesBody(bytes: [byte(1)]), Headers())
     );
     test.ok(patched.starts_with("PATCH /notes/1 HTTP/1.1\r\n"));
-    let form = await once.heard(spawn send(Request(
-        url: base + "/search",
-        method: Method.post,
-        content: FormBody(QueryParameters(QueryParameter(name: "q", value: "tea & milk")))
-    )));
+    let form = await once.heard(
+        spawn send(
+            Request(
+                url: base + "/search",
+                method: Method.post,
+                content: FormBody(QueryParameters(QueryParameter(name: "q", value: "tea & milk")))
+            )
+        )
+    );
     test.ok(form.lower().contains("\r\ncontent-type: application/x-www-form-urlencoded\r\n"));
     test.ok(form.ends_with("\r\n\r\nq=tea+%26+milk"));
-    let url = ParsedUrl(base + "/search?q=tea").parts().query_appended(
-        QueryParameters(
-            QueryParameter(name: "page", value: "2"),
-            QueryParameter(name: "q", value: "a/b é")
+    let url = ParsedUrl(base + "/search?q=tea")
+        .parts()
+        .query_appended(
+            QueryParameters(
+                QueryParameter(name: "page", value: "2"),
+                QueryParameter(name: "q", value: "a/b é")
+            )
         )
-    ).string();
+        .string();
     let query = await once.heard(spawn send(Request(url: url)));
     test.ok(query.starts_with("GET /search?q=tea&page=2&q=a%2Fb%20%C3%A9 HTTP/1.1\r\n"));
     test.throws(InvalidRequestTarget) {
@@ -2785,10 +2678,16 @@ async test "a body of unknown length goes out chunked over HTTP/1.1, read once a
     let once = LoopbackOnce(listener);
     let send is async (Request) is ClientResponse = client.response;
     let input = ByteBodyInput(Utf8Encoded("a stream").bytes());
-    let stream = await once.heard(spawn send(Request(
-        head: RequestHead(url: base + "/upload", method: Method.post),
-        body: OneShotBody(StreamBodyReading(input: input, owner: input, trailers: Headers()))
-    )));
+    let stream = await once.heard(
+        spawn send(
+            Request(
+                head: RequestHead(url: base + "/upload", method: Method.post),
+                body: OneShotBody(
+                    StreamBodyReading(input: input, owner: input, trailers: Headers())
+                )
+            )
+        )
+    );
     test.ok(stream.lower().contains("\r\ntransfer-encoding: chunked\r\n"));
     test.ok(!stream.lower().contains("content-length"));
     test.ok(stream.ends_with("\r\n\r\n8\r\na stream\r\n0\r\n\r\n"));
@@ -2808,9 +2707,8 @@ async test "a mixed client opens a second connection while the first body is unr
     let one = await first_accepted;
     defer one.close();
     test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /a HTTP/1.1\r\n"));
-    await one.output().write(
-        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfirst").bytes()
-    );
+    await one.output()
+        .write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfirst").bytes());
     let first = await first_getting;
     let second_accepted = spawn accepting();
     let second_getting = spawn get(base + "/b");
@@ -2822,9 +2720,8 @@ async test "a mixed client opens a second connection while the first body is unr
     let two = await accepted.outcome();
     defer two.close();
     test.ok((await LoopbackRequest(two.input()).text()).starts_with("GET /b HTTP/1.1\r\n"));
-    await two.output().write(
-        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes()
-    );
+    await two.output()
+        .write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes());
     let second = await second_getting;
     test.is(await second.text(), "second");
     test.is(await first.text(), "first");
@@ -2844,9 +2741,8 @@ async test "at its connection limit a mixed client waits for the conversation in
     let one = await first_accepted;
     defer one.close();
     test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /a HTTP/1.1\r\n"));
-    await one.output().write(
-        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfirst").bytes()
-    );
+    await one.output()
+        .write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfirst").bytes());
     let first = await first_getting;
     let second_getting = spawn get(base + "/b");
     await SystemClock().wait(Duration(seconds: rat(1, 10)));
@@ -2857,9 +2753,8 @@ async test "at its connection limit a mixed client waits for the conversation in
         clock: SystemClock()
     );
     test.ok((await asked.outcome()).starts_with("GET /b HTTP/1.1\r\n"));
-    await one.output().write(
-        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes()
-    );
+    await one.output()
+        .write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes());
     let second = await second_getting;
     test.is(await second.text(), "second");
 }

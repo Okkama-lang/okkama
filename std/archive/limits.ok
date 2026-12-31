@@ -38,21 +38,13 @@ object ArchiveLimits {
 
     // The four limits as given.
     cap Limits {
-        entries is int {
-            count_limit;
-        }
+        entries is int { count_limit; }
 
-        entry_size is int {
-            entry_limit;
-        }
+        entry_size is int { entry_limit; }
 
-        total_size is int {
-            total_limit;
-        }
+        total_size is int { total_limit; }
 
-        path_length is int {
-            path_limit;
-        }
+        path_length is int { path_limit; }
     }
 
     // origin as an ArchivePath, if it is no longer than the limit.
@@ -63,9 +55,7 @@ object ArchiveLimits {
     }
 
     // A fresh budget for one archive.
-    budget() is ArchiveBudget {
-        ArchiveBudget(self);
-    }
+    budget() is ArchiveBudget { ArchiveBudget(self); }
 }
 
 // Serial entry accounting: idle -> entered -> expanded* -> completed -> idle.
@@ -95,14 +85,10 @@ object ArchiveBudget {
     }
 
     // How many more entries may come.
-    entries_remaining() is int {
-        count_left;
-    }
+    entries_remaining() is int { count_left; }
 
     // How many more bytes in all.
-    total_remaining() is int {
-        total_left;
-    }
+    total_remaining() is int { total_left; }
 
     // How many more bytes in the current entry.
     entry_remaining() is int {

@@ -52,9 +52,7 @@ object PgInt16 {
     }
 
     // Its 2 bytes.
-    bytes() is @byte {
-        [((value >> 8) & 255).byte(), (value & 255).byte()];
-    }
+    bytes() is @byte { [((value >> 8) & 255).byte(), (value & 255).byte()]; }
 }
 
 // A NUL-terminated string.
@@ -67,9 +65,7 @@ object PgCString {
     }
 
     // Its UTF-8 bytes and NUL.
-    bytes() is @byte {
-        @byte(Utf8Encoded(text).bytes()..., 0.byte());
-    }
+    bytes() is @byte { @byte(Utf8Encoded(text).bytes()..., 0.byte()); }
 }
 
 // One frontend message with a type byte.
@@ -84,9 +80,7 @@ object PgFrame {
     }
 
     // Type, length and body.
-    bytes() is @byte {
-        @byte(kind, PgInt32(body.size() + 4).bytes()..., body...);
-    }
+    bytes() is @byte { @byte(kind, PgInt32(body.size() + 4).bytes()..., body...); }
 }
 
 // Startup-family message without a type byte (StartupMessage, SSLRequest).
@@ -99,9 +93,7 @@ object PgUntypedFrame {
     }
 
     // Length and body.
-    bytes() is @byte {
-        @byte(PgInt32(body.size() + 4).bytes()..., body...);
-    }
+    bytes() is @byte { @byte(PgInt32(body.size() + 4).bytes()..., body...); }
 }
 
 // One backend message: type character and body.
@@ -116,19 +108,13 @@ object PgMessage {
     }
 
     // Its type character.
-    kind() is string {
-        kind;
-    }
+    kind() is string { kind; }
 
     // Its body.
-    body() is @byte {
-        body;
-    }
+    body() is @byte { body; }
 
     // A reader of its body.
-    fields() is PgFields {
-        PgFields(body);
-    }
+    fields() is PgFields { PgFields(body); }
 }
 
 // Sequential reader of one message body.
@@ -143,9 +129,7 @@ object PgFields {
     }
 
     // Bytes left.
-    remaining() is int {
-        body.size() - position.value();
-    }
+    remaining() is int { body.size() - position.value(); }
 
     // The next count bytes; PgWireFailure past the end.
     take(count is int) is @byte {
@@ -154,26 +138,20 @@ object PgFields {
     }
 
     // The next byte.
-    byte() is int {
-        body[self.advance(1)].int();
-    }
+    byte() is int { body[self.advance(1)].int(); }
 
     // The next Int16.
     int16() is int {
         let start = self.advance(2);
-        ByteRange(source: body, start: start, end: start + 2).integer(
-            Signedness.signed,
-            ByteOrder.big
-        );
+        ByteRange(source: body, start: start, end: start + 2)
+            .integer(Signedness.signed, ByteOrder.big);
     }
 
     // The next Int32.
     int32() is int {
         let start = self.advance(4);
-        ByteRange(source: body, start: start, end: start + 4).integer(
-            Signedness.signed,
-            ByteOrder.big
-        );
+        ByteRange(source: body, start: start, end: start + 4)
+            .integer(Signedness.signed, ByteOrder.big);
     }
 
     // The next NUL-terminated string.
@@ -186,9 +164,7 @@ object PgFields {
     }
 
     // Every byte left.
-    rest() is @byte {
-        self.take(self.remaining());
-    }
+    rest() is @byte { self.take(self.remaining()); }
 
     // The start of the next `count` bytes, consumed.
     hidden advance(count is int) is int {
@@ -210,9 +186,7 @@ object PgInput {
     }
 
     // Bytes buffered.
-    available() is int {
-        input.available();
-    }
+    available() is int { input.available(); }
 
     // Waits until count bytes are buffered; PgWireFailure when the stream ends.
     async ensure(count is int) is void {
@@ -221,9 +195,7 @@ object PgInput {
     }
 
     // Takes count buffered bytes.
-    take(count is int) is @byte {
-        input.take(count);
-    }
+    take(count is int) is @byte { input.take(count); }
 
     // One byte, without framing (SSLRequest answer).
     async single() is int {
@@ -302,14 +274,10 @@ object PgDataRows {
     }
 
     // The raw messages.
-    bytes() is @byte {
-        bytes;
-    }
+    bytes() is @byte { bytes; }
 
     // How many rows.
-    count() is int {
-        count;
-    }
+    count() is int { count; }
 }
 
 // Concatenation of byte runs through one native buffer.
@@ -343,9 +311,7 @@ object PgOutput {
     }
 
     // Writes bytes.
-    async send(bytes is @byte) is void {
-        await sink.write(bytes);
-    }
+    async send(bytes is @byte) is void { await sink.write(bytes); }
 }
 
 // A message that cannot be read or written; reason says why.
@@ -393,9 +359,7 @@ hidden object WireStore does AsyncReading, AsyncWriting {
         state = buffer_state_create(bytes);
     }
 
-    async bytes(limit is int) is @byte {
-        buffer_state_read(state, limit);
-    }
+    async bytes(limit is int) is @byte { buffer_state_read(state, limit); }
 
     async write(source is ByteSource) is AsyncWriting {
         buffer_state_append(state, source.bytes());
@@ -407,9 +371,7 @@ hidden object WireStore does AsyncReading, AsyncWriting {
         self;
     }
 
-    content() is @byte {
-        buffer_state_bytes(state);
-    }
+    content() is @byte { buffer_state_bytes(state); }
 }
 
 async test "backend messages are framed, read one by one, and DataRow runs are taken whole" {

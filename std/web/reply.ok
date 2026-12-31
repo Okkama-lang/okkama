@@ -62,7 +62,8 @@ object TextReply does Responding {
             media: "text/plain; charset=utf-8",
             content: Utf8Encoded(text).bytes(),
             headers: given
-        ).response();
+        )
+            .response();
     }
 }
 
@@ -86,7 +87,8 @@ object HtmlReply does Responding {
             media: "text/html; charset=utf-8",
             content: Utf8Encoded(html).bytes(),
             headers: given
-        ).response();
+        )
+            .response();
     }
 }
 
@@ -110,7 +112,8 @@ object JsonReply does Responding {
             media: "application/json",
             content: Utf8Encoded(value.string()).bytes(),
             headers: given
-        ).response();
+        )
+            .response();
     }
 }
 
@@ -137,7 +140,8 @@ object CreatedReply does Responding {
             media: "application/json",
             content: Utf8Encoded(value.string()).bytes(),
             headers: fields
-        ).response();
+        )
+            .response();
     }
 }
 
@@ -168,7 +172,8 @@ object RedirectReply does Responding {
         EmptyReplyResponse(
             status: code,
             headers: given.addition(Header(name: "Location", value: location))
-        ).response();
+        )
+            .response();
     }
 }
 
@@ -243,7 +248,8 @@ object StreamReply does Responding {
             fixed: OpenedReplyFields(media: media, body: body).fields(),
             body: body,
             headers: given
-        ).response();
+        )
+            .response();
     }
 }
 
@@ -268,15 +274,14 @@ object EventsReply does Responding {
     // The response it makes.
     response() is Response {
         let stream = EventStreamHeaders().headers().entries();
-        let fixed is @Header = (0..stream.size()).map() -> index {
-            stream.item(index);
-        };
+        let fixed is @Header = (0..stream.size()).map() -> index { stream.item(index); };
         OpenedReplyResponse(
             status: Status.ok,
             fixed: fixed,
             body: EventBody(events),
             headers: given
-        ).response();
+        )
+            .response();
     }
 }
 
@@ -439,7 +444,8 @@ test "a file reply answers with the file and keeps the given fields" {
         root: root,
         path: "q3.txt",
         headers: Headers(Header(name: "Content-Disposition", value: "attachment"))
-    ).response();
+    )
+        .response();
     test.is(answer::Head::status, Status.ok);
     test.is(answer::Head::headers.text("Content-Disposition"), "attachment");
     test.is(answer::Head::headers.int("Content-Length"), 6);
@@ -454,7 +460,8 @@ test "a file reply answers with the file and keeps the given fields" {
             root: root,
             path: "q3.txt",
             headers: Headers(Header(name: "Content-Type", value: "text/html"))
-        ).response();
+        )
+            .response();
     };
     root.close();
     scratch.close();
@@ -484,7 +491,8 @@ test "a file reply dates its answer on the clock it is given" {
         root: root,
         path: "q4.txt",
         clock: ManualClock(Instant(Duration(seconds: 1000000000.rat())))
-    ).response();
+    )
+        .response();
     test.is(answer::Head::status, Status.ok);
     test.is(answer::Head::headers.text("Date"), "Sun, 09 Sep 2001 01:46:40 GMT");
     root.close();

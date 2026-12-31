@@ -74,24 +74,16 @@ object WebSocketUpgrade {
     }
 
     // The protocols, preferred first.
-    protocols() is @string {
-        protocols.values();
-    }
+    protocols() is @string { protocols.values(); }
 
     // The message limits.
-    limits() is WebSocketLimits {
-        limits;
-    }
+    limits() is WebSocketLimits { limits; }
 
     // The Origin policy.
-    access() is WebSocketAllowing {
-        access;
-    }
+    access() is WebSocketAllowing { access; }
 
     // How long the handshake may take.
-    deadline() is Duration {
-        deadline;
-    }
+    deadline() is Duration { deadline; }
 }
 
 // Dedicated server consumer adopts one HTTP1 head plus its exact over-read tail
@@ -189,7 +181,8 @@ hidden object WebSocketServerOpening {
         let selected = WebSocketServerProtocol(
             offered: handshake.protocols(),
             supported: upgrade.protocols()
-        ).protocol();
+        )
+            .protocol();
         let response = handshake.response(selected);
         let wire = Http1ResponseHead(
             status: response::Head::status,
@@ -200,7 +193,8 @@ hidden object WebSocketServerOpening {
             origin: output,
             head: wire,
             method: request::Head::method
-        ).output();
+        )
+            .output();
         await pending;
         let session = WebSocketSession(
             input: WebSocketPrefixedInput(input, head.remainder()),
@@ -231,7 +225,8 @@ hidden object WebSocketServerOpening {
                 version: HttpVersion.http_1_1
             ),
             method: head.head()::Head::method
-        ).output();
+        )
+            .output();
     }
 
     // The status for a request that is no handshake: 426 when it asks for no WebSocket or for another version, 400 otherwise.
@@ -290,18 +285,14 @@ hidden object UpgradeTestOutput does AsyncWriting {
         buffer = ByteBuffer();
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         buffer.writing().write(bytes);
         self;
     }
 
-    text() is string {
-        Latin1Decoded(buffer.content().bytes()).string();
-    }
+    text() is string { Latin1Decoded(buffer.content().bytes()).string(); }
 }
 
 // Gives its bytes, then waits as a connection whose peer is quiet does.
@@ -330,13 +321,9 @@ hidden object UpgradeHolding does AsyncReading, Closing {
         left.slice(0, size);
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    close() is void {
-        stopped.set();
-    }
+    close() is void { stopped.set(); }
 }
 
 hidden object UpgradeTestRequest {
@@ -395,7 +382,8 @@ async test "an accepted upgrade answers 101 with the first offered protocol and 
         destination: ParsedUrl("http://example.test/").parts(),
         upgrade: upgrade,
         clock: SystemClock()
-    ).connection();
+    )
+        .connection();
     test.is((await connection.message()).text(), "hi");
     test.ok(output.text().contains("HTTP/1.1 101"));
     test.ok(output.text().contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="));
@@ -429,7 +417,8 @@ async test "a request that opens no connection is answered with a status, then i
                     deadline: Duration(seconds: 5.rat())
                 ),
                 clock: SystemClock()
-            ).connection();
+            )
+                .connection();
         };
         test.ok(input.closed());
         test.ok(output.text().starts_with("HTTP/1.1 " + refused[wire]));

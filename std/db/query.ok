@@ -45,9 +45,7 @@ object Query does DbQuery {
     }
 
     // Runs it and gives a cursor.
-    async rows() is QueryRows {
-        QueryRows(await source.rows());
-    }
+    async rows() is QueryRows { QueryRows(await source.rows()); }
 
     // Read one extra row to distinguish exactly-at-limit from truncation.
     async all(max_rows is int) is @Row {
@@ -83,18 +81,12 @@ object Query does DbQuery {
         defer rows.close();
         let first = await rows.next();
         match first {
-            case Maybe.none {
-                Maybe.none;
-            }
+            case Maybe.none { Maybe.none; }
             case Maybe.some(row) {
                 let second = await rows.next();
                 match second {
-                    case Maybe.none {
-                        Maybe.some(row);
-                    }
-                    case Maybe.some(_) {
-                        throw TooManyRows.exceeded;
-                    }
+                    case Maybe.none { Maybe.some(row); }
+                    case Maybe.some(_) { throw TooManyRows.exceeded; }
                 }
             }
         }
@@ -115,14 +107,10 @@ object QueryRows {
     }
 
     // The columns.
-    columns() is Sequencing<Column> {
-        origin.columns();
-    }
+    columns() is Sequencing<Column> { origin.columns(); }
 
     // Whether it was closed.
-    closed() is bool {
-        stopped.value() || origin.closed();
-    }
+    closed() is bool { stopped.value() || origin.closed(); }
 
     // Stops reading and releases the statement.
     close() is void {
@@ -183,9 +171,7 @@ hidden object QueryRowsCollected {
         count = 0;
     }
 
-    size() is int {
-        count;
-    }
+    size() is int { count; }
 
     addition(row is Row) is ^QueryRowsCollected {
         ^origin = origin.prefix(row);
@@ -193,12 +179,9 @@ hidden object QueryRowsCollected {
     }
 
     values() is @Row {
-        let reversed is @Row = origin.map() -> row {
-            row;
-        };
-        let ordered is @Row = (0..reversed.size()).map() -> index {
-            reversed[reversed.size() - index - 1];
-        };
+        let reversed is @Row = origin.map() -> row { row; };
+        let ordered is @Row = (0..reversed.size())
+            .map() -> index { reversed[reversed.size() - index - 1]; };
         ordered;
     }
 }
@@ -230,9 +213,7 @@ hidden object StatementQueryOpening does QueryOpening {
         self.statement = statement;
     }
 
-    async rows() is RowReading {
-        await origin.rows(statement);
-    }
+    async rows() is RowReading { await origin.rows(statement); }
 }
 
 hidden object PreparedQueryOpening does QueryOpening {
@@ -244,9 +225,7 @@ hidden object PreparedQueryOpening does QueryOpening {
         self.values = DbValueSnapshot(values: values, limits: DbLimits()).values();
     }
 
-    async rows() is RowReading {
-        await origin.rows(values);
-    }
+    async rows() is RowReading { await origin.rows(values); }
 }
 
 // A query failed and so did releasing it; both causes are kept.

@@ -51,29 +51,19 @@ object NetworkInterface {
     }
 
     // Its name, such as `eth0`.
-    name() is string {
-        label;
-    }
+    name() is string { label; }
 
     // Its index.
-    index() is int {
-        identity;
-    }
+    index() is int { identity; }
 
     // Its addresses with their prefixes.
-    addresses() is Sequencing<IpInterface> {
-        assigned;
-    }
+    addresses() is Sequencing<IpInterface> { assigned; }
 
     // Whether it is up.
-    up() is bool {
-        active;
-    }
+    up() is bool { active; }
 
     // Whether it is the loopback.
-    loopback() is bool {
-        local;
-    }
+    loopback() is bool { local; }
 }
 
 test "empty interface snapshot retains independent flags" {

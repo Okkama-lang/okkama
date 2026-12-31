@@ -153,29 +153,19 @@ object Http2BodyBuffer does BodyReading {
     }
 
     // The stream.
-    stream() is int {
-        stream;
-    }
+    stream() is int { stream; }
 
     // Requires the head before any data.
-    require_fields() is void {
-        needs_fields.set();
-    }
+    require_fields() is void { needs_fields.set(); }
 
     // How many bytes it may still take.
-    remaining() is int {
-        window.value().remaining();
-    }
+    remaining() is int { window.value().remaining(); }
 
     // Whether the reader closed it.
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
     // Whether the stream ended on the wire.
-    wire_ended() is bool {
-        ended.ready();
-    }
+    wire_ended() is bool { ended.ready(); }
 
     // The trailers; TrailersUnavailable before the end.
     trailers() is Headers {
@@ -413,14 +403,10 @@ object Http2IncomingBody does BodyOpening {
     }
 
     // false.
-    replayable() is bool {
-        false;
-    }
+    replayable() is bool { false; }
 
     // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
     // origin the first time; BodyAlreadyOpened after.
     reading() is BodyReading {
@@ -532,9 +518,7 @@ object Http2Trailers {
 
     // The trailers; Http2Fault for a pseudo-field or a field that may not be a
     // trailer.
-    headers() is Headers {
-        headers;
-    }
+    headers() is Headers { headers; }
 }
 
 // Records the credit and discards the buffer reports.
@@ -557,17 +541,11 @@ hidden object BodyTestEvents does Http2BodyEvents {
         reset.replace(cancel);
     }
 
-    credited() is int {
-        credited.value();
-    }
+    credited() is int { credited.value(); }
 
-    discarded() is int {
-        discarded.value();
-    }
+    discarded() is int { discarded.value(); }
 
-    reset() is bool {
-        reset.value();
-    }
+    reset() is bool { reset.value(); }
 }
 
 hidden object BodyTesting {

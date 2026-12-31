@@ -61,9 +61,7 @@ object ByteRange {
     }
 
     // end - start.
-    size() is int {
-        end - start;
-    }
+    size() is int { end - start; }
 
     // The range decoded as strict UTF-8.
     text() is string {
@@ -92,14 +90,10 @@ object ByteRange {
     }
 
     // Whether the range holds exactly the bytes of other.
-    equals(other is @byte) is bool {
-        bytes_equal(source, start, end, other);
-    }
+    equals(other is @byte) is bool { bytes_equal(source, start, end, other); }
 
     // A copy of the range.
-    bytes() is @byte {
-        source.slice(start, end);
-    }
+    bytes() is @byte { source.slice(start, end); }
 }
 
 test "byte search finds patterns from an offset" {

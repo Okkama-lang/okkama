@@ -96,9 +96,7 @@ object TemporaryFile does Reading, Writing, WritingText, Closing {
     }
 
     // Writes the bytes of source.
-    write(source is ByteSource) is void {
-        self.write(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write(source.bytes()); }
 
     // Writes the bytes.
     write(bytes is @byte) is void {
@@ -180,9 +178,7 @@ object TemporaryFile does Reading, Writing, WritingText, Closing {
     }
 
     // Its size in bytes on disk now.
-    size() is int {
-        FileEntry(path: self.path()).stat()::Shape::size;
-    }
+    size() is int { FileEntry(path: self.path()).stat()::Shape::size; }
 
     // Keeps the file at destination: renamed when possible, copied across file
     // systems; an existing destination is refused.
@@ -241,14 +237,10 @@ object TemporaryFilePreservation {
     }
 
     // The kept file.
-    destination() is FileEntry {
-        FileEntry(path: destination);
-    }
+    destination() is FileEntry { FileEntry(path: destination); }
 
     // Keeps it; an existing destination is never replaced.
-    preserve() is void {
-        owner.preserve(destination);
-    }
+    preserve() is void { owner.preserve(destination); }
 }
 
 // A directory with an unpredictable name, removed with everything in it on
@@ -322,9 +314,7 @@ test "a temporary file is written, named under its directory and gone after clos
     test.ok(
         path.string()
             .slice(scratch.path().string().length() + 1, path.string().length())
-            .starts_with(
-                "upload-"
-            )
+            .starts_with("upload-")
     );
     temporary.write([byte(1), byte(2), byte(3)]);
     temporary.flush();

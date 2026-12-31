@@ -25,14 +25,10 @@ object Setting {
     }
 
     // Its values; MissingSetting when absent.
-    values() is Sequencing<string> {
-        origin.entry(key).values();
-    }
+    values() is Sequencing<string> { origin.entry(key).values(); }
 
     // Where it came from.
-    source() is SettingSource {
-        origin.entry(key).source();
-    }
+    source() is SettingSource { origin.entry(key).source(); }
 }
 
 // A setting with exactly one value.
@@ -56,9 +52,7 @@ object ScalarSetting {
     }
 
     // Where it came from.
-    source() is SettingSource {
-        origin.entry(key).source();
-    }
+    source() is SettingSource { origin.entry(key).source(); }
 }
 
 // A setting with one value, or a fallback when it is absent.

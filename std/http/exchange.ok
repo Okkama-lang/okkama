@@ -58,19 +58,13 @@ object ExchangeDetails {
     }
 
     // The local and remote addresses.
-    endpoints() is ConnectionEndpoints<IpEndpoint> {
-        endpoints;
-    }
+    endpoints() is ConnectionEndpoints<IpEndpoint> { endpoints; }
 
     // The HTTP version.
-    version() is HttpVersion {
-        version;
-    }
+    version() is HttpVersion { version; }
 
     // Whether it came over TLS.
-    secure() is bool {
-        tls.size() == 1;
-    }
+    secure() is bool { tls.size() == 1; }
 
     // The TLS details; PlainHttpHasNoTls over plain TCP.
     tls() is TlsDetails {
@@ -105,9 +99,7 @@ object HttpClientKey {
     }
 
     // `scheme://host:port`.
-    string() is string {
-        key;
-    }
+    string() is string { key; }
 }
 
 // One redirect or retry step before the final response.
@@ -123,13 +115,9 @@ object ExchangeHop {
 
     // The request and the response.
     cap Exchange {
-        request is Request {
-            request;
-        }
+        request is Request { request; }
 
-        response is Response {
-            response;
-        }
+        response is Response { response; }
     }
 }
 
@@ -160,9 +148,7 @@ object ClientResponse {
     ) {
         let count = history.size();
         confirm count >= 0 && count <= 20 else throw InvalidArgument.because("HTTP history limit");
-        let snapshot is @ExchangeHop = (0..count).map() -> index {
-            history.item(index);
-        };
+        let snapshot is @ExchangeHop = (0..count).map() -> index { history.item(index); };
         self.request = request;
         self.response = response;
         self.history = snapshot;
@@ -171,51 +157,31 @@ object ClientResponse {
 
     // The status, its code and class, the fields and the version.
     cap Head {
-        status is Status {
-            response::Head::status;
-        }
+        status is Status { response::Head::status; }
 
-        code is int {
-            response::Head::code;
-        }
+        code is int { response::Head::code; }
 
-        class is StatusClass {
-            response::Head::class;
-        }
+        class is StatusClass { response::Head::class; }
 
-        headers is Headers {
-            response::Head::headers;
-        }
+        headers is Headers { response::Head::headers; }
 
-        version is HttpVersion {
-            response::Head::version;
-        }
+        version is HttpVersion { response::Head::version; }
     }
 
     // The request that got it, the response, the hops before it and the
     // details.
     cap Exchange {
-        request is Request {
-            request;
-        }
+        request is Request { request; }
 
-        response is Response {
-            response;
-        }
+        response is Response { response; }
 
-        history is Sequencing<ExchangeHop> {
-            history;
-        }
+        history is Sequencing<ExchangeHop> { history; }
 
-        details is ExchangeDetails {
-            details;
-        }
+        details is ExchangeDetails { details; }
     }
 
     // The body piece by piece; whoever takes it closes it.
-    reading() is BodyReading {
-        response.body().reading();
-    }
+    reading() is BodyReading { response.body().reading(); }
 
     // The whole body; the client's body limit bounds it.
     async bytes() is @byte {
@@ -290,9 +256,7 @@ hidden object ExchangeBodyBytes does AsyncReading {
         self.input = input;
     }
 
-    async bytes(limit is int) is @byte {
-        await input.bytes(limit);
-    }
+    async bytes(limit is int) is @byte { await input.bytes(limit); }
 }
 
 async test "a client response reads its head through caps and its body whole" {

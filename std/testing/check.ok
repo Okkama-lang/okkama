@@ -47,9 +47,7 @@ object CheckContext {
     CheckContext();
 
     // Throws MissingTestContext outside a running test.
-    verify() is void {
-        TestContext().require();
-    }
+    verify() is void { TestContext().require(); }
 }
 
 // A check that cannot run as given; reason says why.
@@ -146,9 +144,7 @@ hidden object CheckWindow {
         }
     }
 
-    size() is int {
-        origin;
-    }
+    size() is int { origin; }
 }
 
 hidden object CheckValueText {
@@ -169,7 +165,8 @@ hidden object CheckValueText {
         let unsafe = RegexMatches(
             origin: text,
             regex: Regex("[\\x{0}-\\x{8}\\x{b}\\x{c}\\x{e}-\\x{1f}\\x{7f}]")
-        ).found();
+        )
+            .found();
         let rendered = if unsafe {
             "UTF-8 bytes " + HexEncoded(Utf8Encoded(text).bytes()).string();
         }
@@ -218,12 +215,8 @@ hidden object CheckTextDiff {
             let first = expected.split("\n");
             let second = actual.split("\n");
             if first.size() <= 512 && second.size() <= 512 {
-                let left is @string = first.map() -> line {
-                    CheckValueText(line).string();
-                };
-                let right is @string = second.map() -> line {
-                    CheckValueText(line).string();
-                };
+                let left is @string = first.map() -> line { CheckValueText(line).string(); };
+                let right is @string = second.map() -> line { CheckValueText(line).string(); };
                 let rendered = try {
                     Diff(left: left, right: right).unified(context);
                 }
@@ -275,9 +268,8 @@ hidden object CheckTextDiff {
         else {
             lines.size();
         };
-        let values is @string = (first..last_index).map() -> index {
-            CheckValueText(lines[index]).string();
-        };
+        let values is @string = (first..last_index)
+            .map() -> index { CheckValueText(lines[index]).string(); };
         values;
     }
 }
@@ -319,15 +311,19 @@ object TextEquals does Checking {
             CheckMessageText(
                 "text differs at scalar " + mismatch.string() + ": expected " + CheckValueText(
                     expected.slice(start, window.stop(mismatch, expected.length()))
-                ).string() + ", got " + CheckValueText(
-                    actual.slice(start, window.stop(mismatch, actual.length()))
-                ).string() + "\n" + CheckTextDiff(
-                    actual: actual,
-                    expected: expected,
-                    position: mismatch,
-                    context: window.size()
-                ).string()
-            ).string()
+                )
+                    .string() + ", got " + CheckValueText(
+                        actual.slice(start, window.stop(mismatch, actual.length()))
+                    )
+                    .string() + "\n" + CheckTextDiff(
+                        actual: actual,
+                        expected: expected,
+                        position: mismatch,
+                        context: window.size()
+                    )
+                    .string()
+            )
+                .string()
         );
     }
 
@@ -385,18 +381,12 @@ object BytesEqual does Checking {
         };
         let mismatch = self.mismatch(limit);
         let start = window.start(mismatch);
-        let first is @byte = (start..window.stop(mismatch, expected.size())).map() -> index {
-            expected[index];
-        };
-        let second is @byte = (start..window.stop(mismatch, actual.size())).map() -> index {
-            actual[index];
-        };
-        test.fail(
-            "bytes differ at byte " + mismatch.string() + ": expected " + data_dump(first) +
-                ", got " + data_dump(
-                    second
-                )
-        );
+        let first is @byte = (start..window.stop(mismatch, expected.size()))
+            .map() -> index { expected[index]; };
+        let second is @byte = (start..window.stop(mismatch, actual.size()))
+            .map() -> index { actual[index]; };
+        test.fail("bytes differ at byte " + mismatch.string() + ": expected " + data_dump(first) +
+            ", got " + data_dump(second));
     }
 
     hidden mismatch(limit is int) is int {
@@ -511,9 +501,7 @@ object SequenceEquals<T> does Checking {
             CheckMessageText(
                 "sequence differs at item " + index.string() + ": lengths " + left.string() +
                     " and " + right.string() + "; window starts at " + start.string() +
-                    "; expected [" + second.join(
-                        ", "
-                    ) + "], got [" + first.join(", ") + "]"
+                    "; expected [" + second.join(", ") + "], got [" + first.join(", ") + "]"
             ).string()
         );
     }
@@ -526,9 +514,7 @@ hidden object CheckItemRendering<T> {
         self.rendering = rendering;
     }
 
-    string(value is T) is string {
-        rendering(value);
-    }
+    string(value is T) is string { rendering(value); }
 }
 
 // Text matching a pattern.

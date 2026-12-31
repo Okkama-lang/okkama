@@ -25,14 +25,10 @@ object NamedTemplate {
     }
 
     // The name.
-    name() is string {
-        key;
-    }
+    name() is string { key; }
 
     // The template.
-    template() is TextTemplate {
-        origin;
-    }
+    template() is TextTemplate { origin; }
 }
 
 // Immutable ordered library, empty by default. Sequence constructors snapshot
@@ -71,9 +67,8 @@ object TemplateLibrary {
     TemplateLibrary(templates is %string:TextTemplate) {
         let names = templates.keys();
         let values = templates.values();
-        let listed is @NamedTemplate = (0..names.size()).map() -> index {
-            NamedTemplate(name: names[index], value: values[index]);
-        };
+        let listed is @NamedTemplate = (0..names.size())
+            .map() -> index { NamedTemplate(name: names[index], value: values[index]); };
         origin = TemplateLibrarySnapshot(source: listed, maximum: 1024).items();
     }
 
@@ -83,9 +78,7 @@ object TemplateLibrary {
     }
 
     // Whether a template has the name.
-    membership(name is string) is bool {
-        self.positions().has(name);
-    }
+    membership(name is string) is bool { self.positions().has(name); }
 
     // The template of the name; MissingTemplate when none.
     template(name is string) is TextTemplate {
@@ -96,17 +89,14 @@ object TemplateLibrary {
 
     // Where each name is, for lookups by name (#178).
     hidden positions() is %string:int {
-        once let positions = TemplateLibraryIndex(origin.map() -> item {
-            item.name();
-        }).positions();
+        once let positions = TemplateLibraryIndex(origin.map() -> item { item.name(); })
+            .positions();
         positions;
     }
 
     // Every name, in order.
     names() is Sequencing<string> {
-        let names is @string = origin.map() -> item {
-            item.name();
-        };
+        let names is @string = origin.map() -> item { item.name(); };
         names;
     }
 }
@@ -121,9 +111,7 @@ hidden object TemplateLibrarySnapshot {
         let size = source.size();
         confirm size >= 0 else throw InvalidTemplateLibrarySize.invalid;
         confirm size <= maximum else throw TemplateLibraryLimitExceeded.exceeded;
-        let snapshot is @NamedTemplate = (0..size).map() -> index {
-            source.item(index);
-        };
+        let snapshot is @NamedTemplate = (0..size).map() -> index { source.item(index); };
         let seen is %string:bool = [:];
         snapshot.reduce(seen) -> names, item {
             confirm !names.has(item.name()) else throw DuplicateTemplate.name(item.name());
@@ -132,9 +120,7 @@ hidden object TemplateLibrarySnapshot {
         origin = snapshot;
     }
 
-    items() is @NamedTemplate {
-        origin;
-    }
+    items() is @NamedTemplate { origin; }
 }
 
 // Where each name is in a library.
@@ -147,9 +133,8 @@ hidden object TemplateLibraryIndex {
 
     positions() is %string:int {
         let none_here is %string:int = [:];
-        (0..names.size()).reduce(none_here) -> index, position {
-            index + [names[position]: position];
-        };
+        (0..names.size())
+            .reduce(none_here) -> index, position { index + [names[position]: position]; };
     }
 }
 
@@ -223,9 +208,10 @@ test "a repeated name is refused, and names are found by a map (#178)" {
         },
         "a"
     );
-    let many is @NamedTemplate = (0..500).map() -> index {
-        NamedTemplate(name: "t" + index.string(), value: TextTemplate(index.string()));
-    };
+    let many is @NamedTemplate = (0..500)
+        .map() -> index {
+            NamedTemplate(name: "t" + index.string(), value: TextTemplate(index.string()));
+        };
     let library = TemplateLibrary(many);
     test.is(library.template("t499").source(), "499");
     test.ok(library.membership("t0") && !library.membership("t500"));

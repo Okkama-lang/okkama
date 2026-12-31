@@ -37,9 +37,8 @@ object ParsedHttp1ChunkLine {
             else throw Http1LimitExceeded.kind("line_bytes");
         confirm latin1_representable_prefix(origin) == origin.length()
             else throw InvalidHttpMessage.because("chunk line requires octets");
-        let state = origin.characters().reduce(0) -> state, character {
-            self.next(state, character.code());
-        };
+        let state = origin.characters()
+            .reduce(0) -> state, character { self.next(state, character.code()); };
         confirm state == 1 || state == 4 || state == 7 || state == 10
             else throw InvalidHttpMessage.because("invalid chunk size or extension syntax");
         let end = [origin.find(";"), origin.find(" "), origin.find("\t")]
@@ -244,9 +243,7 @@ object ParsedHttp1Trailers {
         confirm lines.size() - 2 <= limits::Limits::fields
             else throw Http1LimitExceeded.kind("fields");
         let names = Http1FramingFields(origin: head, version: HttpVersion.http_1_1, limits: limits)
-            .list(
-                "Connection"
-            );
+            .list("Connection");
         let nominated is @string = names.map() -> value {
             try {
                 HeaderName(value).lowercase();

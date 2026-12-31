@@ -20,14 +20,10 @@ object PublicSuffixList {
     PublicSuffixList();
 
     // Which release of the list.
-    version() is string {
-        public_suffix_version();
-    }
+    version() is string { public_suffix_version(); }
 
     // The public suffix of origin.
-    suffix(origin is HostName) is HostName {
-        HostName(public_suffix_name(origin.ascii()));
-    }
+    suffix(origin is HostName) is HostName { HostName(public_suffix_name(origin.ascii())); }
 
     // The registrable domain of origin; MissingRegistrableDomain for a suffix
     // itself.

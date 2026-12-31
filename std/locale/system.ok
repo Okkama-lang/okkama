@@ -43,14 +43,10 @@ object FixedLanguagePreferences does PreferredLanguageReading {
     }
 
     // Whether the list comes from the operating system's settings.
-    platform_owned() is bool {
-        owned;
-    }
+    platform_owned() is bool { owned; }
 
     // The language tags, most preferred first.
-    tags() is Sequencing<string> {
-        values;
-    }
+    tags() is Sequencing<string> { values; }
 }
 
 // The operating system's language list.
@@ -81,14 +77,10 @@ object SystemLanguagePreferences does PreferredLanguageReading {
     }
 
     // Whether the list comes from the operating system's settings.
-    platform_owned() is bool {
-        origin.platform_owned();
-    }
+    platform_owned() is bool { origin.platform_owned(); }
 
     // The language tags, most preferred first.
-    tags() is Sequencing<string> {
-        origin.tags();
-    }
+    tags() is Sequencing<string> { origin.tags(); }
 }
 
 // The user's locales, most preferred first.
@@ -100,7 +92,8 @@ object PreferredLocales does Sequencing<Locale> {
         self.origin = PreferredLocalePolicy(
             environment: origin,
             preferences: SystemLanguagePreferences()
-        ).values();
+        )
+            .values();
     }
 
     // From preferences and origin.
@@ -109,29 +102,19 @@ object PreferredLocales does Sequencing<Locale> {
     }
 
     // How many.
-    size() is int {
-        origin.size();
-    }
+    size() is int { origin.size(); }
 
     // The locale at index.
-    item(index is int) is Locale {
-        origin.item(index);
-    }
+    item(index is int) is Locale { origin.item(index); }
 
     // The first locale.
-    first() is Locale {
-        origin.first();
-    }
+    first() is Locale { origin.first(); }
 
     // The last locale.
-    last() is Locale {
-        origin.last();
-    }
+    last() is Locale { origin.last(); }
 
     // Walks them.
-    cursor() is Cursor<Locale> {
-        origin.cursor();
-    }
+    cursor() is Cursor<Locale> { origin.cursor(); }
 }
 
 // How the list is made from settings and variables.
@@ -211,9 +194,8 @@ object PreferredLocalePolicy {
             }
         };
         let positions is @int = (0..spellings.size()).filter() -> index {
-            let duplicate = (0..index).reduce(false) -> seen, prior {
-                seen || spellings[prior] == spellings[index];
-            };
+            let duplicate = (0..index)
+                .reduce(false) -> seen, prior { seen || spellings[prior] == spellings[index]; };
             spellings[index] != "" && !duplicate;
         };
         let values is @Locale = positions.map() -> index {
@@ -286,7 +268,9 @@ test "POSIX language preferences normalize without changing environment" {
         PreferredLocales(
             origin: env,
             preferences: FixedLanguagePreferences(origin: [], platform_owned: false)
-        ).first().string(),
+        )
+            .first()
+            .string(),
         "en-US"
     );
     test.is(env.text("LANG"), "en_US.UTF-8");

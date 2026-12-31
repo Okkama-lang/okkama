@@ -76,9 +76,7 @@ object Http1Session does Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        stopped.ready() || owner.closed();
-    }
+    closed() is bool { stopped.ready() || owner.closed(); }
 
     // Closes the connection.
     close() is void {
@@ -148,7 +146,8 @@ object Http1Session does Closing {
                     prefix: accumulated.prefix(),
                     limits: limits,
                     chunk_bytes: 4096
-                ).head()
+                )
+                    .head()
             );
             lease.heads().start(pending);
             let parsed = await pending;
@@ -157,7 +156,8 @@ object Http1Session does Closing {
                 head: head,
                 method: request::Head::method,
                 limits: limits
-            ).plan();
+            )
+                .plan();
             let status = head::Head::status;
             confirm plan::Plan::kind != Http1BodyKind.tunnel
                 && plan::Plan::kind != Http1BodyKind.upgrade
@@ -176,7 +176,8 @@ object Http1Session does Closing {
                         head: outgoing.headers(),
                         limits: limits,
                         chunk_bytes: 4096
-                    ).output();
+                    )
+                        .output();
                     lease.writing().start(body);
                     await body;
                     continuation = continuation.sending_completed();
@@ -239,19 +240,13 @@ object Http1Exchange {
     }
 
     // The request.
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 
     // The final response.
-    response() is Response {
-        response;
-    }
+    response() is Response { response; }
 
     // The 1xx heads before it.
-    informational() is Sequencing<Http1ResponseHead> {
-        information;
-    }
+    informational() is Sequencing<Http1ResponseHead> { information; }
 }
 
 hidden object Http1SessionHeads {
@@ -269,13 +264,9 @@ hidden object Http1SessionHeads {
         ^prefix = parsed.remainder();
     }
 
-    prefix() is @byte {
-        prefix;
-    }
+    prefix() is @byte { prefix; }
 
-    entries() is @Http1ResponseHead {
-        entries;
-    }
+    entries() is @Http1ResponseHead { entries; }
 }
 
 hidden object Http1SessionLease {
@@ -306,25 +297,15 @@ hidden object Http1SessionLease {
         priming = Atomic(empty);
     }
 
-    writing() is FutureGroup<AsyncWriting> {
-        writing.value()[0];
-    }
+    writing() is FutureGroup<AsyncWriting> { writing.value()[0]; }
 
-    heads() is FutureGroup<Http1HeadRead<Http1ResponseHead>> {
-        heads.value()[0];
-    }
+    heads() is FutureGroup<Http1HeadRead<Http1ResponseHead>> { heads.value()[0]; }
 
-    priming() is Atomic<@FutureGroup<@byte>> {
-        priming;
-    }
+    priming() is Atomic<@FutureGroup<@byte>> { priming; }
 
-    reads() is Atomic<@FutureGroup<@byte>> {
-        reads;
-    }
+    reads() is Atomic<@FutureGroup<@byte>> { reads; }
 
-    aborted() is bool {
-        phase.value() == 2;
-    }
+    aborted() is bool { phase.value() == 2; }
 
     finish(reusable is bool) is void {
         if phase.compare_and_replace(0, 1) {
@@ -449,9 +430,7 @@ hidden object Http1StartupRelease {
         self.lease = lease;
     }
 
-    close() is void {
-        lease.release_startup();
-    }
+    close() is void { lease.release_startup(); }
 }
 
 hidden object Http1FramerOwner does Closing {
@@ -461,13 +440,9 @@ hidden object Http1FramerOwner does Closing {
         stopped = Event();
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    close() is void {
-        stopped.set();
-    }
+    close() is void { stopped.set(); }
 }
 
 hidden object Http1SessionReading does BodyReading {
@@ -524,9 +499,7 @@ hidden object Http1SessionReading does BodyReading {
         origin.trailers();
     }
 
-    closed() is bool {
-        stopped.ready() || lease.aborted();
-    }
+    closed() is bool { stopped.ready() || lease.aborted(); }
 
     close() is void {
         if !stopped.ready() {
@@ -619,18 +592,12 @@ hidden object Http1SessionBody does BodyOpening {
         opened = Atomic(false);
     }
 
-    length() is int {
-        plan.length();
-    }
+    length() is int { plan.length(); }
 
-    replayable() is bool {
-        false;
-    }
+    replayable() is bool { false; }
 
     // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
     reading() is BodyReading {
         confirm !origin.closed() else throw BodyClosed.closed;
@@ -671,22 +638,18 @@ hidden object Http1UnstartedTransport does AsyncReading, AsyncWriting, Closing {
         throw InvalidState.because("unstarted session must not write");
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    close() is void {
-        stopped.set();
-    }
+    close() is void { stopped.set(); }
 }
 
 async test "unstarted exchange cancellation leaves its explicit session owner available" {
     let transport = Http1UnstartedTransport();
     let session = Http1Session(input: transport, output: transport, owner: transport);
     defer session.close();
-    let request = ParsedHttp1RequestHead("GET / HTTP/1.1\r\nHost: a\r\n\r\n").head().request(
-        EmptyBody()
-    );
+    let request = ParsedHttp1RequestHead("GET / HTTP/1.1\r\nHost: a\r\n\r\n")
+        .head()
+        .request(EmptyBody());
     let pending = session.exchange(request);
     pending.cancel();
     test.ok(try {
@@ -725,22 +688,16 @@ hidden object Http1ReleaseTransport does AsyncReading, AsyncWriting, Closing {
         rest.slice(0, size);
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         await SystemClock().wait(Duration(seconds: rat(1, 1000)));
         Http1ReleasedWriter(released);
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    close() is void {
-        stopped.set();
-    }
+    close() is void { stopped.set(); }
 }
 
 hidden object Http1ReleasedWriter does AsyncWriting {
@@ -750,13 +707,9 @@ hidden object Http1ReleasedWriter does AsyncWriting {
         self.released = released;
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        self;
-    }
+    async write(source is ByteSource) is AsyncWriting { self; }
 
-    async write(bytes is @byte) is AsyncWriting {
-        self;
-    }
+    async write(bytes is @byte) is AsyncWriting { self; }
 
     destroy {
         released.set();
@@ -773,9 +726,9 @@ async test "an exchange releases its request's write when it ends (#1271)" {
     );
     let session = Http1Session(input: transport, output: transport, owner: transport);
     defer session.close();
-    let request = ParsedHttp1RequestHead("GET / HTTP/1.1\r\nHost: a\r\n\r\n").head().request(
-        EmptyBody()
-    );
+    let request = ParsedHttp1RequestHead("GET / HTTP/1.1\r\nHost: a\r\n\r\n")
+        .head()
+        .request(EmptyBody());
     let exchange = await session.exchange(request);
     test.is(exchange.response()::Head::status, Status.ok);
     test.ok(released.ready());
@@ -793,31 +746,23 @@ hidden object Http1SilentTransport does AsyncReading, AsyncWriting, Closing {
     }
 
     // The bytes written so far.
-    sent() is int {
-        written.value();
-    }
+    sent() is int { written.value(); }
 
     async bytes(limit is int) is @byte {
         await stopped.wait();
         [];
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         written.replace(written.value() + bytes.size());
         self;
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    close() is void {
-        stopped.set();
-    }
+    close() is void { stopped.set(); }
 }
 
 // #1460: the wait for a 100 runs on the session's clock: a session given only
@@ -828,9 +773,9 @@ async test "a session waits for a 100 on the clock it is given" {
     let session = Http1Session(input: transport, output: transport, owner: transport, clock: clock);
     defer session.close();
     let head = "PUT / HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\n";
-    let request = ParsedHttp1RequestHead(head).head().request(
-        ByteBody([1.byte(), 2.byte(), 3.byte()])
-    );
+    let request = ParsedHttp1RequestHead(head)
+        .head()
+        .request(ByteBody([1.byte(), 2.byte(), 3.byte()]));
     let exchanging is async (Request) is Http1Exchange = session.exchange;
     let pending = spawn exchanging(request);
     for 0..5000 -> attempt {

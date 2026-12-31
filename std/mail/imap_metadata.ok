@@ -55,7 +55,9 @@ object ImapStatusCode {
             let tokens = ImapDataLexing(
                 origin: line.slice(start + 1, end.index()),
                 initial: ImapDataTokens(limits)
-            ).tokens().entries();
+            )
+                .tokens()
+                .entries();
             let tree = ImapDataTree(tokens: tokens, limits: limits);
             let result is MimeItems<ImapValue> = MimeItems();
             let position = MimePosition(0);
@@ -76,9 +78,7 @@ object ImapStatusCode {
     }
 
     // Whether there is one.
-    present() is bool {
-        values.size() > 0;
-    }
+    present() is bool { values.size() > 0; }
 
     // Its name, uppercase.
     name() is string {
@@ -89,9 +89,7 @@ object ImapStatusCode {
     // Its arguments.
     arguments() is Sequencing<ImapValue> {
         confirm self.present() else throw InvalidState.because("response has no code");
-        let result is @ImapValue = (1..values.size()).map() -> index {
-            values[index];
-        };
+        let result is @ImapValue = (1..values.size()).map() -> index { values[index]; };
         result;
     }
 }
@@ -135,14 +133,10 @@ object ImapMailbox {
     }
 
     // The mailbox name.
-    name() is ImapMailboxName {
-        name;
-    }
+    name() is ImapMailboxName { name; }
 
     // Whether names have a hierarchy delimiter.
-    hierarchical() is bool {
-        separator.size() > 0;
-    }
+    hierarchical() is bool { separator.size() > 0; }
 
     // The delimiter, such as `/`.
     delimiter() is string {
@@ -152,14 +146,10 @@ object ImapMailbox {
     }
 
     // Its attributes, such as `\HasChildren`.
-    attributes() is Set<string> {
-        attributes;
-    }
+    attributes() is Set<string> { attributes; }
 
     // Whether it can be selected: no `\Noselect`.
-    selectable() is bool {
-        !attributes.membership("\\NOSELECT");
-    }
+    selectable() is bool { !attributes.membership("\\NOSELECT"); }
 }
 
 // A 32-bit unsigned number in a response.
@@ -179,39 +169,17 @@ object ImapUnsigned {
             let char = origin.slice(index, index + 1);
             // Explicit decimal scanning avoids accepting signs or whitespace.
             let digit = match char {
-                case "0" {
-                    0;
-                }
-                case "1" {
-                    1;
-                }
-                case "2" {
-                    2;
-                }
-                case "3" {
-                    3;
-                }
-                case "4" {
-                    4;
-                }
-                case "5" {
-                    5;
-                }
-                case "6" {
-                    6;
-                }
-                case "7" {
-                    7;
-                }
-                case "8" {
-                    8;
-                }
-                case "9" {
-                    9;
-                }
-                else {
-                    throw InvalidImapData.because("unsigned number requires decimal digits");
-                }
+                case "0" { 0; }
+                case "1" { 1; }
+                case "2" { 2; }
+                case "3" { 3; }
+                case "4" { 4; }
+                case "5" { 5; }
+                case "6" { 6; }
+                case "7" { 7; }
+                case "8" { 8; }
+                case "9" { 9; }
+                else { throw InvalidImapData.because("unsigned number requires decimal digits"); }
             };
             confirm count.index().rat() <= (4294967295 - digit) / 10
                 else throw InvalidImapData.because("unsigned number exceeds 32 bits");
@@ -221,9 +189,7 @@ object ImapUnsigned {
     }
 
     // The number; InvalidImapData when it is not one.
-    int() is int {
-        value;
-    }
+    int() is int { value; }
 }
 
 // A parenthesized flag list.
@@ -241,24 +207,12 @@ object ImapFlagsValue {
             let raw = entry.string();
             let name = ImapDataUpper(raw).string();
             match name {
-                case "\\ANSWERED" {
-                    SystemFlag(SystemMailFlag.answered);
-                }
-                case "\\FLAGGED" {
-                    SystemFlag(SystemMailFlag.flagged);
-                }
-                case "\\DELETED" {
-                    SystemFlag(SystemMailFlag.deleted);
-                }
-                case "\\SEEN" {
-                    SystemFlag(SystemMailFlag.seen);
-                }
-                case "\\DRAFT" {
-                    SystemFlag(SystemMailFlag.draft);
-                }
-                case "\\RECENT" {
-                    SystemFlag(SystemMailFlag.recent);
-                }
+                case "\\ANSWERED" { SystemFlag(SystemMailFlag.answered); }
+                case "\\FLAGGED" { SystemFlag(SystemMailFlag.flagged); }
+                case "\\DELETED" { SystemFlag(SystemMailFlag.deleted); }
+                case "\\SEEN" { SystemFlag(SystemMailFlag.seen); }
+                case "\\DRAFT" { SystemFlag(SystemMailFlag.draft); }
+                case "\\RECENT" { SystemFlag(SystemMailFlag.recent); }
                 else {
                     confirm !raw.starts_with("\\")
                         else throw InvalidImapData.because("unsupported system flag");
@@ -270,9 +224,7 @@ object ImapFlagsValue {
     }
 
     // The flags.
-    flags() is MailFlags {
-        value;
-    }
+    flags() is MailFlags { value; }
 }
 
 // A UID set such as `4:6,9` read back.
@@ -325,14 +277,10 @@ object ImapUidRanges {
     }
 
     // The UIDs.
-    uids() is ImapUidSet {
-        value;
-    }
+    uids() is ImapUidSet { value; }
 
     // How many UIDs the ranges hold.
-    expanded_count() is int {
-        expanded;
-    }
+    expanded_count() is int { expanded; }
 }
 
 // The UIDs a UID SEARCH found.
@@ -431,7 +379,8 @@ object ImapSearchResult {
                     let number = ImapUnsigned(
                         origin: identifiers.item(index).string(),
                         nonzero: true
-                    ).int();
+                    )
+                        .int();
                     if number < smallest.index() {
                         smallest = smallest.following(number);
                     }
@@ -448,15 +397,14 @@ object ImapSearchResult {
     }
 
     // The UIDs.
-    uids() is ImapUidSet {
-        value;
-    }
+    uids() is ImapUidSet { value; }
 }
 
 test "ESEARCH snapshots validate cardinality and extrema" {
     let response = ParsedImapResponse(
         Utf8Encoded("* ESEARCH UID ALL 9,3:4 COUNT 3 MIN 3 MAX 9\r\n").bytes()
-    ).response();
+    )
+        .response();
     test.is(
         ImapSearchResult(origin: response, tag: ImapTag("O1"), limits: ImapUidSetLimits())
             .uids()

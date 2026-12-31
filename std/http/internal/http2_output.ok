@@ -87,9 +87,7 @@ object Http2ConnectionOutput does Http2ControlQueuing {
     }
 
     // Queues one control frame.
-    frame(frame is Http2Frame) is void {
-        self.submit([frame]);
-    }
+    frame(frame is Http2Frame) is void { self.submit([frame]); }
 
     // Queues a header block for stream.
     headers(
@@ -124,14 +122,10 @@ object Http2ConnectionOutput does Http2ControlQueuing {
     }
 
     // Fires when the queue has room.
-    space() is Event {
-        space.value();
-    }
+    space() is Event { space.value(); }
 
     // The byte limit of the queue.
-    maximum_bytes() is int {
-        byte_limit;
-    }
+    maximum_bytes() is int { byte_limit; }
 
     // Writes what is queued, then stops.
     finish() is void {
@@ -279,19 +273,13 @@ object Http2OutputTicket {
     }
 
     // The frames.
-    frames() is @Http2Frame {
-        frames;
-    }
+    frames() is @Http2Frame { frames; }
 
     // The bytes it takes.
-    size() is int {
-        amount;
-    }
+    size() is int { amount; }
 
     // Whether it was cancelled before it started.
-    cancelled() is bool {
-        cancellation.ready();
-    }
+    cancelled() is bool { cancellation.ready(); }
 
     // Marks it started.
     begin() is void {
@@ -300,9 +288,7 @@ object Http2OutputTicket {
     }
 
     // Whether it started.
-    started() is bool {
-        begun.ready();
-    }
+    started() is bool { begun.ready(); }
 
     // Cancels it unless it started.
     cancel() is void {
@@ -313,9 +299,7 @@ object Http2OutputTicket {
     }
 
     // Marks it written.
-    completed() is void {
-        finished.set();
-    }
+    completed() is void { finished.set(); }
 
     // Marks it failed.
     failed() is void {
@@ -354,18 +338,14 @@ hidden object Http2OutputTestSink does AsyncWriting {
         writes = Atomic(empty);
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         writes.replace(writes.value() + [bytes]);
         self;
     }
 
-    writes() is @@byte {
-        writes.value();
-    }
+    writes() is @@byte { writes.value(); }
 }
 
 hidden object Http2OutputTestFrames {
@@ -383,9 +363,7 @@ hidden object Http2OutputTestFrames {
     data(size is int) is Http2Frame {
         Http2Frame(
             header: Http2FrameHeader(0.byte(), 0.byte(), 1, size),
-            payload: (0..size).map() -> i {
-                7.byte();
-            }
+            payload: (0..size).map() -> i { 7.byte(); }
         );
     }
 }

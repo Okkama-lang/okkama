@@ -67,19 +67,13 @@ object WebSocketSession does WebSocketConnection, Closing {
     }
 
     // Whether it has closed.
-    closed() is bool {
-        state.closed();
-    }
+    closed() is bool { state.closed(); }
 
     // Stops at once, without a closing handshake.
-    close() is void {
-        state.abort();
-    }
+    close() is void { state.abort(); }
 
     // Waits until reading and writing have stopped.
-    async settled() is bool {
-        await state.settled();
-    }
+    async settled() is bool { await state.settled(); }
 
     // The next message; WebSocketClosed once the connection has closed.
     async message() is WebSocketMessage {
@@ -191,9 +185,7 @@ hidden object WebSocketSessionState {
         self.clock = clock;
     }
 
-    closed() is bool {
-        stopped.ready() || owner.closed();
-    }
+    closed() is bool { stopped.ready() || owner.closed(); }
 
     start() is void {
         if !started.ready() {
@@ -206,9 +198,7 @@ hidden object WebSocketSessionState {
         }
     }
 
-    abort() is void {
-        self.shutdown(WebSocketClosed.detailed(1006, ""));
-    }
+    abort() is void { self.shutdown(WebSocketClosed.detailed(1006, "")); }
 
     shutdown(reason is Error) is void {
         if !stopped.ready() {
@@ -267,13 +257,15 @@ hidden object WebSocketSessionState {
                     origin: input,
                     masked: !client,
                     maximum: limits::Limits::frame_bytes
-                ).frame();
+                )
+                    .frame();
                 let frame = await pending;
                 if frame.opcode() == 8 {
                     let received = ParsedWebSocketClose(
                         origin: frame.payload(),
                         from_server: client
-                    ).closure();
+                    )
+                        .closure();
                     let responding = !closing.ready();
                     if responding {
                         closing.set();
@@ -333,7 +325,8 @@ hidden object WebSocketSessionState {
                         origin: output.control(
                             8,
                             IntegerBytes(1002, 2, Signedness.unsigned, ByteOrder.big).bytes()
-                        ).delivered(),
+                        )
+                            .delivered(),
                         limit: close_timeout,
                         clock: clock
                     );
@@ -393,7 +386,8 @@ hidden object WebSocketSessionState {
                         size: 2,
                         signedness: Signedness.unsigned,
                         order: ByteOrder.big
-                    ).bytes(),
+                    )
+                        .bytes(),
                     Utf8Encoded(value::Close::reason).bytes()
                 ],
                 maximum: 125
@@ -443,18 +437,14 @@ hidden object SessionTestOutput does AsyncWriting {
         buffer = ByteBuffer();
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         buffer.writing().write(bytes);
         self;
     }
 
-    bytes() is @byte {
-        buffer.content().bytes();
-    }
+    bytes() is @byte { buffer.content().bytes(); }
 }
 
 // Gives its bytes, then waits as a connection whose peer is quiet does.
@@ -483,13 +473,9 @@ hidden object SessionHolding does AsyncReading, Closing {
         left.slice(0, size);
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    close() is void {
-        stopped.set();
-    }
+    close() is void { stopped.set(); }
 }
 
 hidden object SessionTesting {
@@ -517,9 +503,7 @@ hidden object SessionTesting {
         );
     }
 
-    mask() is @byte {
-        [1.byte(), 2.byte(), 3.byte(), 4.byte()];
-    }
+    mask() is @byte { [1.byte(), 2.byte(), 3.byte(), 4.byte()]; }
 }
 
 async test "a session reads masked messages, writes unmasked frames and stops on close" {
@@ -536,11 +520,8 @@ async test "a session reads masked messages, writes unmasked frames and stops on
     test.is((await session.message()).bytes(), [7.byte()]);
     await session.send_text("yo");
     await session.ping([9.byte()]);
-    test.is(
-        output.bytes(),
-        WebSocketFrame(1, true, Utf8Encoded("yo").bytes()).bytes([]) +
-            WebSocketFrame(9, true, [9.byte()]).bytes([])
-    );
+    test.is(output.bytes(), WebSocketFrame(1, true, Utf8Encoded("yo").bytes()).bytes([]) +
+        WebSocketFrame(9, true, [9.byte()]).bytes([]));
     test.ok(!session.closed());
     session.close();
     test.throws(WebSocketClosed) {
@@ -589,12 +570,8 @@ async test "a closed session refuses to send, and next gives none" {
     };
     test.is(
         match await session.next() {
-            case Maybe.some(message) {
-                "message";
-            }
-            else {
-                "none";
-            }
+            case Maybe.some(message) { "message"; }
+            else { "none"; }
         },
         "none"
     );

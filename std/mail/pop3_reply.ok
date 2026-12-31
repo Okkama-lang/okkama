@@ -55,25 +55,15 @@ object PopReplyLimits {
 
     // The limits.
     cap Limits {
-        status_bytes is int {
-            status_bytes;
-        }
+        status_bytes is int { status_bytes; }
 
-        line_bytes is int {
-            line_bytes;
-        }
+        line_bytes is int { line_bytes; }
 
-        body_bytes is int {
-            body_bytes;
-        }
+        body_bytes is int { body_bytes; }
 
-        wire_bytes is int {
-            wire_bytes;
-        }
+        wire_bytes is int { wire_bytes; }
 
-        lines is int {
-            lines;
-        }
+        lines is int { lines; }
     }
 }
 
@@ -101,25 +91,15 @@ object PopReply {
     // Whether it is +OK, the status text, the body, its line count and whether
     // it was multiline.
     cap Reply {
-        successful is bool {
-            success;
-        }
+        successful is bool { success; }
 
-        text is string {
-            summary;
-        }
+        text is string { summary; }
 
-        body is @byte {
-            content;
-        }
+        body is @byte { content; }
 
-        lines is int {
-            count;
-        }
+        lines is int { count; }
 
-        multiline is bool {
-            multiple;
-        }
+        multiline is bool { multiple; }
     }
 }
 
@@ -159,22 +139,16 @@ object PopReplyDecoder {
             }
             state = state.accepted(chunk[index]);
         }
-        let rest is @byte = (end.index()..chunk.size()).map() -> index {
-            chunk[index];
-        };
+        let rest is @byte = (end.index()..chunk.size()).map() -> index { chunk[index]; };
         ^progress = state;
         ^tail = rest;
     }
 
     // Whether the reply is complete.
-    complete() is bool {
-        progress.complete();
-    }
+    complete() is bool { progress.complete(); }
 
     // Bytes the reply took.
-    consumed() is int {
-        progress.consumed();
-    }
+    consumed() is int { progress.consumed(); }
 
     // The reply; InvalidPopReply before it is complete.
     reply() is PopReply {
@@ -261,13 +235,9 @@ hidden object PopStatusLine {
         };
     }
 
-    successful() is bool {
-        success;
-    }
+    successful() is bool { success; }
 
-    text() is string {
-        summary;
-    }
+    text() is string { summary; }
 }
 
 hidden object PopReplyProgress {
@@ -290,13 +260,9 @@ hidden object PopReplyProgress {
         done = false;
     }
 
-    complete() is bool {
-        done;
-    }
+    complete() is bool { done; }
 
-    consumed() is int {
-        used;
-    }
+    consumed() is int { used; }
 
     reply() is PopReply {
         PopReply(
@@ -387,7 +353,8 @@ test "POP3 removes the terminal dot line and one stuffing dot" {
     let reply = ParsedPopReply(
         origin: Utf8Encoded("+OK\r\n..\r\n.\r\n").bytes(),
         mode: PopReplyMode.multiline
-    ).reply();
+    )
+        .reply();
     test.is(reply::Reply::body, [46.byte(), 13.byte(), 10.byte()]);
     test.is(reply::Reply::lines, 1);
 }

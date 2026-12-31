@@ -33,9 +33,7 @@ object FileEntry {
     }
 
     // Its path.
-    path() is Path {
-        origin;
-    }
+    path() is Path { origin; }
 
     // Whether anything is there; a broken link counts.
     existence() is bool {
@@ -78,9 +76,7 @@ object FileEntry {
     }
 
     // Moves it; an existing destination is FileError.already_exists.
-    move(destination is Path) is void {
-        self.move(destination: destination, overwrite: false);
-    }
+    move(destination is Path) is void { self.move(destination: destination, overwrite: false); }
 
     // Moves it, replacing an existing destination in one step when overwrite is
     // true.
@@ -100,9 +96,7 @@ object FileEntry {
 
     // Copies it with its permission bits; an existing destination is
     // FileError.already_exists.
-    copy(destination is Path) is void {
-        self.copy(destination: destination, overwrite: false);
-    }
+    copy(destination is Path) is void { self.copy(destination: destination, overwrite: false); }
 
     // Copies it, replacing an existing destination when overwrite is true; a
     // failed copy leaves the old file whole.

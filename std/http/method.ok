@@ -35,79 +35,37 @@ object MethodName {
     // The token of method; `Method.other("GET")` is refused.
     MethodName(method is Method) {
         let token = match method {
-            case Method.get {
-                "GET";
-            }
-            case Method.head {
-                "HEAD";
-            }
-            case Method.post {
-                "POST";
-            }
-            case Method.put {
-                "PUT";
-            }
-            case Method.patch {
-                "PATCH";
-            }
-            case Method.delete {
-                "DELETE";
-            }
-            case Method.options {
-                "OPTIONS";
-            }
-            case Method.trace {
-                "TRACE";
-            }
-            case Method.connect {
-                "CONNECT";
-            }
-            case Method.other(name) {
-                name;
-            }
+            case Method.get { "GET"; }
+            case Method.head { "HEAD"; }
+            case Method.post { "POST"; }
+            case Method.put { "PUT"; }
+            case Method.patch { "PATCH"; }
+            case Method.delete { "DELETE"; }
+            case Method.options { "OPTIONS"; }
+            case Method.trace { "TRACE"; }
+            case Method.connect { "CONNECT"; }
+            case Method.other(name) { name; }
         };
         confirm MethodName(token).method() == method else throw InvalidMethod.standard(token);
         origin = token;
     }
 
     // The token.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 
     // The method.
     method() is Method {
         match origin {
-            case "GET" {
-                Method.get;
-            }
-            case "HEAD" {
-                Method.head;
-            }
-            case "POST" {
-                Method.post;
-            }
-            case "PUT" {
-                Method.put;
-            }
-            case "PATCH" {
-                Method.patch;
-            }
-            case "DELETE" {
-                Method.delete;
-            }
-            case "OPTIONS" {
-                Method.options;
-            }
-            case "TRACE" {
-                Method.trace;
-            }
-            case "CONNECT" {
-                Method.connect;
-            }
-            else {
-                Method.other(origin);
-            }
+            case "GET" { Method.get; }
+            case "HEAD" { Method.head; }
+            case "POST" { Method.post; }
+            case "PUT" { Method.put; }
+            case "PATCH" { Method.patch; }
+            case "DELETE" { Method.delete; }
+            case "OPTIONS" { Method.options; }
+            case "TRACE" { Method.trace; }
+            case "CONNECT" { Method.connect; }
+            else { Method.other(origin); }
         }
     }
 }
@@ -131,9 +89,7 @@ object MethodSemantics {
     }
 
     // Whether it is idempotent: the safe methods, PUT and DELETE.
-    idempotent() is bool {
-        self.safe() || origin == Method.put || origin == Method.delete;
-    }
+    idempotent() is bool { self.safe() || origin == Method.put || origin == Method.delete; }
 }
 
 // `origin`: not a token; `standard`: `Method.other` of a standard token.

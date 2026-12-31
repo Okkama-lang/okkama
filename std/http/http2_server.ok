@@ -89,35 +89,23 @@ object Http2ServerSession does Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        state.closed();
-    }
+    closed() is bool { state.closed(); }
 
     // Closes the connection; the requests in flight end as
     // ExchangeEnd.shutdown.
-    close() is void {
-        state.stop();
-    }
+    close() is void { state.stop(); }
 
     // Serves until the connection ends; true when it ended cleanly.
-    async serve() is bool {
-        await state.run();
-    }
+    async serve() is bool { await state.run(); }
 
     // Takes no new streams; those open go on.
-    stop_accepting() is void {
-        state.stop_accepting();
-    }
+    stop_accepting() is void { state.stop_accepting(); }
 
     // Waits until no stream is left.
-    async drained() is bool {
-        await state.drained();
-    }
+    async drained() is bool { await state.drained(); }
 
     // Waits until serving has stopped.
-    async settled() is bool {
-        await state.settled();
-    }
+    async settled() is bool { await state.settled(); }
 
     destroy {
         self.close();
@@ -193,14 +181,10 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
         failures = Atomic(errors);
     }
 
-    closed() is bool {
-        stopped.ready() || owner.closed();
-    }
+    closed() is bool { stopped.ready() || owner.closed(); }
 
     // A stream's work, kept until it ends.
-    admit(work is Future<bool>) is void {
-        streams.start(work);
-    }
+    admit(work is Future<bool>) is void { streams.start(work); }
 
     wake() is void {
         let previous = changed.value();
@@ -208,33 +192,19 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
         previous.set();
     }
 
-    output() is Http2ConnectionOutput {
-        output;
-    }
+    output() is Http2ConnectionOutput { output; }
 
-    sender() is Http2DataScheduler {
-        sender.value()[0];
-    }
+    sender() is Http2DataScheduler { sender.value()[0]; }
 
-    details() is ExchangeDetails {
-        details;
-    }
+    details() is ExchangeDetails { details; }
 
-    handling() is Handling {
-        handling;
-    }
+    handling() is Handling { handling; }
 
-    policy() is ServerPolicy {
-        policy;
-    }
+    policy() is ServerPolicy { policy; }
 
-    clock() is Timing {
-        clock;
-    }
+    clock() is Timing { clock; }
 
-    body_limit() is int {
-        policy.limits().body_bytes();
-    }
+    body_limit() is int { policy.limits().body_bytes(); }
 
     budget() is HpackBudget {
         let limit = policy.limits().header_bytes();
@@ -273,14 +243,10 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
         }
     }
 
-    attach(stream is int, body is Http2BodyBuffer) is void {
-        flow.attach(stream, body);
-    }
+    attach(stream is int, body is Http2BodyBuffer) is void { flow.attach(stream, body); }
 
     matching(stream is int) is @Http2ServerStream {
-        active.value().filter() -> entry {
-            entry.stream() == stream;
-        };
+        active.value().filter() -> entry { entry.stream() == stream; };
     }
 
     async run() is bool {
@@ -436,15 +402,14 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
             entry.cancel();
         }
         try {
-            let ticket = output.submit(
-                [
-                    Http2GoAwayFrame(
-                        last_stream: highest.value(),
-                        code: Http2FaultView(failure).code(),
-                        debug: []
-                    ).frame()
-                ]
-            );
+            let ticket = output.submit([
+                Http2GoAwayFrame(
+                    last_stream: highest.value(),
+                    code: Http2FaultView(failure).code(),
+                    debug: []
+                )
+                    .frame()
+            ]);
             let bounded is Within<bool> = Within(
                 origin: ticket.delivered(),
                 limit: Duration(seconds: 1.rat()),
@@ -521,7 +486,8 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
         self.admit(
             Http2ServerStreamTask(
                 Http2ServerStream(owner: self, block: block, head: head, declared: declared)
-            ).run()
+            )
+                .run()
         );
     }
 
@@ -592,9 +558,7 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
 
     local_settings(settings is Http2Settings) is void {}
 
-    goaway(frame is Http2GoAway) is void {
-        self.stop_accepting();
-    }
+    goaway(frame is Http2GoAway) is void { self.stop_accepting(); }
 
     stream_fault(fault is Http2Fault) is bool {
         flow.observed_closed(Http2FaultView(fault).stream());
@@ -607,17 +571,13 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
         true;
     }
 
-    ended() is void {
-        self.close();
-    }
+    ended() is void { self.close(); }
 
     remove(entry is Http2ServerStream) is void {
         let old = retired.value();
         let following is @Http2ServerStream = old + [entry];
         retired.replace(following);
-        active.replace(active.value().filter() -> other {
-            other.stream() != entry.stream();
-        });
+        active.replace(active.value().filter() -> other { other.stream() != entry.stream(); });
         flow.retire(entry.stream());
         sender.value()[0].close(entry.stream());
         if entry.unexpected() && !self.closed() {
@@ -670,13 +630,11 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
     stop_accepting() is void {
         if !draining.ready() && !self.closed() {
             draining.set();
-            goodbye.replace(
-                [
-                    output.submit(
-                        [Http2GoAwayFrame(last_stream: highest.value(), code: 0, debug: []).frame()]
-                    )
-                ]
-            );
+            goodbye.replace([
+                output.submit(
+                    [Http2GoAwayFrame(last_stream: highest.value(), code: 0, debug: []).frame()]
+                )
+            ]);
             self.wake();
         }
     }
@@ -769,14 +727,10 @@ hidden object Http2ServerStream {
         answering = Atomic(no_status);
     }
 
-    stream() is int {
-        block.stream();
-    }
+    stream() is int { block.stream(); }
 
     // Joins the active streams.
-    enter() is void {
-        owner.enter(self);
-    }
+    enter() is void { owner.enter(self); }
 
     // Keeps work, this stream's run, in its session and in its own group.
     hold(work is Future<bool>) is void {
@@ -794,13 +748,9 @@ hidden object Http2ServerStream {
         true;
     }
 
-    unexpected() is bool {
-        !completed.ready() && !aborted.ready();
-    }
+    unexpected() is bool { !completed.ready() && !aborted.ready(); }
 
-    reset_issued() is bool {
-        reset_sent.ready();
-    }
+    reset_issued() is bool { reset_sent.ready(); }
 
     reset(code is int) is void {
         if !reset_sent.ready() && !owner.closed() {
@@ -809,9 +759,7 @@ hidden object Http2ServerStream {
         }
     }
 
-    shut_down() is void {
-        self.report(ExchangeEnd.shutdown);
-    }
+    shut_down() is void { self.report(ExchangeEnd.shutdown); }
 
     cancel() is void {
         aborted.set();
@@ -833,9 +781,8 @@ hidden object Http2ServerStream {
                 self.stream(),
                 "invalid request trailers"
             );
-        buffers.value()[0].ending(
-            Http2Trailers(fields: block.fields(), stream: self.stream()).headers()
-        );
+        buffers.value()[0]
+            .ending(Http2Trailers(fields: block.fields(), stream: self.stream()).headers());
     }
 
     async run() is bool {
@@ -933,10 +880,7 @@ hidden object Http2ServerStream {
                 }
                 await self.respond(
                     request,
-                    Response(
-                        status: Status.internal_server_error,
-                        version: HttpVersion.http_2
-                    )
+                    Response(status: Status.internal_server_error, version: HttpVersion.http_2)
                 );
             }
             for answering.value() -> status {
@@ -977,9 +921,7 @@ hidden object Http2ServerStream {
         }
     }
 
-    async continue_request() is bool {
-        await continuing;
-    }
+    async continue_request() is bool { await continuing; }
 
     async respond(request is Request, response is Response) is bool {
         confirm !reset_sent.ready()
@@ -1194,18 +1136,12 @@ hidden object Http2ServerBody does BodyOpening {
         self.clock = clock;
     }
 
-    length() is int {
-        origin.length();
-    }
+    length() is int { origin.length(); }
 
-    replayable() is bool {
-        origin.replayable();
-    }
+    replayable() is bool { origin.replayable(); }
 
     // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
     reading() is BodyReading {
         Http2ServerBodyReading(
@@ -1235,17 +1171,11 @@ hidden object Http2ServerBodyReading does BodyReading {
         self.clock = clock;
     }
 
-    closed() is bool {
-        origin.closed();
-    }
+    closed() is bool { origin.closed(); }
 
-    close() is void {
-        origin.close();
-    }
+    close() is void { origin.close(); }
 
-    trailers() is Headers {
-        origin.trailers();
-    }
+    trailers() is Headers { origin.trailers(); }
 
     async bytes(limit is int) is @byte {
         await entry.continue_request();
@@ -1302,9 +1232,7 @@ hidden object Http2ServerContinue {
         self.entry = entry;
     }
 
-    async run() is bool {
-        await entry.send_continue();
-    }
+    async run() is bool { await entry.send_continue(); }
 }
 
 // At most nine header bytes are retained. One absolute budget spans the
@@ -1535,9 +1463,7 @@ hidden object Http2ServerTestOutput does AsyncWriting {
         self.fail_after = fail_after;
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         confirm writes.value() != fail_after
@@ -1547,9 +1473,7 @@ hidden object Http2ServerTestOutput does AsyncWriting {
         self;
     }
 
-    bytes() is @byte {
-        buffer.content().bytes();
-    }
+    bytes() is @byte { buffer.content().bytes(); }
 }
 
 hidden object Http2ServerTestClock does Timing {
@@ -1561,13 +1485,9 @@ hidden object Http2ServerTestClock does Timing {
         waiting = Atomic(0);
     }
 
-    instant() is Instant {
-        Instant(Duration(seconds: 100.rat()));
-    }
+    instant() is Instant { Instant(Duration(seconds: 100.rat())); }
 
-    monotonic_instant() is MonotonicInstant {
-        MonotonicInstant(Duration(seconds: 100.rat()));
-    }
+    monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); }
 
     async wait(duration is Duration) is void {
         waiting.replace(waiting.value() + 1);
@@ -1575,9 +1495,7 @@ hidden object Http2ServerTestClock does Timing {
         await elapsed.wait();
     }
 
-    active() is int {
-        waiting.value();
-    }
+    active() is int { waiting.value(); }
 }
 
 hidden object Http2ServerTestHandler does Handling {
@@ -1596,7 +1514,8 @@ hidden object Http2ServerTestConnection {
         Utf8Encoded("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n").bytes() + Http2Frame(
             header: Http2FrameHeader(4.byte(), 0.byte(), 0, payload.size()),
             payload: payload
-        ).bytes();
+        )
+            .bytes();
     }
 
     session(input is ByteBodyInput, output is AsyncWriting) is Http2ServerSession {
@@ -1666,7 +1585,8 @@ async test "an HTTP/2 server settles early EOF after control frames and GOAWAY" 
     let ping = Http2Frame(
         header: Http2FrameHeader(6.byte(), 0.byte(), 0, 8),
         payload: [0.byte(), 1.byte(), 2.byte(), 3.byte(), 4.byte(), 5.byte(), 6.byte(), 7.byte()]
-    ).bytes();
+    )
+        .bytes();
     for [ack, ping, Http2GoAwayFrame(last_stream: 0, code: 0, debug: []).frame().bytes()] -> tail {
         let input = ByteBodyInput(connection.preface() + tail);
         let server = connection.session(input, Http2ServerTestOutput());
@@ -1702,7 +1622,8 @@ async test "an HTTP/2 server preserves partial frame faults and sends GOAWAY" {
     let ping = Http2Frame(
         header: Http2FrameHeader(6.byte(), 0.byte(), 0, 8),
         payload: [0.byte(), 1.byte(), 2.byte(), 3.byte(), 4.byte(), 5.byte(), 6.byte(), 7.byte()]
-    ).bytes();
+    )
+        .bytes();
     for 1..ping.size() -> length {
         let input = ByteBodyInput(connection.preface() + ping.slice(0, length));
         let output = Http2ServerTestOutput();
@@ -1745,9 +1666,7 @@ hidden object Http2ServerTestWaitingInput does AsyncReading, Closing {
     }
 
     // Fires when a read first waits past the prefix.
-    blocked() is Event {
-        blocked;
-    }
+    blocked() is Event { blocked; }
 
     async bytes(limit is int) is @byte {
         let bytes = await prefix.bytes(limit);
@@ -1762,17 +1681,11 @@ hidden object Http2ServerTestWaitingInput does AsyncReading, Closing {
         bytes;
     }
 
-    active() is int {
-        waiting.value();
-    }
+    active() is int { waiting.value(); }
 
-    closed() is bool {
-        prefix.closed();
-    }
+    closed() is bool { prefix.closed(); }
 
-    close() is void {
-        prefix.close();
-    }
+    close() is void { prefix.close(); }
 }
 
 async test "an HTTP/2 server settles an immediate idle timeout and its pending read" {
@@ -1825,7 +1738,8 @@ async test "an HTTP/2 server preserves writer failure and settles its read and t
     let ping = Http2Frame(
         header: Http2FrameHeader(6.byte(), 0.byte(), 0, 8),
         payload: [0.byte(), 1.byte(), 2.byte(), 3.byte(), 4.byte(), 5.byte(), 6.byte(), 7.byte()]
-    ).bytes();
+    )
+        .bytes();
     let input = Http2ServerTestWaitingInput(bytes: connection.preface() + ping);
     let clock = Http2ServerTestClock();
     let server = connection.session(
@@ -1871,9 +1785,7 @@ hidden object Http2ServerTestFrames does AsyncWriting {
         ended = Event();
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         let offset = Atomic(0);
@@ -1896,13 +1808,9 @@ hidden object Http2ServerTestFrames does AsyncWriting {
         self;
     }
 
-    data() is @string {
-        data.value();
-    }
+    data() is @string { data.value(); }
 
-    ended() is Event {
-        ended;
-    }
+    ended() is Event { ended; }
 }
 
 // A body of a length its source knows ends the stream with its last DATA
@@ -1921,7 +1829,8 @@ async test "a response body of known length ends its stream with its last DATA f
         budget: HpackBudget(),
         fragment: 16384,
         end_stream: true
-    ).frames();
+    )
+        .frames();
     let input = Http2ServerTestWaitingInput(bytes: connection.preface() + request[0].bytes());
     let output = Http2ServerTestFrames();
     let server = connection.session(
@@ -1959,7 +1868,8 @@ async test "a buffered HEADERS leaves its CONTINUATION under the headers deadlin
         budget: HpackBudget(),
         fragment: 16384,
         end_stream: true
-    ).frames()[0];
+    )
+        .frames()[0];
     // The same block without END_HEADERS: a CONTINUATION must follow.
     let open = Http2Frame(
         header: Http2FrameHeader(1.byte(), 1.byte(), 1, encoded.payload().size()),

@@ -54,9 +54,7 @@ object FileRoot does Closing {
     }
 
     // Whether the root is closed.
-    closed() is bool {
-        rooted.file_root_closed(state);
-    }
+    closed() is bool { rooted.file_root_closed(state); }
 
     // Closes the root; entries already opened stay usable.
     close() is void {
@@ -129,9 +127,7 @@ object RootedEntry does Closing {
     }
 
     // Whether it is closed.
-    closed() is bool {
-        rooted.rooted_entry_closed(state);
-    }
+    closed() is bool { rooted.rooted_entry_closed(state); }
 
     // Closes it.
     close() is void {
@@ -185,35 +181,29 @@ async test "a rooted piece is read off the program's thread" {
     let first = spawn reading(0, 6);
     let second = spawn reading(7, 6);
     test.is(Utf8Decoded(await second).string() + Utf8Decoded(await first).string(), "pieceshello,");
-    test.ok(
-        try {
-            await entry.piece(offset: 0, limit: 0);
-            false;
-        }
-        catch e is InvalidReadLimit {
-            true;
-        }
-    );
+    test.ok(try {
+        await entry.piece(offset: 0, limit: 0);
+        false;
+    }
+    catch e is InvalidReadLimit {
+        true;
+    });
     let directory = root.entry([]);
-    test.ok(
-        try {
-            await directory.piece(offset: 0, limit: 1);
-            false;
-        }
-        catch e is FileError {
-            true;
-        }
-    );
+    test.ok(try {
+        await directory.piece(offset: 0, limit: 1);
+        false;
+    }
+    catch e is FileError {
+        true;
+    });
     entry.close();
-    test.ok(
-        try {
-            await entry.piece(offset: 0, limit: 1);
-            false;
-        }
-        catch e is FileError {
-            true;
-        }
-    );
+    test.ok(try {
+        await entry.piece(offset: 0, limit: 1);
+        false;
+    }
+    catch e is FileError {
+        true;
+    });
     directory.close();
     root.close();
     scratch.close();

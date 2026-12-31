@@ -66,42 +66,18 @@ hidden object DbOperationText {
 
     string() is string {
         match origin {
-            case DbOperation.connecting {
-                "connecting";
-            }
-            case DbOperation.preparing {
-                "preparing";
-            }
-            case DbOperation.executing {
-                "executing";
-            }
-            case DbOperation.fetching {
-                "fetching";
-            }
-            case DbOperation.committing {
-                "committing";
-            }
-            case DbOperation.rolling_back {
-                "rolling_back";
-            }
-            case DbOperation.closing {
-                "closing";
-            }
-            case DbOperation.opening_blob {
-                "opening_blob";
-            }
-            case DbOperation.reading_blob {
-                "reading_blob";
-            }
-            case DbOperation.writing_blob {
-                "writing_blob";
-            }
-            case DbOperation.backing_up {
-                "backing_up";
-            }
-            case DbOperation.script {
-                "script";
-            }
+            case DbOperation.connecting { "connecting"; }
+            case DbOperation.preparing { "preparing"; }
+            case DbOperation.executing { "executing"; }
+            case DbOperation.fetching { "fetching"; }
+            case DbOperation.committing { "committing"; }
+            case DbOperation.rolling_back { "rolling_back"; }
+            case DbOperation.closing { "closing"; }
+            case DbOperation.opening_blob { "opening_blob"; }
+            case DbOperation.reading_blob { "reading_blob"; }
+            case DbOperation.writing_blob { "writing_blob"; }
+            case DbOperation.backing_up { "backing_up"; }
+            case DbOperation.script { "script"; }
         }
     }
 }

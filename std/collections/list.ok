@@ -62,29 +62,19 @@ object EmptyList<T> does List<T>, Iterating<T>, Sizing {
     EmptyList();
 
     // A cursor at the end.
-    cursor() is Cursor<T> {
-        EmptyListCursor(origin: self);
-    }
+    cursor() is Cursor<T> { EmptyListCursor(origin: self); }
 
     // 0.
-    size() is int {
-        0;
-    }
+    size() is int { 0; }
 
     // EmptyListAccess: an empty list has no first item.
-    first() is T {
-        throw EmptyListAccess.operation("first");
-    }
+    first() is T { throw EmptyListAccess.operation("first"); }
 
     // EmptyListAccess: an empty list has no tail.
-    tail() is List<T> {
-        throw EmptyListAccess.operation("tail");
-    }
+    tail() is List<T> { throw EmptyListAccess.operation("tail"); }
 
     // The list of value alone.
-    prefix(value is T) is List<T> {
-        LinkedList(value: value, following: self, size: 1);
-    }
+    prefix(value is T) is List<T> { LinkedList(value: value, following: self, size: 1); }
 }
 
 hidden object LinkedList<T> does List<T>, Iterating<T>, Sizing {
@@ -98,25 +88,15 @@ hidden object LinkedList<T> does List<T>, Iterating<T>, Sizing {
         amount = size;
     }
 
-    cursor() is Cursor<T> {
-        LinkedListCursor(value: origin, following: following);
-    }
+    cursor() is Cursor<T> { LinkedListCursor(value: origin, following: following); }
 
-    size() is int {
-        amount;
-    }
+    size() is int { amount; }
 
-    first() is T {
-        origin;
-    }
+    first() is T { origin; }
 
-    tail() is List<T> {
-        following;
-    }
+    tail() is List<T> { following; }
 
-    prefix(value is T) is List<T> {
-        LinkedList(value: value, following: self, size: amount + 1);
-    }
+    prefix(value is T) is List<T> { LinkedList(value: value, following: self, size: amount + 1); }
 }
 
 hidden object EmptyListCursor<T> does Cursor<T> {
@@ -124,17 +104,11 @@ hidden object EmptyListCursor<T> does Cursor<T> {
 
     EmptyListCursor(:origin);
 
-    available() is bool {
-        false;
-    }
+    available() is bool { false; }
 
-    item() is T {
-        throw IterationEnded.ended;
-    }
+    item() is T { throw IterationEnded.ended; }
 
-    successor() is Cursor<T> {
-        throw IterationEnded.ended;
-    }
+    successor() is Cursor<T> { throw IterationEnded.ended; }
 }
 
 hidden object LinkedListCursor<T> does Cursor<T> {
@@ -146,17 +120,11 @@ hidden object LinkedListCursor<T> does Cursor<T> {
         self.following = following;
     }
 
-    available() is bool {
-        true;
-    }
+    available() is bool { true; }
 
-    item() is T {
-        origin;
-    }
+    item() is T { origin; }
 
-    successor() is Cursor<T> {
-        following.cursor();
-    }
+    successor() is Cursor<T> { following.cursor(); }
 }
 
 // first() or tail() on an empty list; operation names the call.
@@ -172,12 +140,7 @@ test "a list is built by prefixing and shares its tail" {
     test.is(two.first(), "two");
     test.is(two.tail().first(), "one");
     test.is(one.first(), "one");
-    test.is(
-        two.map() -> name {
-            name;
-        }.join(","),
-        "two,one"
-    );
+    test.is(two.map() -> name { name; }.join(","), "two,one");
     test.is(LinkedList(value: "x", following: empty, size: 1).first(), "x");
     test.is(
         try {

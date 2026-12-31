@@ -36,9 +36,7 @@ object ParsedCertificate {
     }
 
     // The certificate; InvalidCertificate for bytes that are not one.
-    certificate() is Certificate {
-        Certificate(origin);
-    }
+    certificate() is Certificate { Certificate(origin); }
 }
 
 // An X.509 certificate.
@@ -69,19 +67,13 @@ object Certificate {
     }
 
     // Its DER bytes.
-    der() is @byte {
-        origin;
-    }
+    der() is @byte { origin; }
 
     // Its subject.
-    subject() is DistinguishedName {
-        CertificateName(facts: facts, issuer: false).name();
-    }
+    subject() is DistinguishedName { CertificateName(facts: facts, issuer: false).name(); }
 
     // Its issuer.
-    issuer() is DistinguishedName {
-        CertificateName(facts: facts, issuer: true).name();
-    }
+    issuer() is DistinguishedName { CertificateName(facts: facts, issuer: true).name(); }
 
     // When it is valid.
     validity() is CertificateValidity {
@@ -93,26 +85,16 @@ object Certificate {
     }
 
     // Its public key.
-    public_key() is PublicKey {
-        CertificatePublicKey(x509.certificate_spki(facts));
-    }
+    public_key() is PublicKey { CertificatePublicKey(x509.certificate_spki(facts)); }
 
     // Its subjectAltName DNS names and addresses.
     names() is CertificateNames {
         try {
             let entries = x509.certificate_san(facts);
-            let dns_entries = entries.filter() -> entry {
-                entry[0] == "DNS";
-            };
-            let ip_entries = entries.filter() -> entry {
-                entry[0] == "IP";
-            };
-            let dns_values is @string = dns_entries.map() -> entry {
-                entry[1];
-            };
-            let ip_values is @IpAddress = ip_entries.map() -> entry {
-                IpAddress(entry[1]);
-            };
+            let dns_entries = entries.filter() -> entry { entry[0] == "DNS"; };
+            let ip_entries = entries.filter() -> entry { entry[0] == "IP"; };
+            let dns_values is @string = dns_entries.map() -> entry { entry[1]; };
+            let ip_values is @IpAddress = ip_entries.map() -> entry { IpAddress(entry[1]); };
             CertificateNames(dns: dns_values, ips: ip_values);
         }
         catch e is NativeFailure {
@@ -129,9 +111,7 @@ object Certificate {
     }
 
     // The certificate's extensions, read on demand.
-    extensions() is CertificateExtensions {
-        CertificateExtensions(facts);
-    }
+    extensions() is CertificateExtensions { CertificateExtensions(facts); }
 }
 
 hidden object CertificateName {
@@ -178,9 +158,7 @@ hidden object CertificatePublicKey does PublicKey {
         self.origin = origin;
     }
 
-    bytes() is @byte {
-        origin;
-    }
+    bytes() is @byte { origin; }
 }
 
 // Metadata projection only: no matching, CN fallback, IDNA transformation,
@@ -193,13 +171,9 @@ object CertificateNames {
     // The names of origin.
     CertificateNames(origin is Certificate) {
         let snapshot = origin.names();
-        let names is @string = snapshot.dns().map() -> value {
-            value;
-        };
+        let names is @string = snapshot.dns().map() -> value { value; };
         dns = names;
-        let addresses is @IpAddress = snapshot.ips().map() -> value {
-            value;
-        };
+        let addresses is @IpAddress = snapshot.ips().map() -> value { value; };
         ips = addresses;
     }
 
@@ -210,14 +184,10 @@ object CertificateNames {
     }
 
     // The DNS names.
-    dns() is Sequencing<string> {
-        dns;
-    }
+    dns() is Sequencing<string> { dns; }
 
     // The IP addresses.
-    ips() is Sequencing<IpAddress> {
-        ips;
-    }
+    ips() is Sequencing<IpAddress> { ips; }
 }
 
 // Snapshot of supplied, untrusted leaf-first certificates. It is not a verified
@@ -231,12 +201,8 @@ object CertificateChain {
         confirm count > 0
             else throw InvalidCertificate.because("empty or invalid certificate chain size");
         confirm count <= 32 else throw CertificateLimitExceeded.exceeded;
-        let values is @Certificate = (0..count).map() -> index {
-            certificates.item(index);
-        };
-        let bytes = values.reduce(0) -> sum, certificate {
-            sum + certificate.der().size();
-        };
+        let values is @Certificate = (0..count).map() -> index { certificates.item(index); };
+        let bytes = values.reduce(0) -> sum, certificate { sum + certificate.der().size(); };
         confirm bytes <= 8388608 else throw CertificateLimitExceeded.exceeded;
         origin = values;
     }
@@ -248,20 +214,14 @@ object CertificateChain {
         confirm count > 0
             else throw InvalidCertificate.because("empty or invalid certificate chain size");
         confirm count <= 32 else throw CertificateLimitExceeded.exceeded;
-        let values is @Certificate = (0..count).map() -> index {
-            listed.item(index);
-        };
-        let bytes = values.reduce(0) -> sum, certificate {
-            sum + certificate.der().size();
-        };
+        let values is @Certificate = (0..count).map() -> index { listed.item(index); };
+        let bytes = values.reduce(0) -> sum, certificate { sum + certificate.der().size(); };
         confirm bytes <= 8388608 else throw CertificateLimitExceeded.exceeded;
         origin = values;
     }
 
     // The certificates.
-    certificates() is Sequencing<Certificate> {
-        origin;
-    }
+    certificates() is Sequencing<Certificate> { origin; }
 }
 
 // The bits of keyUsage.
@@ -288,9 +248,7 @@ object CertificatePurpose {
     }
 
     // The OID.
-    identifier() is string {
-        identifier;
-    }
+    identifier() is string { identifier; }
 }
 
 // One extension: its OID, whether it is critical, and its DER value.
@@ -307,19 +265,13 @@ object CertificateExtension {
     }
 
     // The OID.
-    identifier() is string {
-        identifier;
-    }
+    identifier() is string { identifier; }
 
     // Whether it is critical.
-    critical() is bool {
-        critical;
-    }
+    critical() is bool { critical; }
 
     // Its DER value.
-    bytes() is @byte {
-        origin;
-    }
+    bytes() is @byte { origin; }
 }
 
 // Made by Certificate.extensions(); the facts are the certificate's parsed
@@ -364,12 +316,8 @@ object CertificateExtensions {
     // The OIDs of the critical ones.
     critical() is Sequencing<string> {
         let records = x509.certificate_extensions(facts);
-        let critical = records.filter() -> record {
-            record[1] == "1";
-        };
-        let values is @string = critical.map() -> record {
-            record[0];
-        };
+        let critical = records.filter() -> record { record[1] == "1"; };
+        let values is @string = critical.map() -> record { record[0]; };
         values;
     }
 
@@ -413,9 +361,7 @@ object CertificateExtensions {
                 CertificateKeyUsage.decipher_only
             ];
             let bits = x509.certificate_key_usages(facts);
-            let values is @CertificateKeyUsage = bits.map() -> bit {
-                all[bit];
-            };
+            let values is @CertificateKeyUsage = bits.map() -> bit { all[bit]; };
             OrderedSet(values);
         }
         catch e is NativeFailure {

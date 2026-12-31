@@ -29,20 +29,15 @@ object Sha3_224 does Digesting {
 
     // Text, as UTF-8.
     Sha3_224(text is string) {
-        digest = HostDigest(algorithm: "sha3-224", key: [], width: 0).appended(
-            Utf8Encoded(text).bytes()
-        );
+        digest = HostDigest(algorithm: "sha3-224", key: [], width: 0)
+            .appended(Utf8Encoded(text).bytes());
     }
 
     // The digest.
-    bytes() is @byte {
-        digest.bytes();
-    }
+    bytes() is @byte { digest.bytes(); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        HexEncoded(self.bytes()).string();
-    }
+    hex() is string { HexEncoded(self.bytes()).string(); }
 
     // The digest of everything fed so far and then origin; this one stays as it
     // is.
@@ -74,20 +69,15 @@ object Sha3_256 does Digesting {
 
     // Text, as UTF-8.
     Sha3_256(text is string) {
-        digest = HostDigest(algorithm: "sha3-256", key: [], width: 0).appended(
-            Utf8Encoded(text).bytes()
-        );
+        digest = HostDigest(algorithm: "sha3-256", key: [], width: 0)
+            .appended(Utf8Encoded(text).bytes());
     }
 
     // The digest.
-    bytes() is @byte {
-        digest.bytes();
-    }
+    bytes() is @byte { digest.bytes(); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        HexEncoded(self.bytes()).string();
-    }
+    hex() is string { HexEncoded(self.bytes()).string(); }
 
     // The digest of everything fed so far and then origin; this one stays as it
     // is.
@@ -119,20 +109,15 @@ object Sha3_384 does Digesting {
 
     // Text, as UTF-8.
     Sha3_384(text is string) {
-        digest = HostDigest(algorithm: "sha3-384", key: [], width: 0).appended(
-            Utf8Encoded(text).bytes()
-        );
+        digest = HostDigest(algorithm: "sha3-384", key: [], width: 0)
+            .appended(Utf8Encoded(text).bytes());
     }
 
     // The digest.
-    bytes() is @byte {
-        digest.bytes();
-    }
+    bytes() is @byte { digest.bytes(); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        HexEncoded(self.bytes()).string();
-    }
+    hex() is string { HexEncoded(self.bytes()).string(); }
 
     // The digest of everything fed so far and then origin; this one stays as it
     // is.
@@ -164,20 +149,15 @@ object Sha3_512 does Digesting {
 
     // Text, as UTF-8.
     Sha3_512(text is string) {
-        digest = HostDigest(algorithm: "sha3-512", key: [], width: 0).appended(
-            Utf8Encoded(text).bytes()
-        );
+        digest = HostDigest(algorithm: "sha3-512", key: [], width: 0)
+            .appended(Utf8Encoded(text).bytes());
     }
 
     // The digest.
-    bytes() is @byte {
-        digest.bytes();
-    }
+    bytes() is @byte { digest.bytes(); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        HexEncoded(self.bytes()).string();
-    }
+    hex() is string { HexEncoded(self.bytes()).string(); }
 
     // The digest of everything fed so far and then origin; this one stays as it
     // is.

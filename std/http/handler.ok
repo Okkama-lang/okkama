@@ -61,24 +61,16 @@ object ResponseHandling does HandlingResult {
     }
 
     // HandlingKind.response.
-    kind() is HandlingKind {
-        HandlingKind.response;
-    }
+    kind() is HandlingKind { HandlingKind.response; }
 
     // The response.
-    response() is Response {
-        origin;
-    }
+    response() is Response { origin; }
 
     // WrongHandlingKind.
-    websocket() is WebSocketUpgrade {
-        throw WrongHandlingKind.mismatch;
-    }
+    websocket() is WebSocketUpgrade { throw WrongHandlingKind.mismatch; }
 
     // WrongHandlingKind.
-    application() is WebSocketHandling {
-        throw WrongHandlingKind.mismatch;
-    }
+    application() is WebSocketHandling { throw WrongHandlingKind.mismatch; }
 }
 
 // Protocol approval/policy and application work are separate capabilities. The
@@ -94,24 +86,16 @@ object WebSocketHandlingResult does HandlingResult {
     }
 
     // HandlingKind.websocket.
-    kind() is HandlingKind {
-        HandlingKind.websocket;
-    }
+    kind() is HandlingKind { HandlingKind.websocket; }
 
     // WrongHandlingKind.
-    response() is Response {
-        throw WrongHandlingKind.mismatch;
-    }
+    response() is Response { throw WrongHandlingKind.mismatch; }
 
     // The upgrade.
-    websocket() is WebSocketUpgrade {
-        origin;
-    }
+    websocket() is WebSocketUpgrade { origin; }
 
     // The application.
-    application() is WebSocketHandling {
-        application;
-    }
+    application() is WebSocketHandling { application; }
 }
 
 // A part asked of the wrong kind of answer.

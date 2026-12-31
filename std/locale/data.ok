@@ -19,39 +19,25 @@ object LocaleDataVersion {
     LocaleDataVersion();
 
     // The CLDR version.
-    cldr() is string {
-        "46.1.0";
-    }
+    cldr() is string { "46.1.0"; }
 
     // The Unicode version.
-    unicode() is string {
-        "16.0.0";
-    }
+    unicode() is string { "16.0.0"; }
 
     // The IANA language subtag registry date.
-    registry() is string {
-        IanaLanguageDataVersion().string();
-    }
+    registry() is string { IanaLanguageDataVersion().string(); }
 
     // The ISO 4217 list date.
-    currencies() is string {
-        "2026-09-17";
-    }
+    currencies() is string { "2026-09-17"; }
 
     // The CLDR version of collation data.
-    collation_cldr() is string {
-        "46.0";
-    }
+    collation_cldr() is string { "46.0"; }
 
     // The ICU version used for collation.
-    icu() is string {
-        "76.1";
-    }
+    icu() is string { "76.1"; }
 
     // The Unicode Collation Algorithm version.
-    uca() is string {
-        "16.0.0";
-    }
+    uca() is string { "16.0.0"; }
 }
 
 // 'root' is a data key only. Its language projection fails explicitly.
@@ -69,9 +55,7 @@ object LocaleDataKey {
     }
 
     // The key.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 
     // The key as a locale; MissingDataLocale for `root`.
     locale() is Locale {
@@ -87,36 +71,24 @@ object LocaleFallbacks does Sequencing<LocaleDataKey> {
     // The chain of origin.
     LocaleFallbacks(origin is Locale) {
         let tags = LocaleDataChain(CldrParents()).values(origin.base_tag(), 0);
-        let snapshot is @LocaleDataKey = tags.map() -> tag {
-            LocaleDataKey(tag);
-        };
+        let snapshot is @LocaleDataKey = tags.map() -> tag { LocaleDataKey(tag); };
         self.origin = snapshot;
     }
 
     // How many.
-    size() is int {
-        origin.size();
-    }
+    size() is int { origin.size(); }
 
     // The key at index.
-    item(index is int) is LocaleDataKey {
-        origin.item(index);
-    }
+    item(index is int) is LocaleDataKey { origin.item(index); }
 
     // The first key.
-    first() is LocaleDataKey {
-        origin.first();
-    }
+    first() is LocaleDataKey { origin.first(); }
 
     // The last key.
-    last() is LocaleDataKey {
-        origin.last();
-    }
+    last() is LocaleDataKey { origin.last(); }
 
     // Walks them.
-    cursor() is Cursor<LocaleDataKey> {
-        origin.cursor();
-    }
+    cursor() is Cursor<LocaleDataKey> { origin.cursor(); }
 }
 
 hidden object LocaleDataChain {
@@ -141,9 +113,7 @@ hidden object LocaleDataChain {
                 "root";
             }
             else {
-                let shorter is @string = (0..parts.size() - 1).map() -> index {
-                    parts[index];
-                };
+                let shorter is @string = (0..parts.size() - 1).map() -> index { parts[index]; };
                 shorter.join("-");
             }
         };

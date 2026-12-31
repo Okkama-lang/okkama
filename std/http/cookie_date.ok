@@ -145,9 +145,7 @@ hidden object CookieDateToken {
         count.value();
     }
 
-    hidden colon(at is int) is bool {
-        at < end && octets[at].int() == 58;
-    }
+    hidden colon(at is int) is bool { at < end && octets[at].int() == 58; }
 
     // `[ non-digit *OCTET ]` as the patterns read it: nothing, or a non-digit
     // and then no line feed up to the end of the token.
@@ -168,9 +166,7 @@ hidden object CookieDateToken {
     }
 
     hidden value(from is int, to is int) is int {
-        (from..to).reduce(0) -> result, at {
-            result * 10 + octets[at].int() - 48;
-        };
+        (from..to).reduce(0) -> result, at { result * 10 + octets[at].int() - 48; };
     }
 }
 
@@ -281,9 +277,8 @@ hidden object CookieDateReading {
             throw InvalidCookieDate.because("clock fields");
         };
         Instant(
-            LocalDateTime(date: date, time: time).minus(
-                LocalDateTime(date: Date(1970, 1, 1), time: TimeOfDay(0, 0, 0, 0))
-            )
+            LocalDateTime(date: date, time: time)
+                .minus(LocalDateTime(date: Date(1970, 1, 1), time: TimeOfDay(0, 0, 0, 0)))
         );
     }
 }

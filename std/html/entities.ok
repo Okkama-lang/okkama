@@ -34,8 +34,7 @@ object EscapedHtml {
     // The escaped text; existing references are escaped again.
     string() is string {
         // Ampersands first: later replacements introduce entity ampersands.
-        let escaped = origin.replace("&", "&amp;")
-            .replace("<", "&lt;").replace(">", "&gt;");
+        let escaped = origin.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
         if quotes {
             escaped.replace("\"", "&quot;").replace("'", "&#39;");
         }
@@ -126,9 +125,7 @@ hidden object HtmlDecodedText does HandlingHtmlEvent {
         text = Atomic("");
     }
 
-    handle(event is ContainingHtmlText) is void {
-        text.replace(event.text());
-    }
+    handle(event is ContainingHtmlText) is void { text.replace(event.text()); }
 
     handle(event is StartingHtmlTag) is void {}
 
@@ -140,9 +137,7 @@ hidden object HtmlDecodedText does HandlingHtmlEvent {
 
     handle(event is ProcessingHtmlInstruction) is void {}
 
-    string() is string {
-        text.value();
-    }
+    string() is string { text.value(); }
 }
 
 test "HTML numeric references recover scalar limits overflow and leading zeros" {
@@ -153,7 +148,8 @@ test "HTML numeric references recover scalar limits overflow and leading zeros" 
     test.is(
         UnescapedHtml(
             "&#999999999999999999999; &#xFFFFFFFFFFFFFFFF; &#000000000000000000065; &#x0000000000041;"
-        ).string(),
+        )
+            .string(),
         "� � A A"
     );
     test.is(

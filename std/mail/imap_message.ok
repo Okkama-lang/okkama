@@ -38,14 +38,10 @@ object ImapFetchAttribute {
     }
 
     // Its name, uppercase.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // Its value.
-    value() is ImapValue {
-        value;
-    }
+    value() is ImapValue { value; }
 }
 
 // A FETCH response, whatever it holds.
@@ -95,21 +91,15 @@ object ImapFetch {
     }
 
     // The message number.
-    sequence() is ImapSequence {
-        sequence;
-    }
+    sequence() is ImapSequence { sequence; }
 
     // Every item.
-    attributes() is Sequencing<ImapFetchAttribute> {
-        attributes;
-    }
+    attributes() is Sequencing<ImapFetchAttribute> { attributes; }
 
     // Whether an item has the name.
     contains(name is string) is bool {
         let upper = ImapDataUpper(name).string();
-        attributes.reduce(false) -> found, entry {
-            found || entry.name() == upper;
-        };
+        attributes.reduce(false) -> found, entry { found || entry.name() == upper; };
     }
 
     // The item's value; MissingImapDatum when absent.
@@ -124,9 +114,7 @@ object ImapFetch {
     }
 
     // Whether UID came.
-    has_uid() is bool {
-        self.contains("UID");
-    }
+    has_uid() is bool { self.contains("UID"); }
 
     // The UID; MissingImapDatum when it did not come.
     uid() is ImapUid {
@@ -134,14 +122,10 @@ object ImapFetch {
     }
 
     // Whether FLAGS came.
-    has_flags() is bool {
-        self.contains("FLAGS");
-    }
+    has_flags() is bool { self.contains("FLAGS"); }
 
     // FLAGS; MissingImapDatum when they did not come.
-    flags() is MailFlags {
-        ImapFlagsValue(self.attribute("FLAGS")).flags();
-    }
+    flags() is MailFlags { ImapFlagsValue(self.attribute("FLAGS")).flags(); }
 
     // Whether the header came.
     has_headers() is bool {
@@ -155,9 +139,7 @@ object ImapFetch {
     }
 
     // Whether the body text came.
-    has_body() is bool {
-        self.contains("BODY[TEXT]") && !self.attribute("BODY[TEXT]").absent();
-    }
+    has_body() is bool { self.contains("BODY[TEXT]") && !self.attribute("BODY[TEXT]").absent(); }
 
     // The body text as fetched, not decoded; MissingImapDatum when not fetched.
     body() is @byte {
@@ -166,9 +148,7 @@ object ImapFetch {
     }
 
     // Whether the whole message came.
-    has_message() is bool {
-        self.contains("BODY[]") && !self.attribute("BODY[]").absent();
-    }
+    has_message() is bool { self.contains("BODY[]") && !self.attribute("BODY[]").absent(); }
 
     // The whole message, parsed; MissingImapDatum when not fetched.
     message() is MailMessage {
@@ -189,59 +169,37 @@ object ImapMessage {
     }
 
     // The message number.
-    sequence() is ImapSequence {
-        value.sequence();
-    }
+    sequence() is ImapSequence { value.sequence(); }
 
     // The UID.
-    uid() is ImapUid {
-        value.uid();
-    }
+    uid() is ImapUid { value.uid(); }
 
     // Whether FLAGS came.
-    has_flags() is bool {
-        value.has_flags();
-    }
+    has_flags() is bool { value.has_flags(); }
 
     // FLAGS; MissingImapDatum when they did not come.
-    flags() is MailFlags {
-        value.flags();
-    }
+    flags() is MailFlags { value.flags(); }
 
     // Whether the header came.
-    has_headers() is bool {
-        value.has_headers();
-    }
+    has_headers() is bool { value.has_headers(); }
 
     // The header fields; MissingImapDatum when not fetched.
-    headers() is MessageHeaders {
-        value.headers();
-    }
+    headers() is MessageHeaders { value.headers(); }
 
     // Whether the body text came.
-    has_body() is bool {
-        value.has_body();
-    }
+    has_body() is bool { value.has_body(); }
 
     // The body text as fetched, not decoded; MissingImapDatum when not fetched.
-    body() is @byte {
-        value.body();
-    }
+    body() is @byte { value.body(); }
 
     // Whether the whole message came.
-    has_message() is bool {
-        value.has_message();
-    }
+    has_message() is bool { value.has_message(); }
 
     // The whole message, parsed; MissingImapDatum when not fetched.
-    message() is MailMessage {
-        value.message();
-    }
+    message() is MailMessage { value.message(); }
 
     // Every item.
-    attributes() is Sequencing<ImapFetchAttribute> {
-        value.attributes();
-    }
+    attributes() is Sequencing<ImapFetchAttribute> { value.attributes(); }
 }
 
 // The response does not have the item named.

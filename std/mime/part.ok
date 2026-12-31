@@ -51,9 +51,7 @@ object BinaryBody does MimeBody, ByteSource {
     }
 
     // The bytes.
-    bytes() is @byte {
-        origin;
-    }
+    bytes() is @byte { origin; }
 
     // Refuses a multipart type.
     validate(type is MediaType) is void {
@@ -76,19 +74,13 @@ object TextBody does MimeBody, ByteSource {
     }
 
     // The text.
-    string() is string {
-        text;
-    }
+    string() is string { text; }
 
     // The charset.
-    charset() is string {
-        encoding;
-    }
+    charset() is string { encoding; }
 
     // The text encoded in its charset.
-    bytes() is @byte {
-        origin;
-    }
+    bytes() is @byte { origin; }
 
     // Requires a text type.
     validate(type is MediaType) is void {
@@ -185,24 +177,16 @@ object MimePart does ByteSource {
     }
 
     // Its limits.
-    limits() is MimeLimits {
-        limits;
-    }
+    limits() is MimeLimits { limits; }
 
     // Its headers.
-    headers() is MessageHeaders {
-        fields;
-    }
+    headers() is MessageHeaders { fields; }
 
     // Its body.
-    body() is MimeBody {
-        payload;
-    }
+    body() is MimeBody { payload; }
 
     // The type assumed when its headers name none.
-    default_type() is MediaType {
-        fallback;
-    }
+    default_type() is MediaType { fallback; }
 
     // The part written out, headers and encoded body.
     bytes() is @byte {
@@ -212,13 +196,13 @@ object MimePart does ByteSource {
             depth: 0,
             remaining_parts: limits::Limits::parts,
             remaining_bytes: limits::Limits::body_bytes
-        ).rendered().bytes();
+        )
+            .rendered()
+            .bytes();
     }
 
     // Whether its body is multipart.
-    structured_body() is bool {
-        structured.size() == 1;
-    }
+    structured_body() is bool { structured.size() == 1; }
 
     // Writes the body within the remaining bounds; used inside mime.
     render_body(bounds is MimeLimits, depth is int, parts is int, bytes is int) is MimeRendered {
@@ -229,7 +213,8 @@ object MimePart does ByteSource {
                 remaining_parts: parts,
                 remaining_bytes: bytes,
                 inspect: true
-            ).render(structured[0]);
+            )
+                .render(structured[0]);
         }
         else {
             MimeBodyRendering(
@@ -237,10 +222,8 @@ object MimePart does ByteSource {
                 depth: depth,
                 remaining_parts: parts,
                 remaining_bytes: bytes
-            ).render(
-                payload,
-                MimeMetadata(headers: fields, default_type: fallback).type()
-            );
+            )
+                .render(payload, MimeMetadata(headers: fields, default_type: fallback).type());
         }
     }
 }
@@ -310,20 +293,14 @@ object MultipartBody does MimeBody, ByteSource {
     // The same with a default type for its parts.
     part(headers is MessageHeaders, limits is MimeLimits, default_type is MediaType) is MimePart {
         MimePart(headers: headers, body: self, limits: limits, default_type: default_type)
-            .multipart(
-                self
-            );
+            .multipart(self);
     }
 
     // Its parts.
-    parts() is Sequencing<MimePart> {
-        entries;
-    }
+    parts() is Sequencing<MimePart> { entries; }
 
     // Walks its parts.
-    cursor() is Cursor<MimePart> {
-        entries.cursor();
-    }
+    cursor() is Cursor<MimePart> { entries.cursor(); }
 
     // Requires a multipart type with this boundary.
     validate(type is MediaType) is void {
@@ -342,26 +319,20 @@ object MultipartBody does MimeBody, ByteSource {
             depth: 0,
             remaining_parts: limits::Limits::parts - 1,
             remaining_bytes: limits::Limits::body_bytes
-        ).render(self).bytes();
+        )
+            .render(self)
+            .bytes();
     }
 
     // Its subtype, boundary, preamble and epilogue.
     cap Multipart {
-        subtype is string {
-            kind;
-        }
+        subtype is string { kind; }
 
-        boundary is string {
-            delimiter;
-        }
+        boundary is string { delimiter; }
 
-        preamble is @byte {
-            before;
-        }
+        preamble is @byte { before; }
 
-        epilogue is @byte {
-            after;
-        }
+        epilogue is @byte { after; }
     }
 }
 
@@ -377,13 +348,12 @@ hidden object GeneratedBoundary {
         let snapshots = BoundarySnapshots(
             entries: entries,
             maximum: MimeLimits()::Limits::body_bytes
-        ).values();
+        )
+            .values();
         value = BoundarySelection(random: random, snapshots: snapshots).string();
     }
 
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 }
 
 // What a part's headers say about its content.
@@ -396,19 +366,13 @@ object MimeContent {
     }
 
     // Its media type; the part's default type when none is named.
-    type() is MediaType {
-        metadata.type();
-    }
+    type() is MediaType { metadata.type(); }
 
     // Its disposition.
-    disposition() is ContentDisposition {
-        metadata.disposition();
-    }
+    disposition() is ContentDisposition { metadata.disposition(); }
 
     // Its transfer encoding.
-    encoding() is TransferEncoding {
-        metadata.encoding();
-    }
+    encoding() is TransferEncoding { metadata.encoding(); }
 }
 
 // A MIME message read from bytes.
@@ -441,13 +405,12 @@ object ParsedMime {
             remaining_parts: limits::Limits::parts,
             remaining_bytes: limits::Limits::body_bytes,
             default_type: MediaType("text/plain; charset=US-ASCII")
-        ).part();
+        )
+            .part();
     }
 
     // The message as a part; InvalidMime says where it is wrong.
-    part() is MimePart {
-        self.node().part();
-    }
+    part() is MimePart { self.node().part(); }
 }
 
 // How large a MIME message may be: header bytes, line bytes, parts, depth and
@@ -490,25 +453,15 @@ object MimeLimits {
 
     // The limits.
     cap Limits {
-        header_bytes is int {
-            header_bytes;
-        }
+        header_bytes is int { header_bytes; }
 
-        line_bytes is int {
-            line_bytes;
-        }
+        line_bytes is int { line_bytes; }
 
-        parts is int {
-            parts;
-        }
+        parts is int { parts; }
 
-        depth is int {
-            depth;
-        }
+        depth is int { depth; }
 
-        body_bytes is int {
-            body_bytes;
-        }
+        body_bytes is int { body_bytes; }
     }
 }
 
@@ -542,24 +495,16 @@ object MimeParsedNode {
     }
 
     // The part.
-    part() is MimePart {
-        part;
-    }
+    part() is MimePart { part; }
 
     // How many parts in all.
-    nodes() is int {
-        nodes;
-    }
+    nodes() is int { nodes; }
 
     // How many bytes decoded in all.
-    decoded() is int {
-        decoded;
-    }
+    decoded() is int { decoded; }
 
     // Its child nodes.
-    children() is @MimeParsedNode {
-        children;
-    }
+    children() is @MimeParsedNode { children; }
 }
 
 hidden object MimeParsedBody {
@@ -599,21 +544,13 @@ hidden object MimeParsedBody {
         }
     }
 
-    body() is MimeBody {
-        body;
-    }
+    body() is MimeBody { body; }
 
-    nodes() is int {
-        nodes;
-    }
+    nodes() is int { nodes; }
 
-    decoded() is int {
-        decoded;
-    }
+    decoded() is int { decoded; }
 
-    children() is @MimeParsedNode {
-        children;
-    }
+    children() is @MimeParsedNode { children; }
 }
 
 // A parsed multipart body and its cost; used inside mime.
@@ -645,24 +582,16 @@ object MimeParsedMultipart {
     }
 
     // The body.
-    body() is MultipartBody {
-        body;
-    }
+    body() is MultipartBody { body; }
 
     // How many parts.
-    nodes() is int {
-        nodes;
-    }
+    nodes() is int { nodes; }
 
     // How many bytes decoded.
-    decoded() is int {
-        decoded;
-    }
+    decoded() is int { decoded; }
 
     // Its child nodes.
-    children() is @MimeParsedNode {
-        children;
-    }
+    children() is @MimeParsedNode { children; }
 }
 
 hidden object MimeParsing {
@@ -715,7 +644,8 @@ hidden object MimeParsing {
                 depth: depth,
                 remaining_parts: remaining_parts - 1,
                 remaining_bytes: remaining_bytes
-            ).multipart();
+            )
+                .multipart();
             // Identity profile validation follows separation; no transfer
             // decoding is allowed to reinterpret delimiter bytes.
             self.decoded(section.end(), metadata.encoding());
@@ -724,9 +654,8 @@ hidden object MimeParsing {
                 nodes: body.nodes(),
                 decoded: body.decoded(),
                 children: body.children()
-            ).multipart(
-                body.body()
-            );
+            )
+                .multipart(body.body());
         }
         else {
             let bytes = self.decoded(section.end(), metadata.encoding());
@@ -764,7 +693,8 @@ hidden object MimeParsing {
                 origin: ByteSnapshot(MimeByteSlice(origin, from, stop).bytes()),
                 encoding: encoding,
                 maximum_bytes: limits::Limits::body_bytes
-            ).bytes();
+            )
+                .bytes();
         }
         catch InvalidTransferEncoding.located(offset, _) {
             throw InvalidMime.located(from + offset, "invalid transfer body");
@@ -820,7 +750,8 @@ object MimeMultipartParsing {
             stop: stop,
             boundary: boundary,
             maximum_parts: remaining_parts
-        ).entries();
+        )
+            .entries();
         let first = delimiters[0];
         let final = delimiters[delimiters.size() - 1];
         let preamble_end = if first.start() == start {
@@ -855,7 +786,8 @@ object MimeMultipartParsing {
                 remaining_parts: remaining_parts - count.index(),
                 remaining_bytes: remaining_bytes - decoded.index(),
                 default_type: fallback
-            ).part();
+            )
+                .part();
             parts = parts.following(child.part());
             children = children.following(child);
             count = count.following(count.index() + child.nodes());
@@ -887,17 +819,11 @@ hidden object MimeDelimiter {
         self.closed = closed;
     }
 
-    start() is int {
-        begin;
-    }
+    start() is int { begin; }
 
-    after() is int {
-        end;
-    }
+    after() is int { end; }
 
-    closed() is bool {
-        closed;
-    }
+    closed() is bool { closed; }
 }
 
 hidden object MimeDelimiterScan {
@@ -975,13 +901,9 @@ hidden object MimeHeaderSection {
         position = end;
     }
 
-    headers() is MessageHeaders {
-        fields;
-    }
+    headers() is MessageHeaders { fields; }
 
-    end() is int {
-        position;
-    }
+    end() is int { position; }
 }
 
 hidden object MimePendingHeader {
@@ -997,9 +919,7 @@ hidden object MimePendingHeader {
         supplied = present;
     }
 
-    present() is bool {
-        supplied;
-    }
+    present() is bool { supplied; }
 
     header() is MessageHeader {
         MessageHeader(name: MessageHeaderName(name), value: fragments.entries().join("\r\n"));
@@ -1044,7 +964,8 @@ hidden object MimeHeaderParsing {
                 stop: stop,
                 header_start: start,
                 limits: limits
-            ).line();
+            )
+                .line();
             let text = line.text();
             position = position.following(line.after());
             if text == "" {
@@ -1103,17 +1024,11 @@ hidden object MimeLine {
         self.after = after;
     }
 
-    text() is string {
-        text;
-    }
+    text() is string { text; }
 
-    start() is int {
-        start;
-    }
+    start() is int { start; }
 
-    after() is int {
-        after;
-    }
+    after() is int { after; }
 }
 
 hidden object MimeHeaderLine {
@@ -1188,9 +1103,7 @@ hidden object MimeByteSlice {
     }
 
     bytes() is @byte {
-        let bytes is @byte = (start..stop).map() -> index {
-            origin[index];
-        };
+        let bytes is @byte = (start..stop).map() -> index { origin[index]; };
         bytes;
     }
 }
@@ -1210,30 +1123,14 @@ hidden object MimeDecodedText {
         let label = MimeCharsetName(charset).string();
         try {
             match label {
-                case "UTF-8" {
-                    Utf8Decoded(origin).string();
-                }
-                case "US-ASCII" {
-                    AsciiDecoded(origin).string();
-                }
-                case "ISO-8859-1" {
-                    Latin1Decoded(origin).string();
-                }
-                case "UTF-16BE" {
-                    Utf16Decoded(origin: origin, order: ByteOrder.big).string();
-                }
-                case "UTF-16LE" {
-                    Utf16Decoded(origin: origin, order: ByteOrder.little).string();
-                }
-                case "UTF-32BE" {
-                    Utf32Decoded(origin: origin, order: ByteOrder.big).string();
-                }
-                case "UTF-32LE" {
-                    Utf32Decoded(origin: origin, order: ByteOrder.little).string();
-                }
-                else {
-                    throw UnsupportedMimeCharset.charset(charset);
-                }
+                case "UTF-8" { Utf8Decoded(origin).string(); }
+                case "US-ASCII" { AsciiDecoded(origin).string(); }
+                case "ISO-8859-1" { Latin1Decoded(origin).string(); }
+                case "UTF-16BE" { Utf16Decoded(origin: origin, order: ByteOrder.big).string(); }
+                case "UTF-16LE" { Utf16Decoded(origin: origin, order: ByteOrder.little).string(); }
+                case "UTF-32BE" { Utf32Decoded(origin: origin, order: ByteOrder.big).string(); }
+                case "UTF-32LE" { Utf32Decoded(origin: origin, order: ByteOrder.little).string(); }
+                else { throw UnsupportedMimeCharset.charset(charset); }
             }
         }
         catch failure is InvalidUtf8 {
@@ -1264,19 +1161,13 @@ object MimeRendered {
     }
 
     // The bytes.
-    bytes() is @byte {
-        origin;
-    }
+    bytes() is @byte { origin; }
 
     // How many parts.
-    nodes() is int {
-        nodes;
-    }
+    nodes() is int { nodes; }
 
     // How many bytes.
-    decoded() is int {
-        decoded;
-    }
+    decoded() is int { decoded; }
 }
 
 hidden object MimeRendering {
@@ -1309,7 +1200,8 @@ hidden object MimeRendering {
             RenderedMessageHeaders(
                 origin: origin.headers(),
                 maximum_bytes: limits::Limits::header_bytes - 2
-            ).bytes();
+            )
+                .bytes();
         }
         catch failure is MessageHeaderLimitExceeded {
             throw MimeLimitFailure.kind("header_bytes");
@@ -1324,7 +1216,8 @@ hidden object MimeRendering {
                 origin: ByteSnapshot(body.bytes()),
                 encoding: metadata.encoding(),
                 maximum_bytes: limits::Limits::body_bytes
-            ).bytes();
+            )
+                .bytes();
         }
         catch failure is TransferLimitExceeded {
             throw MimeLimitFailure.kind("body_bytes");
@@ -1397,7 +1290,8 @@ hidden object MimeBodyRendering {
                 depth: depth,
                 remaining_parts: remaining_parts,
                 remaining_bytes: remaining_bytes
-            ).multipart();
+            )
+                .multipart();
             MimeRendered(origin: bytes, nodes: parsed.nodes(), decoded: parsed.decoded());
         }
         else {
@@ -1416,7 +1310,8 @@ hidden object MimeBodyRendering {
         MimeBoundaryCollision(
             origin: body::Multipart::preamble,
             boundary: body::Multipart::boundary
-        ).validate();
+        )
+            .validate();
         if body::Multipart::preamble.size() > 0 {
             writer.write(body::Multipart::preamble);
             writer.write([13.byte(), 10.byte()]);
@@ -1445,7 +1340,8 @@ hidden object MimeBodyRendering {
                     depth: depth + 1,
                     remaining_parts: remaining_parts - nodes.index(),
                     remaining_bytes: remaining_bytes - decoded.index()
-                ).rendered();
+                )
+                    .rendered();
             };
             let child = if inspect && !(known && explicit) {
                 let bytes = rendered.bytes();
@@ -1459,7 +1355,8 @@ hidden object MimeBodyRendering {
                         remaining_parts: remaining_parts - nodes.index(),
                         remaining_bytes: remaining_bytes - decoded.index(),
                         default_type: fallback
-                    ).part();
+                    )
+                        .part();
                 }
                 catch InvalidMime.located(offset, reason) {
                     throw InvalidMime.located(
@@ -1517,15 +1414,11 @@ hidden object MimePartsSnapshot {
             else throw InvalidArgument.because("MIME part source size must be nonnegative");
         confirm size > 0 else throw InvalidMime.located(0, "multipart requires at least one part");
         confirm size < limits::Limits::parts else throw MimeLimitFailure.kind("parts");
-        let entries is @MimePart = (0..size).map() -> index {
-            parts.item(index);
-        };
+        let entries is @MimePart = (0..size).map() -> index { parts.item(index); };
         origin = entries;
     }
 
-    entries() is @MimePart {
-        origin;
-    }
+    entries() is @MimePart { origin; }
 }
 
 hidden object MimeMultipartKind {
@@ -1541,9 +1434,7 @@ hidden object MimeMultipartKind {
         };
     }
 
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 }
 
 hidden object MimeBoundary {
@@ -1576,9 +1467,7 @@ hidden object MimeBoundary {
         self.origin = origin;
     }
 
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 hidden object MimeBoundaryCollision {
@@ -1667,9 +1556,7 @@ hidden object BoundaryCandidate {
         value = "=_okkama_" + HexEncoded(bytes).string();
     }
 
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 }
 
 hidden object BoundarySelection {
@@ -1798,24 +1685,12 @@ object MimeMetadata {
             throw InvalidMime.located(0, "invalid transfer encoding token");
         };
         match token {
-            case "7bit" {
-                TransferEncoding.seven_bit;
-            }
-            case "8bit" {
-                TransferEncoding.eight_bit;
-            }
-            case "binary" {
-                TransferEncoding.binary;
-            }
-            case "base64" {
-                TransferEncoding.base64;
-            }
-            case "quoted-printable" {
-                TransferEncoding.quoted_printable;
-            }
-            else {
-                throw InvalidMime.located(0, "unknown transfer encoding");
-            }
+            case "7bit" { TransferEncoding.seven_bit; }
+            case "8bit" { TransferEncoding.eight_bit; }
+            case "binary" { TransferEncoding.binary; }
+            case "base64" { TransferEncoding.base64; }
+            case "quoted-printable" { TransferEncoding.quoted_printable; }
+            else { throw InvalidMime.located(0, "unknown transfer encoding"); }
         }
     }
 }
@@ -1831,36 +1706,18 @@ hidden object MimeCharsetName {
             throw UnsupportedMimeCharset.charset(origin);
         };
         label = match token {
-            case "utf-8" {
-                "UTF-8";
-            }
-            case "us-ascii" {
-                "US-ASCII";
-            }
-            case "iso-8859-1" {
-                "ISO-8859-1";
-            }
-            case "utf-16be" {
-                "UTF-16BE";
-            }
-            case "utf-16le" {
-                "UTF-16LE";
-            }
-            case "utf-32be" {
-                "UTF-32BE";
-            }
-            case "utf-32le" {
-                "UTF-32LE";
-            }
-            else {
-                throw UnsupportedMimeCharset.charset(origin);
-            }
+            case "utf-8" { "UTF-8"; }
+            case "us-ascii" { "US-ASCII"; }
+            case "iso-8859-1" { "ISO-8859-1"; }
+            case "utf-16be" { "UTF-16BE"; }
+            case "utf-16le" { "UTF-16LE"; }
+            case "utf-32be" { "UTF-32BE"; }
+            case "utf-32le" { "UTF-32LE"; }
+            else { throw UnsupportedMimeCharset.charset(origin); }
         };
     }
 
-    string() is string {
-        label;
-    }
+    string() is string { label; }
 }
 
 hidden object MimeTextBytes {
@@ -1873,30 +1730,14 @@ hidden object MimeTextBytes {
 
     bytes() is @byte {
         match charset {
-            case "UTF-8" {
-                Utf8Encoded(origin).bytes();
-            }
-            case "US-ASCII" {
-                AsciiEncoded(origin).bytes();
-            }
-            case "ISO-8859-1" {
-                Latin1Encoded(origin).bytes();
-            }
-            case "UTF-16BE" {
-                Utf16Encoded(origin: origin, order: ByteOrder.big).bytes();
-            }
-            case "UTF-16LE" {
-                Utf16Encoded(origin: origin, order: ByteOrder.little).bytes();
-            }
-            case "UTF-32BE" {
-                Utf32Encoded(origin: origin, order: ByteOrder.big).bytes();
-            }
-            case "UTF-32LE" {
-                Utf32Encoded(origin: origin, order: ByteOrder.little).bytes();
-            }
-            else {
-                throw UnsupportedMimeCharset.charset(charset);
-            }
+            case "UTF-8" { Utf8Encoded(origin).bytes(); }
+            case "US-ASCII" { AsciiEncoded(origin).bytes(); }
+            case "ISO-8859-1" { Latin1Encoded(origin).bytes(); }
+            case "UTF-16BE" { Utf16Encoded(origin: origin, order: ByteOrder.big).bytes(); }
+            case "UTF-16LE" { Utf16Encoded(origin: origin, order: ByteOrder.little).bytes(); }
+            case "UTF-32BE" { Utf32Encoded(origin: origin, order: ByteOrder.big).bytes(); }
+            case "UTF-32LE" { Utf32Encoded(origin: origin, order: ByteOrder.little).bytes(); }
+            else { throw UnsupportedMimeCharset.charset(charset); }
         }
     }
 }
@@ -1976,13 +1817,11 @@ test "multipart boundaries take RFC 2046 characters only" {
     };
     test.is(offsets, [2, 2, 1, 1]);
     test.is(MimeHeaderColon(origin: "Content-Type: text/plain", offset: 0).index(), 12);
-    test.ok(
-        try {
-            MimeHeaderColon(origin: "no colon here", offset: 5).index();
-            false;
-        }
-        catch InvalidMime.located(at, _reason) {
-            at == 5;
-        }
-    );
+    test.ok(try {
+        MimeHeaderColon(origin: "no colon here", offset: 5).index();
+        false;
+    }
+    catch InvalidMime.located(at, _reason) {
+        at == 5;
+    });
 }

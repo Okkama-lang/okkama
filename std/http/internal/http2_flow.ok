@@ -34,19 +34,13 @@ object Http2FlowWindow {
     }
 
     // Connection or stream.
-    scope() is Http2FaultScope {
-        scope;
-    }
+    scope() is Http2FaultScope { scope; }
 
     // The stream.
-    stream() is int {
-        stream;
-    }
+    stream() is int { stream; }
 
     // The window, which may be negative after a settings change.
-    remaining() is int {
-        remaining;
-    }
+    remaining() is int { remaining; }
 
     // The window, or 0 when negative.
     available() is int {
@@ -136,14 +130,10 @@ object Http2SendCredit {
     }
 
     // The connection window.
-    connection() is Http2FlowWindow {
-        connection;
-    }
+    connection() is Http2FlowWindow { connection; }
 
     // The stream window.
-    stream() is Http2FlowWindow {
-        stream;
-    }
+    stream() is Http2FlowWindow { stream; }
 
     // How many bytes may be sent now.
     available() is int {
@@ -183,19 +173,13 @@ object Http2DataPayload {
     }
 
     // The stream.
-    stream() is int {
-        frame.header().stream();
-    }
+    stream() is int { frame.header().stream(); }
 
     // The bytes it counts against the window, padding included.
-    flow_bytes() is int {
-        frame.header().length();
-    }
+    flow_bytes() is int { frame.header().length(); }
 
     // Whether it ends the stream.
-    end_stream() is bool {
-        (frame.header().flags().int() & 1) != 0;
-    }
+    end_stream() is bool { (frame.header().flags().int() & 1) != 0; }
 
     // The data, without padding.
     bytes() is @byte {
@@ -231,14 +215,10 @@ object Http2WindowIncrement {
     }
 
     // The stream, 0 for the connection.
-    stream() is int {
-        stream;
-    }
+    stream() is int { stream; }
 
     // The increment.
-    amount() is int {
-        amount;
-    }
+    amount() is int { amount; }
 }
 
 // A WINDOW_UPDATE to send.

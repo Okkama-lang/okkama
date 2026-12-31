@@ -48,15 +48,12 @@ hidden object GettextListArray<T> {
             cursor.replace(current.successor());
             value;
         };
-        let values is @T = (0..reversed.size()).map() -> index {
-            reversed[reversed.size() - index - 1];
-        };
+        let values is @T = (0..reversed.size())
+            .map() -> index { reversed[reversed.size() - index - 1]; };
         self.values = values;
     }
 
-    values() is @T {
-        values;
-    }
+    values() is @T { values; }
 }
 
 hidden object GettextAscii {
@@ -109,9 +106,7 @@ hidden object GettextSpace {
         self.origin = origin;
     }
 
-    matches() is bool {
-        origin == " " || origin == "\t" || origin == "\r" || origin == "\n";
-    }
+    matches() is bool { origin == " " || origin == "\t" || origin == "\r" || origin == "\n"; }
 }
 
 hidden object GettextControl {
@@ -121,9 +116,7 @@ hidden object GettextControl {
         self.code = code;
     }
 
-    string() is string {
-        Latin1Decoded([code.byte()]).string();
-    }
+    string() is string { Latin1Decoded([code.byte()]).string(); }
 }
 
 // A metadata field name: an ASCII letter, then ASCII letters, digits and hyphens.
@@ -135,9 +128,7 @@ hidden object GettextFieldName {
     }
 
     valid() is bool {
-        let codes is @int = origin.characters().map() -> character {
-            character.code();
-        };
+        let codes is @int = origin.characters().map() -> character { character.code(); };
         codes.size() > 0
             && GettextLetter(codes[0]).letter()
             && codes.reduce(true) -> valid, code {
@@ -153,9 +144,7 @@ hidden object GettextLetter {
         self.code = code;
     }
 
-    letter() is bool {
-        (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
-    }
+    letter() is bool { (code >= 65 && code <= 90) || (code >= 97 && code <= 122); }
 }
 
 // The charset a catalog declares.
@@ -174,39 +163,23 @@ object GettextCharset {
             throw InvalidCatalog.located(0, "charset name is not ASCII");
         };
         name = match value {
-            case "utf-8", "utf8" {
-                "UTF-8";
-            }
-            case "iso-8859-1", "iso8859-1", "latin1", "latin-1" {
-                "ISO-8859-1";
-            }
-            case "us-ascii", "ascii" {
-                "US-ASCII";
-            }
-            else {
-                throw InvalidCatalog.located(0, "unsupported charset: " + origin);
-            }
+            case "utf-8", "utf8" { "UTF-8"; }
+            case "iso-8859-1", "iso8859-1", "latin1", "latin-1" { "ISO-8859-1"; }
+            case "us-ascii", "ascii" { "US-ASCII"; }
+            else { throw InvalidCatalog.located(0, "unsupported charset: " + origin); }
         };
     }
 
     // Its canonical name.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // bytes decoded; offset is where they were, for errors.
     decoded(bytes is @byte, offset is int) is string {
         try {
             match name {
-                case "UTF-8" {
-                    Utf8Decoded(bytes).string();
-                }
-                case "ISO-8859-1" {
-                    Latin1Decoded(bytes).string();
-                }
-                else {
-                    AsciiDecoded(bytes).string();
-                }
+                case "UTF-8" { Utf8Decoded(bytes).string(); }
+                case "ISO-8859-1" { Latin1Decoded(bytes).string(); }
+                else { AsciiDecoded(bytes).string(); }
             }
         }
         catch e is Error {
@@ -218,15 +191,9 @@ object GettextCharset {
     encoded(text is string, offset is int) is @byte {
         try {
             match name {
-                case "UTF-8" {
-                    Utf8Encoded(text).bytes();
-                }
-                case "ISO-8859-1" {
-                    Latin1Encoded(text).bytes();
-                }
-                else {
-                    AsciiEncoded(text).bytes();
-                }
+                case "UTF-8" { Utf8Encoded(text).bytes(); }
+                case "ISO-8859-1" { Latin1Encoded(text).bytes(); }
+                else { AsciiEncoded(text).bytes(); }
             }
         }
         catch e is Error {
@@ -273,9 +240,7 @@ hidden object GettextLiteral does GettextExpression {
         }
     }
 
-    depth() is int {
-        0;
-    }
+    depth() is int { 0; }
 }
 
 hidden object GettextNot does GettextExpression {
@@ -298,9 +263,7 @@ hidden object GettextNot does GettextExpression {
         }
     }
 
-    depth() is int {
-        height;
-    }
+    depth() is int { height; }
 }
 
 hidden object GettextConditional does GettextExpression {
@@ -338,9 +301,7 @@ hidden object GettextConditional does GettextExpression {
         }
     }
 
-    depth() is int {
-        height;
-    }
+    depth() is int { height; }
 }
 
 // The operation of a binary node, decided once when the formula is parsed.
@@ -374,45 +335,19 @@ hidden object GettextBinary does GettextExpression {
         self.left = left;
         self.right = right;
         self.operation = match operation {
-            case "&&" {
-                GettextOperation.and;
-            }
-            case "||" {
-                GettextOperation.or;
-            }
-            case "==" {
-                GettextOperation.equal;
-            }
-            case "!=" {
-                GettextOperation.unequal;
-            }
-            case "<" {
-                GettextOperation.less;
-            }
-            case "<=" {
-                GettextOperation.at_most;
-            }
-            case ">" {
-                GettextOperation.greater;
-            }
-            case ">=" {
-                GettextOperation.at_least;
-            }
-            case "+" {
-                GettextOperation.plus;
-            }
-            case "-" {
-                GettextOperation.minus;
-            }
-            case "*" {
-                GettextOperation.times;
-            }
-            case "/" {
-                GettextOperation.quotient;
-            }
-            else {
-                GettextOperation.remainder;
-            }
+            case "&&" { GettextOperation.and; }
+            case "||" { GettextOperation.or; }
+            case "==" { GettextOperation.equal; }
+            case "!=" { GettextOperation.unequal; }
+            case "<" { GettextOperation.less; }
+            case "<=" { GettextOperation.at_most; }
+            case ">" { GettextOperation.greater; }
+            case ">=" { GettextOperation.at_least; }
+            case "+" { GettextOperation.plus; }
+            case "-" { GettextOperation.minus; }
+            case "*" { GettextOperation.times; }
+            case "/" { GettextOperation.quotient; }
+            else { GettextOperation.remainder; }
         };
         self.offset = offset;
         height = 1 + (if left.depth() > right.depth() {
@@ -425,9 +360,7 @@ hidden object GettextBinary does GettextExpression {
             else throw InvalidCatalog.located(offset, "plural evaluation depth exceeds 64");
     }
 
-    depth() is int {
-        height;
-    }
+    depth() is int { height; }
 
     value(count is int) is int {
         let first = left.value(count);
@@ -448,33 +381,15 @@ hidden object GettextBinary does GettextExpression {
                     0;
                 }
             }
-            case GettextOperation.equal {
-                GettextTruth(first == right.value(count)).value();
-            }
-            case GettextOperation.unequal {
-                GettextTruth(first != right.value(count)).value();
-            }
-            case GettextOperation.less {
-                GettextTruth(first < right.value(count)).value();
-            }
-            case GettextOperation.at_most {
-                GettextTruth(first <= right.value(count)).value();
-            }
-            case GettextOperation.greater {
-                GettextTruth(first > right.value(count)).value();
-            }
-            case GettextOperation.at_least {
-                GettextTruth(first >= right.value(count)).value();
-            }
-            case GettextOperation.plus {
-                GettextWrapped(first + right.value(count)).value();
-            }
-            case GettextOperation.minus {
-                GettextWrapped(first - right.value(count)).value();
-            }
-            case GettextOperation.times {
-                GettextWrapped(first * right.value(count)).value();
-            }
+            case GettextOperation.equal { GettextTruth(first == right.value(count)).value(); }
+            case GettextOperation.unequal { GettextTruth(first != right.value(count)).value(); }
+            case GettextOperation.less { GettextTruth(first < right.value(count)).value(); }
+            case GettextOperation.at_most { GettextTruth(first <= right.value(count)).value(); }
+            case GettextOperation.greater { GettextTruth(first > right.value(count)).value(); }
+            case GettextOperation.at_least { GettextTruth(first >= right.value(count)).value(); }
+            case GettextOperation.plus { GettextWrapped(first + right.value(count)).value(); }
+            case GettextOperation.minus { GettextWrapped(first - right.value(count)).value(); }
+            case GettextOperation.times { GettextWrapped(first * right.value(count)).value(); }
             else {
                 let second = right.value(count);
                 confirm second != 0
@@ -540,13 +455,9 @@ hidden object GettextToken {
         self.offset = offset;
     }
 
-    text() is string {
-        text;
-    }
+    text() is string { text; }
 
-    offset() is int {
-        offset;
-    }
+    offset() is int { offset; }
 }
 
 hidden object GettextTokens {
@@ -580,12 +491,11 @@ hidden object GettextTokens {
         }
         values = GettextListArray(
             items.value().prefix(GettextToken(text: "", offset: origin.length()))
-        ).values();
+        )
+            .values();
     }
 
-    values() is @GettextToken {
-        values;
-    }
+    values() is @GettextToken { values; }
 }
 
 // How many characters the plural token at `at` takes; 0 for none.
@@ -701,9 +611,9 @@ hidden object GettextExpressionParsing {
                     let operation = operators.value().first();
                     if operation.text() == "?" {
                         operators.replace(
-                            operators.value().tail().prefix(
-                                GettextToken(text: "?:", offset: operation.offset())
-                            )
+                            operators.value()
+                                .tail()
+                                .prefix(GettextToken(text: "?:", offset: operation.offset()))
                         );
                         last;
                     }
@@ -765,33 +675,15 @@ hidden object GettextExpressionParsing {
 
     hidden precedence(operation is string) is int {
         match operation {
-            case "?", "?:" {
-                0;
-            }
-            case "||" {
-                1;
-            }
-            case "&&" {
-                2;
-            }
-            case "==", "!=" {
-                3;
-            }
-            case "<", "<=", ">", ">=" {
-                4;
-            }
-            case "+", "-" {
-                5;
-            }
-            case "*", "/", "%" {
-                6;
-            }
-            case "!" {
-                7;
-            }
-            else {
-                throw InvalidCatalog.located(0, "invalid plural operator");
-            }
+            case "?", "?:" { 0; }
+            case "||" { 1; }
+            case "&&" { 2; }
+            case "==", "!=" { 3; }
+            case "<", "<=", ">", ">=" { 4; }
+            case "+", "-" { 5; }
+            case "*", "/", "%" { 6; }
+            case "!" { 7; }
+            else { throw InvalidCatalog.located(0, "invalid plural operator"); }
         }
     }
 
@@ -845,7 +737,8 @@ object GettextPluralRule {
                 regex: Regex(
                     "^nplurals[ \\t]*=[ \\t]*[0-9]{1,2}[ \\t]*;[ \\t]*plural[ \\t]*=[ \\t]*[^;]+;?[ \\t]*$"
                 )
-            ).found()
+            )
+            .found()
             else throw InvalidCatalog.located(0, "invalid Plural-Forms header");
         let fields = EntireRegexMatch(
             origin: origin,
@@ -862,9 +755,7 @@ object GettextPluralRule {
     }
 
     // nplurals.
-    size() is int {
-        amount;
-    }
+    size() is int { amount; }
 
     // The form index for count.
     index(count is Decimal) is int {
@@ -909,13 +800,9 @@ object PoComment {
 
     // The kind and the text.
     cap Comment {
-        kind is PoCommentKind {
-            kind;
-        }
+        kind is PoCommentKind { kind; }
 
-        text is string {
-            origin;
-        }
+        text is string { origin; }
     }
 }
 
@@ -968,34 +855,22 @@ object PoComments {
     }
 
     // Every comment, in order.
-    records() is Sequencing<PoComment> {
-        records;
-    }
+    records() is Sequencing<PoComment> { records; }
 
     // `# ` translator comments.
-    translator() is Sequencing<string> {
-        self.selected(PoCommentKind.translator);
-    }
+    translator() is Sequencing<string> { self.selected(PoCommentKind.translator); }
 
     // `#.` extracted comments.
-    extraction() is Sequencing<string> {
-        self.selected(PoCommentKind.extracted);
-    }
+    extraction() is Sequencing<string> { self.selected(PoCommentKind.extracted); }
 
     // `#:` source references.
-    references() is Sequencing<string> {
-        self.selected(PoCommentKind.reference);
-    }
+    references() is Sequencing<string> { self.selected(PoCommentKind.reference); }
 
     // `#,` flags.
-    flags() is Sequencing<string> {
-        self.selected(PoCommentKind.flag);
-    }
+    flags() is Sequencing<string> { self.selected(PoCommentKind.flag); }
 
     // `#|` previous strings.
-    previous_comments() is Sequencing<string> {
-        self.selected(PoCommentKind.previous);
-    }
+    previous_comments() is Sequencing<string> { self.selected(PoCommentKind.previous); }
 
     hidden selected(kind is PoCommentKind) is @string {
         let empty is List<string> = EmptyList();
@@ -1090,37 +965,23 @@ object PoEntry {
     }
 
     // Its comments.
-    comments() is PoComments {
-        comments;
-    }
+    comments() is PoComments { comments; }
 
     // The key entries sort by.
-    sorting_key() is string {
-        sorted_key;
-    }
+    sorting_key() is string { sorted_key; }
 
     // The context, identity, plural identity, whether a context was given, and
     // the translations.
     cap Entry {
-        context is string {
-            context;
-        }
+        context is string { context; }
 
-        identity is string {
-            identity;
-        }
+        identity is string { identity; }
 
-        plural is string {
-            plural;
-        }
+        plural is string { plural; }
 
-        has_context is bool {
-            present;
-        }
+        has_context is bool { present; }
 
-        translations is @string {
-            translations;
-        }
+        translations is @string { translations; }
     }
 }
 
@@ -1135,14 +996,10 @@ object GettextHeader {
     }
 
     // The name.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // The value.
-    value() is string {
-        value;
-    }
+    value() is string { value; }
 }
 
 // The header of a catalog: the msgstr of the empty msgid.
@@ -1178,16 +1035,12 @@ object GettextMetadata {
     }
 
     // The fields, in order.
-    values() is Sequencing<GettextHeader> {
-        values;
-    }
+    values() is Sequencing<GettextHeader> { values; }
 
     // Whether a field has the name, ignoring case.
     membership(name is string) is bool {
         let key = GettextAscii(name).lower();
-        values.reduce(false) -> found, item {
-            found || item.name() == key;
-        };
+        values.reduce(false) -> found, item { found || item.name() == key; };
     }
 
     // The field's value; InvalidCatalog when absent.
@@ -1231,17 +1084,14 @@ object PoDocument {
     PoDocument(origin is Sequencing<PoEntry>) {
         let size = origin.size();
         confirm size >= 0 && size <= 4097 else throw InvalidCatalog.located(0, "PO entry count");
-        let entries is @PoEntry = (0..size).map() -> index {
-            origin.item(index);
-        };
+        let entries is @PoEntry = (0..size).map() -> index { origin.item(index); };
         let amount = entries.reduce(0) -> total, entry {
             let comments = entry.comments().records();
             let translations = entry::Entry::translations.reduce(0) -> sum, text {
                 sum + text.length();
             };
-            let notes = (0..comments.size()).reduce(0) -> sum, index {
-                sum + comments.item(index)::Comment::text.length();
-            };
+            let notes = (0..comments.size())
+                .reduce(0) -> sum, index { sum + comments.item(index)::Comment::text.length(); };
             total + entry::Entry::context.length() + entry::Entry::identity.length() +
                 entry::Entry::plural.length() + translations + notes;
         };
@@ -1281,9 +1131,8 @@ object PoDocument {
     PoDocument(origin is Sequencing<PoEntry>, trailing is PoComments) {
         let document = PoDocument(origin);
         let records = trailing.records();
-        let extra = (0..records.size()).reduce(0) -> sum, index {
-            sum + records.item(index)::Comment::text.length();
-        };
+        let extra = (0..records.size())
+            .reduce(0) -> sum, index { sum + records.item(index)::Comment::text.length(); };
         confirm document.scalars() + extra <= 1048576
             else throw InvalidCatalog.located(
                 0,
@@ -1296,29 +1145,19 @@ object PoDocument {
     }
 
     // The entries.
-    entries() is Sequencing<PoEntry> {
-        entries;
-    }
+    entries() is Sequencing<PoEntry> { entries; }
 
     // The entries as an array.
-    entries_array() is @PoEntry {
-        entries;
-    }
+    entries_array() is @PoEntry { entries; }
 
     // The header entry's fields.
-    metadata() is GettextMetadata {
-        metadata;
-    }
+    metadata() is GettextMetadata { metadata; }
 
     // The comments after the last entry.
-    trailing_comments() is PoComments {
-        trailing;
-    }
+    trailing_comments() is PoComments { trailing; }
 
     // How many characters it holds.
-    scalars() is int {
-        amount;
-    }
+    scalars() is int { amount; }
 }
 
 hidden object PoQuoted {
@@ -1359,43 +1198,24 @@ hidden object PoQuoted {
             else {
                 let escape = spelling.slice(1, spelling.length());
                 let code = match escape {
-                    case "a" {
-                        7;
-                    }
-                    case "b" {
-                        8;
-                    }
-                    case "f" {
-                        12;
-                    }
-                    case "n" {
-                        10;
-                    }
-                    case "r" {
-                        13;
-                    }
-                    case "t" {
-                        9;
-                    }
-                    case "v" {
-                        11;
-                    }
-                    case "\\" {
-                        92;
-                    }
-                    case "\"" {
-                        34;
-                    }
-                    case "'" {
-                        39;
-                    }
+                    case "a" { 7; }
+                    case "b" { 8; }
+                    case "f" { 12; }
+                    case "n" { 10; }
+                    case "r" { 13; }
+                    case "t" { 9; }
+                    case "v" { 11; }
+                    case "\\" { 92; }
+                    case "\"" { 34; }
+                    case "'" { 39; }
                     else {
                         if escape.starts_with("x") {
                             PoNumericEscape(
                                 origin: escape.slice(1, escape.length()),
                                 base: 16,
                                 offset: offset + 1 + at
-                            ).code();
+                            )
+                                .code();
                         }
                         else {
                             PoNumericEscape(origin: escape, base: 8, offset: offset + 1 + at)
@@ -1429,13 +1249,9 @@ hidden object PoQuoted {
             else throw InvalidCatalog.located(offset, "PO fragment exceeds 262144 bytes");
     }
 
-    bytes() is @byte {
-        value;
-    }
+    bytes() is @byte { value; }
 
-    string() is string {
-        charset.decoded(value, offset);
-    }
+    string() is string { charset.decoded(value, offset); }
 }
 
 // Width of one literal run or C escape, in Unicode scalars.
@@ -1526,9 +1342,7 @@ hidden object PoNumericEscape {
         };
     }
 
-    code() is int {
-        result;
-    }
+    code() is int { result; }
 }
 
 hidden object PoEscaped {
@@ -1604,9 +1418,7 @@ object PoString {
     }
 
     // The PO text.
-    string() is string {
-        result;
-    }
+    string() is string { result; }
 }
 
 hidden object PoPrinting {
@@ -1624,21 +1436,11 @@ hidden object PoPrinting {
             let comments is @string = (0..records.size()).map() -> at {
                 let item = records.item(at);
                 let prefix = match item::Comment::kind {
-                    case PoCommentKind.translator {
-                        "# ";
-                    }
-                    case PoCommentKind.extracted {
-                        "#. ";
-                    }
-                    case PoCommentKind.reference {
-                        "#: ";
-                    }
-                    case PoCommentKind.flag {
-                        "#, ";
-                    }
-                    else {
-                        "#| ";
-                    }
+                    case PoCommentKind.translator { "# "; }
+                    case PoCommentKind.extracted { "#. "; }
+                    case PoCommentKind.reference { "#: "; }
+                    case PoCommentKind.flag { "#, "; }
+                    else { "#| "; }
                 };
                 prefix + item::Comment::text + "\n";
             };
@@ -1670,21 +1472,11 @@ hidden object PoPrinting {
         let comments is @string = (0..trailing.size()).map() -> at {
             let item = trailing.item(at);
             let prefix = match item::Comment::kind {
-                case PoCommentKind.translator {
-                    "# ";
-                }
-                case PoCommentKind.extracted {
-                    "#. ";
-                }
-                case PoCommentKind.reference {
-                    "#: ";
-                }
-                case PoCommentKind.flag {
-                    "#, ";
-                }
-                else {
-                    "#| ";
-                }
+                case PoCommentKind.translator { "# "; }
+                case PoCommentKind.extracted { "#. "; }
+                case PoCommentKind.reference { "#: "; }
+                case PoCommentKind.flag { "#, "; }
+                else { "#| "; }
             };
             prefix + item::Comment::text + "\n";
         };
@@ -1810,15 +1602,18 @@ hidden object PoLineStrings {
             confirm pieces.value().size() < 8192
                 else throw InvalidCatalog.located(offset, "quoted-fragment count");
             pieces.replace(
-                pieces.value().prefix(
-                    Latin1Decoded(
-                        PoQuoted(
-                            origin: characters.slice(at, end).join(""),
-                            offset: offset + at,
-                            charset: charset
-                        ).bytes()
-                    ).string()
-                )
+                pieces.value()
+                    .prefix(
+                        Latin1Decoded(
+                            PoQuoted(
+                                origin: characters.slice(at, end).join(""),
+                                offset: offset + at,
+                                charset: charset
+                            )
+                                .bytes()
+                        )
+                            .string()
+                    )
             );
             position.replace(end);
             scan.replace(end);
@@ -1859,17 +1654,11 @@ hidden object PoField {
         self.amount = amount;
     }
 
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 
-    offset() is int {
-        offset;
-    }
+    offset() is int { offset; }
 
     following(octets is string) is PoField {
         confirm amount + octets.length() <= 262144 && pieces.size() < 8192
@@ -1954,9 +1743,7 @@ hidden object PoEntryFields {
     }
 
     hidden seen(name is string) is bool {
-        fields.reduce(false) -> found, field {
-            found || field.name() == name;
-        };
+        fields.reduce(false) -> found, field { found || field.name() == name; };
     }
 
     hidden text(name is string) is string {
@@ -1987,9 +1774,7 @@ object ParsedPo {
     }
 
     // The document; InvalidCatalog says where the text is wrong.
-    document() is PoDocument {
-        result;
-    }
+    document() is PoDocument { result; }
 }
 
 hidden object PoParsing {
@@ -2056,7 +1841,8 @@ hidden object PoParsing {
             fields: fields.value(),
             charset: charset,
             comments: PoComments(GettextListArray(comments.value()).values())
-        ).entry();
+        )
+            .entry();
         entries.replace(entries.value().prefix(entry));
         let empty is List<PoField> = EmptyList();
         fields.replace(empty);
@@ -2142,18 +1928,10 @@ hidden object PoParsing {
             }
             else {
                 let kind = match marker {
-                    case "." {
-                        PoCommentKind.extracted;
-                    }
-                    case ":" {
-                        PoCommentKind.reference;
-                    }
-                    case "|" {
-                        PoCommentKind.previous;
-                    }
-                    else {
-                        PoCommentKind.translator;
-                    }
+                    case "." { PoCommentKind.extracted; }
+                    case ":" { PoCommentKind.reference; }
+                    case "|" { PoCommentKind.previous; }
+                    else { PoCommentKind.translator; }
                 };
                 self.comment(kind, content, at);
             }
@@ -2164,11 +1942,13 @@ hidden object PoParsing {
                 else throw InvalidCatalog.located(at, "orphan PO continuation");
             let current = fields.value();
             fields.replace(
-                current.tail().prefix(
-                    current.first().following(
-                        PoLineStrings(origin: text, offset: at, charset: charset).octets()
+                current.tail()
+                    .prefix(
+                        current.first()
+                            .following(
+                                PoLineStrings(origin: text, offset: at, charset: charset).octets()
+                            )
                     )
-                )
             );
             return;
         }
@@ -2262,7 +2042,8 @@ hidden object PoParsing {
                     origin: text.slice(position.value(), text.length()),
                     offset: at + position.value(),
                     charset: charset
-                ).octets()
+                )
+                    .octets()
             );
         fields.replace(fields.value().prefix(field));
     }
@@ -2286,17 +2067,11 @@ hidden object MoText {
         self.amount = amount;
     }
 
-    bytes() is @byte {
-        origin.slice(offset, offset + amount);
-    }
+    bytes() is @byte { origin.slice(offset, offset + amount); }
 
-    size() is int {
-        amount;
-    }
+    size() is int { amount; }
 
-    offset() is int {
-        offset;
-    }
+    offset() is int { offset; }
 }
 
 hidden object MoPair {
@@ -2307,13 +2082,9 @@ hidden object MoPair {
         self.translated = translated;
     }
 
-    original() is MoText {
-        original;
-    }
+    original() is MoText { original; }
 
-    translated() is MoText {
-        translated;
-    }
+    translated() is MoText { translated; }
 }
 
 hidden object MoWords {
@@ -2381,9 +2152,13 @@ hidden object MoWords {
                     );
             }
         }
-        let pairs is @MoPair = (0..count).map() -> index {
-            MoPair(original: self.text(originals, index), translated: self.text(translated, index));
-        };
+        let pairs is @MoPair = (0..count)
+            .map() -> index {
+                MoPair(
+                    original: self.text(originals, index),
+                    translated: self.text(translated, index)
+                );
+            };
         let bytes = pairs.reduce(0) -> sum, pair {
             sum + pair.original().size() + pair.translated().size();
         };
@@ -2475,9 +2250,7 @@ object ParsedMo {
     }
 
     // The document; InvalidCatalog says where the bytes are wrong.
-    document() is PoDocument {
-        result;
-    }
+    document() is PoDocument { result; }
 }
 
 // A compiled MO catalog to look messages up in.
@@ -2502,9 +2275,7 @@ object GettextCatalog does Translating {
             }
         };
         let values = GettextListArray(selected).values();
-        let plural = values.reduce(false) -> found, entry {
-            found || entry::Entry::plural != "";
-        };
+        let plural = values.reduce(false) -> found, entry { found || entry::Entry::plural != ""; };
         let metadata = document.metadata();
         confirm !plural || metadata.membership("plural-forms")
             else throw InvalidCatalog.located(0, "plural MO requires Plural-Forms");
@@ -2530,19 +2301,13 @@ object GettextCatalog does Translating {
     }
 
     // The locale.
-    locale() is Locale {
-        locale;
-    }
+    locale() is Locale { locale; }
 
     // The header.
-    metadata() is GettextMetadata {
-        document.metadata();
-    }
+    metadata() is GettextMetadata { document.metadata(); }
 
     // Whether a message has the key.
-    membership(key is MessageKey) is bool {
-        self.index(self.key(key), 0, entries.size()) >= 0;
-    }
+    membership(key is MessageKey) is bool { self.index(self.key(key), 0, entries.size()) >= 0; }
 
     // The text of a singular message; MissingMessage or WrongMessageEntry
     // otherwise.
@@ -2554,9 +2319,7 @@ object GettextCatalog does Translating {
 
     // The form of a plural message for count in the locale; MissingMessage or
     // WrongMessageEntry otherwise.
-    plural(key is MessageKey, count is PluralNumber) is string {
-        self.plural(key, count.number());
-    }
+    plural(key is MessageKey, count is PluralNumber) is string { self.plural(key, count.number()); }
 
     // The same for a Decimal count, by the file's Plural-Forms.
     plural(key is MessageKey, count is Decimal) is string {
@@ -2605,13 +2368,9 @@ hidden object GettextTranslation does Translating {
         self.origin = origin;
     }
 
-    membership(key is MessageKey) is bool {
-        origin.membership(key);
-    }
+    membership(key is MessageKey) is bool { origin.membership(key); }
 
-    text(key is MessageKey) is string {
-        origin.text(key);
-    }
+    text(key is MessageKey) is string { origin.text(key); }
 
     plural(key is MessageKey, count is PluralNumber) is string {
         origin.plural(key, count.number());
@@ -2631,17 +2390,15 @@ test "plural formulas keep their GNU unsigned 64-bit results (#205)" {
     let russian = GettextPluralRule(
         "nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);"
     );
-    let russian_forms is @int = [0, 1, 2, 4, 5, 11, 12, 21, 22, 25, 101, 111, 1000001].map() -> n {
-        russian.index(Decimal(n.string()));
-    };
+    let russian_forms is @int = [0, 1, 2, 4, 5, 11, 12, 21, 22, 25, 101, 111, 1000001]
+        .map() -> n { russian.index(Decimal(n.string())); };
     test.is(russian_forms, [2, 0, 1, 1, 2, 2, 2, 0, 1, 2, 0, 2, 0]);
     test.is(russian.index(Decimal("1e1")), 2);
     let arabic = GettextPluralRule(
         "nplurals=6; plural=n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5;"
     );
-    let arabic_forms is @int = [0, 1, 2, 3, 11, 100, 102, 1000].map() -> n {
-        arabic.index(Decimal(n.string()));
-    };
+    let arabic_forms is @int = [0, 1, 2, 3, 11, 100, 102, 1000]
+        .map() -> n { arabic.index(Decimal(n.string())); };
     test.is(arabic_forms, [0, 1, 2, 3, 4, 5, 5, 5]);
     let refused = (rule is string, count is string) is string {
         try {
@@ -2686,15 +2443,12 @@ test "plural expressions tokenize numbers, n and one- and two-character operator
     let russian = GettextPluralRule(
         "nplurals=3; plural=n%10==1&&n%100!=11?0:n%10>=2&&n%10<=4&&(n%100<10||n%100>=20)?1:2;"
     );
-    let forms is @int = [1, 2, 5, 11, 21, 22, 25, 111, 104].map() -> count {
-        russian.index(Decimal(count.string()));
-    };
+    let forms is @int = [1, 2, 5, 11, 21, 22, 25, 111, 104]
+        .map() -> count { russian.index(Decimal(count.string())); };
     test.is(forms, [0, 1, 2, 2, 0, 1, 2, 2, 1]);
     let ten = GettextPluralRule("nplurals=2; plural=n==10 || !(n>3)&&n<=1;");
     test.is(
-        [0, 1, 2, 3, 9, 10].map() -> count {
-            ten.index(Decimal(count.string()));
-        },
+        [0, 1, 2, 3, 9, 10].map() -> count { ten.index(Decimal(count.string())); },
         [1, 1, 0, 0, 0, 1]
     );
     let refused = [
@@ -2748,27 +2502,23 @@ test "metadata names and PO directives are checked by their grammar" {
 test "PO scanner preserves escapes, Unicode, comments and CRLF continuations" {
     let document = ParsedPo(
         "# translator\r\n#. extracted\r\n#: file:1\r\n#, fuzzy, c-format\r\n#| msgid \"old\"\r\n#= no-wrap\r\n\tmsgctxt \"меню\"\r\nmsgid \"é\" \"\\\"\\\\\"\r\n\"中\"\r\nmsgstr \"\\a\\b\\f\\n\\r\\t\\v\\'\\101\\x42\"\r\n\r\n# tail\r\n"
-    ).document();
+    )
+        .document();
     let entry = document.entries().item(0);
     test.is(entry::Entry::context, "меню");
     test.is(entry::Entry::identity, "é\"\\中");
     test.is(entry::Entry::translations, ["\u{7}\u{8}\u{c}\n\r\t\u{b}'AB"]);
     let records = entry.comments().records();
     test.is(records.size(), 7);
-    test.is(
-        (0..records.size()).map() -> i {
-            records.item(i)::Comment::kind;
-        },
-        [
-            PoCommentKind.translator,
-            PoCommentKind.extracted,
-            PoCommentKind.reference,
-            PoCommentKind.flag,
-            PoCommentKind.flag,
-            PoCommentKind.previous,
-            PoCommentKind.flag
-        ]
-    );
+    test.is((0..records.size()).map() -> i { records.item(i)::Comment::kind; }, [
+        PoCommentKind.translator,
+        PoCommentKind.extracted,
+        PoCommentKind.reference,
+        PoCommentKind.flag,
+        PoCommentKind.flag,
+        PoCommentKind.previous,
+        PoCommentKind.flag
+    ]);
     test.is(document.trailing_comments().records().item(0)::Comment::text, "tail");
     test.is(
         PoString(ParsedPo(PoString(document).string()).document()).string(),
@@ -2779,7 +2529,8 @@ test "PO scanner preserves escapes, Unicode, comments and CRLF continuations" {
 test "PO scanner accepts adjacent strings, tabs and two-digit plural indexes" {
     let document = ParsedPo(
         "msgid\t\"a\"\"b\"\nmsgid_plural \"ab's\"\nmsgstr[01] \"many\"\nmsgstr[00] \"one\"\n"
-    ).document();
+    )
+        .document();
     let entry = document.entries().item(0);
     test.is(entry::Entry::identity, "ab");
     test.is(entry::Entry::plural, "ab's");
@@ -2863,18 +2614,14 @@ test "PO scanner joins encoded bytes across strings and continuations" {
         ParsedPo("msgid \"a\"\nmsgstr \"\\303\" \"\\xA9\"\n\"\\360\\237\"\n\"\\230\\200\"\n")
             .document()
             .entries()
-            .item(
-                0
-            )::Entry::translations,
+            .item(0)::Entry::translations,
         ["é😀"]
     );
     test.is(
         ParsedPo(origin: "msgid \"é\"\nmsgstr \"\\351\"\n", charset: "latin1")
             .document()
             .entries()
-            .item(
-                0
-            )::Entry::translations,
+            .item(0)::Entry::translations,
         ["é"]
     );
     test.is(
@@ -2890,9 +2637,7 @@ test "PO scanner joins encoded bytes across strings and continuations" {
 }
 
 test "PO scanner keeps fragment and numeric escape budgets" {
-    let quotes = (0..8192).map() -> i {
-        "\"\"";
-    };
+    let quotes = (0..8192).map() -> i { "\"\""; };
     test.is(
         ParsedPo("msgid \"a\"\nmsgstr " + quotes.join(""))
             .document()
@@ -2910,9 +2655,7 @@ test "PO scanner keeps fragment and numeric escape budgets" {
         },
         "InvalidCatalog.located(17, \"quoted-fragment count\")"
     );
-    let zeros = (0..4094).map() -> i {
-        "0";
-    };
+    let zeros = (0..4094).map() -> i { "0"; };
     test.is(
         ParsedPo("msgid \"a\"\nmsgstr \"\\x" + zeros.join("") + "41\"")
             .document()

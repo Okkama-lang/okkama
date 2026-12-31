@@ -32,7 +32,8 @@ object HttpForwardRequest {
         let fields = ProxyRequestFields(
             origin: checked.request()::Head::headers,
             fields: proxy_fields
-        ).headers();
+        )
+            .headers();
         request = Request(
             method: source::Head::method,
             target: source::Head::target,
@@ -44,9 +45,7 @@ object HttpForwardRequest {
 
     // The request in absolute form; InvalidProxyRequest when origin cannot be
     // forwarded.
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 }
 
 // A CONNECT request for a tunnel.
@@ -67,7 +66,8 @@ object HttpConnectRequest {
         let fields = ProxyRequestFields(
             origin: Headers(Header(name: HeaderName("Host"), value: authority.authority())),
             fields: proxy_fields
-        ).headers();
+        )
+            .headers();
         request = Request(
             method: Method.connect,
             target: AuthorityTarget(authority),
@@ -76,9 +76,7 @@ object HttpConnectRequest {
     }
 
     // The request.
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 }
 
 hidden object ProxyRequestFields {
@@ -99,9 +97,7 @@ hidden object ProxyRequestFields {
         };
     }
 
-    headers() is Headers {
-        headers;
-    }
+    headers() is Headers { headers; }
 }
 
 // A request that cannot go through a proxy; reason says why.
@@ -112,7 +108,8 @@ test "a forward request keeps the absolute target; CONNECT names the authority" 
     let forward = HttpForwardRequest(
         origin: Request(url: "http://example.com/a?b=1"),
         proxy_fields: [proxy]
-    ).request();
+    )
+        .request();
     test.is(forward::Head::target.string(), "http://example.com/a?b=1");
     test.is(forward::Head::headers.membership(HeaderName("Proxy-Authorization")), true);
     test.throws(InvalidProxyRequest) {
@@ -127,7 +124,8 @@ test "a forward request keeps the absolute target; CONNECT names the authority" 
     let tunnel = HttpConnectRequest(
         origin: ParsedUrl("https://example.com/path").parts(),
         proxy_fields: []
-    ).request();
+    )
+        .request();
     test.is(tunnel::Head::method == Method.connect, true);
     test.is(tunnel::Head::target.string(), "example.com:443");
     test.is(tunnel::Head::headers.values(HeaderName("Host")).item(0), "example.com:443");

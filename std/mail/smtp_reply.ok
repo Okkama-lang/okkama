@@ -42,17 +42,11 @@ object SmtpReplyLimits {
 
     // Bytes per line, lines and bytes in all.
     cap Limits {
-        line_bytes is int {
-            line_bytes;
-        }
+        line_bytes is int { line_bytes; }
 
-        lines is int {
-            lines;
-        }
+        lines is int { lines; }
 
-        wire_bytes is int {
-            wire_bytes;
-        }
+        wire_bytes is int { wire_bytes; }
     }
 }
 
@@ -72,24 +66,16 @@ object SmtpReply does ByteSource {
     }
 
     // The code.
-    code() is int {
-        value.code();
-    }
+    code() is int { value.code(); }
 
     // The lines of text.
-    lines() is Sequencing<string> {
-        value.lines();
-    }
+    lines() is Sequencing<string> { value.lines(); }
 
     // The lines joined with newlines.
-    text() is string {
-        value.text();
-    }
+    text() is string { value.text(); }
 
     // The reply on the wire.
-    bytes() is @byte {
-        value.bytes();
-    }
+    bytes() is @byte { value.bytes(); }
 }
 
 hidden object ParsedSmtpReply {
@@ -154,22 +140,16 @@ object SmtpReplyDecoder {
             }
             progress = progress.accepted(chunk[index]);
         }
-        let rest is @byte = (end.index()..chunk.size()).map() -> index {
-            chunk[index];
-        };
+        let rest is @byte = (end.index()..chunk.size()).map() -> index { chunk[index]; };
         ^state = progress;
         ^tail = rest;
     }
 
     // Whether the final line arrived.
-    complete() is bool {
-        state.complete();
-    }
+    complete() is bool { state.complete(); }
 
     // Bytes the reply took.
-    consumed() is int {
-        state.consumed();
-    }
+    consumed() is int { state.consumed(); }
 
     // The reply; InvalidSmtpReply before it is complete.
     reply() is SmtpReply {
@@ -244,25 +224,18 @@ hidden object SmtpReplyValue {
             values: values,
             maximum_items: count,
             maximum_length: limits::Limits::wire_bytes
-        ).string();
+        )
+            .string();
         wire = buffer.content().bytes();
     }
 
-    code() is int {
-        status;
-    }
+    code() is int { status; }
 
-    lines() is Sequencing<string> {
-        entries;
-    }
+    lines() is Sequencing<string> { entries; }
 
-    text() is string {
-        summary;
-    }
+    text() is string { summary; }
 
-    bytes() is @byte {
-        wire;
-    }
+    bytes() is @byte { wire; }
 }
 
 hidden object SmtpReplyCode {
@@ -331,17 +304,11 @@ hidden object SmtpReplyLine {
         };
     }
 
-    code() is int {
-        status;
-    }
+    code() is int { status; }
 
-    text() is string {
-        message;
-    }
+    text() is string { message; }
 
-    terminal() is bool {
-        terminal;
-    }
+    terminal() is bool { terminal; }
 }
 
 hidden object SmtpReplyProgress {
@@ -361,17 +328,11 @@ hidden object SmtpReplyProgress {
         done = false;
     }
 
-    complete() is bool {
-        done;
-    }
+    complete() is bool { done; }
 
-    consumed() is int {
-        used;
-    }
+    consumed() is int { used; }
 
-    reply() is SmtpReply {
-        SmtpReply(code: status, lines: lines.entries(), limits: limits);
-    }
+    reply() is SmtpReply { SmtpReply(code: status, lines: lines.entries(), limits: limits); }
 
     accepted(octet is byte) is ^SmtpReplyProgress {
         confirm !done else throw InvalidState.because("SMTP reply already complete");

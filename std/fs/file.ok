@@ -160,9 +160,7 @@ object File does Closing {
     }
 
     // The byte view; the first view used decides, and text() then refuses.
-    binary() is FileBytes {
-        FileBytes(owner: self, state: state, location: location);
-    }
+    binary() is FileBytes { FileBytes(owner: self, state: state, location: location); }
 
     // A lock on the whole file, or none when another lock is in the way.
     lock(mode is FileLockMode) is Maybe<FileLock> {
@@ -192,9 +190,7 @@ object File does Closing {
     }
 
     // Whether the file is closed.
-    closed() is bool {
-        file_state_closed(state);
-    }
+    closed() is bool { file_state_closed(state); }
 
     // Closes the file; closing again does nothing.
     close() is void {
@@ -238,11 +234,7 @@ object FileText does ReadingText, WritingText, Batching<string> {
     }
 
     // The remaining lines.
-    lines() is @string {
-        self.map() -> line {
-            line;
-        };
-    }
+    lines() is @string { self.map() -> line { line; }; }
 
     // The remaining text, unchanged.
     content() is string {
@@ -372,14 +364,10 @@ object FileBytes does Reading, Writing, ByteSource, Batching<byte> {
     }
 
     // The next batch of bytes; [] at the end.
-    batch() is @byte {
-        self.bytes(65536);
-    }
+    batch() is @byte { self.bytes(65536); }
 
     // Writes the bytes of source.
-    write(source is ByteSource) is void {
-        self.write(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write(source.bytes()); }
 
     // Writes the bytes.
     write(bytes is @byte) is void {
@@ -645,9 +633,7 @@ test "text: write, append, read whole, by line, in batches and rewrite" {
     test.is(File(path: path).text().lines(), ["first", "second", "", "last"]);
     let reader = File(path: path);
     test.is(reader.text().line(), "first");
-    let seen is @string = reader.text().map() -> line {
-        "<" + line + ">";
-    };
+    let seen is @string = reader.text().map() -> line { "<" + line + ">"; };
     test.is(seen, ["<second>", "<>", "<last>"]);
     test.ok(try {
         reader.text().line();
@@ -673,9 +659,7 @@ test "binary: bytes one by one, in pieces and whole, at an offset; the first vie
     let writer = File(path: path, mode: FileMode.writing);
     writer.binary() <- [byte(1), byte(2), byte(3), byte(4), byte(5)];
     writer.close();
-    let all is @int = File(path: path).binary().map() -> b {
-        b.int();
-    };
+    let all is @int = File(path: path).binary().map() -> b { b.int(); };
     test.is(all, [1, 2, 3, 4, 5]);
     let reader = File(path: path);
     test.is(reader.binary().byte().int(), 1);
@@ -970,9 +954,7 @@ test "the rest of a large file comes at once, from where the reader stands" {
     let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "fs-file-test-");
     let path = scratch.path().child("large.bin");
     let writer = File(path: path, mode: FileMode.writing);
-    let data is @byte = (0..200000).map() -> index {
-        byte(index % 251);
-    };
+    let data is @byte = (0..200000).map() -> index { byte(index % 251); };
     writer.binary().write(data);
     writer.close();
     let reader = File(path: path);

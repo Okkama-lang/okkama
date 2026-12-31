@@ -47,19 +47,13 @@ object Mbox {
     }
 
     // Its path.
-    path() is Path {
-        origin;
-    }
+    path() is Path { origin; }
 
     // Its limits.
-    limits() is MboxLimits {
-        bounds;
-    }
+    limits() is MboxLimits { bounds; }
 
     // Locks the file and reads it.
-    session() is MboxSession {
-        MboxSession(self);
-    }
+    session() is MboxSession { MboxSession(self); }
 }
 
 // A locked mbox file and what it holds.
@@ -87,11 +81,11 @@ object MboxSession does Closing {
             let wire = MboxFileBytes(
                 path: origin.path(),
                 maximum: origin.limits()::Limits::wire_bytes
-            ).bytes();
+            )
+                .bytes();
             let records = ParsedMbox(origin: wire, limits: origin.limits()).records();
-            let identifiers is @string = (0..records.size()).map() -> index {
-                token + "." + index.string();
-            };
+            let identifiers is @string = (0..records.size())
+                .map() -> index { token + "." + index.string(); };
             MboxSnapshot(
                 wire: wire,
                 records: records,
@@ -126,14 +120,10 @@ object MboxSession does Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        lease.closed();
-    }
+    closed() is bool { lease.closed(); }
 
     // Releases the lock.
-    close() is void {
-        lease.close();
-    }
+    close() is void { lease.close(); }
 
     // The shared lease owns destruction. A session version must not close the
     // lease merely because another successor outlives that particular version.
@@ -179,17 +169,11 @@ object MboxSession does Closing {
     remove(identifier is string) is ^MboxSession {
         self.current();
         let before = view.identifiers();
-        let kept = (0..before.size()).filter() -> index {
-            before[index] != identifier;
-        };
+        let kept = (0..before.size()).filter() -> index { before[index] != identifier; };
         confirm kept.size() < before.size() else throw MissingStoredMail.identifier(identifier);
         let records = view.records();
-        let retained is @MboxRecord = kept.map() -> index {
-            records.item(index);
-        };
-        let identifiers is @string = kept.map() -> index {
-            before[index];
-        };
+        let retained is @MboxRecord = kept.map() -> index { records.item(index); };
+        let identifiers is @string = kept.map() -> index { before[index]; };
         let wire = MboxArchive(records: retained, limits: origin.limits()).bytes();
         let prepared = MboxSnapshot(
             wire: wire,
@@ -207,7 +191,8 @@ object MboxSession does Closing {
         let present = MboxFileBytes(
             path: origin.path(),
             maximum: origin.limits()::Limits::wire_bytes
-        ).bytes();
+        )
+            .bytes();
         confirm present == view.bytes() else throw MboxConflict.conflict;
     }
 }
@@ -241,9 +226,7 @@ hidden object MboxLease does Closing {
         confirm !self.closed() else throw InvalidState.because("mbox session is closed");
     }
 
-    closed() is bool {
-        guard.closed();
-    }
+    closed() is bool { guard.closed(); }
 
     close() is void {
         try {
@@ -314,40 +297,31 @@ hidden object MboxSnapshot {
         confirm count == identifiers.size()
             else throw InvalidArgument.because("mbox identity count mismatch");
         confirm count <= limits::Limits::messages else throw MboxLimitExceeded.kind("messages");
-        let values is @MboxRecord = (0..count).map() -> index {
-            records.item(index);
-        };
+        let values is @MboxRecord = (0..count).map() -> index { records.item(index); };
         let empty is @MailFlag = [];
         let flags = MailFlags(empty);
-        let saved is @StoredMail = (0..count).map() -> index {
-            StoredMail(
-                identifier: identifiers[index],
-                message: values[index].message(),
-                flags: flags,
-                limits: limits.mime()
-            );
-        };
+        let saved is @StoredMail = (0..count)
+            .map() -> index {
+                StoredMail(
+                    identifier: identifiers[index],
+                    message: values[index].message(),
+                    flags: flags,
+                    limits: limits.mime()
+                );
+            };
         self.wire = wire;
         self.records = values;
         self.identifiers = identifiers;
         messages = saved;
     }
 
-    bytes() is @byte {
-        wire;
-    }
+    bytes() is @byte { wire; }
 
-    records() is Sequencing<MboxRecord> {
-        records;
-    }
+    records() is Sequencing<MboxRecord> { records; }
 
-    identifiers() is @string {
-        identifiers;
-    }
+    identifiers() is @string { identifiers; }
 
-    messages() is Sequencing<StoredMail> {
-        messages;
-    }
+    messages() is Sequencing<StoredMail> { messages; }
 }
 
 hidden object MboxReplacement {

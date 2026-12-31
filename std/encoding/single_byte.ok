@@ -84,9 +84,7 @@ object Latin1Decoded {
     }
 
     // The text.
-    string() is string {
-        latin1_decode(origin);
-    }
+    string() is string { latin1_decode(origin); }
 }
 
 // A character ASCII lacks; offset counts characters.

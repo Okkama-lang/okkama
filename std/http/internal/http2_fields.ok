@@ -60,7 +60,8 @@ object Http2RequestFields {
         fields = Http2JoinedFields(
             prefix: prefix,
             ordinary: Http2OrdinaryFields(request::Head::headers, true, stream).fields()
-        ).fields();
+        )
+            .fields();
     }
 
     // request on stream, its :authority and :scheme from route.
@@ -86,13 +87,12 @@ object Http2RequestFields {
         fields = Http2JoinedFields(
             prefix: Http2RequestControl(request, route, stream).fields(),
             ordinary: Http2OrdinaryFields(request::Head::headers, true, stream).fields()
-        ).fields();
+        )
+            .fields();
     }
 
     // :method, :scheme, :authority, :path, then the fields.
-    fields() is @HpackField {
-        fields;
-    }
+    fields() is @HpackField { fields; }
 }
 
 hidden object Http2RequestControl {
@@ -110,12 +110,8 @@ hidden object Http2RequestControl {
         );
         let target = request::Head::target;
         let path = match target.kind() {
-            case RequestTargetKind.asterisk {
-                "*";
-            }
-            case RequestTargetKind.origin {
-                target.string();
-            }
+            case RequestTargetKind.asterisk { "*"; }
+            case RequestTargetKind.origin { target.string(); }
             case RequestTargetKind.absolute {
                 (if parts::Parts::path == "" {
                     "/";
@@ -123,12 +119,8 @@ hidden object Http2RequestControl {
                 else {
                     parts::Parts::path;
                 }) + match parts::Parts::query {
-                    case Maybe.some(query) {
-                        "?" + query;
-                    }
-                    else {
-                        "";
-                    }
+                    case Maybe.some(query) { "?" + query; }
+                    else { ""; }
                 };
             }
             else {
@@ -148,9 +140,7 @@ hidden object Http2RequestControl {
         ];
     }
 
-    fields() is @HpackField {
-        fields;
-    }
+    fields() is @HpackField { fields; }
 }
 
 hidden object Http2HostAgreement {
@@ -181,7 +171,8 @@ hidden object Http2HostAgreement {
             scheme: scheme,
             authority: authority,
             stream: stream
-        ).string();
+        )
+            .string();
         if hosts.size() == 1 {
             confirm Http2AuthorityKey(scheme: scheme, origin: hosts.item(0), stream: stream)
                 .string() == expected
@@ -219,9 +210,7 @@ hidden object Http2AuthorityKey {
             .string();
     }
 
-    string() is string {
-        key;
-    }
+    string() is string { key; }
 }
 
 // The canonical host/port of an already parsed URL, without a text round trip.
@@ -238,9 +227,7 @@ hidden object Http2AuthorityCoordinates {
                 "authority without host or with userinfo"
             );
         let port = match authority::Parts::port {
-            case Maybe.some(number) {
-                number;
-            }
+            case Maybe.some(number) { number; }
             else {
                 if scheme == "https" {
                     443;
@@ -263,9 +250,7 @@ hidden object Http2AuthorityCoordinates {
         key = (authority::Parts::host else "") + ":" + port.string();
     }
 
-    string() is string {
-        key;
-    }
+    string() is string { key; }
 }
 
 // The fields of a response on a stream.
@@ -285,13 +270,12 @@ object Http2ResponseFields {
         fields = Http2JoinedFields(
             prefix: [HpackField(":status", response::Head::code.string())],
             ordinary: Http2OrdinaryFields(response::Head::headers, false, stream).fields()
-        ).fields();
+        )
+            .fields();
     }
 
     // :status, then the fields.
-    fields() is @HpackField {
-        fields;
-    }
+    fields() is @HpackField { fields; }
 }
 
 // Fields other than pseudo-fields, checked for HTTP/2.
@@ -320,9 +304,7 @@ object Http2OrdinaryFields {
     }
 
     // The fields, lowercase; Http2Fault for a connection-specific one.
-    fields() is @HpackField {
-        fields;
-    }
+    fields() is @HpackField { fields; }
 }
 
 hidden object Http2JoinedFields {
@@ -333,9 +315,7 @@ hidden object Http2JoinedFields {
         fields = rows;
     }
 
-    fields() is @HpackField {
-        fields;
-    }
+    fields() is @HpackField { fields; }
 }
 
 // A response read from a field section.
@@ -388,14 +368,10 @@ object ParsedHttp2Response {
     }
 
     // The :status.
-    status() is Status {
-        status;
-    }
+    status() is Status { status; }
 
     // The other fields.
-    headers() is Headers {
-        headers;
-    }
+    headers() is Headers { headers; }
 
     // The response with body.
     response(body is BodyOpening) is Response {
@@ -526,29 +502,19 @@ object ParsedHttp2Request {
     }
 
     // The :method.
-    method() is Method {
-        method;
-    }
+    method() is Method { method; }
 
     // The target from :path, or from :authority for CONNECT.
-    target() is RequestTarget {
-        target;
-    }
+    target() is RequestTarget { target; }
 
     // The other fields.
-    headers() is Headers {
-        headers;
-    }
+    headers() is Headers { headers; }
 
     // The :scheme.
-    scheme() is string {
-        scheme;
-    }
+    scheme() is string { scheme; }
 
     // The :authority pseudo-field as authority-only parts.
-    authority() is UrlParts {
-        authority;
-    }
+    authority() is UrlParts { authority; }
 
     // The request with body.
     request(body is BodyOpening) is Request {
@@ -652,9 +618,7 @@ object Http2FieldSection {
                     "field edge whitespace"
                 );
         }
-        let filtered is @HpackField = origin.filter() -> field {
-            !field.name().starts_with(":");
-        };
+        let filtered is @HpackField = origin.filter() -> field { !field.name().starts_with(":"); };
         let entries is @Header = filtered.map() -> field {
             Header(name: HeaderName(field.name()), value: field.value());
         };
@@ -675,14 +639,10 @@ object Http2FieldSection {
 
     // The pseudo-fields; Http2Fault for one not allowed, repeated, or after a
     // field.
-    pseudos() is Http2PseudoFields {
-        pseudos;
-    }
+    pseudos() is Http2PseudoFields { pseudos; }
 
     // The other fields.
-    headers() is Headers {
-        headers;
-    }
+    headers() is Headers { headers; }
 }
 
 // The pseudo-fields gathered so far.
@@ -698,9 +658,7 @@ object Http2PseudoFields {
 
     // Whether it has name.
     contains(name is string) is bool {
-        fields.reduce(false) -> found, field {
-            found || field.name() == name;
-        };
+        fields.reduce(false) -> found, field { found || field.name() == name; };
     }
 
     // The value of name; Http2Fault when absent.

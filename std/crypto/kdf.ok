@@ -25,15 +25,9 @@ hidden object KdfHashName {
 
     string() is string {
         match hash {
-            case KdfHash.sha256 {
-                "sha256";
-            }
-            case KdfHash.sha384 {
-                "sha384";
-            }
-            case KdfHash.sha512 {
-                "sha512";
-            }
+            case KdfHash.sha256 { "sha256"; }
+            case KdfHash.sha384 { "sha384"; }
+            case KdfHash.sha512 { "sha512"; }
         }
     }
 }
@@ -60,10 +54,13 @@ object HkdfSecret {
 
     // The derived key.
     secret() is SecretBytes {
-        SecretBytes(HostOperation(
-            operation: "hkdf-" + KdfHashName(hash).string(),
-            arguments: [input.export_bytes(), salt, info, DecimalArgument(length).bytes()]
-        ).bytes());
+        SecretBytes(
+            HostOperation(
+                operation: "hkdf-" + KdfHashName(hash).string(),
+                arguments: [input.export_bytes(), salt, info, DecimalArgument(length).bytes()]
+            )
+                .bytes()
+        );
     }
 }
 
@@ -97,28 +94,19 @@ object Pbkdf2Secret {
 
     // The derived key.
     secret() is SecretBytes {
-        SecretBytes(HostOperation(
-            operation: "pbkdf2-" + KdfHashName(hash).string(),
-            arguments: [
-                password.export_bytes(),
-                salt,
-                DecimalArgument(iterations).bytes(),
-                DecimalArgument(length).bytes()
-            ]
-        ).bytes());
+        SecretBytes(HostOperation(operation: "pbkdf2-" + KdfHashName(hash).string(), arguments: [
+            password.export_bytes(),
+            salt,
+            DecimalArgument(iterations).bytes(),
+            DecimalArgument(length).bytes()
+        ]).bytes());
     }
 }
 
 test "HKDF matches RFC 5869 test case 1" {
-    let ikm = SecretBytes((0..22).map() -> i {
-        11.byte();
-    });
-    let salt is @byte = (0..13).map() -> i {
-        i.byte();
-    };
-    let info is @byte = (0..10).map() -> i {
-        (240 + i).byte();
-    };
+    let ikm = SecretBytes((0..22).map() -> i { 11.byte(); });
+    let salt is @byte = (0..13).map() -> i { i.byte(); };
+    let info is @byte = (0..10).map() -> i { (240 + i).byte(); };
     let okm = HkdfSecret(hash: KdfHash.sha256, input: ikm, salt: salt, info: info, length: 42)
         .secret();
     test.is(
@@ -153,8 +141,11 @@ test "PBKDF2 matches RFC 7914 / known SHA-256 vectors" {
                 salt: salt,
                 iterations: 1,
                 length: 32
-            ).secret().export_bytes()
-        ).string(),
+            )
+                .secret()
+                .export_bytes()
+        )
+            .string(),
         "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
     );
     test.is(
@@ -165,8 +156,11 @@ test "PBKDF2 matches RFC 7914 / known SHA-256 vectors" {
                 salt: salt,
                 iterations: 2,
                 length: 32
-            ).secret().export_bytes()
-        ).string(),
+            )
+                .secret()
+                .export_bytes()
+        )
+            .string(),
         "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
     );
     test.throws(InvalidCryptoInput) {

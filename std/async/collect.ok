@@ -117,9 +117,7 @@ object AllFutures<T> {
     AllFutures(:origins);
 
     // The results in input order.
-    async results() is Sequencing<T> {
-        panic "AllFutures.results is a VM intrinsic";
-    }
+    async results() is Sequencing<T> { panic "AllFutures.results is a VM intrinsic"; }
 }
 
 // The result of whichever future settles first; the others are cancelled.
@@ -131,9 +129,7 @@ object Raced<T> {
     Raced(:origins);
 
     // The first result, or the first failure.
-    async winner() is T {
-        throw NoFutures.none;
-    }
+    async winner() is T { throw NoFutures.none; }
 }
 
 // The result of the first future to succeed; failures wait for the others.
@@ -145,9 +141,7 @@ object FirstSuccessful<T> {
     FirstSuccessful(:origins);
 
     // The first success; when all fail, the first failure.
-    async outcome() is T {
-        throw NoFutures.none;
-    }
+    async outcome() is T { throw NoFutures.none; }
 }
 
 // Futures handed out in the order they finish.
@@ -158,14 +152,10 @@ object FutureCompletions<T> {
     FutureCompletions(:origins);
 
     // How many have not been handed out.
-    remaining_count() is int {
-        panic "FutureCompletions.remaining_count is a VM intrinsic";
-    }
+    remaining_count() is int { panic "FutureCompletions.remaining_count is a VM intrinsic"; }
 
     // The next future to finish.
-    async completion() is Future<T> {
-        throw NoFutures.none;
-    }
+    async completion() is Future<T> { throw NoFutures.none; }
 }
 
 // There were no futures to race.

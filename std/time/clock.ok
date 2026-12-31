@@ -33,9 +33,7 @@ object Instant does Comparing<Instant>, Adding<Duration, Instant>, Subtracting<D
     }
 
     // The time since 1970-01-01T00:00:00Z.
-    unix_duration() is Duration {
-        origin;
-    }
+    unix_duration() is Duration { origin; }
 
     // RFC 3339 in UTC: "2026-12-01T08:00:00Z". Rfc3339 writes other offsets.
     string() is string {
@@ -47,24 +45,16 @@ object Instant does Comparing<Instant>, Adding<Duration, Instant>, Subtracting<D
     }
 
     // duration later.
-    plus(duration is Duration) is Instant {
-        Instant(origin: origin.plus(duration));
-    }
+    plus(duration is Duration) is Instant { Instant(origin: origin.plus(duration)); }
 
     // duration earlier.
-    minus(duration is Duration) is Instant {
-        Instant(origin: origin.minus(duration));
-    }
+    minus(duration is Duration) is Instant { Instant(origin: origin.minus(duration)); }
 
     // The time from other to this.
-    minus(other is Instant) is Duration {
-        origin.minus(other.unix_duration());
-    }
+    minus(other is Instant) is Duration { origin.minus(other.unix_duration()); }
 
     // Earlier moments come first.
-    order(other is Instant) is Order {
-        origin.order(other.unix_duration());
-    }
+    order(other is Instant) is Order { origin.order(other.unix_duration()); }
 }
 
 // A reading of a clock that never goes back, for measuring time; it means
@@ -90,14 +80,10 @@ object MonotonicInstant does Comparing<MonotonicInstant>, Adding<Duration, Monot
     }
 
     // Which clock it comes from.
-    domain() is string {
-        domain;
-    }
+    domain() is string { domain; }
 
     // The raw reading.
-    reading() is Duration {
-        origin;
-    }
+    reading() is Duration { origin; }
 
     // duration later.
     plus(duration is Duration) is MonotonicInstant {
@@ -176,9 +162,7 @@ object Now {
     }
 
     // The instant.
-    instant() is Instant {
-        clock.instant();
-    }
+    instant() is Instant { clock.instant(); }
 }
 
 // Readings of different monotonic clocks were compared.

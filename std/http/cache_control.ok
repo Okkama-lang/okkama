@@ -24,13 +24,9 @@ hidden object CacheDirective {
         self.arguments = arguments;
     }
 
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
-    arguments() is @string {
-        arguments;
-    }
+    arguments() is @string { arguments; }
 }
 
 // The Cache-Control directives of some fields.
@@ -48,9 +44,7 @@ object CacheControl {
     }
 
     // Whether the directive appears.
-    present(name is string) is bool {
-        self.count(name) > 0;
-    }
+    present(name is string) is bool { self.count(name) > 0; }
 
     // How many times it appears.
     count(name is string) is int {
@@ -147,9 +141,7 @@ hidden object CacheControlFields {
         values = parsed.values();
     }
 
-    values() is @CacheDirective {
-        values;
-    }
+    values() is @CacheDirective { values; }
 }
 
 hidden object CacheControlScanning {

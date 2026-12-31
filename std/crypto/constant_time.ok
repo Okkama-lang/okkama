@@ -23,9 +23,7 @@ object ConstantTimeEqual {
     }
 
     // Whether they are equal.
-    matches() is bool {
-        HostOperation(operation: "ct-equal", arguments: [left, right]).truth();
-    }
+    matches() is bool { HostOperation(operation: "ct-equal", arguments: [left, right]).truth(); }
 }
 
 test "constant-time equality compares whole byte strings" {

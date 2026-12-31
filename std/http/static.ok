@@ -117,35 +117,21 @@ object StaticPolicy {
     }
 
     // The index file names, tried in order.
-    indexes() is Sequencing<string> {
-        indexes;
-    }
+    indexes() is Sequencing<string> { indexes; }
 
     // Listing, companions, ranges, names, Cache-Control and ETags.
     cap Settings {
-        listing is bool {
-            listing;
-        }
+        listing is bool { listing; }
 
-        precompressed is bool {
-            precompressed;
-        }
+        precompressed is bool { precompressed; }
 
-        ranges is int {
-            ranges;
-        }
+        ranges is int { ranges; }
 
-        names is int {
-            names;
-        }
+        names is int { names; }
 
-        cache is string {
-            cache;
-        }
+        cache is string { cache; }
 
-        tags is FileTags {
-            tags;
-        }
+        tags is FileTags { tags; }
     }
 }
 
@@ -168,9 +154,7 @@ hidden object StaticIndexes {
         origin = names;
     }
 
-    values() is @string {
-        origin;
-    }
+    values() is @string { origin; }
 }
 
 hidden object StaticCoordinate {
@@ -290,18 +274,12 @@ hidden object StaticPath {
         segments = coordinates;
     }
 
-    segments() is @string {
-        segments;
-    }
+    segments() is @string { segments; }
 
     // Whether the request can mean a directory, and a file.
-    fits(directory is bool) is bool {
-        chosen || slash == directory;
-    }
+    fits(directory is bool) is bool { chosen || slash == directory; }
 
-    redirect() is string {
-        wire + "/" + query;
-    }
+    redirect() is string { wire + "/" + query; }
 }
 
 // Files below root, answered with validators, ranges and optional precompressed
@@ -413,7 +391,8 @@ object StaticFiles does Handling {
         let headers = ReplacedHeader(
             origin: response::Head::headers,
             entry: Header(name: HeaderName("Date"), value: HttpDate(now).string())
-        ).headers();
+        )
+            .headers();
         Response(
             status: response::Head::status,
             headers: headers,
@@ -491,9 +470,7 @@ object StaticFiles does Handling {
             let rows is @StaticRepresentation = [
                 StaticRepresentation(entry: source, coding: "identity")
             ] + companions;
-            let available is @ContentCoding = rows.map() -> row {
-                ContentCoding(row.coding());
-            };
+            let available is @ContentCoding = rows.map() -> row { ContentCoding(row.coding()); };
             let selected = preferences.preference(available).string();
             for companions -> row {
                 if row.coding() == selected {
@@ -503,9 +480,10 @@ object StaticFiles does Handling {
             }
         }
         else {
-            confirm StaticEncoding(request::Head::headers).codings().quality(
-                ContentCoding("identity")
-            ).acceptable()
+            confirm StaticEncoding(request::Head::headers)
+                .codings()
+                .quality(ContentCoding("identity"))
+                .acceptable()
                 else throw NoAcceptableValue.none;
         }
         let file = owned.entry();
@@ -542,9 +520,10 @@ object StaticFiles does Handling {
         );
         if policy::Settings::cache != "" {
             headers.replace(
-                headers.value().addition(
-                    Header(name: HeaderName("Cache-Control"), value: policy::Settings::cache)
-                )
+                headers.value()
+                    .addition(
+                        Header(name: HeaderName("Cache-Control"), value: policy::Settings::cache)
+                    )
             );
         }
         if policy::Settings::precompressed {
@@ -552,7 +531,8 @@ object StaticFiles does Handling {
                 ReplacedHeader(
                     origin: headers.value(),
                     entry: Header(name: HeaderName("Vary"), value: "Accept-Encoding")
-                ).headers()
+                )
+                    .headers()
             );
         }
         if owned.coding() != "" {
@@ -560,7 +540,8 @@ object StaticFiles does Handling {
                 ReplacedHeader(
                     origin: headers.value(),
                     entry: Header(name: HeaderName("Content-Encoding"), value: owned.coding())
-                ).headers()
+                )
+                    .headers()
             );
         }
         let decision = StaticPreconditions(
@@ -568,7 +549,8 @@ object StaticFiles does Handling {
             tag: tag,
             date: date,
             reference: now
-        ).status();
+        )
+            .status();
         if decision == 304 {
             return Response(status: Status.not_modified, headers: headers.value());
         }
@@ -615,14 +597,10 @@ object StaticFiles does Handling {
                             HeaderName("Content-Range"),
                             "bytes " + part.string() + "/" + size.string()
                         )
-                    ).headers()
-                );
-                pieces = pieces.following(
-                    StaticPiece(
-                        start: part.start(),
-                        size: part.size()
                     )
+                        .headers()
                 );
+                pieces = pieces.following(StaticPiece(start: part.start(), size: part.size()));
             }
             else {
                 let boundary = "okkama-" + HexEncoded(random.bytes(24)).string();
@@ -633,22 +611,16 @@ object StaticFiles does Handling {
                             HeaderName("Content-Type"),
                             "multipart/byteranges; boundary=" + boundary
                         )
-                    ).headers()
+                    )
+                        .headers()
                 );
                 for ranges -> part {
                     pieces = pieces.following(
-                        StaticPiece(
-                            "--" + boundary + "\r\nContent-Type: " + type +
-                                "\r\nContent-Range: bytes " + part.string() + "/" + size.string() +
-                                "\r\n\r\n"
-                        )
+                        StaticPiece("--" + boundary + "\r\nContent-Type: " + type +
+                            "\r\nContent-Range: bytes " + part.string() + "/" + size.string() +
+                            "\r\n\r\n")
                     );
-                    pieces = pieces.following(
-                        StaticPiece(
-                            start: part.start(),
-                            size: part.size()
-                        )
-                    );
+                    pieces = pieces.following(StaticPiece(start: part.start(), size: part.size()));
                     pieces = pieces.following(StaticPiece("\r\n"));
                 }
                 pieces = pieces.following(StaticPiece("--" + boundary + "--\r\n"));
@@ -662,7 +634,8 @@ object StaticFiles does Handling {
             ReplacedHeader(
                 origin: headers.value(),
                 entry: Header(name: HeaderName("Content-Length"), value: body.length().string())
-            ).headers()
+            )
+                .headers()
         );
         owned.claim();
         Response(status: StatusCode(status).status(), headers: headers.value(), body: body);
@@ -789,9 +762,7 @@ object StaticFiles does Handling {
         for names -> name {
             let href = PercentEncoded(origin: name, component: UrlComponent.data).string();
             let row = "<li><a href=\"./" + EscapedHtml(origin: href, quotes: true).string() +
-                "\">" + EscapedHtml(
-                    name
-                ).string() + "</a></li>";
+                "\">" + EscapedHtml(name).string() + "</a></li>";
             let width = Utf8Encoded(row).bytes().size();
             confirm width <= 1048576 - used.value()
                 else throw InvalidStaticPolicy.because("listing byte budget");
@@ -825,21 +796,13 @@ hidden object StaticSelection {
         claimed = Event();
     }
 
-    entry() is RootedEntry {
-        current.value();
-    }
+    entry() is RootedEntry { current.value(); }
 
-    coding() is string {
-        encoding.value();
-    }
+    coding() is string { encoding.value(); }
 
-    name() is string {
-        name.value();
-    }
+    name() is string { name.value(); }
 
-    name(value is string) is void {
-        name.replace(value);
-    }
+    name(value is string) is void { name.replace(value); }
 
     replace(entry is RootedEntry, coding is string, name is string) is void {
         current.value().close();
@@ -848,9 +811,7 @@ hidden object StaticSelection {
         self.name.replace(name);
     }
 
-    claim() is void {
-        claimed.set();
-    }
+    claim() is void { claimed.set(); }
 
     close_unclaimed() is void {
         if !claimed.ready() {
@@ -871,14 +832,10 @@ object StaticIndexFile {
     }
 
     // The file.
-    entry() is RootedEntry {
-        entry;
-    }
+    entry() is RootedEntry { entry; }
 
     // Its name.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 }
 
 // A file or one of its precompressed companions.
@@ -893,14 +850,10 @@ object StaticRepresentation {
     }
 
     // The file.
-    entry() is RootedEntry {
-        entry;
-    }
+    entry() is RootedEntry { entry; }
 
     // Its content coding.
-    coding() is string {
-        coding;
-    }
+    coding() is string { coding; }
 }
 
 hidden object StaticRepresentations {
@@ -912,9 +865,7 @@ hidden object StaticRepresentations {
         claimed = Atomic("");
     }
 
-    claim(coding is string) is void {
-        claimed.replace(coding);
-    }
+    claim(coding is string) is void { claimed.replace(coding); }
 
     close() is void {
         for rows -> row {
@@ -938,9 +889,7 @@ hidden object StaticEncoding {
             AcceptedContentCodings();
         }
         else {
-            let text is @string = fields.map() -> field {
-                field;
-            };
+            let text is @string = fields.map() -> field { field; };
             AcceptedContentCodings(text.join(","));
         }
     }
@@ -957,9 +906,7 @@ hidden object StaticValidator {
         tag = EntityTag(value: value, weak: true);
     }
 
-    tag() is EntityTag {
-        tag;
-    }
+    tag() is EntityTag { tag; }
 }
 
 hidden object StaticPreconditions {
@@ -978,9 +925,7 @@ hidden object StaticPreconditions {
     status() is int {
         let matches = head.values(HeaderName("If-Match"));
         if matches.size() > 0 {
-            let strings is @string = matches.map() -> field {
-                field;
-            };
+            let strings is @string = matches.map() -> field { field; };
             if !ParsedEntityTags(strings.join(",")).tags().strong_matches(tag) {
                 return 412;
             }
@@ -1005,9 +950,7 @@ hidden object StaticPreconditions {
         }
         let none_matches = head.values(HeaderName("If-None-Match"));
         if none_matches.size() > 0 {
-            let strings is @string = none_matches.map() -> field {
-                field;
-            };
+            let strings is @string = none_matches.map() -> field { field; };
             if ParsedEntityTags(strings.join(",")).tags().weak_matches(tag) {
                 return 304;
             }
@@ -1043,9 +986,7 @@ hidden object StaticIfRange {
         self.head = head;
     }
 
-    allowed() is bool {
-        head.values(HeaderName("If-Range")).size() == 0;
-    }
+    allowed() is bool { head.values(HeaderName("If-Range")).size() == 0; }
 }
 
 hidden object StaticRanges {
@@ -1062,13 +1003,10 @@ hidden object StaticRanges {
                 let entries = ByteRanges(
                     origin: fields.item(0),
                     limits: ConditionalLimits(8192, maximum)
-                ).ranges(
-                    size
-                );
+                )
+                    .ranges(size);
                 accepted.replace(true);
-                (0..entries.size()).map() -> index {
-                    entries.item(index);
-                };
+                (0..entries.size()).map() -> index { entries.item(index); };
             }
             catch e is InvalidRange {
                 [];
@@ -1082,13 +1020,9 @@ hidden object StaticRanges {
         present = accepted.value();
     }
 
-    values() is @ByteRange {
-        ranges;
-    }
+    values() is @ByteRange { ranges; }
 
-    present() is bool {
-        present;
-    }
+    present() is bool { present; }
 }
 
 hidden object StaticPiece {
@@ -1110,22 +1044,14 @@ hidden object StaticPiece {
         file = true;
     }
 
-    size() is int {
-        size;
-    }
+    size() is int { size; }
 
-    file() is bool {
-        file;
-    }
+    file() is bool { file; }
 
-    start() is int {
-        start;
-    }
+    start() is int { start; }
 
     bytes(start is int, size is int) is @byte {
-        (start..start + size).map() -> index {
-            data[index];
-        };
+        (start..start + size).map() -> index { data[index]; };
     }
 }
 
@@ -1144,18 +1070,12 @@ hidden object StaticBody does BodyOpening {
         opened = Atomic(false);
     }
 
-    length() is int {
-        size;
-    }
+    length() is int { size; }
 
-    replayable() is bool {
-        false;
-    }
+    replayable() is bool { false; }
 
     // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
     reading() is BodyReading {
         confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
@@ -1184,9 +1104,7 @@ hidden object StaticBodyReading does BodyReading {
         finished = Event();
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
     close() is void {
         if !stopped.ready() {

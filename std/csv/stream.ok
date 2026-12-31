@@ -183,23 +183,15 @@ object CsvStream does Closing {
 
     hidden asynchronous() is bool {
         match upstream {
-            case Maybe.some(_source) {
-                true;
-            }
-            else {
-                false;
-            }
+            case Maybe.some(_source) { true; }
+            else { false; }
         }
     }
 
     hidden async fetched(requested is int) is @byte {
         match upstream {
-            case Maybe.some(source) {
-                await source.bytes(requested);
-            }
-            else {
-                origin.bytes(requested);
-            }
+            case Maybe.some(source) { await source.bytes(requested); }
+            else { origin.bytes(requested); }
         }
     }
 
@@ -232,14 +224,10 @@ object CsvStream does Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        state.closed();
-    }
+    closed() is bool { state.closed(); }
 
     // Stops reading.
-    close() is void {
-        state.close();
-    }
+    close() is void { state.close(); }
 }
 
 // No more rows.
@@ -339,17 +327,11 @@ hidden object CsvScanner {
         answer;
     }
 
-    offset() is int {
-        error_at.value();
-    }
+    offset() is int { error_at.value(); }
 
-    closed() is bool {
-        status.value() == "closed";
-    }
+    closed() is bool { status.value() == "closed"; }
 
-    close() is void {
-        self.failed("closed", 0);
-    }
+    close() is void { self.failed("closed", 0); }
 
     hidden failed(kind is string, at is int) is string {
         status.replace(kind);
@@ -598,9 +580,7 @@ test "rows come one at a time, then the end, stable until close" {
 }
 
 test "a quoted field may span reads and lines; a bad quote is an error" {
-    let long = "\"" + (0..3000).reduce("") -> text, index {
-        text + "ab";
-    } + "\nend\",z\r\n";
+    let long = "\"" + (0..3000).reduce("") -> text, index { text + "ab"; } + "\nend\",z\r\n";
     let stream = CsvStream(ByteBuffer(Utf8Encoded(long).bytes()).reading());
     let row = stream.row();
     test.is(row.size(), 2);

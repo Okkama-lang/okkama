@@ -37,24 +37,16 @@ object Http2HeaderBlock {
     }
 
     // The fields.
-    fields() is @HpackField {
-        fields;
-    }
+    fields() is @HpackField { fields; }
 
     // The decoder after the block.
-    context() is HpackDecoder {
-        context;
-    }
+    context() is HpackDecoder { context; }
 
     // The stream.
-    stream() is int {
-        stream;
-    }
+    stream() is int { stream; }
 
     // Whether the stream ends with it.
-    end_stream() is bool {
-        end_stream;
-    }
+    end_stream() is bool { end_stream; }
 }
 
 // Connection reader owns ordering and transport; this collaborator consumes
@@ -99,9 +91,7 @@ object Http2HeaderBlockReading {
     }
 
     // The decoded block; Http2Fault for an interleaved frame or a bad block.
-    async block() is Http2HeaderBlock {
-        await pending;
-    }
+    async block() is Http2HeaderBlock { await pending; }
 }
 
 hidden object Http2HeaderInput {
@@ -281,9 +271,7 @@ object Http2HeaderBlockWriting {
     }
 
     // Writes the frames and gives the writer back.
-    async output() is AsyncWriting {
-        await pending;
-    }
+    async output() is AsyncWriting { await pending; }
 }
 
 hidden object Http2HeaderOutput {
@@ -366,7 +354,8 @@ object Http2EncodedHeaderFrames {
         let encoded = HpackEncoded(
             origin: fields,
             budget: HpackBudget(budget.encoded() - 1, budget.decoded(), budget.fields())
-        ).bytes();
+        )
+            .bytes();
         // A zero table at every block start satisfies all peer reductions.
         let bytes = HttpWireBytes(chunks: [[32.byte()], encoded], maximum: encoded.size() + 1)
             .bytes();
@@ -411,9 +400,7 @@ object Http2EncodedHeaderFrames {
     }
 
     // The frames.
-    frames() is @Http2Frame {
-        value;
-    }
+    frames() is @Http2Frame { value; }
 }
 
 test "HEADERS metadata and padding do not enter HPACK" {

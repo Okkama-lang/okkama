@@ -55,9 +55,7 @@ object Prepared {
     }
 
     // The prepared statement.
-    async statement() is PreparedStatement {
-        await origin.prepared(text);
-    }
+    async statement() is PreparedStatement { await origin.prepared(text); }
 }
 
 // A transaction that can also prepare statements.
@@ -72,24 +70,16 @@ object DbPreparedTransaction does Transaction, DbPreparing {
     }
 
     // Whether it is still open.
-    active() is bool {
-        origin.active();
-    }
+    active() is bool { origin.active(); }
 
     // Runs statement.
-    async execution(statement is Statement) is Execution {
-        await origin.execution(statement);
-    }
+    async execution(statement is Statement) is Execution { await origin.execution(statement); }
 
     // Runs statement and reads its rows.
-    async rows(statement is Statement) is RowReading {
-        await origin.rows(statement);
-    }
+    async rows(statement is Statement) is RowReading { await origin.rows(statement); }
 
     // Prepares text inside the transaction.
-    async prepared(text is string) is PreparedStatement {
-        await preparation.prepared(text);
-    }
+    async prepared(text is string) is PreparedStatement { await preparation.prepared(text); }
 
     // Commits.
     async commit() is Transaction {
@@ -115,9 +105,7 @@ object DbPreparedTransaction does Transaction, DbPreparing {
     }
 
     // A query of sql with values.
-    query(sql is string, values is Sequencing<DbValue>) is DbQuery {
-        origin.query(sql, values);
-    }
+    query(sql is string, values is Sequencing<DbValue>) is DbQuery { origin.query(sql, values); }
 
     // The values one by one: db.query("… = ?", DbInteger(7)).
     query(sql is string, values is ...DbValue) is DbQuery {

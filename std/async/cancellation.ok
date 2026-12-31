@@ -75,14 +75,10 @@ object Cancellation {
     Cancellation() {}
 
     // The side the work watches.
-    cancelling() is Cancelling {
-        CancellationToken();
-    }
+    cancelling() is Cancelling { CancellationToken(); }
 
     // Asks the work to stop; asking again does nothing.
-    cancel() is void {
-        panic "Cancellation.cancel is a VM intrinsic";
-    }
+    cancel() is void { panic "Cancellation.cancel is a VM intrinsic"; }
 }
 
 // A Cancelling that is never requested, for work nothing will stop.
@@ -91,14 +87,10 @@ object CancellationToken does Cancelling {
     CancellationToken() {}
 
     // false.
-    requested() is bool {
-        panic "CancellationToken.requested is a VM intrinsic";
-    }
+    requested() is bool { panic "CancellationToken.requested is a VM intrinsic"; }
 
     // Does nothing.
-    check() is void {
-        panic "CancellationToken.check is a VM intrinsic";
-    }
+    check() is void { panic "CancellationToken.check is a VM intrinsic"; }
 
     // Waits forever.
     async wait() is Cancelling {

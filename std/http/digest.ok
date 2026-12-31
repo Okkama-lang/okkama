@@ -107,7 +107,8 @@ object DigestCredentials {
                 origin: DigestAscii(original + ":" + challenge::Challenge::nonce + ":" + cnonce)
                     .bytes(),
                 algorithm: challenge::Challenge::algorithm
-            ).string();
+            )
+                .string();
         }
         else {
             original;
@@ -115,7 +116,8 @@ object DigestCredentials {
         let a2 = DigestHash(
             origin: DigestAscii(method + ":" + uri).bytes(),
             algorithm: challenge::Challenge::algorithm
-        ).string();
+        )
+            .string();
         DigestHash(
             origin: DigestAscii(
                 secret + ":" + challenge::Challenge::nonce + ":" + count + ":" + cnonce + ":auth:" +
@@ -151,9 +153,7 @@ object DigestCredentials {
 
     // The username.
     cap Credentials {
-        username is string {
-            username;
-        }
+        username is string { username; }
     }
 }
 
@@ -245,37 +245,21 @@ object DigestChallenge {
     // The realm, nonce, algorithm and opaque, and its opaque, userhash, stale
     // and charset=UTF-8 flags.
     cap Challenge {
-        realm is string {
-            realm;
-        }
+        realm is string { realm; }
 
-        nonce is string {
-            nonce;
-        }
+        nonce is string { nonce; }
 
-        algorithm is string {
-            algorithm;
-        }
+        algorithm is string { algorithm; }
 
-        opaque is string {
-            opaque;
-        }
+        opaque is string { opaque; }
 
-        opaque_present is bool {
-            opaque_present;
-        }
+        opaque_present is bool { opaque_present; }
 
-        userhash is bool {
-            userhash;
-        }
+        userhash is bool { userhash; }
 
-        stale is bool {
-            stale;
-        }
+        stale is bool { stale; }
 
-        utf8 is bool {
-            utf8;
-        }
+        utf8 is bool { utf8; }
     }
 }
 
@@ -325,17 +309,16 @@ object DigestAuthorization does HttpAuthorizing {
                 headers: request::Head::headers,
                 body: request.body()
             )
-        ).request()::Head::target.string();
+        )
+            .request()::Head::target.string();
         method = MethodName(request::Head::method).string();
         self.cnonce = cnonce;
-        self.count = HexEncoded(
-            [
-                ((count >> 24) & 255).byte(),
-                ((count >> 16) & 255).byte(),
-                ((count >> 8) & 255).byte(),
-                (count & 255).byte()
-            ]
-        ).string();
+        self.count = HexEncoded([
+            ((count >> 24) & 255).byte(),
+            ((count >> 16) & 255).byte(),
+            ((count >> 8) & 255).byte(),
+            (count & 255).byte()
+        ]).string();
     }
 
     // The Authorization field.
@@ -352,7 +335,8 @@ object DigestAuthorization does HttpAuthorizing {
             "username=" + DigestQuoted(
                 DigestHash(origin: self.identity(), algorithm: challenge::Challenge::algorithm)
                     .string()
-            ).string();
+            )
+                .string();
         }
         else {
             let ascii = try {
@@ -373,10 +357,10 @@ object DigestAuthorization does HttpAuthorizing {
         let value = "Digest " + user + ", realm=" +
             DigestQuoted(challenge::Challenge::realm).string() + ", nonce=" + DigestQuoted(
                 challenge::Challenge::nonce
-            ).string() + ", uri=" + DigestQuoted(uri).string() + ", algorithm=" +
-            challenge::Challenge::algorithm + ", response=" + DigestQuoted(
-                response
-            ).string() + ", qop=auth, nc=" + count + ", cnonce=" + DigestQuoted(cnonce).string() +
+            )
+            .string() + ", uri=" + DigestQuoted(uri).string() + ", algorithm=" +
+            challenge::Challenge::algorithm + ", response=" + DigestQuoted(response)
+            .string() + ", qop=auth, nc=" + count + ", cnonce=" + DigestQuoted(cnonce).string() +
             if challenge::Challenge::opaque_present {
             ", opaque=" + DigestQuoted(challenge::Challenge::opaque).string();
         }
@@ -400,9 +384,7 @@ object DigestAuthorization does HttpAuthorizing {
         credentials.response_digest(challenge, uri, method, cnonce, count);
     }
 
-    hidden identity() is @byte {
-        credentials.identity(challenge);
-    }
+    hidden identity() is @byte { credentials.identity(challenge); }
 }
 
 hidden object DigestAscii {
@@ -507,13 +489,9 @@ hidden object DigestNonce {
         self.count = count;
     }
 
-    nonce() is string {
-        nonce;
-    }
+    nonce() is string { nonce; }
 
-    count() is int {
-        count;
-    }
+    count() is int { count; }
 }
 
 hidden object DigestNonces {
@@ -545,9 +523,7 @@ hidden object DigestNonces {
                 else throw InvalidAuthentication.because("digest nonce count exhausted");
             // The nonce used last stays last, and a full ledger forgets the first: a server that comes back to a forgotten
             // nonce gets the count 1 and answers with a stale one.
-            let others is @DigestNonce = previous.filter() -> entry {
-                entry.nonce() != nonce;
-            };
+            let others is @DigestNonce = previous.filter() -> entry { entry.nonce() != nonce; };
             let start = if others.size() == maximum {
                 1;
             }
@@ -716,9 +692,7 @@ hidden object DigestSelection {
         let fields = headers.values(HeaderName("WWW-Authenticate"));
         confirm fields.size() <= 32
             else throw InvalidAuthentication.because("digest challenge field limit");
-        let size = fields.reduce(0) -> size, field {
-            size + field.length();
-        };
+        let size = fields.reduce(0) -> size, field { size + field.length(); };
         confirm size <= 8192
             else throw InvalidAuthentication.because("digest challenge byte limit");
         let selected is @DigestChallenge = [];
@@ -780,9 +754,7 @@ object DigestServerProof {
         }
         confirm fields.size() <= 32
             else throw InvalidAuthentication.because("digest server proof limit");
-        let width = fields.reduce(0) -> width, field {
-            width + field.length();
-        };
+        let width = fields.reduce(0) -> width, field { width + field.length(); };
         confirm width <= 8192 else throw InvalidAuthentication.because("digest server proof limit");
         let wire = (0..fields.size()).reduce("") -> text, index {
             text + if index == 0 {
@@ -841,22 +813,14 @@ hidden object DigestBody does BodyOpening {
         self.proof = proof;
     }
 
-    length() is int {
-        origin.length();
-    }
+    length() is int { origin.length(); }
 
-    replayable() is bool {
-        origin.replayable();
-    }
+    replayable() is bool { origin.replayable(); }
 
     // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
-    reading() is BodyReading {
-        DigestReading(origin: origin.reading(), proof: proof);
-    }
+    reading() is BodyReading { DigestReading(origin: origin.reading(), proof: proof); }
 }
 
 hidden object DigestReading does BodyReading {
@@ -868,17 +832,11 @@ hidden object DigestReading does BodyReading {
         self.proof = proof;
     }
 
-    closed() is bool {
-        origin.closed();
-    }
+    closed() is bool { origin.closed(); }
 
-    close() is void {
-        origin.close();
-    }
+    close() is void { origin.close(); }
 
-    trailers() is Headers {
-        origin.trailers();
-    }
+    trailers() is Headers { origin.trailers(); }
 
     async bytes(limit is int) is @byte {
         try {
@@ -921,9 +879,7 @@ hidden object DigestText {
         normalized;
     }
 
-    bytes() is @byte {
-        Utf8Encoded(self.string()).bytes();
-    }
+    bytes() is @byte { Utf8Encoded(self.string()).bytes(); }
 }
 
 // A server that asks every request without credentials to answer a nonce of its own, as nginx does.
@@ -987,7 +943,8 @@ async test "a Digest client goes on when the server has given more nonces than i
 
 async test "an Authentication-Info without rspauth proves nothing and is no failure (#1744)" {
     let info = Header(name: "Authentication-Info", value: "nextnonce=\"next\"");
-    let reply = await DigestTesting().client(Headers(info))
+    let reply = await DigestTesting()
+        .client(Headers(info))
         .response(Request(url: "https://example.test/a"));
     test.is(reply::Head::status, Status.ok);
 }

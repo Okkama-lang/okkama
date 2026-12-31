@@ -44,14 +44,10 @@ object TemplateBinding {
     }
 
     // The path.
-    path() is TemplatePath {
-        key;
-    }
+    path() is TemplatePath { key; }
 
     // The value.
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 }
 
 // Values given by path.
@@ -74,12 +70,13 @@ object TemplateBindings does TemplateStrings {
     TemplateBindings(texts is %string:string) {
         let names = texts.keys();
         let values = texts.values();
-        let listed is @TemplateBinding = (0..names.size()).map() -> index {
-            TemplateBinding(
-                path: TemplatePathFromString(names[index]).path(),
-                value: values[index]
-            );
-        };
+        let listed is @TemplateBinding = (0..names.size())
+            .map() -> index {
+                TemplateBinding(
+                    path: TemplatePathFromString(names[index]).path(),
+                    value: values[index]
+                );
+            };
         origin = TemplateBindingSnapshot(source: listed, maximum: 1024).items();
     }
 
@@ -105,9 +102,12 @@ object TemplateBindings does TemplateStrings {
 
     // The bindings as one Json document.
     hidden json() is Json {
-        once let document = TemplateBindingsJson(origin.map() -> binding {
-            TemplateBindingEntry(segments: binding.path().segments(), value: binding.string());
-        }).json();
+        once let document = TemplateBindingsJson(
+            origin.map() -> binding {
+                TemplateBindingEntry(segments: binding.path().segments(), value: binding.string());
+            }
+        )
+            .json();
         document;
     }
 }
@@ -118,27 +118,19 @@ hidden object TemplateBindingEntry {
     has value is string;
 
     TemplateBindingEntry(segments is Sequencing<string>, value is string) {
-        self.segments = (0..segments.size()).map() -> index {
-            segments.item(index);
-        };
+        self.segments = (0..segments.size()).map() -> index { segments.item(index); };
         self.value = value;
     }
 
-    first() is string {
-        segments[0];
-    }
+    first() is string { segments[0]; }
 
-    leaf() is bool {
-        segments.size() == 1;
-    }
+    leaf() is bool { segments.size() == 1; }
 
     rest() is TemplateBindingEntry {
         TemplateBindingEntry(segments: segments.slice(1, segments.size()), value: value);
     }
 
-    value() is string {
-        value;
-    }
+    value() is string { value; }
 }
 
 // Bindings below one object as that object: members in first-seen order.
@@ -171,17 +163,13 @@ hidden object TemplateBindingsJson {
         };
         let fields is @JsonField = order.map() -> name {
             let group = grouped[name];
-            let leaves = group.filter() -> entry {
-                entry.leaf();
-            };
+            let leaves = group.filter() -> entry { entry.leaf(); };
             if leaves.size() > 0 {
                 confirm group.size() == 1 else throw DuplicateTemplateValue.path(prefix + name);
                 JsonField(name, Json(leaves[0].value()));
             }
             else {
-                let below is @TemplateBindingEntry = group.map() -> entry {
-                    entry.rest();
-                };
+                let below is @TemplateBindingEntry = group.map() -> entry { entry.rest(); };
                 JsonField(
                     name,
                     TemplateBindingsJson(entries: below, prefix: prefix + name + ".").json()
@@ -202,24 +190,18 @@ hidden object TemplateBindingSnapshot {
         let size = source.size();
         confirm size >= 0 else throw InvalidTemplateBindingSize.invalid;
         confirm size <= maximum else throw TemplateBindingLimitExceeded.exceeded;
-        let snapshot is @TemplateBinding = (0..size).map() -> index {
-            source.item(index);
-        };
+        let snapshot is @TemplateBinding = (0..size).map() -> index { source.item(index); };
         let seen is %string:bool = [:];
         snapshot.reduce(seen) -> paths, binding {
             let parts = binding.path().segments();
-            let key = (0..parts.size()).map() -> index {
-                parts.item(index);
-            }.join("\u{0}");
+            let key = (0..parts.size()).map() -> index { parts.item(index); }.join("\u{0}");
             confirm !paths.has(key) else throw DuplicateTemplateValue.path(binding.path().string());
             paths + [key: true];
         };
         origin = snapshot;
     }
 
-    items() is @TemplateBinding {
-        origin;
-    }
+    items() is @TemplateBinding { origin; }
 }
 
 // No value at the path.
@@ -311,9 +293,10 @@ test "bindings are one Json document: nested, literal-dot and conflicting paths 
         },
         "a"
     );
-    let many is @TemplateBinding = (0..1000).map() -> index {
-        TemplateBinding(path: TemplatePath("k" + index.string()), value: index.string());
-    };
+    let many is @TemplateBinding = (0..1000)
+        .map() -> index {
+            TemplateBinding(path: TemplatePath("k" + index.string()), value: index.string());
+        };
     test.is(TemplateBindings(many).string(TemplatePath("k999")), "999");
 }
 

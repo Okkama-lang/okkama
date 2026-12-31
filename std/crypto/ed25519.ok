@@ -64,14 +64,10 @@ object Ed25519PublicKey does PublicKey, VerifyingKey {
     }
 
     // Its 32 raw bytes.
-    raw() is @byte {
-        raw;
-    }
+    raw() is @byte { raw; }
 
     // The key as DER SubjectPublicKeyInfo.
-    bytes() is @byte {
-        HostOperation(operation: "ed25519-spki", arguments: [raw]).bytes();
-    }
+    bytes() is @byte { HostOperation(operation: "ed25519-spki", arguments: [raw]).bytes(); }
 
     // Whether signature signs message with this key.
     verified(message is @byte, signature is @byte) is bool {

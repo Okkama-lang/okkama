@@ -50,9 +50,7 @@ object HtmlTemplate {
     }
 
     // Its source.
-    source() is string {
-        origin;
-    }
+    source() is string { origin; }
 
     // The HTML filled from data; InvalidHtmlTemplate for a place values may not
     // go.

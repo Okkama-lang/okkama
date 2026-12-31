@@ -58,14 +58,10 @@ object DbNull does DbValue {
     DbNull();
 
     // DbValueKind.null_value.
-    kind() is DbValueKind {
-        DbValueKind.null_value;
-    }
+    kind() is DbValueKind { DbValueKind.null_value; }
 
     // Calls the writer's null_value callback.
-    print(output is DbValueWriting) is void {
-        output.null_value();
-    }
+    print(output is DbValueWriting) is void { output.null_value(); }
 }
 
 // A boolean value.
@@ -278,9 +274,7 @@ object DbText does DbValue {
     }
 
     // Its size in UTF-8 bytes.
-    width() is int {
-        width;
-    }
+    width() is int { width; }
 
     // DbValueKind.text, or null_value when made from none.
     kind() is DbValueKind {
@@ -365,9 +359,7 @@ hidden object DbPresence {
         self.given = given;
     }
 
-    present() is bool {
-        given;
-    }
+    present() is bool { given; }
 }
 
 // At most 4096 digits; an int of 64 bits never has more than 19.
@@ -446,54 +438,34 @@ object ObservedDbValue {
     }
 
     // Its kind.
-    kind() is DbValueKind {
-        kind;
-    }
+    kind() is DbValueKind { kind; }
 
     // The value.
-    cell() is DbValue {
-        origin;
-    }
+    cell() is DbValue { origin; }
 
     // The boolean; WrongDbValue for another kind.
-    boolean() is bool {
-        captured.boolean_value();
-    }
+    boolean() is bool { captured.boolean_value(); }
 
     // The integer; WrongDbValue for another kind.
-    integer() is int {
-        captured.integer_value();
-    }
+    integer() is int { captured.integer_value(); }
 
     // The float; WrongDbValue for another kind.
-    floating() is float {
-        captured.floating_value();
-    }
+    floating() is float { captured.floating_value(); }
 
     // The decimal; WrongDbValue for another kind.
-    decimal() is Decimal {
-        captured.decimal_value();
-    }
+    decimal() is Decimal { captured.decimal_value(); }
 
     // The text; WrongDbValue for another kind.
-    text() is string {
-        captured.text_value();
-    }
+    text() is string { captured.text_value(); }
 
     // The bytes; WrongDbValue for another kind.
-    bytes() is @byte {
-        captured.bytes_value();
-    }
+    bytes() is @byte { captured.bytes_value(); }
 
     // Its size in bytes.
-    width() is int {
-        captured.width();
-    }
+    width() is int { captured.width(); }
 
     // The native cell.
-    state() is native_db.DbCellState {
-        state;
-    }
+    state() is native_db.DbCellState { state; }
 }
 
 // The print protocol: exactly one event of the declared kind, its value, then
@@ -566,9 +538,7 @@ object DbValueCapture does DbValueWriting {
     }
 
     // Whether it is sealed.
-    completed() is bool {
-        flags.value() & 3 == 1 && cell.value().size() == 1;
-    }
+    completed() is bool { flags.value() & 3 == 1 && cell.value().size() == 1; }
 
     // Takes NULL.
     null_value() is void {
@@ -649,14 +619,10 @@ object DbValueCapture does DbValueWriting {
     }
 
     // The value taken.
-    cell() is DbValue {
-        DbNativeValue(self.state());
-    }
+    cell() is DbValue { DbNativeValue(self.state()); }
 
     // Its size in bytes.
-    width() is int {
-        native_db.db_cells_bytes([self.state()]);
-    }
+    width() is int { native_db.db_cells_bytes([self.state()]); }
 }
 
 hidden object DbKindCode {
@@ -668,27 +634,13 @@ hidden object DbKindCode {
 
     code() is int {
         match kind {
-            case DbValueKind.null_value {
-                0;
-            }
-            case DbValueKind.boolean {
-                1;
-            }
-            case DbValueKind.integer {
-                2;
-            }
-            case DbValueKind.floating {
-                3;
-            }
-            case DbValueKind.decimal {
-                4;
-            }
-            case DbValueKind.text {
-                5;
-            }
-            case DbValueKind.bytes {
-                6;
-            }
+            case DbValueKind.null_value { 0; }
+            case DbValueKind.boolean { 1; }
+            case DbValueKind.integer { 2; }
+            case DbValueKind.floating { 3; }
+            case DbValueKind.decimal { 4; }
+            case DbValueKind.text { 5; }
+            case DbValueKind.bytes { 6; }
         }
     }
 }
@@ -741,34 +693,20 @@ object DbNativeValue does DbValue {
     }
 
     // Its kind.
-    kind() is DbValueKind {
-        DbNativeKind(native_db.db_kind(state)).kind();
-    }
+    kind() is DbValueKind { DbNativeKind(native_db.db_kind(state)).kind(); }
 
     // Calls the writer's callback for its kind.
     print(output is DbValueWriting) is void {
         match self.kind() {
-            case DbValueKind.null_value {
-                output.null_value();
-            }
-            case DbValueKind.boolean {
-                output.boolean(native_db.db_boolean_value(state));
-            }
+            case DbValueKind.null_value { output.null_value(); }
+            case DbValueKind.boolean { output.boolean(native_db.db_boolean_value(state)); }
             case DbValueKind.integer {
                 output.integer(Number(native_db.db_integer_value(state)).int());
             }
-            case DbValueKind.floating {
-                output.floating(native_db.db_floating_value(state));
-            }
-            case DbValueKind.decimal {
-                output.decimal(Decimal(native_db.db_decimal_value(state)));
-            }
-            case DbValueKind.text {
-                output.text(native_db.db_text_value(state));
-            }
-            case DbValueKind.bytes {
-                output.bytes(native_db.db_bytes_value(state));
-            }
+            case DbValueKind.floating { output.floating(native_db.db_floating_value(state)); }
+            case DbValueKind.decimal { output.decimal(Decimal(native_db.db_decimal_value(state))); }
+            case DbValueKind.text { output.text(native_db.db_text_value(state)); }
+            case DbValueKind.bytes { output.bytes(native_db.db_bytes_value(state)); }
         }
     }
 }
@@ -785,30 +723,14 @@ object DbNativeKind {
     // The kind; InvalidDbValue for an unknown code.
     kind() is DbValueKind {
         match code {
-            case 0 {
-                DbValueKind.null_value;
-            }
-            case 1 {
-                DbValueKind.boolean;
-            }
-            case 2 {
-                DbValueKind.integer;
-            }
-            case 3 {
-                DbValueKind.floating;
-            }
-            case 4 {
-                DbValueKind.decimal;
-            }
-            case 5 {
-                DbValueKind.text;
-            }
-            case 6 {
-                DbValueKind.bytes;
-            }
-            else {
-                throw InvalidDbValue.because("unknown native kind");
-            }
+            case 0 { DbValueKind.null_value; }
+            case 1 { DbValueKind.boolean; }
+            case 2 { DbValueKind.integer; }
+            case 3 { DbValueKind.floating; }
+            case 4 { DbValueKind.decimal; }
+            case 5 { DbValueKind.text; }
+            case 6 { DbValueKind.bytes; }
+            else { throw InvalidDbValue.because("unknown native kind"); }
         }
     }
 }
@@ -823,9 +745,7 @@ test "every value prints one event of its kind, which a capture holds as a nativ
         DbText("héllo"),
         DbBytes([byte(1), byte(2)])
     ];
-    let kinds is @DbValueKind = values.map() -> value {
-        value.kind();
-    };
+    let kinds is @DbValueKind = values.map() -> value { value.kind(); };
     test.ok(kinds[0] == DbValueKind.null_value);
     test.ok(kinds[3] == DbValueKind.floating);
     test.ok(kinds[4] == DbValueKind.decimal);

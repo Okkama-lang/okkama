@@ -42,9 +42,7 @@ object RedactedLogs does LogWriting {
     }
 
     // Drains the wrapped destination.
-    async drain() is void {
-        await origin.drain();
-    }
+    async drain() is void { await origin.drain(); }
 
     // Writes record with the named fields replaced.
     write(record is LogRecord) is void {
@@ -70,9 +68,7 @@ object RedactedLogs does LogWriting {
     }
 
     // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
-        origin.enabled(name, level);
-    }
+    enabled(name is LogName, level is LogLevel) is bool { origin.enabled(name, level); }
 }
 
 // Records with their cause's text replaced.
@@ -87,9 +83,7 @@ object RedactedCauseLogs does LogWriting {
     }
 
     // Drains the wrapped destination.
-    async drain() is void {
-        await origin.drain();
-    }
+    async drain() is void { await origin.drain(); }
 
     // Writes record with its cause replaced.
     write(record is LogRecord) is void {
@@ -106,9 +100,7 @@ object RedactedCauseLogs does LogWriting {
     }
 
     // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
-        origin.enabled(name, level);
-    }
+    enabled(name is LogName, level is LogLevel) is bool { origin.enabled(name, level); }
 }
 
 // A cause whose text was replaced.
@@ -177,9 +169,8 @@ test "redaction replaces the named members and keeps the rest in order" {
             context: LogContext(name: LogName("app"), fields: EmptyLogFields().fields(), process: 1)
         )
     );
-    let texts is @string = collected.records().map() -> record {
-        record.context().fields().values().string();
-    };
+    let texts is @string = collected.records()
+        .map() -> record { record.context().fields().values().string(); };
     test.is(texts[0], "{\"user\":\"ann\",\"id\":7,\"pass\":\"***\"}");
     test.is(texts[1], "{}");
 }

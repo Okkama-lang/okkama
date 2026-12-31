@@ -45,14 +45,10 @@ object Decimal does Comparing<Decimal> {
     }
 
     // The integer the value is made of: 1999 for 19.99.
-    coefficient() is int {
-        int_parse(decimal_coefficient(origin), 10);
-    }
+    coefficient() is int { int_parse(decimal_coefficient(origin), 10); }
 
     // The power of ten: -2 for 19.99.
-    exponent() is int {
-        decimal_exponent(origin);
-    }
+    exponent() is int { decimal_exponent(origin); }
 
     // Compares the values: 1.0 and 1.00 are equal.
     order(other is Decimal) is Order {
@@ -71,9 +67,7 @@ object Decimal does Comparing<Decimal> {
     }
 
     // Its canonical text.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 
     // The exact sum.
     plus(other is Decimal) is Decimal {
@@ -83,7 +77,8 @@ object Decimal does Comparing<Decimal> {
         DecimalParts(
             coefficient: mine.scaled(exponent) + theirs.scaled(exponent),
             exponent: exponent
-        ).decimal();
+        )
+            .decimal();
     }
 
     // The exact difference.
@@ -94,7 +89,8 @@ object Decimal does Comparing<Decimal> {
         DecimalParts(
             coefficient: mine.scaled(exponent) - theirs.scaled(exponent),
             exponent: exponent
-        ).decimal();
+        )
+            .decimal();
     }
 
     // The exact product.
@@ -198,13 +194,9 @@ hidden object DecimalTerms {
         exponent = decimal_exponent(origin.string());
     }
 
-    whole() is int {
-        whole;
-    }
+    whole() is int { whole; }
 
-    exponent() is int {
-        exponent;
-    }
+    exponent() is int { exponent; }
 
     // The lower of the two exponents, which lines both up exactly.
     lowest(other is DecimalTerms) is int {
@@ -218,9 +210,7 @@ hidden object DecimalTerms {
     }
 
     // The coefficient for an exponent at or below this one.
-    scaled(to is int) is int {
-        whole * DecimalShift(exponent - to).power();
-    }
+    scaled(to is int) is int { whole * DecimalShift(exponent - to).power(); }
 }
 
 // count zeros, for writing a decimal out in full.
@@ -231,9 +221,7 @@ hidden object DecimalZeros {
         self.count = count;
     }
 
-    string() is string {
-        10.pow(count).string().slice(1, count + 1);
-    }
+    string() is string { 10.pow(count).string().slice(1, count + 1); }
 }
 
 // A power of ten no larger than 10^4096.
@@ -245,9 +233,7 @@ hidden object DecimalShift {
         self.shift = shift;
     }
 
-    power() is int {
-        10.pow(shift.abs());
-    }
+    power() is int { 10.pow(shift.abs()); }
 }
 
 // A coefficient and an exponent, written as the canonical decimal.
@@ -260,9 +246,7 @@ hidden object DecimalParts {
         self.exponent = exponent;
     }
 
-    decimal() is Decimal {
-        Decimal(coefficient.string() + "e" + exponent.string());
-    }
+    decimal() is Decimal { Decimal(coefficient.string() + "e" + exponent.string()); }
 }
 
 // An integer quotient rounded the way it is asked to be.
@@ -283,27 +267,13 @@ hidden object DecimalQuotient {
         let truncated = ((top - remainder) / bottom).int();
         let twice = remainder * 2;
         let up = match rounding {
-            case Rounding.toward_zero {
-                false;
-            }
-            case Rounding.away_from_zero {
-                remainder > 0;
-            }
-            case Rounding.floor {
-                negative && remainder > 0;
-            }
-            case Rounding.ceiling {
-                !negative && remainder > 0;
-            }
-            case Rounding.half_up {
-                twice >= bottom;
-            }
-            case Rounding.half_down {
-                twice > bottom;
-            }
-            else {
-                twice > bottom || (twice == bottom && truncated % 2 == 1);
-            }
+            case Rounding.toward_zero { false; }
+            case Rounding.away_from_zero { remainder > 0; }
+            case Rounding.floor { negative && remainder > 0; }
+            case Rounding.ceiling { !negative && remainder > 0; }
+            case Rounding.half_up { twice >= bottom; }
+            case Rounding.half_down { twice > bottom; }
+            else { twice > bottom || (twice == bottom && truncated % 2 == 1); }
         };
         let magnitude = if up {
             truncated + 1;

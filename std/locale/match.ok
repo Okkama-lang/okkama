@@ -33,9 +33,7 @@ object BasicLanguageRange {
             confirm parts.size() <= 32
                 else throw InvalidLanguageRange.located(0, "subtag count exceeded");
             for (0..parts.size()) -> index {
-                let offset = (0..index).reduce(0) -> width, at {
-                    width + parts[at].length() + 1;
-                };
+                let offset = (0..index).reduce(0) -> width, at { width + parts[at].length() + 1; };
                 confirm BasicRangeSubtag(parts[index]).valid(index > 0)
                     else throw InvalidLanguageRange.located(offset, "basic range subtag required");
             }
@@ -45,14 +43,10 @@ object BasicLanguageRange {
     }
 
     // The range, lowercase.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 
     // How many subtags it has; 0 for `*`.
-    specificity() is int {
-        specificity;
-    }
+    specificity() is int { specificity; }
 
     // Whether locale's tag starts with the range at a subtag boundary.
     matches(locale is Locale) is bool {
@@ -79,18 +73,14 @@ object LanguagePrefixes {
         let parts = origin.string().split("-");
         let values is @BasicLanguageRange = (0..parts.size()).map() -> index {
             let width = parts.size() - index;
-            let prefix is @string = (0..width).map() -> at {
-                parts[at];
-            };
+            let prefix is @string = (0..width).map() -> at { parts[at]; };
             BasicLanguageRange(prefix.join("-"));
         };
         self.origin = values;
     }
 
     // The ranges.
-    values() is Sequencing<BasicLanguageRange> {
-        origin;
-    }
+    values() is Sequencing<BasicLanguageRange> { origin; }
 }
 
 hidden object BasicRangeSubtag {
@@ -113,9 +103,7 @@ hidden object BasicRangeSubtag {
         };
     }
 
-    lower() is string {
-        LocaleSubtag(origin).lower();
-    }
+    lower() is string { LocaleSubtag(origin).lower(); }
 }
 
 // A range that is not valid; offset says where.
@@ -138,23 +126,16 @@ hidden object LocaleSelectionInputs {
             else throw InvalidLocaleSelection.because(
                 "expected at most 128 ranges and 512 candidates"
             );
-        let preferences is @BasicLanguageRange = (0..ranges).map() -> index {
-            requested.item(index);
-        };
-        let choices is @Locale = (0..candidates).map() -> index {
-            available.item(index);
-        };
+        let preferences is @BasicLanguageRange = (0..ranges)
+            .map() -> index { requested.item(index); };
+        let choices is @Locale = (0..candidates).map() -> index { available.item(index); };
         self.requested = preferences;
         self.available = choices;
     }
 
-    requested() is @BasicLanguageRange {
-        requested;
-    }
+    requested() is @BasicLanguageRange { requested; }
 
-    available() is @Locale {
-        available;
-    }
+    available() is @Locale { available; }
 
     rank(candidate is Locale) is int {
         for (0..requested.size()) -> index {
@@ -175,26 +156,17 @@ hidden object LocaleRangeIndex {
 
     LocaleRangeIndex(requested is @BasicLanguageRange) {
         if requested.size() <= 4 {
-            let keys is @string = requested.map() -> range {
-                range.string();
-            };
-            let positions is @int = (0..requested.size()).map() -> index {
-                index;
-            };
+            let keys is @string = requested.map() -> range { range.string(); };
+            let positions is @int = (0..requested.size()).map() -> index { index; };
             names = keys;
             priorities = positions;
         }
         else {
-            let slots is @Ranked<int, string> = (0..requested.size()).map() -> index {
-                Ranked(item: index, key: requested[index].string());
-            };
+            let slots is @Ranked<int, string> = (0..requested.size())
+                .map() -> index { Ranked(item: index, key: requested[index].string()); };
             let sorted = slots.ordering();
-            let keys is @string = sorted.map() -> slot {
-                slot.key();
-            };
-            let positions is @int = sorted.map() -> slot {
-                slot.item();
-            };
+            let keys is @string = sorted.map() -> slot { slot.key(); };
+            let positions is @int = sorted.map() -> slot { slot.item(); };
             names = keys;
             priorities = positions;
         }
@@ -261,29 +233,19 @@ object FilteredLocales does Sequencing<Locale> {
     }
 
     // How many.
-    size() is int {
-        self.selected().size();
-    }
+    size() is int { self.selected().size(); }
 
     // The locale at index.
-    item(index is int) is Locale {
-        self.selected().item(index);
-    }
+    item(index is int) is Locale { self.selected().item(index); }
 
     // The first locale.
-    first() is Locale {
-        self.selected().first();
-    }
+    first() is Locale { self.selected().first(); }
 
     // The last locale.
-    last() is Locale {
-        self.selected().last();
-    }
+    last() is Locale { self.selected().last(); }
 
     // Walks them.
-    cursor() is Cursor<Locale> {
-        self.selected().cursor();
-    }
+    cursor() is Cursor<Locale> { self.selected().cursor(); }
 
     hidden selected() is @Locale {
         once let chosen is @Locale = self.chosen();
@@ -293,21 +255,18 @@ object FilteredLocales does Sequencing<Locale> {
     hidden chosen() is @Locale {
         let choices = inputs.available();
         let ranking = LocaleRangeIndex(inputs.requested());
-        let names is @string = choices.map() -> choice {
-            choice.string();
-        };
-        let positions is @int = (0..choices.size()).map() -> index {
-            index;
-        };
+        let names is @string = choices.map() -> choice { choice.string(); };
+        let positions is @int = (0..choices.size()).map() -> index { index; };
         let lexical is SortedBy<int, string> = SortedBy(
             origin: positions,
             key: (index is int) is string {
                 names[index];
             }
         );
-        let unique is @int = (0..lexical.size()).filter() -> index {
-            index == 0 || names[lexical.item(index - 1)] != names[lexical.item(index)];
-        };
+        let unique is @int = (0..lexical.size())
+            .filter() -> index {
+                index == 0 || names[lexical.item(index - 1)] != names[lexical.item(index)];
+            };
         let ranked is @LocalePreference = unique.map() -> index {
             let position = lexical.item(index);
             LocalePreference(
@@ -325,9 +284,8 @@ object FilteredLocales does Sequencing<Locale> {
                 candidate.position();
             }
         );
-        let selected is @Locale = (0..sorted.size()).map() -> index {
-            sorted.item(index).locale();
-        };
+        let selected is @Locale = (0..sorted.size())
+            .map() -> index { sorted.item(index).locale(); };
         selected;
     }
 }
@@ -345,19 +303,13 @@ object LocalePreference {
     }
 
     // The locale.
-    locale() is Locale {
-        locale;
-    }
+    locale() is Locale { locale; }
 
     // The index of the range that matched it.
-    priority() is int {
-        priority;
-    }
+    priority() is int { priority; }
 
     // Its position among the available.
-    position() is int {
-        priority * 512 + available_position;
-    }
+    position() is int { priority * 512 + available_position; }
 }
 
 // RFC 4647 lookup (§3.4) skips '*' and truncates a range, removing a newly
@@ -409,9 +361,7 @@ object LookedUpLocale {
                     let width = parts.size() - removed;
                     // A singleton left at the end must disappear with its extension.
                     if width == parts.size() || parts[width - 1].length() != 1 {
-                        let prefix is @string = (0..width).map() -> index {
-                            parts[index];
-                        };
+                        let prefix is @string = (0..width).map() -> index { parts[index]; };
                         let position = lookup.position(prefix.join("-").lower());
                         if position >= 0 {
                             return choices[position];
@@ -441,16 +391,11 @@ hidden object LocaleAvailableIndex {
             positions = [];
         }
         else {
-            let slots is @Ranked<int, string> = (0..available.size()).map() -> index {
-                Ranked(item: index, key: normalized[index]);
-            };
+            let slots is @Ranked<int, string> = (0..available.size())
+                .map() -> index { Ranked(item: index, key: normalized[index]); };
             let sorted = slots.ordering();
-            let keys is @string = sorted.map() -> slot {
-                slot.key();
-            };
-            let indices is @int = sorted.map() -> slot {
-                slot.item();
-            };
+            let keys is @string = sorted.map() -> slot { slot.key(); };
+            let indices is @int = sorted.map() -> slot { slot.item(); };
             names = keys;
             positions = [LocalePositionRange(positions: indices, start: 0, stop: indices.size())];
         }
@@ -512,9 +457,7 @@ hidden object LocalePositionRange {
         }
     }
 
-    minimum() is int {
-        best;
-    }
+    minimum() is int { best; }
 
     earliest(start is int, stop is int) is int {
         if start >= stop || stop <= beginning || start >= ending {

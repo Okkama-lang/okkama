@@ -234,27 +234,17 @@ object SqliteOptions {
     // How long SQLite waits for a lock held by another connection before it
     // answers busy (SQLITE_BUSY). A read transaction that turns into a write one
     // is refused at once instead; see the module.
-    busy_timeout() is Duration {
-        busy;
-    }
+    busy_timeout() is Duration { busy; }
 
     // Read-only, creation, foreign keys and the journal mode.
     cap Settings {
-        read_only is bool {
-            read_only;
-        }
+        read_only is bool { read_only; }
 
-        creation is bool {
-            create;
-        }
+        creation is bool { create; }
 
-        foreign_keys is bool {
-            foreign_keys;
-        }
+        foreign_keys is bool { foreign_keys; }
 
-        journal is SqliteJournal {
-            journal;
-        }
+        journal is SqliteJournal { journal; }
     }
 }
 
@@ -270,14 +260,10 @@ object SqliteDatabase {
     }
 
     // Its path.
-    path() is Path {
-        path;
-    }
+    path() is Path { path; }
 
     // Its options.
-    options() is SqliteOptions {
-        options;
-    }
+    options() is SqliteOptions { options; }
 
     // A new connection; DbFailure when it cannot be opened.
     async connection() is SqliteConnection {
@@ -310,9 +296,7 @@ object SqliteMemory {
     }
 
     // Its options.
-    options() is SqliteOptions {
-        options;
-    }
+    options() is SqliteOptions { options; }
 
     // A new connection to a new empty database.
     async connection() is SqliteConnection {
@@ -337,9 +321,7 @@ object SqliteConnector does DbConnecting {
     }
 
     // A new connection.
-    async connection() is DbConnection {
-        await origin.opening(mode).connection();
-    }
+    async connection() is DbConnection { await origin.opening(mode).connection(); }
 }
 
 // A SQLite database as a DbAcquiring, for prepared pools.
@@ -397,15 +379,9 @@ object SqliteOpening {
                     "default";
                 }
             }
-            case SqliteJournal.delete_mode {
-                "delete";
-            }
-            case SqliteJournal.wal {
-                "wal";
-            }
-            case SqliteJournal.memory {
-                "memory";
-            }
+            case SqliteJournal.delete_mode { "delete"; }
+            case SqliteJournal.wal { "wal"; }
+            case SqliteJournal.memory { "memory"; }
         };
         let state = try {
             sqlite.sqlite_create(
@@ -516,14 +492,10 @@ object SqliteConnection does DbConnection, DbExecuting, DbPreparing, DbPreparedO
     }
 
     // Runs statement.
-    async execution(origin is Statement) is Execution {
-        await self.origin.execution(origin);
-    }
+    async execution(origin is Statement) is Execution { await self.origin.execution(origin); }
 
     // Runs statement and reads its rows.
-    async rows(origin is Statement) is RowReading {
-        await self.origin.rows(origin);
-    }
+    async rows(origin is Statement) is RowReading { await self.origin.rows(origin); }
 
     // Begins a transaction in the connection's mode: DEFERRED, unless the
     // connector that opened it was given another. The write lock of a DEFERRED
@@ -534,9 +506,7 @@ object SqliteConnection does DbConnection, DbExecuting, DbPreparing, DbPreparedO
     }
 
     // Prepares text.
-    async prepared(text is string) is PreparedStatement {
-        await origin.prepare(text);
-    }
+    async prepared(text is string) is PreparedStatement { await origin.prepare(text); }
 
     // Begins a transaction in the connection's mode that can prepare statements.
     async prepared_transaction(options is TransactionOptions) is DbPreparedTransaction {
@@ -557,9 +527,7 @@ object SqliteConnection does DbConnection, DbExecuting, DbPreparing, DbPreparedO
     }
 
     // Runs every statement of source; one Execution each.
-    async script(source is string) is Sequencing<Execution> {
-        await origin.script(source, 0);
-    }
+    async script(source is string) is Sequencing<Execution> { await origin.script(source, 0); }
 
     // Copies the database to target, pages at a time, within timeout.
     async backup(
@@ -572,19 +540,13 @@ object SqliteConnection does DbConnection, DbExecuting, DbPreparing, DbPreparedO
     }
 
     // Whether it was closed.
-    closed() is bool {
-        origin.closed();
-    }
+    closed() is bool { origin.closed(); }
 
     // Closes it.
-    close() is void {
-        origin.close();
-    }
+    close() is void { origin.close(); }
 
     // Waits until its worker has finished.
-    async settled() is bool {
-        await origin.settled();
-    }
+    async settled() is bool { await origin.settled(); }
 
     destroy {
         origin.close();
@@ -654,14 +616,10 @@ object SqliteSession does Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        sqlite.sqlite_closed(state);
-    }
+    closed() is bool { sqlite.sqlite_closed(state); }
 
     // Closes it.
-    close() is void {
-        sqlite.sqlite_close(state);
-    }
+    close() is void { sqlite.sqlite_close(state); }
 
     // Waits until its worker has finished.
     async settled() is bool {
@@ -674,9 +632,7 @@ object SqliteSession does Closing {
     }
 
     // Runs statement outside a transaction.
-    async execution(statement is Statement) is Execution {
-        await self.execution_for(statement, 0);
-    }
+    async execution(statement is Statement) is Execution { await self.execution_for(statement, 0); }
 
     // Runs statement for the transaction token.
     async execution_for(statement is Statement, token is int) is Execution {
@@ -695,9 +651,7 @@ object SqliteSession does Closing {
     }
 
     // Opens the rows of statement.
-    async rows(statement is Statement) is RowReading {
-        await self.rows_for(statement, 0);
-    }
+    async rows(statement is Statement) is RowReading { await self.rows_for(statement, 0); }
 
     // Opens the rows of statement for token.
     async rows_for(statement is Statement, token is int) is RowReading {
@@ -721,9 +675,7 @@ object SqliteSession does Closing {
     }
 
     // Prepares text.
-    async prepare(text is string) is PreparedStatement {
-        await self.prepare_for(text, 0);
-    }
+    async prepare(text is string) is PreparedStatement { await self.prepare_for(text, 0); }
 
     // Prepares text for token.
     async prepare_for(text is string, token is int) is PreparedStatement {
@@ -804,9 +756,10 @@ object SqliteSession does Closing {
             cached[0];
         }
         else {
-            let columns is @Column = (0..names.size()).map() -> index {
-                Column(index: index, name: names[index], declaration: declarations[index]);
-            };
+            let columns is @Column = (0..names.size())
+                .map() -> index {
+                    Column(index: index, name: names[index], declaration: declarations[index]);
+                };
             let made = SqliteShape(
                 names: names,
                 declarations: declarations,
@@ -820,9 +773,7 @@ object SqliteSession does Closing {
 
     // Finalizes prepared statement id.
     unprepare(id is int) is void {
-        let kept is @int = transaction_prepared.value().filter() -> entry {
-            entry != id;
-        };
+        let kept is @int = transaction_prepared.value().filter() -> entry { entry != id; };
         transaction_prepared.replace(kept);
         if reader_prepared.value() == id && reader.value() > 0 {
             self.release(reader.value());
@@ -842,9 +793,7 @@ object SqliteSession does Closing {
     }
 
     // Whether the statements of token are closed.
-    prepared_closed(token is int) is bool {
-        self.closed() || (token > 0 && !self.active(token));
-    }
+    prepared_closed(token is int) is bool { self.closed() || (token > 0 && !self.active(token)); }
 
     // A cancelled or failed request has settled (a cancellation reaches the
     // native request, which withdraws it) before the worker barrier runs.
@@ -999,14 +948,12 @@ object SqliteSession does Closing {
             if frame.done() {
                 return BackupReport(copies: frame.copies(), total: frame.total());
             }
-            await clock.wait(Duration(
-                seconds: if frame.busy() {
-                    rat(5, 1000);
-                }
-                else {
-                    0.rat();
-                }
-            ));
+            await clock.wait(Duration(seconds: if frame.busy() {
+                rat(5, 1000);
+            }
+            else {
+                0.rat();
+            }));
         }
     }
 
@@ -1056,15 +1003,9 @@ object SqliteSession does Closing {
         let rollback = SqliteBeginCleanup(owner: self, token: token, published: published);
         defer rollback.close();
         let name = match mode {
-            case SqliteTransactionMode.deferred {
-                "DEFERRED";
-            }
-            case SqliteTransactionMode.immediate {
-                "IMMEDIATE";
-            }
-            case SqliteTransactionMode.exclusive {
-                "EXCLUSIVE";
-            }
+            case SqliteTransactionMode.deferred { "DEFERRED"; }
+            case SqliteTransactionMode.immediate { "IMMEDIATE"; }
+            case SqliteTransactionMode.exclusive { "EXCLUSIVE"; }
         };
         await self.control("BEGIN " + name, DbOperation.executing);
         let id = serial.value() + 1;
@@ -1218,14 +1159,10 @@ object SqliteShape {
     }
 
     // The columns.
-    columns() is @Column {
-        columns;
-    }
+    columns() is @Column { columns; }
 
     // The row schema.
-    schema() is DbRowSchema {
-        schema;
-    }
+    schema() is DbRowSchema { schema; }
 
     // Whether names and declarations are this shape's.
     matches(names is @string, declarations is @string) is bool {
@@ -1301,13 +1238,9 @@ hidden object SqliteRows does RowReading, Closing {
         failure = Atomic(clean);
     }
 
-    columns() is Sequencing<Column> {
-        columns;
-    }
+    columns() is Sequencing<Column> { columns; }
 
-    closed() is bool {
-        stopped.ready() || source_closed.ready() || owner.prepared_closed(token);
-    }
+    closed() is bool { stopped.ready() || source_closed.ready() || owner.prepared_closed(token); }
 
     close() is void {
         if !stopped.ready() {
@@ -1424,14 +1357,10 @@ hidden object SqliteBindings {
         self.cells = cells;
     }
 
-    cells() is @native_db.DbCellState {
-        cells;
-    }
+    cells() is @native_db.DbCellState { cells; }
 
     kinds() is @int {
-        let values is @int = cells.map() -> cell {
-            native_db.db_kind(cell);
-        };
+        let values is @int = cells.map() -> cell { native_db.db_kind(cell); };
         values;
     }
 
@@ -1449,32 +1378,16 @@ hidden object SqliteBoundValue {
 
     SqliteBoundValue(value is ObservedDbValue) {
         kind = match value.kind() {
-            case DbValueKind.null_value {
-                0;
-            }
-            case DbValueKind.boolean {
-                1;
-            }
-            case DbValueKind.integer {
-                2;
-            }
-            case DbValueKind.floating {
-                3;
-            }
-            case DbValueKind.decimal {
-                4;
-            }
-            case DbValueKind.text {
-                5;
-            }
-            case DbValueKind.bytes {
-                6;
-            }
+            case DbValueKind.null_value { 0; }
+            case DbValueKind.boolean { 1; }
+            case DbValueKind.integer { 2; }
+            case DbValueKind.floating { 3; }
+            case DbValueKind.decimal { 4; }
+            case DbValueKind.text { 5; }
+            case DbValueKind.bytes { 6; }
         };
         bytes = match value.kind() {
-            case DbValueKind.null_value {
-                [];
-            }
+            case DbValueKind.null_value { []; }
             case DbValueKind.boolean {
                 Utf8Encoded(if value.boolean() {
                     "1";
@@ -1483,31 +1396,17 @@ hidden object SqliteBoundValue {
                     "0";
                 }).bytes();
             }
-            case DbValueKind.integer {
-                Utf8Encoded(value.integer().string()).bytes();
-            }
-            case DbValueKind.floating {
-                Utf8Encoded(value.floating().string()).bytes();
-            }
-            case DbValueKind.decimal {
-                Utf8Encoded(value.decimal().string()).bytes();
-            }
-            case DbValueKind.text {
-                Utf8Encoded(value.text()).bytes();
-            }
-            case DbValueKind.bytes {
-                value.bytes();
-            }
+            case DbValueKind.integer { Utf8Encoded(value.integer().string()).bytes(); }
+            case DbValueKind.floating { Utf8Encoded(value.floating().string()).bytes(); }
+            case DbValueKind.decimal { Utf8Encoded(value.decimal().string()).bytes(); }
+            case DbValueKind.text { Utf8Encoded(value.text()).bytes(); }
+            case DbValueKind.bytes { value.bytes(); }
         };
     }
 
-    kind() is int {
-        kind;
-    }
+    kind() is int { kind; }
 
-    bytes() is @byte {
-        bytes;
-    }
+    bytes() is @byte { bytes; }
 }
 
 // One reply of the worker; used inside db/sqlite.
@@ -1545,34 +1444,22 @@ object SqliteFrame {
     }
 
     // How many values.
-    size() is int {
-        Number(sqlite.sqlite_reply_info(state)["size"]).int();
-    }
+    size() is int { Number(sqlite.sqlite_reply_info(state)["size"]).int(); }
 
     // The bytes of a BLOB read.
-    bytes() is @byte {
-        sqlite.sqlite_reply_blob_bytes(state);
-    }
+    bytes() is @byte { sqlite.sqlite_reply_blob_bytes(state); }
 
     // Whether a backup finished.
-    done() is bool {
-        sqlite.sqlite_reply_info(state)["done"] == "1";
-    }
+    done() is bool { sqlite.sqlite_reply_info(state)["done"] == "1"; }
 
     // Whether the database was busy.
-    busy() is bool {
-        sqlite.sqlite_reply_info(state)["busy"] == "1";
-    }
+    busy() is bool { sqlite.sqlite_reply_info(state)["busy"] == "1"; }
 
     // Pages copied by a backup.
-    copies() is int {
-        Number(sqlite.sqlite_reply_info(state)["copies"]).int();
-    }
+    copies() is int { Number(sqlite.sqlite_reply_info(state)["copies"]).int(); }
 
     // Pages in all.
-    total() is int {
-        Number(sqlite.sqlite_reply_info(state)["total"]).int();
-    }
+    total() is int { Number(sqlite.sqlite_reply_info(state)["total"]).int(); }
 
     // The executions of a script.
     executions() is @Execution {
@@ -1588,20 +1475,14 @@ object SqliteFrame {
     }
 
     // The id of what was opened.
-    identifier() is int {
-        sqlite.sqlite_reply_id(state);
-    }
+    identifier() is int { sqlite.sqlite_reply_id(state); }
 
     // Whether a cursor reached its end.
-    ended() is bool {
-        sqlite.sqlite_reply_eof(state);
-    }
+    ended() is bool { sqlite.sqlite_reply_eof(state); }
 
     // A failure of the first page fetched with the cursor: [kind, code,
     // message], or empty.
-    deferred() is @string {
-        sqlite.sqlite_reply_deferred(state);
-    }
+    deferred() is @string { sqlite.sqlite_reply_deferred(state); }
 
     // The execution.
     execution() is Execution {
@@ -1614,22 +1495,19 @@ object SqliteFrame {
     }
 
     // The column names.
-    names() is @string {
-        sqlite.sqlite_reply_names(state);
-    }
+    names() is @string { sqlite.sqlite_reply_names(state); }
 
     // The declared column types.
-    declarations() is @string {
-        sqlite.sqlite_reply_declarations(state);
-    }
+    declarations() is @string { sqlite.sqlite_reply_declarations(state); }
 
     // The columns.
     columns() is @Column {
         let names = sqlite.sqlite_reply_names(state);
         let declarations = sqlite.sqlite_reply_declarations(state);
-        let columns is @Column = (0..names.size()).map() -> index {
-            Column(index: index, name: names[index], declaration: declarations[index]);
-        };
+        let columns is @Column = (0..names.size())
+            .map() -> index {
+                Column(index: index, name: names[index], declaration: declarations[index]);
+            };
         columns;
     }
 
@@ -1651,9 +1529,8 @@ object SqliteFrame {
                 texts: sqlite.sqlite_reply_texts(state),
                 blobs: sqlite.sqlite_reply_blobs(state)
             );
-            let rows is @Row = (0..count).map() -> index {
-                Row(DbRowData(schema: schema, page: page, row: index));
-            };
+            let rows is @Row = (0..count)
+                .map() -> index { Row(DbRowData(schema: schema, page: page, row: index)); };
             rows;
         }
     }
@@ -1687,36 +1564,16 @@ hidden object SqliteFailureKind {
 
     kind() is DbFailureKind {
         match origin {
-            case "connection" {
-                DbFailureKind.connection;
-            }
-            case "constraint" {
-                DbFailureKind.constraint;
-            }
-            case "syntax" {
-                DbFailureKind.syntax;
-            }
-            case "data" {
-                DbFailureKind.data;
-            }
-            case "permission" {
-                DbFailureKind.permission;
-            }
-            case "busy" {
-                DbFailureKind.busy;
-            }
-            case "cancelled" {
-                DbFailureKind.cancelled;
-            }
-            case "resource" {
-                DbFailureKind.resource;
-            }
-            case "unsupported" {
-                DbFailureKind.unsupported;
-            }
-            else {
-                DbFailureKind.unexpected;
-            }
+            case "connection" { DbFailureKind.connection; }
+            case "constraint" { DbFailureKind.constraint; }
+            case "syntax" { DbFailureKind.syntax; }
+            case "data" { DbFailureKind.data; }
+            case "permission" { DbFailureKind.permission; }
+            case "busy" { DbFailureKind.busy; }
+            case "cancelled" { DbFailureKind.cancelled; }
+            case "resource" { DbFailureKind.resource; }
+            case "unsupported" { DbFailureKind.unsupported; }
+            else { DbFailureKind.unexpected; }
         }
     }
 }
@@ -1732,21 +1589,11 @@ hidden object SqliteNativeError {
 
     failure() is DbFailure {
         let kind = match origin.code() {
-            case "unsupported" {
-                DbFailureKind.unsupported;
-            }
-            case "invalid_input" {
-                DbFailureKind.data;
-            }
-            case "resource_exhausted" {
-                DbFailureKind.resource;
-            }
-            case "timed_out" {
-                DbFailureKind.timeout;
-            }
-            else {
-                DbFailureKind.connection;
-            }
+            case "unsupported" { DbFailureKind.unsupported; }
+            case "invalid_input" { DbFailureKind.data; }
+            case "resource_exhausted" { DbFailureKind.resource; }
+            case "timed_out" { DbFailureKind.timeout; }
+            else { DbFailureKind.connection; }
         };
         DbFailure.detailed(kind, operation, origin.code(), "SQLite worker failed");
     }
@@ -1826,9 +1673,7 @@ object SqliteTransaction does Transaction, DbExecuting, DbPreparing, SqliteBlobO
     }
 
     // Whether it is still open.
-    active() is bool {
-        outcome.value() == 0 && owner.active(token);
-    }
+    active() is bool { outcome.value() == 0 && owner.active(token); }
 
     // Runs statement.
     async execution(origin is Statement) is Execution {
@@ -1934,9 +1779,7 @@ hidden object SqlitePrepared does PreparedStatement, Closing {
         stopped = Event();
     }
 
-    closed() is bool {
-        stopped.ready() || owner.prepared_closed(token);
-    }
+    closed() is bool { stopped.ready() || owner.prepared_closed(token); }
 
     close() is void {
         if !stopped.ready() {
@@ -1993,13 +1836,9 @@ hidden object SqliteBlobHandle does SqliteBlob, Closing {
         stopped = Event();
     }
 
-    size() is int {
-        size;
-    }
+    size() is int { size; }
 
-    closed() is bool {
-        stopped.ready() || !owner.blob_active(id, token);
-    }
+    closed() is bool { stopped.ready() || !owner.blob_active(id, token); }
 
     close() is void {
         if !stopped.ready() {
@@ -2052,9 +1891,7 @@ hidden object SqliteBackupCleanup {
         self.id = id;
     }
 
-    close() is void {
-        owner.backup_close(id);
-    }
+    close() is void { owner.backup_close(id); }
 }
 
 hidden object SqliteFinishCleanup {
@@ -2093,11 +1930,9 @@ hidden object SqliteFinishCleanup {
 
 test "SQLite defaults are explicit and foreign keys remain enabled" {
     let options = SqliteOptions();
-    test.ok(
-        !options::Settings::read_only
-            && options::Settings::creation
-            && options::Settings::foreign_keys
-    );
+    test.ok(!options::Settings::read_only
+        && options::Settings::creation
+        && options::Settings::foreign_keys);
     test.ok(options.busy_timeout()::Span::seconds == 0.rat());
 }
 
@@ -2145,10 +1980,9 @@ async test "queries read one row, maybe a row, a bounded list and a stream" {
     let all = await Query(
         origin: connection,
         statement: Statement("SELECT name FROM t ORDER BY id")
-    ).all(10);
-    let names is @string = all.map() -> row {
-        row.text("name");
-    };
+    )
+        .all(10);
+    let names is @string = all.map() -> row { row.text("name"); };
     test.is(names, ["a", "b", "c"]);
     test.throws(QueryLimitExceeded) {
         await Query(origin: connection, statement: Statement("SELECT name FROM t")).all(2);
@@ -2159,7 +1993,8 @@ async test "queries read one row, maybe a row, a bounded list and a stream" {
     let one = await Query(
         origin: connection,
         statement: Statement(text: "SELECT id FROM t WHERE name = ?", values: [DbText("b")])
-    ).one();
+    )
+        .one();
     test.is(one.int("id"), 2);
     test.throws(TooManyRows) {
         await Query(origin: connection, statement: Statement("SELECT id FROM t")).one();
@@ -2171,12 +2006,14 @@ async test "queries read one row, maybe a row, a bounded list and a stream" {
     let missing = await Query(
         origin: connection,
         statement: Statement("SELECT id FROM t WHERE id > 9")
-    ).maybe();
+    )
+        .maybe();
     test.is(missing == Maybe<Row>.none, true);
     let rows = await Query(
         origin: connection,
         statement: Statement("SELECT id FROM t ORDER BY id DESC")
-    ).rows();
+    )
+        .rows();
     test.is(rows.columns().first()::Parts::name, "id");
     let first = (await rows.next()) else panic "no first row";
     test.is(first.int("id"), 3);
@@ -2212,9 +2049,7 @@ async test "prepared statements, transactions and acquisitions" {
     await kept.commit();
     test.is(
         (await Query(origin: connection, statement: Statement("SELECT count(*) AS n FROM t")).one())
-            .int(
-                "n"
-            ),
+            .int("n"),
         3
     );
 
@@ -2236,7 +2071,8 @@ async test "scripts, blobs and an online backup" {
     let executions = await SqliteScript(
         origin: connection,
         source: "CREATE TABLE b(id INTEGER PRIMARY KEY, data BLOB); INSERT INTO b(data) VALUES (zeroblob(4));"
-    ).executions();
+    )
+        .executions();
     test.is(executions.size(), 2);
     let blob = await OpenedSqliteBlob(
         origin: connection,
@@ -2245,7 +2081,8 @@ async test "scripts, blobs and an online backup" {
         column: "data",
         row: 1,
         writable: true
-    ).blob();
+    )
+        .blob();
     test.is(blob.size(), 4);
     await blob.write((1), [7.byte(), 8.byte()]);
     test.is(await blob.bytes((0), 4), [0.byte(), 7.byte(), 8.byte(), 0.byte()]);
@@ -2258,28 +2095,29 @@ async test "scripts, blobs and an online backup" {
         pages: 8,
         clock: SystemClock(),
         timeout: Duration(seconds: 5.rat())
-    ).report();
+    )
+        .report();
     test.is(report.copies().string() == report.total().string(), true);
     let copy = await SqliteDatabase(path: target, options: SqliteOptions()).connection();
     test.is(
         (await Query(origin: copy, statement: Statement("SELECT hex(data) AS h FROM b")).one())
-            .text(
-                "h"
-            ),
+            .text("h"),
         "00070800"
     );
     copy.close();
     await copy.settled();
     let acquired = await PortableDbAcquiring(
         SqliteConnector(SqliteDatabase(path: target, options: SqliteOptions()))
-    ).acquisition();
+    )
+        .acquisition();
     test.throws(DbFailure) {
         acquired.preparing();
     };
     let found = await Query(
         origin: acquired.connection(),
         statement: Statement("SELECT count(*) AS n FROM b")
-    ).one();
+    )
+        .one();
     test.is(found.int("n"), 1);
     acquired.connection().close();
     await acquired.connection().settled();
@@ -2362,7 +2200,8 @@ async test "a refusal carries SQLite's message and the kind of what failed" {
         await Query(
             origin: connection,
             statement: Statement("SELECT abs(-9223372036854775807 - 1) AS v")
-        ).one();
+        )
+            .one();
         "";
     }
     catch DbFailure.detailed(kind, operation, code, message) {
@@ -2481,9 +2320,7 @@ hidden object SqliteLockScratch {
         }
     }
 
-    close() is void {
-        directory.close();
-    }
+    close() is void { directory.close(); }
 }
 
 // One INSERT on a new connection and the moment it was written.
@@ -2671,9 +2508,7 @@ hidden object SqliteSinglePool {
         );
     }
 
-    plain(origin is DbConnecting) is DbPool {
-        DbPool(origin, options, SystemClock());
-    }
+    plain(origin is DbConnecting) is DbPool { DbPool(origin, options, SystemClock()); }
 
     prepared(origin is DbAcquiring) is DbPreparedPool {
         DbPreparedPool(origin, options, SystemClock());
@@ -2685,9 +2520,8 @@ async test "a pool begins the transactions its SQLite connector was given the mo
     defer scratch.close();
     await scratch.created(SqliteJournal.wal);
     let file = scratch.database(SqliteJournal.wal, 0);
-    let prepared = SqliteSinglePool().prepared(
-        SqliteAcquiring(file, SqliteTransactionMode.immediate)
-    );
+    let prepared = SqliteSinglePool()
+        .prepared(SqliteAcquiring(file, SqliteTransactionMode.immediate));
     defer await prepared.settled();
     defer prepared.close();
     let lease = await prepared.connection();
@@ -2723,9 +2557,10 @@ async test "a lease survives an IMMEDIATE transaction that cannot begin (#1510)"
     let holder = await scratch.database(SqliteJournal.wal, 0).connection();
     defer await holder.settled();
     defer holder.close();
-    let pool = SqliteSinglePool().prepared(
-        SqliteAcquiring(scratch.database(SqliteJournal.wal, 0), SqliteTransactionMode.immediate)
-    );
+    let pool = SqliteSinglePool()
+        .prepared(
+            SqliteAcquiring(scratch.database(SqliteJournal.wal, 0), SqliteTransactionMode.immediate)
+        );
     defer await pool.settled();
     defer pool.close();
     let lease = await pool.connection();
@@ -2776,12 +2611,13 @@ async test "a cancelled wait for BEGIN IMMEDIATE leaves the pool usable (#1510)"
     let holder = await scratch.database(SqliteJournal.wal, 0).connection();
     defer await holder.settled();
     defer holder.close();
-    let pool = SqliteSinglePool().prepared(
-        SqliteAcquiring(
-            scratch.database(SqliteJournal.wal, 60000),
-            SqliteTransactionMode.immediate
-        )
-    );
+    let pool = SqliteSinglePool()
+        .prepared(
+            SqliteAcquiring(
+                scratch.database(SqliteJournal.wal, 60000),
+                SqliteTransactionMode.immediate
+            )
+        );
     defer await pool.settled();
     defer pool.close();
     let hold = await holder.transaction(
@@ -2795,7 +2631,8 @@ async test "a cancelled wait for BEGIN IMMEDIATE leaves the pool usable (#1510)"
             origin: SqlitePoolUser(pool).begun(),
             limit: Duration(seconds: rat(50, 1000)),
             clock: clock
-        ).outcome();
+        )
+            .outcome();
     }
     catch e is TimedOut {
         "timed out";
@@ -2827,7 +2664,8 @@ async test "default_mode keeps the journal of an existing file, WAL included" {
     let plain = await SqliteDatabase(
         path: Path(scratch.database(SqliteJournal.wal, 0).path().string()),
         options: SqliteOptions()
-    ).connection();
+    )
+        .connection();
     await plain.execution("INSERT INTO t(x) VALUES (9)");
     plain.close();
     await plain.settled();
@@ -2914,8 +2752,7 @@ async test "a schema version lives in a table of the application's own" {
     defer db.close();
     await db.execution("CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL)");
     let version = (await db.query("SELECT coalesce(max(version), 0) AS v FROM schema_version")
-        .one())
-        .int("v");
+        .one()).int("v");
     test.is(version, 0);
     let change = await db.transaction(
         options: TransactionOptions(),

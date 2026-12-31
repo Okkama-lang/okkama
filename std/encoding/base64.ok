@@ -42,9 +42,7 @@ object Base64Encoded {
     }
 
     // The text.
-    string() is string {
-        base64_encode(origin, self.alphabet_name());
-    }
+    string() is string { base64_encode(origin, self.alphabet_name()); }
 
     hidden alphabet_name() is string {
         if alphabet == Base64Alphabet.standard {

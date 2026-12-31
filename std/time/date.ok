@@ -40,12 +40,8 @@ object Date does Comparing<Date> {
                     28;
                 }
             }
-            case 4, 6, 9, 11 {
-                30;
-            }
-            else {
-                31;
-            }
+            case 4, 6, 9, 11 { 30; }
+            else { 31; }
         };
         confirm day >= 1 && day <= maximum
             else throw InvalidDate.because("date day is outside the selected month");
@@ -66,17 +62,11 @@ object Date does Comparing<Date> {
 
     // The parts of the date, already checked by the constructor.
     cap Calendar {
-        year is int {
-            year_value;
-        }
+        year is int { year_value; }
 
-        month is int {
-            month_value;
-        }
+        month is int { month_value; }
 
-        day is int {
-            day_value;
-        }
+        day is int { day_value; }
     }
 
     // ISO 8601: "2026-08-11".
@@ -94,27 +84,13 @@ object Date does Comparing<Date> {
     // Its day of the week.
     weekday() is Weekday {
         match (GregorianDay(self).number() - 1) % 7 {
-            case 0 {
-                Weekday.monday;
-            }
-            case 1 {
-                Weekday.tuesday;
-            }
-            case 2 {
-                Weekday.wednesday;
-            }
-            case 3 {
-                Weekday.thursday;
-            }
-            case 4 {
-                Weekday.friday;
-            }
-            case 5 {
-                Weekday.saturday;
-            }
-            else {
-                Weekday.sunday;
-            }
+            case 0 { Weekday.monday; }
+            case 1 { Weekday.tuesday; }
+            case 2 { Weekday.wednesday; }
+            case 3 { Weekday.thursday; }
+            case 4 { Weekday.friday; }
+            case 5 { Weekday.saturday; }
+            else { Weekday.sunday; }
         }
     }
 
@@ -134,14 +110,10 @@ object Date does Comparing<Date> {
     }
 
     // The day number, counted from 0001-01-01 (day 1).
-    day_number() is int {
-        GregorianDay(self).number();
-    }
+    day_number() is int { GregorianDay(self).number(); }
 
     // Days from this date to `other`, negative when `other` is earlier.
-    days_until(other is Date) is int {
-        GregorianDay(other).number() - GregorianDay(self).number();
-    }
+    days_until(other is Date) is int { GregorianDay(other).number() - GregorianDay(self).number(); }
 
     // This date `months` calendar months later (negative: earlier). A day
     // the target month does not have becomes its last day:
@@ -163,21 +135,15 @@ object Date does Comparing<Date> {
                     28;
                 }
             }
-            case 4, 6, 9, 11 {
-                30;
-            }
-            else {
-                31;
-            }
+            case 4, 6, 9, 11 { 30; }
+            else { 31; }
         };
         Date(year: year, month: month, day: if day_value > month_days: month_days else: day_value);
     }
 
     // This date `years` calendar years later (negative: earlier); February 29
     // becomes February 28 in a year that is not a leap year.
-    plus_years(years is int) is Date {
-        self.plus_months(years * 12);
-    }
+    plus_years(years is int) is Date { self.plus_months(years * 12); }
 
     // This date moved by `days` (negative: earlier).
     shifted(days is int) is Date {
@@ -200,9 +166,7 @@ object DaysBetween {
     }
 
     // The days; negative when right comes before left.
-    count() is int {
-        GregorianDay(right).number() - GregorianDay(left).number();
-    }
+    count() is int { GregorianDay(right).number() - GregorianDay(left).number(); }
 }
 
 // A date the calendar does not have.
@@ -241,12 +205,8 @@ object GregorianDay {
     // The day number: given, or counted from the date.
     hidden counted() is int {
         match given {
-            case Maybe.some(date) {
-                self.count(date);
-            }
-            else {
-                origin;
-            }
+            case Maybe.some(date) { self.count(date); }
+            else { origin; }
         }
     }
 

@@ -67,17 +67,11 @@ object OriginTarget does RequestTarget {
                 };
                 Maybe.some(checked);
             }
-            else {
-                Maybe<string>.none;
-            }
+            else { Maybe<string>.none; }
         };
         let wire = canonical + match canonical_query {
-            case Maybe.some(text) {
-                "?" + text;
-            }
-            else {
-                "";
-            }
+            case Maybe.some(text) { "?" + text; }
+            else { ""; }
         };
         confirm wire.length() <= 8192
             else throw InvalidRequestTarget.because("target byte limit exceeded");
@@ -99,19 +93,13 @@ object OriginTarget does RequestTarget {
     }
 
     // RequestTargetKind.origin.
-    kind() is RequestTargetKind {
-        RequestTargetKind.origin;
-    }
+    kind() is RequestTargetKind { RequestTargetKind.origin; }
 
     // The path.
-    path() is string {
-        path;
-    }
+    path() is string { path; }
 
     // The query, or none.
-    query() is Maybe<string> {
-        query;
-    }
+    query() is Maybe<string> { query; }
 
     // WrongRequestTargetKind: this form has none.
     url() is UrlParts {
@@ -126,12 +114,8 @@ object OriginTarget does RequestTarget {
     // The path, and `?` and the query.
     string() is string {
         path + match query {
-            case Maybe.some(text) {
-                "?" + text;
-            }
-            else {
-                "";
-            }
+            case Maybe.some(text) { "?" + text; }
+            else { ""; }
         };
     }
 }
@@ -155,24 +139,16 @@ object AbsoluteTarget does RequestTarget {
     }
 
     // RequestTargetKind.absolute.
-    kind() is RequestTargetKind {
-        RequestTargetKind.absolute;
-    }
+    kind() is RequestTargetKind { RequestTargetKind.absolute; }
 
     // The URL.
-    url() is UrlParts {
-        origin;
-    }
+    url() is UrlParts { origin; }
 
     // The URL's path and query: an absolute target reads like an origin one.
-    path() is string {
-        origin::Parts::path;
-    }
+    path() is string { origin::Parts::path; }
 
     // The URL's query, or none.
-    query() is Maybe<string> {
-        origin::Parts::query;
-    }
+    query() is Maybe<string> { origin::Parts::query; }
 
     // WrongRequestTargetKind: this form has none.
     authority() is UrlParts {
@@ -180,9 +156,7 @@ object AbsoluteTarget does RequestTarget {
     }
 
     // The URL.
-    string() is string {
-        origin.string();
-    }
+    string() is string { origin.string(); }
 }
 
 // The authority-form of CONNECT: host and port only, as the parts of
@@ -209,14 +183,10 @@ object AuthorityTarget does RequestTarget {
     }
 
     // RequestTargetKind.authority.
-    kind() is RequestTargetKind {
-        RequestTargetKind.authority;
-    }
+    kind() is RequestTargetKind { RequestTargetKind.authority; }
 
     // The host and port.
-    authority() is UrlParts {
-        origin;
-    }
+    authority() is UrlParts { origin; }
 
     // WrongRequestTargetKind: this form has none.
     path() is string {
@@ -234,9 +204,7 @@ object AuthorityTarget does RequestTarget {
     }
 
     // `host:port`.
-    string() is string {
-        origin.authority();
-    }
+    string() is string { origin.authority(); }
 }
 
 // The asterisk form `*`, for OPTIONS to a whole server.
@@ -245,14 +213,10 @@ object AsteriskTarget does RequestTarget {
     AsteriskTarget();
 
     // RequestTargetKind.asterisk.
-    kind() is RequestTargetKind {
-        RequestTargetKind.asterisk;
-    }
+    kind() is RequestTargetKind { RequestTargetKind.asterisk; }
 
     // `*`.
-    string() is string {
-        "*";
-    }
+    string() is string { "*"; }
 
     // WrongRequestTargetKind: this form has none.
     path() is string {
@@ -367,15 +331,9 @@ object RequestTargetSnapshot {
             case RequestTargetKind.origin {
                 OriginTarget(path: origin.path(), query: origin.query());
             }
-            case RequestTargetKind.absolute {
-                AbsoluteTarget(origin.url());
-            }
-            case RequestTargetKind.authority {
-                AuthorityTarget(origin.authority());
-            }
-            case RequestTargetKind.asterisk {
-                AsteriskTarget();
-            }
+            case RequestTargetKind.absolute { AbsoluteTarget(origin.url()); }
+            case RequestTargetKind.authority { AuthorityTarget(origin.authority()); }
+            case RequestTargetKind.asterisk { AsteriskTarget(); }
         };
         confirm checked.string() == wire
             else throw InvalidRequestTarget.because("target wire disagrees with coordinates");

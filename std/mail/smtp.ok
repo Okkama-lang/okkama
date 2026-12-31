@@ -81,19 +81,13 @@ object SmtpExtension {
     }
 
     // The keyword, uppercase.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // Its parameters as spelled.
-    parameters() is Sequencing<string> {
-        arguments;
-    }
+    parameters() is Sequencing<string> { arguments; }
 
     // The line as it was.
-    string() is string {
-        original;
-    }
+    string() is string { original; }
 }
 
 // The capabilities of an EHLO reply.
@@ -120,9 +114,8 @@ object SmtpCapabilities {
             let extension = SmtpExtension(lines.item(index));
             let keyword = extension.name();
             let parameters = extension.parameters();
-            let duplicate = entries.entries().reduce(false) -> found, previous {
-                found || previous.name() == keyword;
-            };
+            let duplicate = entries.entries()
+                .reduce(false) -> found, previous { found || previous.name() == keyword; };
             confirm !duplicate
                 else throw InvalidSmtpCapabilities.because(
                     "duplicate extension keyword: " + keyword
@@ -174,24 +167,16 @@ object SmtpCapabilities {
     }
 
     // Every extension, in order.
-    extensions() is Sequencing<SmtpExtension> {
-        extensions;
-    }
+    extensions() is Sequencing<SmtpExtension> { extensions; }
 
     // The known features advertised.
-    features() is Set<SmtpFeature> {
-        features;
-    }
+    features() is Set<SmtpFeature> { features; }
 
     // The SASL mechanisms of AUTH, uppercase.
-    mechanisms() is Sequencing<string> {
-        mechanisms;
-    }
+    mechanisms() is Sequencing<string> { mechanisms; }
 
     // Whether SIZE gives a limit.
-    has_maximum_size() is bool {
-        size_available;
-    }
+    has_maximum_size() is bool { size_available; }
 
     // The SIZE value (0 means no limit); MissingSmtpSize when SIZE gives none.
     maximum_size() is int {
@@ -215,36 +200,16 @@ hidden object SmtpKnownFeature {
 
     features() is @SmtpFeature {
         match name {
-            case "SIZE" {
-                [SmtpFeature.size];
-            }
-            case "8BITMIME" {
-                [SmtpFeature.eight_bit_mime];
-            }
-            case "SMTPUTF8" {
-                [SmtpFeature.smtp_utf8];
-            }
-            case "PIPELINING" {
-                [SmtpFeature.pipelining];
-            }
-            case "STARTTLS" {
-                [SmtpFeature.start_tls];
-            }
-            case "AUTH" {
-                [SmtpFeature.authentication];
-            }
-            case "DSN" {
-                [SmtpFeature.dsn];
-            }
-            case "ENHANCEDSTATUSCODES" {
-                [SmtpFeature.enhanced_status_codes];
-            }
-            case "CHUNKING" {
-                [SmtpFeature.chunking];
-            }
-            case "BINARYMIME" {
-                [SmtpFeature.binary_mime];
-            }
+            case "SIZE" { [SmtpFeature.size]; }
+            case "8BITMIME" { [SmtpFeature.eight_bit_mime]; }
+            case "SMTPUTF8" { [SmtpFeature.smtp_utf8]; }
+            case "PIPELINING" { [SmtpFeature.pipelining]; }
+            case "STARTTLS" { [SmtpFeature.start_tls]; }
+            case "AUTH" { [SmtpFeature.authentication]; }
+            case "DSN" { [SmtpFeature.dsn]; }
+            case "ENHANCEDSTATUSCODES" { [SmtpFeature.enhanced_status_codes]; }
+            case "CHUNKING" { [SmtpFeature.chunking]; }
+            case "BINARYMIME" { [SmtpFeature.binary_mime]; }
             else {
                 let empty is @SmtpFeature = [];
                 empty;
@@ -265,9 +230,7 @@ hidden object SmtpSizeNumber {
         self.origin = origin;
     }
 
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 hidden object SmtpMechanismName {
@@ -287,9 +250,7 @@ hidden object SmtpMechanismName {
         self.origin = origin;
     }
 
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 test "EHLO distinguishes SIZE presence and retains unknown extensions" {

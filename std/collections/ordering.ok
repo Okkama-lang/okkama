@@ -55,14 +55,10 @@ object Sorted<T: Comparing<T>> does Sequencing<T>, Iterating<T>, Sizing {
     }
 
     // Walks in ascending order.
-    cursor() is Cursor<T> {
-        OrderedCursor(values: self.ordered(), position: 0);
-    }
+    cursor() is Cursor<T> { OrderedCursor(values: self.ordered(), position: 0); }
 
     // How many items.
-    size() is int {
-        self.ordered().size();
-    }
+    size() is int { self.ordered().size(); }
 
     // The item at index in sorted order.
     item(index is int) is T {
@@ -88,9 +84,7 @@ object Sorted<T: Comparing<T>> does Sequencing<T>, Iterating<T>, Sizing {
 
     // The values in order: sorted on the first question, then kept (#491).
     hidden ordered() is @T {
-        once let sorted = BulkOrdering(values: origin.map() -> value {
-            value;
-        }).items();
+        once let sorted = BulkOrdering(values: origin.map() -> value { value; }).items();
         sorted;
     }
 }
@@ -108,14 +102,10 @@ object SortedBy<T, K: Comparing<K>> does Sequencing<T>, Iterating<T>, Sizing {
     }
 
     // Walks in key order.
-    cursor() is Cursor<T> {
-        RankedCursor(values: self.ranked(), position: 0);
-    }
+    cursor() is Cursor<T> { RankedCursor(values: self.ranked(), position: 0); }
 
     // How many items.
-    size() is int {
-        self.ranked().size();
-    }
+    size() is int { self.ranked().size(); }
 
     // The item at index in key order.
     item(index is int) is T {
@@ -141,9 +131,10 @@ object SortedBy<T, K: Comparing<K>> does Sequencing<T>, Iterating<T>, Sizing {
 
     // The values ranked by their keys, each key taken once (#491).
     hidden ranked() is @Ranked<T, K> {
-        once let sorted = BulkOrdering(values: origin.map() -> value {
-            Ranked(item: value, key: key(value));
-        }).items();
+        once let sorted = BulkOrdering(
+            values: origin.map() -> value { Ranked(item: value, key: key(value)); }
+        )
+            .items();
         sorted;
     }
 }
@@ -160,19 +151,13 @@ object Ranked<T, K: Comparing<K>> does Comparing<Ranked<T, K>> {
     }
 
     // The item.
-    item() is T {
-        origin;
-    }
+    item() is T { origin; }
 
     // Its key.
-    key() is K {
-        ranking;
-    }
+    key() is K { ranking; }
 
     // Compares the keys only.
-    order(other is Ranked<T, K>) is Order {
-        ranking.order(other.key());
-    }
+    order(other is Ranked<T, K>) is Order { ranking.order(other.key()); }
 }
 
 // The index of an item in a sorted sequence; MissingItem when it is absent.
@@ -208,9 +193,7 @@ object LowerBound<T: Comparing<T>> {
     }
 
     // The first index whose item is not less than item.
-    index() is int {
-        self.search(0, origin.size());
-    }
+    index() is int { self.search(0, origin.size()); }
 
     hidden search(start is int, stop is int) is int {
         if start >= stop {
@@ -240,9 +223,7 @@ object UpperBound<T: Comparing<T>> {
     }
 
     // The first index whose item is greater than item.
-    index() is int {
-        self.search(0, origin.size());
-    }
+    index() is int { self.search(0, origin.size()); }
 
     hidden search(start is int, stop is int) is int {
         if start >= stop {
@@ -271,9 +252,7 @@ hidden object OrderedCursor<T> does Cursor<T> {
         self.position = position;
     }
 
-    available() is bool {
-        position < origin.size();
-    }
+    available() is bool { position < origin.size(); }
 
     item() is T {
         confirm self.available() else throw IterationEnded.ended;
@@ -297,9 +276,7 @@ hidden object RankedCursor<T, K: Comparing<K>> does Cursor<T> {
         self.position = position;
     }
 
-    available() is bool {
-        position < origin.size();
-    }
+    available() is bool { position < origin.size(); }
 
     item() is T {
         confirm self.available() else throw IterationEnded.ended;
@@ -321,12 +298,7 @@ test "sorted orders values by their own comparison" {
     test.is(numbers.first(), 1);
     test.is(numbers.last(), 3);
     test.is(numbers.item(2), 2);
-    test.is(
-        numbers.map() -> number {
-            number.string();
-        }.join(","),
-        "1,1,2,3"
-    );
+    test.is(numbers.map() -> number { number.string(); }.join(","), "1,1,2,3");
     let nothing is @int = [];
     test.is(Sorted(nothing).size(), 0);
     test.is(
@@ -358,12 +330,7 @@ test "sorted by a key keeps equal keys in input order" {
             word.length();
         },
     );
-    test.is(
-        words.map() -> word {
-            word;
-        }.join(","),
-        "a,d,bb,ee,ccc"
-    );
+    test.is(words.map() -> word { word; }.join(","), "a,d,bb,ee,ccc");
     test.is(words.first(), "a");
     test.is(words.last(), "ccc");
     test.is(words.item(3), "ee");

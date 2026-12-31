@@ -57,9 +57,7 @@ object Combinations<T> does Iterating<@T> {
 
     // Walks the items.
     cursor() is Cursor<@T> {
-        let positions is @int = (0..amount).map() -> index {
-            index;
-        };
+        let positions is @int = (0..amount).map() -> index { index; };
         CombinationCursor(
             origin: origin,
             positions: positions,
@@ -95,15 +93,11 @@ hidden object CombinationCursor<T> does Cursor<@T> {
         self.active = active;
     }
 
-    available() is bool {
-        active;
-    }
+    available() is bool { active; }
 
     item() is @T {
         confirm self.available() else throw IterationEnded.ended;
-        let result is @T = (0..amount).map() -> index {
-            origin.item(positions[index]);
-        };
+        let result is @T = (0..amount).map() -> index { origin.item(positions[index]); };
         result;
     }
 
@@ -166,9 +160,7 @@ object CombinationsWithReplacement<T> does Iterating<@T> {
 
     // Walks the items.
     cursor() is Cursor<@T> {
-        let positions is @int = (0..amount).map() -> index {
-            0;
-        };
+        let positions is @int = (0..amount).map() -> index { 0; };
         ReplacementCombinationCursor(
             origin: origin,
             positions: positions,
@@ -204,15 +196,11 @@ hidden object ReplacementCombinationCursor<T> does Cursor<@T> {
         self.active = active;
     }
 
-    available() is bool {
-        active;
-    }
+    available() is bool { active; }
 
     item() is @T {
         confirm self.available() else throw IterationEnded.ended;
-        let result is @T = (0..amount).map() -> index {
-            origin.item(positions[index]);
-        };
+        let result is @T = (0..amount).map() -> index { origin.item(positions[index]); };
         result;
     }
 
@@ -287,9 +275,7 @@ object Permutations<T> does Iterating<@T> {
         else {
             amount;
         };
-        let positions is @int = (0..count).map() -> index {
-            index;
-        };
+        let positions is @int = (0..count).map() -> index { index; };
         PermutationCursor(
             origin: origin,
             positions: positions,
@@ -325,15 +311,11 @@ hidden object PermutationCursor<T> does Cursor<@T> {
         self.active = active;
     }
 
-    available() is bool {
-        active;
-    }
+    available() is bool { active; }
 
     item() is @T {
         confirm self.available() else throw IterationEnded.ended;
-        let result is @T = (0..amount).map() -> index {
-            origin.item(positions[index]);
-        };
+        let result is @T = (0..amount).map() -> index { origin.item(positions[index]); };
         result;
     }
 
@@ -396,9 +378,7 @@ object CartesianProduct<T> does Iterating<@T> {
 
     // Walks the items.
     cursor() is Cursor<@T> {
-        let positions is @int = (0..origins.size()).map() -> index {
-            0;
-        };
+        let positions is @int = (0..origins.size()).map() -> index { 0; };
         CartesianCursor(
             origins: origins,
             positions: positions,
@@ -440,15 +420,12 @@ hidden object CartesianCursor<T> does Cursor<@T> {
         self.active = active;
     }
 
-    available() is bool {
-        active;
-    }
+    available() is bool { active; }
 
     item() is @T {
         confirm self.available() else throw IterationEnded.ended;
-        let result is @T = (0..origins.size()).map() -> index {
-            origins.item(index).item(positions[index]);
-        };
+        let result is @T = (0..origins.size())
+            .map() -> index { origins.item(index).item(positions[index]); };
         result;
     }
 
@@ -683,9 +660,7 @@ hidden object CartesianPositions<T> {
 test "combinations, with replacement, permutations and products in order" {
     let letters = ["a", "b", "c"];
     let joined = (rows is Iterating<@string>) is string {
-        rows.map() -> row {
-            row.join("");
-        }.join(",");
+        rows.map() -> row { row.join(""); }.join(",");
     };
     test.is(joined(Combinations(origin: letters, size: 2)), "ab,ac,bc");
     test.is(joined(CombinationsWithReplacement(origin: letters, size: 2)), "aa,ab,ac,bb,bc,cc");
@@ -701,9 +676,7 @@ test "combinations, with replacement, permutations and products in order" {
 test "empty and oversized selections" {
     let letters = ["a", "b", "c"];
     let count = (rows is Iterating<@string>) is int {
-        rows.reduce(0) -> total, row {
-            total + 1;
-        };
+        rows.reduce(0) -> total, row { total + 1; };
     };
     test.is(count(Combinations(origin: letters, size: 0)), 1);
     test.is(count(Combinations(origin: letters, size: 4)), 0);

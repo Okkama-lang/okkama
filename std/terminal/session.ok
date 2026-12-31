@@ -136,24 +136,16 @@ object TerminalSession does Closing, TerminalModeApplying, TerminalScreenApplyin
     }
 
     // Its input.
-    input() is TerminalInput {
-        reading;
-    }
+    input() is TerminalInput { reading; }
 
     // Its output.
-    output() is TerminalOutput {
-        writing;
-    }
+    output() is TerminalOutput { writing; }
 
     // What it can do.
-    capabilities() is TerminalCapabilities {
-        observation.capabilities();
-    }
+    capabilities() is TerminalCapabilities { observation.capabilities(); }
 
     // Whether it is the controlling terminal.
-    controlling() is bool {
-        observation.controlling();
-    }
+    controlling() is bool { observation.controlling(); }
 
     // Applies mode until the lease closes.
     apply(mode is TerminalMode) is TerminalModeLease {
@@ -164,18 +156,10 @@ object TerminalSession does Closing, TerminalModeApplying, TerminalScreenApplyin
     clear(region is ClearRegion) is void {
         self.interactive_screen();
         let code = match region {
-            case ClearRegion.screen {
-                "2J";
-            }
-            case ClearRegion.line {
-                "2K";
-            }
-            case ClearRegion.to_end {
-                "J";
-            }
-            case ClearRegion.to_start {
-                "1J";
-            }
+            case ClearRegion.screen { "2J"; }
+            case ClearRegion.line { "2K"; }
+            case ClearRegion.to_end { "J"; }
+            case ClearRegion.to_start { "1J"; }
         };
         self.control(code);
     }
@@ -224,9 +208,7 @@ object TerminalSession does Closing, TerminalModeApplying, TerminalScreenApplyin
     }
 
     // Whether it was closed.
-    closed() is bool {
-        terminal_closed(state);
-    }
+    closed() is bool { terminal_closed(state); }
 
     // Restores the terminal and ends what was borrowed from it.
     close() is void {
@@ -281,18 +263,10 @@ object TerminalObservation {
             throw TerminalProblem(e).error();
         };
         let depth = match fields["colors"] {
-            case 1 {
-                TerminalColorDepth.basic;
-            }
-            case 2 {
-                TerminalColorDepth.indexed;
-            }
-            case 3 {
-                TerminalColorDepth.true_color;
-            }
-            else {
-                TerminalColorDepth.disabled;
-            }
+            case 1 { TerminalColorDepth.basic; }
+            case 2 { TerminalColorDepth.indexed; }
+            case 3 { TerminalColorDepth.true_color; }
+            else { TerminalColorDepth.disabled; }
         };
         initial = DetectedTerminalCapabilities(
             input: fields["input"] == 1,
@@ -302,7 +276,8 @@ object TerminalObservation {
             rows: fields["rows"],
             environment: environment,
             policy: policy
-        ).capabilities();
+        )
+            .capabilities();
         self.state = state;
         self.environment = environment;
         self.policy = policy;
@@ -324,7 +299,9 @@ object TerminalObservation {
             rows: fields["rows"],
             environment: environment,
             policy: policy
-        ).capabilities().size();
+        )
+            .capabilities()
+            .size();
         TerminalCapabilities(
             input_interactive: initial::Support::input_interactive,
             output_interactive: initial::Support::output_interactive,
@@ -371,9 +348,7 @@ object TerminalInput {
     }
 
     // The capabilities.
-    capabilities() is TerminalCapabilities {
-        observation.capabilities();
-    }
+    capabilities() is TerminalCapabilities { observation.capabilities(); }
 
     // At most limit bytes; [] at the end.
     async bytes(limit is int) is @byte {
@@ -389,12 +364,8 @@ object TerminalInput {
             else {
                 old.size();
             };
-            let result is @byte = (0..count).map() -> index {
-                old[index];
-            };
-            let tail is @byte = (count..old.size()).map() -> index {
-                old[index];
-            };
+            let result is @byte = (0..count).map() -> index { old[index]; };
+            let tail is @byte = (count..old.size()).map() -> index { old[index]; };
             buffer.replace(tail);
             result;
         }
@@ -446,9 +417,7 @@ object TerminalInput {
                 terminal_close(state);
                 throw TerminalInputLimit.exceeded;
             }
-            let data is @byte = (0..size).map() -> index {
-                chunk[index];
-            };
+            let data is @byte = (0..size).map() -> index { chunk[index]; };
             output.writing() <- data;
             count.replace(count.value() + size);
             let consumed = size + if newline >= 0 {
@@ -457,9 +426,7 @@ object TerminalInput {
             else {
                 0;
             };
-            let tail is @byte = (consumed..chunk.size()).map() -> index {
-                chunk[index];
-            };
+            let tail is @byte = (consumed..chunk.size()).map() -> index { chunk[index]; };
             buffer.replace(tail);
             if newline >= 0 || chunk.size() == 0 {
                 last;
@@ -501,19 +468,13 @@ object TerminalOutput does Writing, WritingText {
     }
 
     // The capabilities.
-    capabilities() is TerminalCapabilities {
-        observation.capabilities();
-    }
+    capabilities() is TerminalCapabilities { observation.capabilities(); }
 
     // Writes source's bytes.
-    write(source is ByteSource) is void {
-        self.write_bytes(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write_bytes(source.bytes()); }
 
     // Writes bytes.
-    write(bytes is @byte) is void {
-        self.write_bytes(bytes);
-    }
+    write(bytes is @byte) is void { self.write_bytes(bytes); }
 
     // Writes the strings.
     write(values is ...string) is void {

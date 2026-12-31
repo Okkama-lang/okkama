@@ -52,9 +52,7 @@ object HostOperation {
     }
 
     // Host predicates answer [1] or [0].
-    truth() is bool {
-        self.bytes() == [1.byte()];
-    }
+    truth() is bool { self.bytes() == [1.byte()]; }
 }
 
 // Internal: decimal ASCII form of a host integer argument.
@@ -67,9 +65,7 @@ object DecimalArgument {
     }
 
     // Its decimal digits as bytes.
-    bytes() is @byte {
-        Utf8Encoded(value.string()).bytes();
-    }
+    bytes() is @byte { Utf8Encoded(value.string()).bytes(); }
 }
 
 test "host failures become typed errors" {

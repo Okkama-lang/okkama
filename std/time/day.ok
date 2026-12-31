@@ -47,21 +47,13 @@ object TimeOfDay does Comparing<TimeOfDay> {
 
     // The parts of the time, already checked by the constructor.
     cap Clock {
-        hour is int {
-            hour_value;
-        }
+        hour is int { hour_value; }
 
-        minute is int {
-            minute_value;
-        }
+        minute is int { minute_value; }
 
-        second is int {
-            second_value;
-        }
+        second is int { second_value; }
 
-        nanosecond is int {
-            nanosecond_value;
-        }
+        nanosecond is int { nanosecond_value; }
     }
 
     // ISO 8601: "12:30:45", or "12:30:45.125" with the fraction's trailing

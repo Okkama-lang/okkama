@@ -121,9 +121,7 @@ hidden object TransferPosition {
         self.index = index;
     }
 
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 
     following(index is int) is ^TransferPosition {
         ^index = index;
@@ -258,7 +256,8 @@ test "MIME binary preserves arbitrary bytes" {
         TransferEncodedBody(
             origin: ByteSnapshot([0.byte(), 255.byte()]),
             encoding: TransferEncoding.binary
-        ).bytes(),
+        )
+            .bytes(),
         [0.byte(), 255.byte()]
     );
 }
@@ -268,7 +267,8 @@ test "seven bit rejects high bytes and empty Base64 stays empty" {
         TransferEncodedBody(
             origin: ByteSnapshot([255.byte()]),
             encoding: TransferEncoding.seven_bit
-        ).bytes();
+        )
+            .bytes();
         -1;
     }
     catch InvalidTransferEncoding.located(offset, _) {
@@ -281,7 +281,9 @@ test "seven bit rejects high bytes and empty Base64 stays empty" {
             origin: ByteSnapshot(empty),
             encoding: TransferEncoding.base64,
             maximum_bytes: 0
-        ).bytes().size(),
+        )
+            .bytes()
+            .size(),
         0
     );
 }

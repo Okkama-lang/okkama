@@ -46,19 +46,13 @@ object HtmlAttribute {
     }
 
     // Its name, lowercase.
-    name() is string {
-        attribute_name;
-    }
+    name() is string { attribute_name; }
 
     // Whether it had `=` and a value.
-    valued() is bool {
-        has_value;
-    }
+    valued() is bool { has_value; }
 
     // Its value, references decoded; "" when it had none.
-    value() is string {
-        attribute_value;
-    }
+    value() is string { attribute_value; }
 }
 
 // Payload roles keep the visitor dependency graph acyclic while exposing the
@@ -147,29 +141,19 @@ object HtmlStartTag does HtmlEvent, StartingHtmlTag {
     }
 
     // HtmlEventKind.start_tag.
-    kind() is HtmlEventKind {
-        HtmlEventKind.start_tag;
-    }
+    kind() is HtmlEventKind { HtmlEventKind.start_tag; }
 
     // The name.
-    name() is string {
-        tag_name;
-    }
+    name() is string { tag_name; }
 
     // The attributes.
-    attributes() is Sequencing<HtmlAttribute> {
-        tag_attributes;
-    }
+    attributes() is Sequencing<HtmlAttribute> { tag_attributes; }
 
     // Whether it ended with `/>`.
-    self_closing() is bool {
-        closes_self;
-    }
+    self_closing() is bool { closes_self; }
 
     // Calls to.handle with this event.
-    dispatch(to is HandlingHtmlEvent) is void {
-        to.handle(self);
-    }
+    dispatch(to is HandlingHtmlEvent) is void { to.handle(self); }
 }
 
 // An end tag.
@@ -182,19 +166,13 @@ object HtmlEndTag does HtmlEvent, EndingHtmlTag {
     }
 
     // HtmlEventKind.end_tag.
-    kind() is HtmlEventKind {
-        HtmlEventKind.end_tag;
-    }
+    kind() is HtmlEventKind { HtmlEventKind.end_tag; }
 
     // The name.
-    name() is string {
-        tag_name;
-    }
+    name() is string { tag_name; }
 
     // Calls to.handle with this event.
-    dispatch(to is HandlingHtmlEvent) is void {
-        to.handle(self);
-    }
+    dispatch(to is HandlingHtmlEvent) is void { to.handle(self); }
 }
 
 // A run of text.
@@ -207,19 +185,13 @@ object HtmlText does HtmlEvent, ContainingHtmlText {
     }
 
     // HtmlEventKind.text.
-    kind() is HtmlEventKind {
-        HtmlEventKind.text;
-    }
+    kind() is HtmlEventKind { HtmlEventKind.text; }
 
     // The text.
-    text() is string {
-        origin;
-    }
+    text() is string { origin; }
 
     // Calls to.handle with this event.
-    dispatch(to is HandlingHtmlEvent) is void {
-        to.handle(self);
-    }
+    dispatch(to is HandlingHtmlEvent) is void { to.handle(self); }
 }
 
 // A comment.
@@ -232,19 +204,13 @@ object HtmlComment does HtmlEvent, ContainingHtmlComment {
     }
 
     // HtmlEventKind.comment.
-    kind() is HtmlEventKind {
-        HtmlEventKind.comment;
-    }
+    kind() is HtmlEventKind { HtmlEventKind.comment; }
 
     // Its text.
-    text() is string {
-        origin;
-    }
+    text() is string { origin; }
 
     // Calls to.handle with this event.
-    dispatch(to is HandlingHtmlEvent) is void {
-        to.handle(self);
-    }
+    dispatch(to is HandlingHtmlEvent) is void { to.handle(self); }
 }
 
 // A declaration.
@@ -257,19 +223,13 @@ object HtmlDeclaration does HtmlEvent, DeclaringHtml {
     }
 
     // HtmlEventKind.declaration.
-    kind() is HtmlEventKind {
-        HtmlEventKind.declaration;
-    }
+    kind() is HtmlEventKind { HtmlEventKind.declaration; }
 
     // Its text.
-    text() is string {
-        origin;
-    }
+    text() is string { origin; }
 
     // Calls to.handle with this event.
-    dispatch(to is HandlingHtmlEvent) is void {
-        to.handle(self);
-    }
+    dispatch(to is HandlingHtmlEvent) is void { to.handle(self); }
 }
 
 // A processing instruction.
@@ -284,24 +244,16 @@ object HtmlProcessingInstruction does HtmlEvent, ProcessingHtmlInstruction {
     }
 
     // HtmlEventKind.processing_instruction.
-    kind() is HtmlEventKind {
-        HtmlEventKind.processing_instruction;
-    }
+    kind() is HtmlEventKind { HtmlEventKind.processing_instruction; }
 
     // Its target.
-    target() is string {
-        instruction_target;
-    }
+    target() is string { instruction_target; }
 
     // Its data.
-    data() is string {
-        instruction_data;
-    }
+    data() is string { instruction_data; }
 
     // Calls to.handle with this event.
-    dispatch(to is HandlingHtmlEvent) is void {
-        to.handle(self);
-    }
+    dispatch(to is HandlingHtmlEvent) is void { to.handle(self); }
 }
 
 // The events of a document, in order.
@@ -343,9 +295,7 @@ hidden object HtmlEventCursor does Cursor<HtmlEvent> {
         self.position = position;
     }
 
-    available() is bool {
-        position < origin.size();
-    }
+    available() is bool { position < origin.size(); }
 
     item() is HtmlEvent {
         confirm self.available() else throw IterationEnded.ended;
@@ -450,13 +400,9 @@ hidden object HtmlReader {
             || c == 12288;
     }
 
-    hidden letter(c is int) is bool {
-        (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
-    }
+    hidden letter(c is int) is bool { (c >= 65 && c <= 90) || (c >= 97 && c <= 122); }
 
-    hidden alnum(c is int) is bool {
-        self.letter(c) || (c >= 48 && c <= 57);
-    }
+    hidden alnum(c is int) is bool { self.letter(c) || (c >= 48 && c <= 57); }
 
     hidden find(from is int, c is int) is int {
         for from..size -> at {
@@ -551,9 +497,7 @@ hidden object HtmlReader {
     }
 
     hidden raw_end(from is int, name is string) is int {
-        let wanted = name.characters().map() -> c {
-            c.code();
-        };
+        let wanted = name.characters().map() -> c { c.code(); };
         for from..size -> at {
             if codes[at].code() != 60 || self.code(at + 1) != 47 {
                 next;
@@ -798,11 +742,9 @@ hidden object HtmlReader {
                     value.replace(self.decoded(begin, at.value(), true));
                 }
             }
-            attributes.replace(
-                attributes.value() + [
-                    HtmlAttribute(name: name, valued: valued, value: value.value())
-                ]
-            );
+            attributes.replace(attributes.value() + [
+                HtmlAttribute(name: name, valued: valued, value: value.value())
+            ]);
         }
         attributes.value();
     }
@@ -974,9 +916,7 @@ hidden object EventLog does HandlingHtmlEvent {
         seen.replace(@string(seen.value()..., "pi:" + event.target() + ":" + event.data()));
     }
 
-    events() is @string {
-        seen.value();
-    }
+    events() is @string { seen.value(); }
 }
 
 test "events come in source order, names lowercased, references decoded" {
@@ -998,9 +938,7 @@ test "events come in source order, names lowercased, references decoded" {
 
 test "script content stays raw; kinds tell the events apart" {
     let kinds is @HtmlEventKind = HtmlEvents(origin: "<script>if (a < b) { x = '&amp;'; }</script>")
-        .map() -> event {
-            event.kind();
-        };
+        .map() -> event { event.kind(); };
     test.is(kinds, [HtmlEventKind.start_tag, HtmlEventKind.text, HtmlEventKind.end_tag]);
     let log = EventLog();
     for HtmlEvents(origin: "<script>a < b &amp;</script>") -> event {
@@ -3315,21 +3253,18 @@ test "HTML raw text ends only at a matching delimited name" {
     ) -> e {
         e.dispatch(log);
     }
-    test.is(
-        log.events(),
-        [
-            "<style[]>",
-            "text:&amp;<x></stylex>",
-            "</style>",
-            "text:a",
-            "<script[]/>",
-            "text:b&",
-            "<script[]>",
-            "text:x</ſcrıpt>",
-            "<style[]>",
-            "text:tail&amp;"
-        ]
-    );
+    test.is(log.events(), [
+        "<style[]>",
+        "text:&amp;<x></stylex>",
+        "</style>",
+        "text:a",
+        "<script[]/>",
+        "text:b&",
+        "<script[]>",
+        "text:x</ſcrıpt>",
+        "<style[]>",
+        "text:tail&amp;"
+    ]);
 }
 
 test "HTML comments declarations and instructions recover at EOF" {
@@ -3339,17 +3274,14 @@ test "HTML comments declarations and instructions recover at EOF" {
     ) -> e {
         e.dispatch(log);
     }
-    test.is(
-        log.events(),
-        [
-            "comment:a&copy;",
-            "declaration:DOCTYPE html",
-            "declaration:!",
-            "pi:XML:a",
-            "pi:target:data",
-            "comment:unfinished"
-        ]
-    );
+    test.is(log.events(), [
+        "comment:a&copy;",
+        "declaration:DOCTYPE html",
+        "declaration:!",
+        "pi:XML:a",
+        "pi:target:data",
+        "comment:unfinished"
+    ]);
     let tail = EventLog();
     for HtmlEvents("<!  tail  ") -> e {
         e.dispatch(tail);
@@ -3398,21 +3330,18 @@ test "HTML lexical declarations and ordinary title content" {
     ) -> e {
         e.dispatch(log);
     }
-    test.is(
-        log.events(),
-        [
-            "declaration:[CDATA[x&copy;]]",
-            "<title[]>",
-            "text:&",
-            "<b[]>",
-            "text:x",
-            "</b>",
-            "</title>",
-            "<textarea[]>",
-            "text:<",
-            "</textarea>"
-        ]
-    );
+    test.is(log.events(), [
+        "declaration:[CDATA[x&copy;]]",
+        "<title[]>",
+        "text:&",
+        "<b[]>",
+        "text:x",
+        "</b>",
+        "</title>",
+        "<textarea[]>",
+        "text:<",
+        "</textarea>"
+    ]);
 }
 
 test "HTML cursors repeat independently and reject exhausted observations" {
@@ -3443,24 +3372,16 @@ test "HTML preserves NUL and non-whitespace controls in attribute values" {
 }
 
 test "HTML has no implicit nesting attribute or text budget" {
-    let attrs = (0..1100).map() -> i {
-        "a=" + i.string();
-    };
+    let attrs = (0..1100).map() -> i { "a=" + i.string(); };
     let log = EventLog();
     for HtmlEvents("<p " + attrs.join(" ") + ">") -> e {
         e.dispatch(log);
     }
     test.is(log.events(), ["<p[" + attrs.join(",") + "]>"]);
-    let tags = (0..130).map() -> i {
-        "<p>";
-    };
-    let events = HtmlEvents(tags.join("")).map() -> e {
-        e.kind();
-    };
+    let tags = (0..130).map() -> i { "<p>"; };
+    let events = HtmlEvents(tags.join("")).map() -> e { e.kind(); };
     test.is(events.size(), 130);
-    let body = (0..70000).map() -> i {
-        "x";
-    };
+    let body = (0..70000).map() -> i { "x"; };
     let text = EventLog();
     for HtmlEvents(body.join("")) -> e {
         e.dispatch(text);

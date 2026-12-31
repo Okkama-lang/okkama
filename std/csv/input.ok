@@ -121,9 +121,8 @@ object CsvInput {
             maximum_rows: maximum_rows,
             maximum_columns: maximum_columns,
             dialect: dialect
-        ).map() -> row {
-            row;
-        };
+        )
+            .map() -> row { row; };
         rows;
     }
 }
@@ -153,7 +152,8 @@ test "empty and blank documents differ" {
             maximum_rows: 0,
             maximum_columns: 0,
             dialect: CsvDialect(",", "\"", "\r\n")
-        ).read(),
+        )
+            .read(),
         []
     );
 }
@@ -169,14 +169,16 @@ test "custom grammar and exact byte bound" {
             maximum_rows: 1,
             maximum_columns: 1,
             dialect: CsvDialect("😀", "§", "\n")
-        ).read(),
+        )
+            .read(),
         [["§"]]
     );
     test.is(
         CsvInput(
             origin: ByteBuffer(Utf8Encoded("a;'b;c'\n").bytes()).reading(),
             dialect: CsvDialect(";", "'", "\n")
-        ).read(),
+        )
+            .read(),
         [["a", "b;c"]]
     );
 }
@@ -192,7 +194,8 @@ test "byte budgets and invalid configuration" {
             maximum_rows: 1,
             maximum_columns: 1,
             dialect: CsvDialect(",", "\"", "\r\n")
-        ).read();
+        )
+            .read();
         test.fail("byte budget ignored");
     }
     catch error is CsvByteLimitExceeded {
@@ -251,7 +254,8 @@ test "scalar and structural limits retain typed errors" {
             maximum_rows: 1,
             maximum_columns: 1,
             dialect: CsvDialect(",", "\"", "\r\n")
-        ).read();
+        )
+            .read();
         test.fail("scalar limit ignored");
     }
     catch CsvLimitExceeded.kind(kind) {
@@ -266,7 +270,8 @@ test "scalar and structural limits retain typed errors" {
             maximum_rows: 1,
             maximum_columns: 1,
             dialect: CsvDialect(",", "\"", "\r\n")
-        ).read();
+        )
+            .read();
         test.fail("field limit ignored");
     }
     catch CsvLimitExceeded.kind(kind) {
@@ -281,7 +286,8 @@ test "scalar and structural limits retain typed errors" {
             maximum_rows: 1,
             maximum_columns: 1,
             dialect: CsvDialect(",", "\"", "\r\n")
-        ).read();
+        )
+            .read();
         test.fail("column limit ignored");
     }
     catch CsvLimitExceeded.kind(kind) {
@@ -296,7 +302,8 @@ test "scalar and structural limits retain typed errors" {
             maximum_rows: 0,
             maximum_columns: 1,
             dialect: CsvDialect(",", "\"", "\r\n")
-        ).read();
+        )
+            .read();
         test.fail("row limit ignored");
     }
     catch CsvLimitExceeded.kind(kind) {

@@ -30,9 +30,7 @@ object Http2FrameReading {
     }
 
     // The frame; EndOfHttp2Frames at a clean end of input.
-    async frame() is Http2Frame {
-        await waiting;
-    }
+    async frame() is Http2Frame { await waiting; }
 }
 
 hidden object Http2FrameInput {
@@ -157,9 +155,7 @@ object Http2BufferedInput does AsyncReading, Http2BufferedFrames {
     }
 
     // How many bytes were read from the transport and not yet taken.
-    available() is int {
-        held.value().size() - offset.value();
-    }
+    available() is int { held.value().size() - offset.value(); }
 
     // At most limit of the bytes held, taken without reading; [] when none
     // are held.
@@ -265,9 +261,7 @@ hidden object Http2ReadingTestInput does AsyncReading {
         first.slice(0, limit);
     }
 
-    reads() is int {
-        reads.value();
-    }
+    reads() is int { reads.value(); }
 }
 
 hidden object Http2ReadingTestFrames {
@@ -275,20 +269,16 @@ hidden object Http2ReadingTestFrames {
 
     // A PING carrying value in its last byte.
     ping(value is int) is @byte {
-        Http2Frame(
-            header: Http2FrameHeader(6.byte(), 0.byte(), 0, 8),
-            payload: [
-                0.byte(),
-                0.byte(),
-                0.byte(),
-                0.byte(),
-                0.byte(),
-                0.byte(),
-                0.byte(),
-                value.byte()
-            ]
-        )
-            .bytes();
+        Http2Frame(header: Http2FrameHeader(6.byte(), 0.byte(), 0, 8), payload: [
+            0.byte(),
+            0.byte(),
+            0.byte(),
+            0.byte(),
+            0.byte(),
+            0.byte(),
+            0.byte(),
+            value.byte()
+        ]).bytes();
     }
 }
 
@@ -349,9 +339,8 @@ async test "a buffered frame that breaks the rules is refused as a read refuses 
     test.is(scope, "stream");
     test.is(buffered.frame(16384)[0].payload()[7].int(), 4);
     // A frame over the limit is left to the reader, which refuses it.
-    let large = Http2FrameHeader(0.byte(), 0.byte(), 1, 16385).bytes() + (0..16385).map() -> i {
-        0.byte();
-    };
+    let large = Http2FrameHeader(0.byte(), 0.byte(), 1, 16385).bytes() + (0..16385)
+        .map() -> i { 0.byte(); };
     let oversized = Http2BufferedInput(Http2ReadingTestInput([frames.ping(1) + large]));
     await Http2FrameReading(oversized).frame();
     let empty is @Http2Frame = [];

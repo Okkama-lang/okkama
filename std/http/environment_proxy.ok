@@ -238,9 +238,7 @@ hidden object NoProxyCoordinates {
                     || authority.host_kind() == UrlHostKind.address)
                     else throw InvalidProxy.because("no_proxy host");
                 let ports is @int = match authority::Parts::port {
-                    case Maybe.some(number) {
-                        [number];
-                    }
+                    case Maybe.some(number) { [number]; }
                     else {
                         let empty is @int = [];
                         empty;
@@ -257,22 +255,14 @@ hidden object NoProxyCoordinates {
         }
     }
 
-    kind() is NoProxyKind {
-        kind;
-    }
+    kind() is NoProxyKind { kind; }
 
     // The host of a host rule, as authority-only parts; none otherwise.
-    host() is @UrlParts {
-        host;
-    }
+    host() is @UrlParts { host; }
 
-    port() is @int {
-        port;
-    }
+    port() is @int { port; }
 
-    network() is @IpNetwork {
-        network;
-    }
+    network() is @IpNetwork { network; }
 }
 
 // No proxy applies.

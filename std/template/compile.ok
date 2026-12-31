@@ -77,14 +77,10 @@ object TextTemplate {
     }
 
     // Its source.
-    source() is string {
-        origin;
-    }
+    source() is string { origin; }
 
     // Texts by dotted path: template.string(["user.name": "Ada"]).
-    string(texts is %string:string) is string {
-        self.string(TemplateBindings(texts));
-    }
+    string(texts is %string:string) is string { self.string(TemplateBindings(texts)); }
 
     // The text filled from data; TemplateFailure for bad source,
     // MissingTemplateValue for a missing value.
@@ -160,24 +156,16 @@ object TemplateInstruction {
     }
 
     // The literal text, or the variable's path.
-    text() is string {
-        origin;
-    }
+    text() is string { origin; }
 
     // Whether it is a variable.
-    variable() is bool {
-        named;
-    }
+    variable() is bool { named; }
 
     // The tag as written.
-    tag() is string {
-        marker;
-    }
+    tag() is string { marker; }
 
     // Where it starts in the source.
-    offset() is int {
-        location;
-    }
+    offset() is int { location; }
 }
 
 // A template's source compiled to instructions.
@@ -261,18 +249,13 @@ hidden object TemplateScanner {
         literal = empty_text;
     }
 
-    more() is bool {
-        position < source.length();
-    }
+    more() is bool { position < source.length(); }
 
     instructions() is @TemplateInstruction {
         let completed = self.flushed(position);
-        let reversed is @TemplateInstruction = completed.map() -> item {
-            item;
-        };
-        let result is @TemplateInstruction = (0..reversed.size()).map() -> index {
-            reversed[reversed.size() - 1 - index];
-        };
+        let reversed is @TemplateInstruction = completed.map() -> item { item; };
+        let result is @TemplateInstruction = (0..reversed.size())
+            .map() -> index { reversed[reversed.size() - 1 - index]; };
         result;
     }
 
@@ -312,9 +295,8 @@ hidden object TemplateScanner {
             if indentation >= 0 && (ending > 0 || after == source.length()) {
                 if indentation > 0 {
                     let tail_piece = literal.first();
-                    ^literal = literal.tail().prefix(
-                        tail_piece.slice(0, tail_piece.length() - indentation)
-                    );
+                    ^literal = literal.tail()
+                        .prefix(tail_piece.slice(0, tail_piece.length() - indentation));
                 }
                 ^position = after + ending;
             }
@@ -532,12 +514,9 @@ hidden object TemplateScanner {
     }
 
     hidden flushed_parts(fragments is List<string>, offset is int) is List<TemplateInstruction> {
-        let reversed is @string = fragments.map() -> item {
-            item;
-        };
-        let pieces is @string = (0..reversed.size()).map() -> index {
-            reversed[reversed.size() - 1 - index];
-        };
+        let reversed is @string = fragments.map() -> item { item; };
+        let pieces is @string = (0..reversed.size())
+            .map() -> index { reversed[reversed.size() - 1 - index]; };
         let text = pieces.join("");
         if text == "" {
             return nodes;
@@ -578,12 +557,9 @@ hidden object TemplateTextParts {
     }
 
     string() is string {
-        let reversed is @string = parts.map() -> item {
-            item;
-        };
-        let ordered is @string = (0..reversed.size()).map() -> index {
-            reversed[reversed.size() - 1 - index];
-        };
+        let reversed is @string = parts.map() -> item { item; };
+        let ordered is @string = (0..reversed.size())
+            .map() -> index { reversed[reversed.size() - 1 - index]; };
         ordered.join("");
     }
 }
@@ -676,7 +652,8 @@ test "Okkama template program standalone comments and escapes" {
         source: "a\n {{! multi\nline }} \t\r\nb{{{{x}}}}",
         maximum_input: 100,
         maximum_nodes: 1
-    ).instructions();
+    )
+        .instructions();
     test.is(nodes.size(), 1);
     test.is(nodes[0].text(), "a\nb{{x}}");
     test.is(
@@ -747,8 +724,7 @@ test "Okkama template program delimiter and comment boundaries" {
     );
     test.is(
         TemplateProgram(source: "a\r{{!b}}\nc", maximum_input: 100, maximum_nodes: 1)
-            .instructions()[0]
-            .text(),
+            .instructions()[0].text(),
         "a\r\nc"
     );
     for ["{{}}", "{{ }}", "{{.}}", "{{a..b}}", "{{#a}}", "}}", "{{{x}}}"] -> text {

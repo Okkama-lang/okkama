@@ -82,14 +82,10 @@ object HttpConversationAcquisition {
     }
 
     // The conversation.
-    session() is HttpConversation {
-        session;
-    }
+    session() is HttpConversation { session; }
 
     // How it connected.
-    details() is ExchangeDetails {
-        details;
-    }
+    details() is ExchangeDetails { details; }
 }
 
 // One request on a conversation and its response.
@@ -113,29 +109,19 @@ object HttpConversationExchange does Closing {
     }
 
     // The request.
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 
     // The final response.
-    response() is Response {
-        response;
-    }
+    response() is Response { response; }
 
     // The 1xx responses before it.
-    informational() is Sequencing<Response> {
-        information;
-    }
+    informational() is Sequencing<Response> { information; }
 
     // Whether it was closed.
-    closed() is bool {
-        lease.closed();
-    }
+    closed() is bool { lease.closed(); }
 
     // Releases the connection for the next request.
-    close() is void {
-        lease.close();
-    }
+    close() is void { lease.close(); }
 }
 
 // An HTTP/1.1 conversation: one request at a time.
@@ -180,19 +166,13 @@ object Http1Conversation does HttpConversation, Closing {
     close() is void uses origin;
 
     // Whether it takes another request now.
-    accepting() is bool {
-        !origin.closed();
-    }
+    accepting() is bool { !origin.closed(); }
 
     // false.
-    multiplexed() is bool {
-        false;
-    }
+    multiplexed() is bool { false; }
 
     // Waits until every exchange on it has finished.
-    async settled() is bool {
-        true;
-    }
+    async settled() is bool { true; }
 
     // Sends request and gives the response head; the body follows.
     async exchange(request is Request) is HttpConversationExchange {
@@ -214,9 +194,8 @@ object Http1Conversation does HttpConversation, Closing {
         let pending = origin.exchange(prepared);
         let result = await pending;
         let heads = result.informational();
-        let information is @Response = (0..heads.size()).map() -> index {
-            heads.item(index).response(EmptyBody());
-        };
+        let information is @Response = (0..heads.size())
+            .map() -> index { heads.item(index).response(EmptyBody()); };
         HttpConversationExchange(
             request: request,
             response: result.response(),
@@ -245,14 +224,10 @@ object Http2Conversation does HttpConversation, Closing {
     accepting() is bool uses origin;
 
     // true.
-    multiplexed() is bool {
-        true;
-    }
+    multiplexed() is bool { true; }
 
     // Waits until every exchange on it has finished.
-    async settled() is bool {
-        await origin.settled();
-    }
+    async settled() is bool { await origin.settled(); }
 
     // Sends request and gives the response head; the body follows.
     async exchange(request is Request) is HttpConversationExchange {
@@ -266,9 +241,7 @@ object Http2Conversation does HttpConversation, Closing {
         let pending = origin.exchange(prepared);
         let result = await pending;
         let heads = result.informational();
-        let information is @Response = (0..heads.size()).map() -> index {
-            heads.item(index);
-        };
+        let information is @Response = (0..heads.size()).map() -> index { heads.item(index); };
         HttpConversationExchange(
             request: request,
             response: result.response(),
@@ -315,9 +288,7 @@ object Http2ConversationConnecting does HttpConversationConnecting {
 hidden object Http2ConversationDisposal {
     Http2ConversationDisposal();
 
-    release(acquired is Http2Acquisition) is void {
-        acquired.session().close();
-    }
+    release(acquired is Http2Acquisition) is void { acquired.session().close(); }
 }
 
 // Closes a conversation nobody took.
@@ -326,9 +297,7 @@ object HttpConversationAcquisitionDisposal {
     HttpConversationAcquisitionDisposal();
 
     // Closes acquired.
-    release(acquired is HttpConversationAcquisition) is void {
-        acquired.session().close();
-    }
+    release(acquired is HttpConversationAcquisition) is void { acquired.session().close(); }
 }
 
 // Keeps what the conversation wrote.
@@ -339,18 +308,14 @@ hidden object ConversationTestOutput does AsyncWriting {
         buffer = ByteBuffer();
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         buffer.writing().write(bytes);
         self;
     }
 
-    text() is string {
-        Latin1Decoded(buffer.content().bytes()).string();
-    }
+    text() is string { Latin1Decoded(buffer.content().bytes()).string(); }
 }
 
 // An HTTP/2 peer that answers stream 1 with a bare 200 once the request's
@@ -378,9 +343,7 @@ hidden object ConversationTestPeer does AsyncReading, AsyncWriting, Closing {
             .bytes();
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         seen.writing().write(bytes);
@@ -399,13 +362,9 @@ hidden object ConversationTestPeer does AsyncReading, AsyncWriting, Closing {
         self;
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
-    close() is void {
-        stopped.set();
-    }
+    close() is void { stopped.set(); }
 }
 
 hidden object ConversationTesting {

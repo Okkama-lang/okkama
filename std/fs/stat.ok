@@ -54,29 +54,19 @@ object FileStat {
 
     // What the entry is and how many bytes it holds.
     cap Shape {
-        kind is FileKind {
-            file_kind;
-        }
+        kind is FileKind { file_kind; }
 
-        size is int {
-            byte_size;
-        }
+        size is int { byte_size; }
     }
 
     // The permission bits.
-    mode() is PermissionMode {
-        permission_mode;
-    }
+    mode() is PermissionMode { permission_mode; }
 
     // When it was last read, changed and made.
-    times() is FileTimes {
-        file_times;
-    }
+    times() is FileTimes { file_times; }
 
     // Which file it is on its device.
-    identity() is FileIdentity {
-        file_identity;
-    }
+    identity() is FileIdentity { file_identity; }
 }
 
 // The times of an entry.
@@ -95,19 +85,13 @@ object FileTimes {
     }
 
     // When it was last read.
-    access() is Instant {
-        EpochInstant(seconds: accessed).instant();
-    }
+    access() is Instant { EpochInstant(seconds: accessed).instant(); }
 
     // When its content last changed.
-    modification() is Instant {
-        EpochInstant(seconds: modified).instant();
-    }
+    modification() is Instant { EpochInstant(seconds: modified).instant(); }
 
     // When its metadata last changed.
-    change() is Instant {
-        EpochInstant(seconds: changed).instant();
-    }
+    change() is Instant { EpochInstant(seconds: changed).instant(); }
 
     // When it was made; MissingCreationTime when the file system did not record
     // it.
@@ -129,21 +113,15 @@ object FileIdentity {
     }
 
     // Whether both are the same file, as two links to it are.
-    same(other is FileIdentity) is bool {
-        self == other;
-    }
+    same(other is FileIdentity) is bool { self == other; }
 
     // The device number.
     cap Identity {
-        device is int {
-            device_number;
-        }
+        device is int { device_number; }
     }
 
     // The inode number.
-    inode() is int {
-        inode_number;
-    }
+    inode() is int { inode_number; }
 }
 
 // Read, write and execute for one class of users.
@@ -161,17 +139,11 @@ object Permissions {
 
     // Whether reading, writing and executing are allowed.
     cap Access {
-        readable is bool {
-            read_bit;
-        }
+        readable is bool { read_bit; }
 
-        writable is bool {
-            write_bit;
-        }
+        writable is bool { write_bit; }
 
-        executable is bool {
-            execute_bit;
-        }
+        executable is bool { execute_bit; }
     }
 }
 
@@ -187,24 +159,16 @@ object PermissionMode {
     }
 
     // What the owner may do.
-    owner() is Permissions {
-        PermissionBits(bits: (bits >> 6) & 7).permissions();
-    }
+    owner() is Permissions { PermissionBits(bits: (bits >> 6) & 7).permissions(); }
 
     // What the group may do.
-    group() is Permissions {
-        PermissionBits(bits: (bits >> 3) & 7).permissions();
-    }
+    group() is Permissions { PermissionBits(bits: (bits >> 3) & 7).permissions(); }
 
     // What everyone else may do.
-    others() is Permissions {
-        PermissionBits(bits: bits % 8).permissions();
-    }
+    others() is Permissions { PermissionBits(bits: bits % 8).permissions(); }
 
     // The setuid, setgid and sticky bits, as 0 to 7.
-    special() is int {
-        bits >> 9;
-    }
+    special() is int { bits >> 9; }
 }
 
 // Metadata from the runtime's map of fields; std uses it, programs seldom need

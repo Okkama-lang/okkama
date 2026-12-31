@@ -88,9 +88,7 @@ object Stdin does Reading, Batching<string> {
     }
 
     // The bytes in pieces of at most size for for, as they come.
-    chunks(size is int) is StdinChunks {
-        StdinChunks(size);
-    }
+    chunks(size is int) is StdinChunks { StdinChunks(size); }
 }
 
 // How input bytes become text: strict UTF-8 refuses a bad byte with
@@ -279,14 +277,10 @@ object Utf8Input does ReadingText, Closing {
     }
 
     // Whether this input is closed.
-    closed() is bool {
-        input_state_closed(state);
-    }
+    closed() is bool { input_state_closed(state); }
 
     // Drops the buffer; origin stays open.
-    close() is void {
-        input_state_close(state);
-    }
+    close() is void { input_state_close(state); }
 
     hidden open() is void {
         confirm !self.closed() else throw ClosedInput.closed;

@@ -50,7 +50,8 @@ object TemplateTree {
             maximum_input: maximum_input,
             maximum_nodes: maximum_tokens,
             structured: true
-        ).instructions();
+        )
+            .instructions();
         let tree = TemplateTreeBuilder(source: source, maximum_depth: maximum_depth);
         for tokens -> token {
             tree = tree.following(token);
@@ -80,19 +81,13 @@ object TemplateTreeNode {
     }
 
     // Its kind.
-    kind() is TemplateTreeKind {
-        category;
-    }
+    kind() is TemplateTreeKind { category; }
 
     // Its literal text or name.
-    text() is string {
-        origin;
-    }
+    text() is string { origin; }
 
     // The nodes inside a section.
-    children() is @TemplateTreeNode {
-        nested;
-    }
+    children() is @TemplateTreeNode { nested; }
 }
 
 // A node that cannot be built.
@@ -114,29 +109,20 @@ hidden object TemplateTreeFrame {
         content = empty;
     }
 
-    text() is string {
-        name;
-    }
+    text() is string { name; }
 
-    kind() is TemplateTreeKind {
-        category;
-    }
+    kind() is TemplateTreeKind { category; }
 
-    offset() is int {
-        at;
-    }
+    offset() is int { at; }
 
     following(node is TemplateTreeNode) is ^TemplateTreeFrame {
         ^content = content.prefix(node);
     }
 
     nodes() is @TemplateTreeNode {
-        let reversed is @TemplateTreeNode = content.map() -> node {
-            node;
-        };
-        let result is @TemplateTreeNode = (0..reversed.size()).map() -> index {
-            reversed[reversed.size() - index - 1];
-        };
+        let reversed is @TemplateTreeNode = content.map() -> node { node; };
+        let result is @TemplateTreeNode = (0..reversed.size())
+            .map() -> index { reversed[reversed.size() - index - 1]; };
         result;
     }
 }
@@ -197,9 +183,8 @@ hidden object TemplateTreeBuilder {
                 TemplateTreeKind.literal;
             }
         };
-        let parent = stack.first().following(
-            TemplateTreeNode(kind: kind, text: token.text(), children: [])
-        );
+        let parent = stack.first()
+            .following(TemplateTreeNode(kind: kind, text: token.text(), children: []));
         ^stack = stack.tail().prefix(parent);
     }
 

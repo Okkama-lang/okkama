@@ -37,9 +37,7 @@ object ReadDigest {
     }
 
     // Reads origin to its end and gives the digest.
-    digest() is Digesting {
-        self.continued(digest);
-    }
+    digest() is Digesting { self.continued(digest); }
 
     // Reads origin to its end into current.
     continued(current is Digesting) is Digesting {
@@ -75,9 +73,7 @@ object AsyncReadDigest {
     }
 
     // Reads origin to its end and gives the digest.
-    async result() is Digesting {
-        await self.continued(digest);
-    }
+    async result() is Digesting { await self.continued(digest); }
 
     // Reads origin to its end into current.
     async continued(current is Digesting) is Digesting {
@@ -92,9 +88,7 @@ object AsyncReadDigest {
 }
 
 test "stream digests equal digests of the whole input" {
-    let input is @byte = (0..1000).map() -> i {
-        (i % 256).byte();
-    };
+    let input is @byte = (0..1000).map() -> i { (i % 256).byte(); };
     let whole = Digesting.fake().state(input).bytes();
     test.is(
         ReadDigest(origin: ByteBuffer(input).reading(), digest: Digesting.fake(), chunk: 7)

@@ -36,7 +36,8 @@ object Http1BodyWriting {
             head: head,
             limits: Http1Limits(),
             chunk_bytes: 65536
-        ).write();
+        )
+            .write();
     }
 
     // The same within limits, chunk_bytes at a time.
@@ -55,13 +56,12 @@ object Http1BodyWriting {
             head: head,
             limits: limits,
             chunk_bytes: chunk_bytes
-        ).write();
+        )
+            .write();
     }
 
     // Writes the body; the future gives the writer back when done.
-    output() is Future<AsyncWriting> {
-        pending;
-    }
+    output() is Future<AsyncWriting> { pending; }
 }
 
 // One current group per direction, replaced only after its operation has been
@@ -227,12 +227,10 @@ hidden object Http1BodyWriteCleanup {
     }
 
     async destroy {
-        let reading is @FutureGroup<@byte> = reads.value().filter() -> group {
-            group.active() > 0;
-        };
-        let writing is @FutureGroup<AsyncWriting> = writes.value().filter() -> group {
-            group.active() > 0;
-        };
+        let reading is @FutureGroup<@byte> = reads.value()
+            .filter() -> group { group.active() > 0; };
+        let writing is @FutureGroup<AsyncWriting> = writes.value()
+            .filter() -> group { group.active() > 0; };
         let read_end = Http1ReadSettlement(reading);
         let write_end = Http1WriteSettlement(writing);
         defer await read_end.close();
@@ -387,9 +385,7 @@ hidden object Http1Drops does AsyncReading, Closing {
         [65.byte()];
     }
 
-    closed() is bool {
-        false;
-    }
+    closed() is bool { false; }
 
     close() is void {}
 }
@@ -402,13 +398,9 @@ hidden object Http1WriteCount does AsyncWriting {
         count = Atomic(0);
     }
 
-    total() is int {
-        count.value();
-    }
+    total() is int { count.value(); }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         count.replace(count.value() + 1);
@@ -424,6 +416,7 @@ async test "a stream is written to its end, whatever its number of chunks (#1772
         OneShotBody(StreamBodyReading(drops, drops, Headers())),
         Http1BodyPlan(Http1BodyKind.chunked, 0, true),
         Headers()
-    ).output();
+    )
+        .output();
     test.is(output.total(), 15001);
 }

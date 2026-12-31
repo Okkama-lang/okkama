@@ -28,19 +28,13 @@ object AuthenticationParameter {
     }
 
     // Its name, lowercase.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // Its value, unquoted.
-    value() is string {
-        value;
-    }
+    value() is string { value; }
 
     // Whether it was quoted.
-    quoted() is bool {
-        quoted;
-    }
+    quoted() is bool { quoted; }
 }
 
 // One challenge: a scheme and either parameters or a token68.
@@ -63,9 +57,7 @@ object AuthenticationChallenge {
     // Whether it has the parameter.
     present(name is string) is bool {
         let key = HttpAsciiLowercase(name).string();
-        parameters.reduce(false) -> found, parameter {
-            found || parameter.name() == key;
-        };
+        parameters.reduce(false) -> found, parameter { found || parameter.name() == key; };
     }
 
     // The parameter's value; InvalidAuthenticationChallenge when absent.
@@ -92,13 +84,9 @@ object AuthenticationChallenge {
 
     // The scheme, lowercase, and the token68 ("" for none).
     cap Challenge {
-        scheme is string {
-            scheme;
-        }
+        scheme is string { scheme; }
 
-        token68 is string {
-            token;
-        }
+        token68 is string { token; }
     }
 }
 
@@ -113,7 +101,8 @@ object AuthenticationChallenges {
             budget: 8192,
             challenges: 32,
             parameters: 32
-        ).values();
+        )
+            .values();
     }
 
     // Reads origin within these limits.
@@ -123,13 +112,12 @@ object AuthenticationChallenges {
             budget: bytes,
             challenges: challenges,
             parameters: parameters
-        ).values();
+        )
+            .values();
     }
 
     // The challenges, in order.
-    values() is @AuthenticationChallenge {
-        origin;
-    }
+    values() is @AuthenticationChallenge { origin; }
 }
 
 // Bounded HTTP auth grammar. A comma belongs to the current challenge only
@@ -378,6 +366,7 @@ enum InvalidAuthenticationChallenge is Error = (because(reason is string));
 test "Authentication fields separate challenge schemes from quoted commas" {
     let parsed = AuthenticationChallenges(
         "Basic realm=\"legacy\", Digest realm=\"a,b\",nonce=\"n\""
-    ).values();
+    )
+        .values();
     test.ok(parsed.size() == 2 && parsed[1].parameter("realm") == "a,b");
 }

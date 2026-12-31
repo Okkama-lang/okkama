@@ -39,14 +39,10 @@ object HttpDate does Comparing<HttpDate> {
     }
 
     // The instant.
-    instant() is Instant {
-        origin;
-    }
+    instant() is Instant { origin; }
 
     // Earlier dates first.
-    order(other is HttpDate) is Order {
-        origin.order(other.instant());
-    }
+    order(other is HttpDate) is Order { origin.order(other.instant()); }
 
     // The IMF-fixdate form.
     string() is string {
@@ -70,7 +66,8 @@ object HttpDate does Comparing<HttpDate> {
         weekday + ", " + FormattedLocalDateTime(
             origin: local,
             pattern: "%d " + months[local.date()::Calendar::month - 1] + " %Y %H:%M:%S GMT"
-        ).string();
+        )
+            .string();
     }
 }
 
@@ -108,7 +105,8 @@ object ParsedHttpDate {
                 day: HttpDateDecimal(origin.slice(5, 7), 2).int(),
                 time: HttpDateClock(origin.slice(17, 25)).time(),
                 weekday: HttpDateWeekday(origin.slice(0, 3), false).weekday()
-            ).instant();
+            )
+                .instant();
         }
         if origin.length() == 24 && origin.slice(3, 4) == " " {
             confirm origin.slice(7, 8) == " "
@@ -127,7 +125,8 @@ object ParsedHttpDate {
                 day: day,
                 time: HttpDateClock(origin.slice(11, 19)).time(),
                 weekday: HttpDateWeekday(origin.slice(0, 3), false).weekday()
-            ).instant();
+            )
+                .instant();
         }
         let parts = origin.split(", ");
         confirm parts.size() == 2 else throw InvalidHttpDate.because("RFC850 layout");

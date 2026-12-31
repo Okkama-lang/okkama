@@ -42,15 +42,11 @@ object User {
     }
 
     // The account name.
-    name() is string {
-        self.record()["name"];
-    }
+    name() is string { self.record()["name"]; }
 
     // A stable identifier: a decimal UID, a Windows SID or another; compare and
     // store it only as text.
-    identity() is string {
-        self.record()["identity"];
-    }
+    identity() is string { self.record()["identity"]; }
 
     // The home directory from the account database, never from HOME;
     // MissingUserHome when it has none.
@@ -80,12 +76,8 @@ object User {
             }
             catch failure is NativeFailure {
                 match failure.code() {
-                    case "not_found" {
-                        throw MissingUser.name(selected_name);
-                    }
-                    case "invalid_input" {
-                        throw InvalidAccountName.origin(selected_name);
-                    }
+                    case "not_found" { throw MissingUser.name(selected_name); }
+                    case "invalid_input" { throw InvalidAccountName.origin(selected_name); }
                     else {
                         throw UnavailableAccountInformation.because(
                             "user information is unavailable"
@@ -117,19 +109,13 @@ object Group {
     }
 
     // The group name.
-    name() is string {
-        self.record()["name"];
-    }
+    name() is string { self.record()["name"]; }
 
     // A stable identifier, such as a decimal GID.
-    identity() is string {
-        self.record()["identity"];
-    }
+    identity() is string { self.record()["identity"]; }
 
     // The accounts that belong to it.
-    users() is Sequencing<User> {
-        GroupUsers(name: selected_name);
-    }
+    users() is Sequencing<User> { GroupUsers(name: selected_name); }
 
     hidden record() is %string:string {
         confirm !selected_name.empty()
@@ -139,12 +125,8 @@ object Group {
         }
         catch failure is NativeFailure {
             match failure.code() {
-                case "not_found" {
-                    throw MissingGroup.name(selected_name);
-                }
-                case "invalid_input" {
-                    throw InvalidAccountName.origin(selected_name);
-                }
+                case "not_found" { throw MissingGroup.name(selected_name); }
+                case "invalid_input" { throw InvalidAccountName.origin(selected_name); }
                 else {
                     throw UnavailableAccountInformation.because("group information is unavailable");
                 }
@@ -160,13 +142,9 @@ hidden object GroupUsers does Sequencing<User>, Iterating<User>, Sizing {
         group_name = name;
     }
 
-    cursor() is Cursor<User> {
-        GroupUserCursor(names: self.names(), position: 0);
-    }
+    cursor() is Cursor<User> { GroupUserCursor(names: self.names(), position: 0); }
 
-    size() is int {
-        self.names().size();
-    }
+    size() is int { self.names().size(); }
 
     item(index is int) is User {
         let names is @string = self.names();
@@ -194,12 +172,8 @@ hidden object GroupUsers does Sequencing<User>, Iterating<User>, Sizing {
         }
         catch failure is NativeFailure {
             match failure.code() {
-                case "not_found" {
-                    throw MissingGroup.name(group_name);
-                }
-                case "invalid_input" {
-                    throw InvalidAccountName.origin(group_name);
-                }
+                case "not_found" { throw MissingGroup.name(group_name); }
+                case "invalid_input" { throw InvalidAccountName.origin(group_name); }
                 else {
                     throw UnavailableAccountInformation.because("group membership is unavailable");
                 }
@@ -217,9 +191,7 @@ hidden object GroupUserCursor does Cursor<User> {
         self.position = position;
     }
 
-    available() is bool {
-        position < origin.size();
-    }
+    available() is bool { position < origin.size(); }
 
     item() is User {
         confirm self.available() else throw IterationEnded.ended;
@@ -284,9 +256,7 @@ test "a group lists its members as users" {
         let root = Group(name: "root");
         test.is(root.name(), "root");
         test.ok(!root.identity().empty());
-        let members is @string = root.users().map() -> user {
-            user.name();
-        };
+        let members is @string = root.users().map() -> user { user.name(); };
         test.is(members.size(), root.users().size());
     }
     else {

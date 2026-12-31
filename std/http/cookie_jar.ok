@@ -66,13 +66,9 @@ object CookieLimits {
 
     // The limits.
     cap Limits {
-        total is int {
-            total;
-        }
+        total is int { total; }
 
-        per_domain is int {
-            per_domain;
-        }
+        per_domain is int { per_domain; }
     }
 }
 
@@ -92,9 +88,7 @@ object MemoryCookieJar does CookieStoring, Closing {
     }
 
     // Its limits.
-    limits() is CookieLimits {
-        limits;
-    }
+    limits() is CookieLimits { limits; }
 
     // The live cookies to send to origin in context; CookieJarClosed after
     // close().
@@ -104,16 +98,11 @@ object MemoryCookieJar does CookieStoring, Closing {
         let now = clock.instant();
         confirm !cell.closed() else throw CookieJarClosed.closed;
         let current = cell.value();
-        let live is @CookieRecord = current.records().filter() -> record {
-            !record.expired(now);
-        };
-        let selected is @CookieRecord = live.filter() -> record {
-            record.sent(endpoint, context);
-        };
+        let live is @CookieRecord = current.records().filter() -> record { !record.expired(now); };
+        let selected is @CookieRecord = live.filter() -> record { record.sent(endpoint, context); };
         let ordered is Sorted<CookieRecord> = Sorted(selected);
-        let values is @Cookie = (0..ordered.size()).map() -> index {
-            ordered.item(index).cookie();
-        };
+        let values is @Cookie = (0..ordered.size())
+            .map() -> index { ordered.item(index).cookie(); };
         let counter = current.counter() + 1;
         confirm counter <= 9007199254740991
             else throw InvalidCookie.because("jar revision limit exceeded");
@@ -137,9 +126,7 @@ object MemoryCookieJar does CookieStoring, Closing {
         let fields = headers.values(HeaderName("Set-Cookie"));
         confirm !cell.closed() else throw CookieJarClosed.closed;
         let current = cell.value();
-        let live is @CookieRecord = current.records().filter() -> record {
-            !record.expired(now);
-        };
+        let live is @CookieRecord = current.records().filter() -> record { !record.expired(now); };
         let update = CookieJarUpdate(records: live, counter: current.counter(), limits: limits);
         for (0..fields.size()) -> index {
             let parsed is @Cookie = try {
@@ -162,9 +149,7 @@ object MemoryCookieJar does CookieStoring, Closing {
         let now = clock.instant();
         confirm !cell.closed() else throw CookieJarClosed.closed;
         let current = cell.value();
-        let live is @CookieRecord = current.records().filter() -> record {
-            !record.expired(now);
-        };
+        let live is @CookieRecord = current.records().filter() -> record { !record.expired(now); };
         cell.replace(CookieJarState(records: live, counter: current.counter()));
         live.size();
     }
@@ -176,14 +161,10 @@ object MemoryCookieJar does CookieStoring, Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        cell.closed();
-    }
+    closed() is bool { cell.closed(); }
 
     // Closes it; it forgets everything.
-    close() is void {
-        cell.close();
-    }
+    close() is void { cell.close(); }
 
     // The persistent, unexpired cookies as text to save.
     persisted_text() is string {
@@ -191,9 +172,10 @@ object MemoryCookieJar does CookieStoring, Closing {
         let now = clock.instant();
         confirm !self.closed() else throw CookieJarClosed.closed;
         let current = cell.value();
-        let records is @CookieRecord = current.records().filter() -> record {
-            record.cookie().attributes().expiry().persistent() && !record.expired(now);
-        };
+        let records is @CookieRecord = current.records()
+            .filter() -> record {
+                record.cookie().attributes().expiry().persistent() && !record.expired(now);
+            };
         CookieStoreText(state: CookieJarState(records, current.counter()), limits: limits).string();
     }
 
@@ -209,9 +191,9 @@ object MemoryCookieJar does CookieStoring, Closing {
             throw InvalidCookieStore.because("invalid stored host or site");
         };
         let now = clock.instant();
-        let live is @CookieRecord = decoded.state().records().filter() -> record {
-            !record.expired(now);
-        };
+        let live is @CookieRecord = decoded.state()
+            .records()
+            .filter() -> record { !record.expired(now); };
         ^limits = decoded.limits();
         ^cell = Atomic(CookieJarState(records: live, counter: decoded.state().counter()));
     }
@@ -231,13 +213,9 @@ hidden object CookieJarState {
         self.counter = counter;
     }
 
-    records() is @CookieRecord {
-        records;
-    }
+    records() is @CookieRecord { records; }
 
-    counter() is int {
-        counter;
-    }
+    counter() is int { counter; }
 }
 
 hidden object CookieRecord does Comparing<CookieRecord> {
@@ -294,37 +272,21 @@ hidden object CookieRecord does Comparing<CookieRecord> {
         secure = cookie.attributes().flags().membership(CookieFlag.secure);
     }
 
-    cookie() is Cookie {
-        cookie;
-    }
+    cookie() is Cookie { cookie; }
 
-    domain() is string {
-        domain;
-    }
+    domain() is string { domain; }
 
-    partition() is string {
-        partition;
-    }
+    partition() is string { partition; }
 
-    host_only() is bool {
-        host_only;
-    }
+    host_only() is bool { host_only; }
 
-    created() is Instant {
-        created;
-    }
+    created() is Instant { created; }
 
-    creation_order() is int {
-        creation_order;
-    }
+    creation_order() is int { creation_order; }
 
-    access_order() is int {
-        access_order;
-    }
+    access_order() is int { access_order; }
 
-    secure() is bool {
-        secure;
-    }
+    secure() is bool { secure; }
 
     same(other is CookieRecord) is bool {
         cookie.name() == other.cookie().name()
@@ -355,13 +317,15 @@ hidden object CookieRecord does Comparing<CookieRecord> {
                 cookie: domain,
                 request: endpoint::Origin::domain,
                 address: endpoint::Origin::address
-            ).matches();
+            )
+                .matches();
         };
         if !domain_matches
             || !CookiePathMatch(
                 cookie: cookie.attributes()::Attributes::path,
                 request: endpoint::Origin::path
-            ).matches() {
+            )
+            .matches() {
             return false;
         }
         let site = cookie.attributes()::Attributes::same_site;
@@ -381,7 +345,8 @@ hidden object CookieRecord does Comparing<CookieRecord> {
             && CookiePathMatch(
                 cookie: cookie.attributes()::Attributes::path,
                 request: other.cookie().attributes()::Attributes::path
-            ).matches();
+            )
+            .matches();
     }
 
     accessed(index is int) is CookieRecord {
@@ -462,23 +427,17 @@ hidden object CookieJarUpdate {
             false;
         }
         else {
-            records.reduce(false) -> found, record {
-                found || record.overlays(proposed);
-            };
+            records.reduce(false) -> found, record { found || record.overlays(proposed); };
         };
         if allowed && !overlaid {
-            let matching is @CookieRecord = records.filter() -> record {
-                record.same(proposed);
-            };
+            let matching is @CookieRecord = records.filter() -> record { record.same(proposed); };
             let revised = if matching.size() == 1 {
                 matching[0].replaced(proposed);
             }
             else {
                 proposed;
             };
-            let kept is @CookieRecord = records.filter() -> record {
-                !record.same(proposed);
-            };
+            let kept is @CookieRecord = records.filter() -> record { !record.same(proposed); };
             let added is @CookieRecord = if proposed.expired(now) {
                 kept;
             }
@@ -491,9 +450,7 @@ hidden object CookieJarUpdate {
         }
     }
 
-    state() is CookieJarState {
-        CookieJarState(records: records, counter: counter);
-    }
+    state() is CookieJarState { CookieJarState(records: records, counter: counter); }
 }
 
 hidden object CookieEvictionKey does Comparing<CookieEvictionKey> {
@@ -506,17 +463,11 @@ hidden object CookieEvictionKey does Comparing<CookieEvictionKey> {
         creation = origin.creation_order();
     }
 
-    secure() is bool {
-        secure;
-    }
+    secure() is bool { secure; }
 
-    access() is int {
-        access;
-    }
+    access() is int { access; }
 
-    creation() is int {
-        creation;
-    }
+    creation() is int { creation; }
 
     order(other is CookieEvictionKey) is Order {
         if secure != other.secure() {
@@ -547,9 +498,7 @@ hidden object CookieJarBounded {
     }
 
     records() is @CookieRecord {
-        let same is @CookieRecord = records.filter() -> record {
-            record.domain() == domain;
-        };
+        let same is @CookieRecord = records.filter() -> record { record.domain() == domain; };
         let domain_excess = same.size() - limits::Limits::per_domain;
         let kept is @CookieRecord = if domain_excess <= 0 {
             records;
@@ -562,9 +511,8 @@ hidden object CookieJarBounded {
                 }
             );
             let remaining is @CookieRecord = records.filter() -> record {
-                let removed = (0..domain_excess).reduce(false) -> found, index {
-                    found || record.same(ranked.item(index));
-                };
+                let removed = (0..domain_excess)
+                    .reduce(false) -> found, index { found || record.same(ranked.item(index)); };
                 !removed;
             };
             remaining;
@@ -580,9 +528,8 @@ hidden object CookieJarBounded {
             }
         );
         let result is @CookieRecord = kept.filter() -> record {
-            let removed = (0..total_excess).reduce(false) -> found, index {
-                found || record.same(all.item(index));
-            };
+            let removed = (0..total_excess)
+                .reduce(false) -> found, index { found || record.same(all.item(index)); };
             !removed;
         };
         result;
@@ -608,9 +555,9 @@ object SavedCookieJar {
     // Replaces the file atomically and durably (File.replace), then gives it;
     // a new file is owner-only.
     file() is FileEntry {
-        File(path: destination.path()).binary().replace(
-            Latin1Encoded(origin.persisted_text()).bytes()
-        );
+        File(path: destination.path())
+            .binary()
+            .replace(Latin1Encoded(origin.persisted_text()).bytes());
         destination;
     }
 }
@@ -666,12 +613,8 @@ hidden object CookieStoreText {
             limits::Limits::per_domain.string(),
             state.counter().string()
         ].join("\t");
-        let rows is @string = state.records().map() -> record {
-            CookieStoreRow(record).string();
-        };
-        let bytes = rows.reduce(header.length() + 1) -> total, row {
-            total + row.length() + 1;
-        };
+        let rows is @string = state.records().map() -> record { CookieStoreRow(record).string(); };
+        let bytes = rows.reduce(header.length() + 1) -> total, row { total + row.length() + 1; };
         confirm bytes <= 67108864 else throw InvalidCookieStore.because("file byte limit exceeded");
         header + "\n" + if rows.size() == 0 {
             "";
@@ -698,18 +641,10 @@ hidden object CookieStoreRow {
         confirm expiry.length() <= 32 && created.length() <= 32
             else throw InvalidCookieStore.because("timestamp field width");
         let site = match attrs::Attributes::same_site {
-            case SameSite.strict {
-                "strict";
-            }
-            case SameSite.lax {
-                "lax";
-            }
-            case SameSite.cross_site {
-                "cross_site";
-            }
-            else {
-                "unspecified";
-            }
+            case SameSite.strict { "strict"; }
+            case SameSite.lax { "lax"; }
+            case SameSite.cross_site { "cross_site"; }
+            else { "unspecified"; }
         };
         [
             cookie.name(),
@@ -759,13 +694,9 @@ hidden object CookieStoreSnapshot {
         self.limits = limits;
     }
 
-    state() is CookieJarState {
-        state;
-    }
+    state() is CookieJarState { state; }
 
-    limits() is CookieLimits {
-        limits;
-    }
+    limits() is CookieLimits { limits; }
 }
 
 hidden object ParsedCookieStore {
@@ -793,9 +724,10 @@ hidden object ParsedCookieStore {
         let counter = CookieStoreNumber(header[5]).index();
         confirm lines.size() - 2 <= limits::Limits::total
             else throw InvalidCookieStore.because("record limit exceeded");
-        let records is @CookieRecord = (1..lines.size() - 1).map() -> index {
-            ParsedCookieStoreRow(origin: lines[index], counter: counter).record();
-        };
+        let records is @CookieRecord = (1..lines.size() - 1)
+            .map() -> index {
+                ParsedCookieStoreRow(origin: lines[index], counter: counter).record();
+            };
         let identities is SortedBy<CookieRecord, string> = SortedBy(
             records,
             (record is CookieRecord) is string {
@@ -855,9 +787,7 @@ hidden object CookieStoreIdentity {
             origin.cookie().attributes()::Attributes::path,
             origin.partition()
         ];
-        let encoded is @string = fields.map() -> field {
-            field.length().string() + ":" + field;
-        };
+        let encoded is @string = fields.map() -> field { field.length().string() + ":" + field; };
         encoded.join("");
     }
 }
@@ -924,34 +854,18 @@ hidden object ParsedCookieStoreRow {
                 else throw InvalidCookieStore.because("noncanonical partition key");
         }
         let same_site = match fields[6] {
-            case "strict" {
-                SameSite.strict;
-            }
-            case "lax" {
-                SameSite.lax;
-            }
-            case "cross_site" {
-                SameSite.cross_site;
-            }
-            case "unspecified" {
-                SameSite.unspecified;
-            }
-            else {
-                throw InvalidCookieStore.because("SameSite field");
-            }
+            case "strict" { SameSite.strict; }
+            case "lax" { SameSite.lax; }
+            case "cross_site" { SameSite.cross_site; }
+            case "unspecified" { SameSite.unspecified; }
+            else { throw InvalidCookieStore.because("SameSite field"); }
         };
         let flags is @CookieFlag = [CookieFlag.secure, CookieFlag.http_only, CookieFlag.partitioned]
             .filter() -> flag {
                 match flag {
-                    case CookieFlag.secure {
-                        CookieStoreBoolean(fields[7]).bool();
-                    }
-                    case CookieFlag.http_only {
-                        CookieStoreBoolean(fields[8]).bool();
-                    }
-                    case CookieFlag.partitioned {
-                        partitioned;
-                    }
+                    case CookieFlag.secure { CookieStoreBoolean(fields[7]).bool(); }
+                    case CookieFlag.http_only { CookieStoreBoolean(fields[8]).bool(); }
+                    case CookieFlag.partitioned { partitioned; }
                 }
             };
         let selected is Set<CookieFlag> = OrderedSet(flags);
@@ -1044,9 +958,7 @@ hidden object CookieStoreNumber {
         number.int();
     }
 
-    instant() is Instant {
-        Instant(Duration(seconds: self.rat() * rat(1, 1000000000)));
-    }
+    instant() is Instant { Instant(Duration(seconds: self.rat() * rat(1, 1000000000))); }
 }
 
 // Saved cookies that cannot be read; reason says why.
@@ -1094,7 +1006,8 @@ test "a jar keeps, sends and saves what servers set in practice (#1746)" {
         let loaded = LoadedCookieJar(
             origin: SavedCookieJar(origin: jar, destination: destination).file(),
             clock: SystemClock()
-        ).jar();
+        )
+            .jar();
         test.is(loaded.cookies(url, context).item(0).pair(), pair);
     }
 }

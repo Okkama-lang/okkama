@@ -63,14 +63,10 @@ object Http1RequestStart {
 
     // Writes the head, and the body unless it waits; the future gives the
     // writer back when done.
-    output() is Future<AsyncWriting> {
-        pending;
-    }
+    output() is Future<AsyncWriting> { pending; }
 
     // Whether the request expects 100-continue.
-    expectation() is bool {
-        expectation;
-    }
+    expectation() is bool { expectation; }
 }
 
 hidden object Http1ContinueHead {
@@ -124,9 +120,7 @@ object Http1ContinueState {
     }
 
     // Whether the body has gone.
-    body_sent() is bool {
-        sent;
-    }
+    body_sent() is bool { sent; }
 
     // This state once the body has gone.
     sending_completed() is ^Http1ContinueState {

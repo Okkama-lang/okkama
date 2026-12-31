@@ -99,9 +99,7 @@ hidden object ParallelMapWorkers<T, R> {
 
     ParallelMapWorkers(:action, :workers);
 
-    bound() is (T) is R {
-        action;
-    }
+    bound() is (T) is R { action; }
 
     async close() is void {}
 }
@@ -159,9 +157,7 @@ hidden object ParallelMapProgress<R> {
         reversed = empty;
     }
 
-    position() is int {
-        position;
-    }
+    position() is int { position; }
 
     added(value is R) is ^ParallelMapProgress<R> {
         ^reversed = reversed.prefix(value);
@@ -169,9 +165,7 @@ hidden object ParallelMapProgress<R> {
     }
 
     values() is Sequencing<R> {
-        let materialized is @R = reversed.map() -> value {
-            value;
-        };
+        let materialized is @R = reversed.map() -> value { value; };
         Reversed(origin: materialized);
     }
 }
@@ -182,9 +176,7 @@ enum InvalidWorkerCount is Error = (workers(workers is int));
 hidden object Doubling {
     Doubling();
 
-    run(value is int) is int {
-        value * 2;
-    }
+    run(value is int) is int { value * 2; }
 }
 
 test "the worker bound is given or read from the runtime; zero is refused" {
@@ -234,9 +226,7 @@ hidden object StatefulWorker {
         answer;
     }
 
-    run(value is int) is int {
-        self.cached() + value;
-    }
+    run(value is int) is int { self.cached() + value; }
 }
 
 async test "each item reconstructs the receiver and its once state" {
@@ -254,9 +244,7 @@ async test "each item reconstructs the receiver and its once state" {
 hidden object ProcessWorker {
     ProcessWorker();
 
-    run(value is int) is int {
-        process_current_id();
-    }
+    run(value is int) is int { process_current_id(); }
 }
 
 async test "a run reuses at most its worker bound and calls own separate pools" {
@@ -301,7 +289,8 @@ async test "caller cancellation settles outstanding workers before returning" {
                 origin: mapped.results(),
                 limit: Duration(seconds: rat(100, 1000)),
                 clock: SystemClock()
-            ).outcome();
+            )
+                .outcome();
             false;
         }
         catch error is TimedOut {
@@ -318,9 +307,7 @@ hidden object FailingOrigins does Sequencing<int> {
 
     FailingOrigins(:visits);
 
-    size() is int {
-        4;
-    }
+    size() is int { 4; }
 
     item(index is int) is int {
         visits.replace(visits.value() + 1);
@@ -328,17 +315,11 @@ hidden object FailingOrigins does Sequencing<int> {
         1;
     }
 
-    first() is int {
-        self.item(0);
-    }
+    first() is int { self.item(0); }
 
-    last() is int {
-        self.item(3);
-    }
+    last() is int { self.item(3); }
 
-    cursor() is Cursor<int> {
-        [1, 2, 3, 4].cursor();
-    }
+    cursor() is Cursor<int> { [1, 2, 3, 4].cursor(); }
 }
 
 async test "dispatch failure cancels started work and prevents later input reads" {

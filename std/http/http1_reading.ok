@@ -45,9 +45,7 @@ object Http1RequestHeadReading {
     }
 
     // The head and the bytes read past it; the same future on every call.
-    head() is Future<Http1HeadRead<Http1RequestHead>> {
-        pending;
-    }
+    head() is Future<Http1HeadRead<Http1RequestHead>> { pending; }
 }
 
 // Reads one response head from a stream.
@@ -75,9 +73,7 @@ object Http1ResponseHeadReading {
     }
 
     // The head and the bytes read past it; the same future on every call.
-    head() is Future<Http1HeadRead<Http1ResponseHead>> {
-        pending;
-    }
+    head() is Future<Http1HeadRead<Http1ResponseHead>> { pending; }
 }
 
 // A head read from a stream, and what came after it.
@@ -94,19 +90,13 @@ object Http1HeadRead<T> {
     }
 
     // The head.
-    head() is T {
-        head;
-    }
+    head() is T { head; }
 
     // The bytes read past the head.
-    remainder() is @byte {
-        tail;
-    }
+    remainder() is @byte { tail; }
 
     // How many bytes the head took.
-    consumed() is int {
-        count;
-    }
+    consumed() is int { count; }
 }
 
 hidden object Http1RequestHeadDecoding {
@@ -194,9 +184,7 @@ hidden object Http1HeadInput<T> {
         self.decode = decode;
     }
 
-    async read() is T {
-        await self.read_from(Http1ScopedReading(origin));
-    }
+    async read() is T { await self.read_from(Http1ScopedReading(origin)); }
 
     async read(group is Supervising<@byte>) is T {
         await self.read_from(Http1SupervisedReading(origin: origin, group: group));
@@ -251,9 +239,7 @@ hidden object Http1HeadInput<T> {
                     parts[0];
                 }
                 else {
-                    parts.reduce(start) -> all, part {
-                        all + part;
-                    };
+                    parts.reduce(start) -> all, part { all + part; };
                 };
                 return decode(
                     Latin1Decoded(whole).string(),
@@ -344,13 +330,9 @@ hidden object Http1HeadBoundary {
         };
     }
 
-    after() is int {
-        after;
-    }
+    after() is int { after; }
 
-    tail() is string {
-        tail;
-    }
+    tail() is string { tail; }
 }
 
 hidden object Http1BoundaryTail {
@@ -364,9 +346,7 @@ hidden object Http1BoundaryTail {
         ^origin = origin;
     }
 
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 test "head delimiter scan remembers only its boundary" {

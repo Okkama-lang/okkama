@@ -27,14 +27,10 @@ object ChaCha20Poly1305 does Sealing {
     }
 
     // How many bytes a nonce has.
-    nonce_size() is int {
-        12;
-    }
+    nonce_size() is int { 12; }
 
     // How many bytes the tag adds.
-    tag_size() is int {
-        16;
-    }
+    tag_size() is int { 16; }
 
     // plaintext encrypted and authenticated with aad, under nonce; never reuse
     // a nonce with the same key.
@@ -42,7 +38,8 @@ object ChaCha20Poly1305 does Sealing {
         HostOperation(
             operation: "aead-seal:chacha20-poly1305",
             arguments: [key.export_bytes(), nonce, aad, plaintext]
-        ).bytes();
+        )
+            .bytes();
     }
 
     // The plaintext of sealed; AuthenticationFailed when it or aad was changed.
@@ -50,7 +47,8 @@ object ChaCha20Poly1305 does Sealing {
         HostOperation(
             operation: "aead-open:chacha20-poly1305",
             arguments: [key.export_bytes(), nonce, aad, sealed]
-        ).bytes();
+        )
+            .bytes();
     }
 
     // Text, as UTF-8: cipher.sealed(nonce, "record 7", "balance: 42").
@@ -81,14 +79,10 @@ object XChaCha20Poly1305 does Sealing {
     }
 
     // How many bytes a nonce has.
-    nonce_size() is int {
-        24;
-    }
+    nonce_size() is int { 24; }
 
     // How many bytes the tag adds.
-    tag_size() is int {
-        16;
-    }
+    tag_size() is int { 16; }
 
     // plaintext encrypted and authenticated with aad, under nonce; never reuse
     // a nonce with the same key.
@@ -96,7 +90,8 @@ object XChaCha20Poly1305 does Sealing {
         HostOperation(
             operation: "aead-seal:xchacha20-poly1305",
             arguments: [key.export_bytes(), nonce, aad, plaintext]
-        ).bytes();
+        )
+            .bytes();
     }
 
     // The plaintext of sealed; AuthenticationFailed when it or aad was changed.
@@ -104,7 +99,8 @@ object XChaCha20Poly1305 does Sealing {
         HostOperation(
             operation: "aead-open:xchacha20-poly1305",
             arguments: [key.export_bytes(), nonce, aad, sealed]
-        ).bytes();
+        )
+            .bytes();
     }
 
     // Text, as UTF-8: cipher.sealed(nonce, "record 7", "balance: 42").
@@ -124,18 +120,14 @@ object XChaCha20Poly1305 does Sealing {
 }
 
 test "ChaCha20-Poly1305 matches RFC 8439 section 2.8.2" {
-    let key is @byte = (0..32).map() -> i {
-        (128 + i).byte();
-    };
-    let nonce = [7, 0, 0, 0, 64, 65, 66, 67, 68, 69, 70, 71].map() -> value {
-        value.byte();
-    };
-    let aad = [80, 81, 82, 83, 192, 193, 194, 195, 196, 197, 198, 199].map() -> value {
-        value.byte();
-    };
+    let key is @byte = (0..32).map() -> i { (128 + i).byte(); };
+    let nonce = [7, 0, 0, 0, 64, 65, 66, 67, 68, 69, 70, 71].map() -> value { value.byte(); };
+    let aad = [80, 81, 82, 83, 192, 193, 194, 195, 196, 197, 198, 199]
+        .map() -> value { value.byte(); };
     let text = HexDecoded(
         "4c616469657320616e642047656e746c656d656e206f662074686520636c617373206f66202739393a204966204920636f756c64206f6666657220796f75206f6e6c79206f6e652074697020666f7220746865206675747572652c2073756e73637265656e20776f756c642062652069742e"
-    ).bytes();
+    )
+        .bytes();
     let sealed = ChaCha20Poly1305(SecretBytes(key)).sealed(nonce, aad, text);
     test.is(
         HexEncoded(sealed.slice(sealed.size() - 16, sealed.size())).string(),
@@ -146,12 +138,8 @@ test "ChaCha20-Poly1305 matches RFC 8439 section 2.8.2" {
 }
 
 test "XChaCha20-Poly1305 round-trips and authenticates" {
-    let key is @byte = (0..32).map() -> i {
-        i.byte();
-    };
-    let nonce is @byte = (0..24).map() -> i {
-        3.byte();
-    };
+    let key is @byte = (0..32).map() -> i { i.byte(); };
+    let nonce is @byte = (0..24).map() -> i { 3.byte(); };
     let cipher = XChaCha20Poly1305(SecretBytes(key));
     let sealed = cipher.sealed(nonce, [], [1.byte()]);
     test.is(cipher.opened(nonce, [], sealed), [1.byte()]);
@@ -161,31 +149,24 @@ test "XChaCha20-Poly1305 round-trips and authenticates" {
 }
 
 test "a cipher seals and opens text" {
-    let cipher = ChaCha20Poly1305(SecretBytes((0..32).map() -> index {
-        byte(index);
-    }));
-    let nonce is @byte = (0..12).map() -> index {
-        byte(index);
-    };
+    let cipher = ChaCha20Poly1305(SecretBytes((0..32).map() -> index { byte(index); }));
+    let nonce is @byte = (0..12).map() -> index { byte(index); };
     let sealed = cipher.sealed(nonce, "record 7", "balance: 42 é");
     test.is(cipher.opened_text(nonce, "record 7", sealed), "balance: 42 é");
-    test.is(
-        cipher.opened(nonce, "record 7", sealed),
-        cipher.opened(
-            nonce,
-            [
-                114.byte(),
-                101.byte(),
-                99.byte(),
-                111.byte(),
-                114.byte(),
-                100.byte(),
-                32.byte(),
-                55.byte()
-            ],
-            sealed
-        )
-    );
+    test.is(cipher.opened(nonce, "record 7", sealed), cipher.opened(
+        nonce,
+        [
+            114.byte(),
+            101.byte(),
+            99.byte(),
+            111.byte(),
+            114.byte(),
+            100.byte(),
+            32.byte(),
+            55.byte()
+        ],
+        sealed
+    ));
     test.throws(AuthenticationFailed) {
         cipher.opened_text(nonce, "record 8", sealed);
     };

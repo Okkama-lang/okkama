@@ -46,9 +46,7 @@ object CookieExpiry {
     }
 
     // Whether it has an instant.
-    persistent() is bool {
-        origin.size() == 1;
-    }
+    persistent() is bool { origin.size() == 1; }
 
     // The instant; MissingCookieExpiry for a session cookie.
     instant() is Instant {
@@ -138,24 +136,16 @@ object CookieAttributes {
     }
 
     // When it expires.
-    expiry() is CookieExpiry {
-        expiry;
-    }
+    expiry() is CookieExpiry { expiry; }
 
     // Its flags.
     flags() is Set<CookieFlag> {
         let all = [CookieFlag.secure, CookieFlag.http_only, CookieFlag.partitioned];
         let selected is @CookieFlag = all.filter() -> flag {
             match flag {
-                case CookieFlag.secure {
-                    secure;
-                }
-                case CookieFlag.http_only {
-                    http_only;
-                }
-                case CookieFlag.partitioned {
-                    partitioned;
-                }
+                case CookieFlag.secure { secure; }
+                case CookieFlag.http_only { http_only; }
+                case CookieFlag.partitioned { partitioned; }
             }
         };
         OrderedSet(selected);
@@ -176,18 +166,10 @@ object CookieAttributes {
             "";
         };
         let site = match same_site {
-            case SameSite.strict {
-                "; SameSite=Strict";
-            }
-            case SameSite.lax {
-                "; SameSite=Lax";
-            }
-            case SameSite.cross_site {
-                "; SameSite=None";
-            }
-            else {
-                "";
-            }
+            case SameSite.strict { "; SameSite=Strict"; }
+            case SameSite.lax { "; SameSite=Lax"; }
+            case SameSite.cross_site { "; SameSite=None"; }
+            else { ""; }
         };
         (if domain == "" {
             "";
@@ -220,17 +202,11 @@ object CookieAttributes {
 
     // The Domain, the Path and SameSite.
     cap Attributes {
-        domain is string {
-            domain;
-        }
+        domain is string { domain; }
 
-        path is string {
-            path;
-        }
+        path is string { path; }
 
-        same_site is SameSite {
-            same_site;
-        }
+        same_site is SameSite { same_site; }
     }
 }
 
@@ -275,19 +251,13 @@ object Cookie {
     }
 
     // Its name.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // Its value.
-    value() is string {
-        value;
-    }
+    value() is string { value; }
 
     // Its attributes.
-    attributes() is CookieAttributes {
-        attributes;
-    }
+    attributes() is CookieAttributes { attributes; }
 
     // `name=value`, as a Cookie field sends it.
     pair() is string {
@@ -300,14 +270,10 @@ object Cookie {
     }
 
     // The Set-Cookie value: the pair and the attributes.
-    string() is string {
-        self.pair() + attributes.string();
-    }
+    string() is string { self.pair() + attributes.string(); }
 
     // `cookie name=<redacted>`, for logs.
-    diagnostic() is string {
-        "cookie " + name + "=<redacted>";
-    }
+    diagnostic() is string { "cookie " + name + "=<redacted>"; }
 }
 
 // The grammar that a server keeps to when it writes a cookie (RFC 6265bis 4.1.1): the name is a token, the value has no
@@ -454,17 +420,11 @@ hidden object CookieFlagValues {
         }
     }
 
-    secure() is bool {
-        secure;
-    }
+    secure() is bool { secure; }
 
-    http_only() is bool {
-        http_only;
-    }
+    http_only() is bool { http_only; }
 
-    partitioned() is bool {
-        partitioned;
-    }
+    partitioned() is bool { partitioned; }
 }
 
 // A Set-Cookie field of a response, with safe defaults: Path=/, Secure,
@@ -482,7 +442,8 @@ object SetCookie does HeaderField {
     SetCookie(name is string, value is string) {
         cookie = WrittenCookie(
             Cookie(name: name, value: value, attributes: SafeCookieAttributes().attributes())
-        ).cookie();
+        )
+            .cookie();
         seconds = [];
     }
 
@@ -492,7 +453,8 @@ object SetCookie does HeaderField {
         confirm whole >= 0 else throw InvalidCookie.because("Max-Age cannot be negative");
         cookie = WrittenCookie(
             Cookie(name: name, value: value, attributes: SafeCookieAttributes().attributes())
-        ).cookie();
+        )
+            .cookie();
         seconds = [whole];
     }
 
@@ -524,13 +486,12 @@ object ExpiredCookie does HeaderField {
         confirm name != "" else throw InvalidCookie.because("an expired cookie needs its name");
         cookie = WrittenCookie(
             Cookie(name: name, value: "", attributes: SafeCookieAttributes().attributes())
-        ).cookie();
+        )
+            .cookie();
     }
 
     // The Set-Cookie field.
-    header() is Header {
-        Header(name: "Set-Cookie", value: cookie.string() + "; Max-Age=0");
-    }
+    header() is Header { Header(name: "Set-Cookie", value: cookie.string() + "; Max-Age=0"); }
 }
 
 hidden object SafeCookieAttributes {
@@ -572,19 +533,14 @@ object RequestCookies {
     }
 
     // A cookie read as a decimal integer; InvalidCookie when it is not one.
-    int(name is string) is int {
-        CookieInteger(name: name, value: self.text(name)).int();
-    }
+    int(name is string) is int { CookieInteger(name: name, value: self.text(name)).int(); }
 
     // Every value sent under the name, in order; [] when there is none.
     list(name is string) is @string {
         let pairs = self.pairs();
-        let names is @int = (0..pairs.size()).filter() -> index {
-            index % 2 == 0 && pairs[index] == name;
-        };
-        let found is @string = names.map() -> index {
-            pairs[index + 1];
-        };
+        let names is @int = (0..pairs.size())
+            .filter() -> index { index % 2 == 0 && pairs[index] == name; };
+        let found is @string = names.map() -> index { pairs[index + 1]; };
         found;
     }
 
@@ -620,19 +576,13 @@ object CookieMaybeReader {
     }
 
     // The value, or none.
-    text() is Maybe<string> {
-        value;
-    }
+    text() is Maybe<string> { value; }
 
     // The value as a decimal integer, or none; InvalidCookie for another form.
     int() is Maybe<int> {
         match value {
-            case Maybe.some(text) {
-                Maybe.some(CookieInteger(name: name, value: text).int());
-            }
-            else {
-                Maybe<int>.none;
-            }
+            case Maybe.some(text) { Maybe.some(CookieInteger(name: name, value: text).int()); }
+            else { Maybe<int>.none; }
         };
     }
 }
@@ -666,9 +616,7 @@ hidden object CookieFieldPairs {
     }
 
     pairs() is @string {
-        let lines is @string = (0..values.size()).map() -> index {
-            values.item(index);
-        };
+        let lines is @string = (0..values.size()).map() -> index { values.item(index); };
         let empty is @string = [];
         lines.join(";").split(";").reduce(empty) -> kept, piece {
             let parts = SplitFirst(origin: piece, separator: "=");
@@ -690,9 +638,7 @@ hidden object CookieFieldPairs {
                         kept + [name, value];
                     }
                 }
-                else {
-                    kept;
-                }
+                else { kept; }
             };
         };
     }
@@ -740,14 +686,10 @@ test "cookie prefix and wire policy" {
         same_site: SameSite.cross_site,
         flags: OrderedSet([CookieFlag.secure])
     );
-    test.ok(
-        Cookie(name: "__Host-id", value: "secret", attributes: attrs).string() ==
-            "__Host-id=secret; Path=/; SameSite=None; Secure"
-    );
-    test.ok(
-        Cookie(name: "id", value: "secret", attributes: CookieAttributes()).diagnostic() ==
-            "cookie id=<redacted>"
-    );
+    test.ok(Cookie(name: "__Host-id", value: "secret", attributes: attrs).string() ==
+        "__Host-id=secret; Path=/; SameSite=None; Secure");
+    test.ok(Cookie(name: "id", value: "secret", attributes: CookieAttributes()).diagnostic() ==
+        "cookie id=<redacted>");
     test.ok(try {
         Cookie(name: "__secure-id", value: "secret", attributes: CookieAttributes());
         false;

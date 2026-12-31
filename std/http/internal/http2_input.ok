@@ -292,7 +292,8 @@ object Http2ConnectionInput {
                     let pending = Http2FrameReading(
                         origin: origin,
                         maximum: local::Settings::frame_size
-                    ).frame();
+                    )
+                        .frame();
                     [await pending];
                 }
             }
@@ -358,7 +359,8 @@ object Http2ConnectionInput {
                 Http2ResetFrame(
                     stream: Http2FaultView(failure).stream(),
                     code: Http2FaultView(failure).code()
-                ).frame()
+                )
+                    .frame()
             );
         }
     }
@@ -372,7 +374,8 @@ object Http2ConnectionInput {
                 context: decoder.value(),
                 budget: budget,
                 maximum: local::Settings::frame_size
-            ).block();
+            )
+                .block();
             let block = await pending;
             decoder.replace(block.context());
             receiver.headers(block);
@@ -430,13 +433,13 @@ object Http2ConnectionInput {
             let payload = frame.payload();
             for (0..(payload.size() / 6).int()) -> row {
                 let offset = row * 6;
-                let id = Binary(bytes: payload.slice(offset, offset + 2), order: ByteOrder.big).int(
-                    Signedness.unsigned
-                );
+                let id = Binary(bytes: payload.slice(offset, offset + 2), order: ByteOrder.big)
+                    .int(Signedness.unsigned);
                 let value = Binary(
                     bytes: payload.slice(offset + 2, offset + 6),
                     order: ByteOrder.big
-                ).int(Signedness.unsigned);
+                )
+                    .int(Signedness.unsigned);
                 let previous = peer.value();
                 let following = previous.setting(id, value, from_server);
                 receiver.settings(previous, following);
@@ -472,58 +475,38 @@ hidden object InputTestEvents does Http2ReceivingEvents, Http2ControlQueuing {
         frames = Atomic(sent);
     }
 
-    headers(block is Http2HeaderBlock) is void {
-        self.note("headers");
-    }
+    headers(block is Http2HeaderBlock) is void { self.note("headers"); }
 
     data(data is Http2DataPayload) is void {
         self.note("data " + data.stream().string() + " " + data.flow_bytes().string());
     }
 
-    reset(reset is Http2Reset) is void {
-        self.note("reset");
-    }
+    reset(reset is Http2Reset) is void { self.note("reset"); }
 
-    window(update is Http2WindowIncrement) is void {
-        self.note("window");
-    }
+    window(update is Http2WindowIncrement) is void { self.note("window"); }
 
     settings(previous is Http2PeerSettings, current is Http2PeerSettings) is void {
         self.note("settings " + current.streams().string());
     }
 
-    local_settings(settings is Http2Settings) is void {
-        self.note("acknowledged");
-    }
+    local_settings(settings is Http2Settings) is void { self.note("acknowledged"); }
 
-    goaway(frame is Http2GoAway) is void {
-        self.note("goaway");
-    }
+    goaway(frame is Http2GoAway) is void { self.note("goaway"); }
 
     stream_fault(fault is Http2Fault) is bool {
         self.note("stream fault");
         false;
     }
 
-    ended() is void {
-        self.note("ended");
-    }
+    ended() is void { self.note("ended"); }
 
-    frame(frame is Http2Frame) is void {
-        frames.replace(frames.value() + [frame]);
-    }
+    frame(frame is Http2Frame) is void { frames.replace(frames.value() + [frame]); }
 
-    note(entry is string) is void {
-        log.replace(log.value() + [entry]);
-    }
+    note(entry is string) is void { log.replace(log.value() + [entry]); }
 
-    log() is @string {
-        log.value();
-    }
+    log() is @string { log.value(); }
 
-    queued() is @Http2Frame {
-        frames.value();
-    }
+    queued() is @Http2Frame { frames.value(); }
 }
 
 hidden object InputTesting {
@@ -533,7 +516,8 @@ hidden object InputTesting {
         Http2Frame(
             header: Http2FrameHeader(kind.byte(), flags.byte(), stream, payload.size()),
             payload: payload
-        ).bytes();
+        )
+            .bytes();
     }
 
     input(wire is @byte, events is InputTestEvents) is Http2ConnectionInput {
@@ -560,7 +544,8 @@ async test "a reader answers SETTINGS and PING itself and reports DATA, WINDOW_U
             streams: 9
         ),
         client: false
-    ).bytes();
+    )
+        .bytes();
     let wire = testing.frame(4, 0, 0, settings) +
         testing.frame(
             6,
@@ -604,10 +589,8 @@ async test "a reader refuses a second run, a stray CONTINUATION and an unexpecte
     };
     let acknowledged = InputTestEvents();
     test.throws(Http2Fault) {
-        await testing.input(
-            testing.frame(4, 1, 0, []) + testing.frame(4, 1, 0, []),
-            acknowledged
-        ).run();
+        await testing.input(testing.frame(4, 1, 0, []) + testing.frame(4, 1, 0, []), acknowledged)
+            .run();
     };
     test.is(acknowledged.log(), ["acknowledged"]);
 }

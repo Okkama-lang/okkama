@@ -48,19 +48,13 @@ object CompressedReading does Reading, Closing {
     }
 
     // At most limit compressed bytes; [] at the end.
-    bytes(limit is int) is @byte {
-        stream.bytes(limit);
-    }
+    bytes(limit is int) is @byte { stream.bytes(limit); }
 
     // Closes the codec; origin stays open.
-    close() is void {
-        stream.close();
-    }
+    close() is void { stream.close(); }
 
     // Whether it is closed.
-    closed() is bool {
-        stream.closed();
-    }
+    closed() is bool { stream.closed(); }
 }
 
 // A Reading whose bytes are origin's, decompressed as they are read.
@@ -84,19 +78,13 @@ object DecompressedReading does Reading, Closing {
     }
 
     // At most limit decompressed bytes; [] at the end.
-    bytes(limit is int) is @byte {
-        stream.bytes(limit);
-    }
+    bytes(limit is int) is @byte { stream.bytes(limit); }
 
     // Closes the codec; origin stays open.
-    close() is void {
-        stream.close();
-    }
+    close() is void { stream.close(); }
 
     // Whether it is closed.
-    closed() is bool {
-        stream.closed();
-    }
+    closed() is bool { stream.closed(); }
 }
 
 // Internal stream over a bound input/codec flow. The flow retains dependencies;
@@ -144,9 +132,7 @@ hidden object CompressionReading does Reading, Closing {
         status.closing().close();
     }
 
-    closed() is bool {
-        cache.closing().closed();
-    }
+    closed() is bool { cache.closing().closed(); }
 
     destroy {
         self.close();
@@ -218,9 +204,7 @@ role CompressionFlow {
                 3 - position;
             };
             let data = [byte(1), byte(2), byte(255)];
-            let result is @byte = (position..position + amount).map() -> i {
-                data[i];
-            };
+            let result is @byte = (position..position + amount).map() -> i { data[i]; };
             stored_position.replace(position + amount);
             result;
         }
@@ -251,9 +235,7 @@ role CompressionFlow {
             stored_done.replace(true);
         }
 
-        finished() is bool {
-            stored_done.value();
-        }
+        finished() is bool { stored_done.value(); }
     }
 }
 
@@ -266,25 +248,15 @@ hidden object CompressingFlow does CompressionFlow {
         codec = compressor;
     }
 
-    input(limit is int) is @byte {
-        origin.bytes(limit);
-    }
+    input(limit is int) is @byte { origin.bytes(limit); }
 
-    write(origin is @byte) is void {
-        codec.write(origin);
-    }
+    write(origin is @byte) is void { codec.write(origin); }
 
-    output() is Reading {
-        codec.output();
-    }
+    output() is Reading { codec.output(); }
 
-    finish() is void {
-        codec.finish();
-    }
+    finish() is void { codec.finish(); }
 
-    finished() is bool {
-        codec.finished();
-    }
+    finished() is bool { codec.finished(); }
 }
 
 hidden object DecompressingFlow does CompressionFlow {
@@ -296,25 +268,15 @@ hidden object DecompressingFlow does CompressionFlow {
         codec = decompressor;
     }
 
-    input(limit is int) is @byte {
-        origin.bytes(limit);
-    }
+    input(limit is int) is @byte { origin.bytes(limit); }
 
-    write(origin is @byte) is void {
-        codec.write(origin);
-    }
+    write(origin is @byte) is void { codec.write(origin); }
 
-    output() is Reading {
-        codec.output();
-    }
+    output() is Reading { codec.output(); }
 
-    finish() is void {
-        codec.finish();
-    }
+    finish() is void { codec.finish(); }
 
-    finished() is bool {
-        codec.finished();
-    }
+    finished() is bool { codec.finished(); }
 }
 
 // Root test bodies cannot directly construct imports; the local flow fake

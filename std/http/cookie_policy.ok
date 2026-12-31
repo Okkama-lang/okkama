@@ -42,23 +42,15 @@ object CookieContext {
     }
 
     // The site.
-    site() is UrlParts {
-        site;
-    }
+    site() is UrlParts { site; }
 
     // Whether it is top-level, the method, and the site key.
     cap Context {
-        top_level is bool {
-            top_level;
-        }
+        top_level is bool { top_level; }
 
-        method is Method {
-            method;
-        }
+        method is Method { method; }
 
-        key is string {
-            key;
-        }
+        key is string { key; }
     }
 }
 
@@ -123,32 +115,20 @@ object CookieOrigin {
     }
 
     // The URL.
-    url() is UrlParts {
-        origin;
-    }
+    url() is UrlParts { origin; }
 
     // The domain, the site, the default path, whether the host is an address,
     // and whether it is https.
     cap Origin {
-        domain is string {
-            domain;
-        }
+        domain is string { domain; }
 
-        site is string {
-            site;
-        }
+        site is string { site; }
 
-        path is string {
-            path;
-        }
+        path is string { path; }
 
-        address is bool {
-            address;
-        }
+        address is bool { address; }
 
-        secure is bool {
-            secure;
-        }
+        secure is bool { secure; }
     }
 }
 
@@ -340,18 +320,10 @@ hidden object CookieAttributeReading {
             case "samesite" {
                 let lower = HttpAsciiLowercase(value).string();
                 ^same_site = match lower {
-                    case "strict" {
-                        SameSite.strict;
-                    }
-                    case "lax" {
-                        SameSite.lax;
-                    }
-                    case "none" {
-                        SameSite.cross_site;
-                    }
-                    else {
-                        SameSite.unspecified;
-                    }
+                    case "strict" { SameSite.strict; }
+                    case "lax" { SameSite.lax; }
+                    case "none" { SameSite.cross_site; }
+                    else { SameSite.unspecified; }
                 };
             }
             case "secure" {
@@ -379,15 +351,9 @@ hidden object CookieAttributeReading {
             CookieFlag.partitioned
         ].filter() -> flag {
             match flag {
-                case CookieFlag.secure {
-                    secure;
-                }
-                case CookieFlag.http_only {
-                    http_only;
-                }
-                case CookieFlag.partitioned {
-                    partitioned;
-                }
+                case CookieFlag.secure { secure; }
+                case CookieFlag.http_only { http_only; }
+                case CookieFlag.partitioned { partitioned; }
             }
         };
         let flags is Set<CookieFlag> = OrderedSet(selected);
@@ -415,7 +381,8 @@ hidden object CookieAttributeReading {
                 cookie: proposed,
                 request: endpoint::Origin::domain,
                 address: endpoint::Origin::address
-            ).matches()
+            )
+                .matches()
                 else throw InvalidCookie.because("cookie Domain does not match origin");
             if !endpoint::Origin::address && PublicSuffixList().public(HostName(proposed)) {
                 confirm proposed == endpoint::Origin::domain
@@ -558,7 +525,8 @@ test "Set-Cookie keeps explicit context and precedence" {
         origin: "id=v; Max-Age=10; Expires=01 Jan 70 0:0:0",
         url: url,
         reference: Instant(Duration(seconds: 0.rat()))
-    ).cookie();
+    )
+        .cookie();
     test.ok(cookie.attributes()::Attributes::path == "/a");
     test.ok(cookie.attributes().expiry().instant().unix_duration()::Span::seconds == 10.rat());
 }

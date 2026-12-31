@@ -70,9 +70,7 @@ object NativeCompressor does Compressing {
     }
 
     // Whether it is closed.
-    closed() is bool {
-        shut.value();
-    }
+    closed() is bool { shut.value(); }
 }
 
 // The runtime decompressor of one format.
@@ -147,19 +145,13 @@ object NativeDecompressor does Decompressing {
     }
 
     // Whether it is closed.
-    closed() is bool {
-        shut.value();
-    }
+    closed() is bool { shut.value(); }
 
     // The bytes after the end of the compressed stream, once it has ended.
-    remainder() is @byte {
-        codec_remainder(state);
-    }
+    remainder() is @byte { codec_remainder(state); }
 
     // Whether the end of the compressed stream has come.
-    ended() is bool {
-        codec_ended(state);
-    }
+    ended() is bool { codec_ended(state); }
 }
 
 // The levels a format takes: 0..9 for DEFLATE and its framings, 1..22 for
@@ -266,7 +258,8 @@ object NativeCompressed {
             compressing: true,
             level: level,
             limit: origin.size()
-        ).state();
+        )
+            .state();
         codec_write(state, origin) + codec_finish(state);
     }
 }

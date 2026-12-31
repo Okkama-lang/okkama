@@ -52,9 +52,7 @@ role IniWriting {
     entry(name is string, value is string) is void;
 
     fake {
-        section(name is string) is void {
-            test.is(name, "settings");
-        }
+        section(name is string) is void { test.is(name, "settings"); }
 
         entry(name is string, value is string) is void {
             if name == "name" {
@@ -80,19 +78,13 @@ object IniEntry {
     }
 
     // Its name.
-    name() is string {
-        key;
-    }
+    name() is string { key; }
 
     // Its value.
-    value() is string {
-        origin;
-    }
+    value() is string { origin; }
 
     // Writes it.
-    print(to is IniWriting) is void {
-        to.entry(key, origin);
-    }
+    print(to is IniWriting) is void { to.entry(key, origin); }
 }
 
 // A `[name]` section and its entries.
@@ -106,13 +98,9 @@ object IniSection does IniContent {
         let size = entries.size();
         confirm size >= 0 else throw InvalidIniSize.invalid;
         confirm size <= 1024 else throw IniLimitExceeded.exceeded;
-        let snapshot is @IniEntry = (0..size).map() -> index {
-            entries.item(index);
-        };
+        let snapshot is @IniEntry = (0..size).map() -> index { entries.item(index); };
         origin = snapshot;
-        let names is @string = snapshot.map() -> entry {
-            entry.name();
-        };
+        let names is @string = snapshot.map() -> entry { entry.name(); };
         let repeated = IniRepeated(names).first();
         confirm repeated < 0 else throw DuplicateIniEntry.detailed(name, names[repeated]);
     }
@@ -124,31 +112,21 @@ object IniSection does IniContent {
         let size = entries.size();
         confirm size >= 0 else throw InvalidIniSize.invalid;
         confirm size <= maximum_entries else throw IniLimitExceeded.exceeded;
-        let snapshot is @IniEntry = (0..size).map() -> index {
-            entries.item(index);
-        };
+        let snapshot is @IniEntry = (0..size).map() -> index { entries.item(index); };
         origin = snapshot;
-        let names is @string = snapshot.map() -> entry {
-            entry.name();
-        };
+        let names is @string = snapshot.map() -> entry { entry.name(); };
         let repeated = IniRepeated(names).first();
         confirm repeated < 0 else throw DuplicateIniEntry.detailed(name, names[repeated]);
     }
 
     // Its name; "" for the entries before any section.
-    name() is string {
-        label;
-    }
+    name() is string { label; }
 
     // Its entries, in order.
-    entries() is Sequencing<IniEntry> {
-        origin;
-    }
+    entries() is Sequencing<IniEntry> { origin; }
 
     // Whether an entry has that name.
-    membership(name is string) is bool {
-        self.index(name) >= 0;
-    }
+    membership(name is string) is bool { self.index(name) >= 0; }
 
     // The value of the entry; MissingIniEntry when there is none.
     value(name is string) is string {
@@ -186,13 +164,9 @@ object IniDocument does IniContent {
         let size = sections.size();
         confirm size >= 0 else throw InvalidIniSize.invalid;
         confirm size <= 128 else throw IniLimitExceeded.exceeded;
-        let snapshot is @IniSection = (0..size).map() -> index {
-            sections.item(index);
-        };
+        let snapshot is @IniSection = (0..size).map() -> index { sections.item(index); };
         origin = snapshot;
-        let names is @string = snapshot.map() -> section {
-            section.name();
-        };
+        let names is @string = snapshot.map() -> section { section.name(); };
         let repeated = IniRepeated(names).first();
         confirm repeated < 0 else throw DuplicateIniSection.name(names[repeated]);
     }
@@ -203,13 +177,9 @@ object IniDocument does IniContent {
         let size = listed.size();
         confirm size >= 0 else throw InvalidIniSize.invalid;
         confirm size <= 128 else throw IniLimitExceeded.exceeded;
-        let snapshot is @IniSection = (0..size).map() -> index {
-            listed.item(index);
-        };
+        let snapshot is @IniSection = (0..size).map() -> index { listed.item(index); };
         origin = snapshot;
-        let names is @string = snapshot.map() -> section {
-            section.name();
-        };
+        let names is @string = snapshot.map() -> section { section.name(); };
         let repeated = IniRepeated(names).first();
         confirm repeated < 0 else throw DuplicateIniSection.name(names[repeated]);
     }
@@ -220,21 +190,15 @@ object IniDocument does IniContent {
         let size = sections.size();
         confirm size >= 0 else throw InvalidIniSize.invalid;
         confirm size <= maximum_sections else throw IniLimitExceeded.exceeded;
-        let snapshot is @IniSection = (0..size).map() -> index {
-            sections.item(index);
-        };
+        let snapshot is @IniSection = (0..size).map() -> index { sections.item(index); };
         origin = snapshot;
-        let names is @string = snapshot.map() -> section {
-            section.name();
-        };
+        let names is @string = snapshot.map() -> section { section.name(); };
         let repeated = IniRepeated(names).first();
         confirm repeated < 0 else throw DuplicateIniSection.name(names[repeated]);
     }
 
     // Its sections.
-    sections() is Sequencing<IniSection> {
-        origin;
-    }
+    sections() is Sequencing<IniSection> { origin; }
 
     // The section called name; MissingIniSection when there is none.
     section(name is string) is IniSection {
@@ -301,13 +265,12 @@ object ParsedIni does IniContent {
             maximum_input: maximum_input,
             maximum_sections: maximum_sections,
             maximum_entries: maximum_entries
-        ).document();
+        )
+            .document();
     }
 
     // Writes the document.
-    print(to is IniWriting) is void {
-        self.document().print(to);
-    }
+    print(to is IniWriting) is void { self.document().print(to); }
 }
 
 // Lazy canonical text through the nominal print protocol. Each string() starts
@@ -407,9 +370,7 @@ hidden object IniTextEmission does IniWriting {
 
     string() is string {
         self.valid();
-        let reversed is @string = pieces.value().map() -> piece {
-            piece;
-        };
+        let reversed is @string = pieces.value().map() -> piece { piece; };
         reversed.reversed().join("");
     }
 
@@ -435,18 +396,10 @@ hidden object IniTextEmission does IniWriting {
     hidden valid() is void {
         match status.value() {
             case 0 {}
-            case 2 {
-                throw DuplicateIniSection.name(failed.value());
-            }
-            case 3 {
-                throw DuplicateIniEntry.detailed(parent.value(), failed.value());
-            }
-            case 4 {
-                throw IniOutputLimitExceeded.exceeded;
-            }
-            else {
-                throw InvalidIniEmission.invalid;
-            }
+            case 2 { throw DuplicateIniSection.name(failed.value()); }
+            case 3 { throw DuplicateIniEntry.detailed(parent.value(), failed.value()); }
+            case 4 { throw IniOutputLimitExceeded.exceeded; }
+            else { throw InvalidIniEmission.invalid; }
         }
     }
 }
@@ -636,9 +589,7 @@ hidden object IniRepeated {
             return -1;
         }
         let sorted = names.ordering();
-        let any = (1..sorted.size()).filter() -> at {
-            sorted[at] == sorted[at - 1];
-        }.size() > 0;
+        let any = (1..sorted.size()).filter() -> at { sorted[at] == sorted[at - 1]; }.size() > 0;
         if !any {
             -1;
         }
@@ -690,13 +641,9 @@ hidden object IniToken {
 
     IniToken(:text, :end);
 
-    text() is string {
-        text;
-    }
+    text() is string { text; }
 
-    end() is int {
-        end;
-    }
+    end() is int { end; }
 }
 
 hidden object IniLineScan {
@@ -807,9 +754,7 @@ hidden object IniLineScan {
                 run.replace(decoded.end());
             }
         }
-        let reversed is @string = parts.value().map() -> part {
-            part;
-        };
+        let reversed is @string = parts.value().map() -> part { part; };
         IniToken(text: reversed.reversed().join(""), end: closed.value());
     }
 
@@ -853,13 +798,12 @@ hidden object IniLineScan {
             };
             let first = at + 1;
             confirm first + width <= points.size()
-                && (first..first + width).filter() -> index {
-                    IniDigit(points[index]).digit() < 0;
-                }.size() == 0
+                && (first..first + width)
+                .filter() -> index { IniDigit(points[index]).digit() < 0; }
+                .size() == 0
                 else throw IniFault.at(first, "invalid Unicode escape");
-            let code = (first..first + width).reduce(0) -> sum, index {
-                sum * 16 + IniDigit(points[index]).digit();
-            };
+            let code = (first..first + width)
+                .reduce(0) -> sum, index { sum * 16 + IniDigit(points[index]).digit(); };
             confirm code <= 1114111 && (code < 55296 || code > 57343)
                 else throw IniFault.at(first, "escape is not a Unicode scalar");
             IniToken(text: char(code).string(), end: first + width);
@@ -952,29 +896,17 @@ hidden object IniParse {
         confirm origin.length() <= maximum_input
             else throw InvalidIni.located(1, 1, "maximum INI input exceeded");
         let texts = self.lines();
-        let lines is @IniLine = texts.map() -> text {
-            IniLineScan(text).outcome();
-        };
-        let headers is @int = (0..lines.size()).filter() -> at {
-            self.is_header(lines[at]);
-        };
+        let lines is @IniLine = texts.map() -> text { IniLineScan(text).outcome(); };
+        let headers is @int = (0..lines.size()).filter() -> at { self.is_header(lines[at]); };
         let bounds is @int = headers + [lines.size()];
         let repeated_section = self.first_repeated(
-            headers.map() -> at {
-                self.name(lines[at]);
-            },
+            headers.map() -> at { self.name(lines[at]); },
             headers
         );
         let repeated_entry = (0..headers.size()).reduce(lines.size()) -> earliest, section {
-            let members is @int = ((bounds[section] + 1)..bounds[section + 1]).filter() -> at {
-                self.is_binding(lines[at]);
-            };
-            let found = self.first_repeated(
-                members.map() -> at {
-                    self.name(lines[at]);
-                },
-                members
-            );
+            let members is @int = ((bounds[section] + 1)..bounds[section + 1])
+                .filter() -> at { self.is_binding(lines[at]); };
+            let found = self.first_repeated(members.map() -> at { self.name(lines[at]); }, members);
             if found < earliest {
                 found;
             }
@@ -991,9 +923,7 @@ hidden object IniParse {
                     case IniLine.binding(name, value, column) {
                         IniEntry(name: name, value: value);
                     }
-                    else {
-                        IniEntry(name: "", value: "");
-                    }
+                    else { IniEntry(name: "", value: ""); }
                 }
             };
             IniSection(name: self.name(lines[headers[section]]), entries: entries);
@@ -1084,37 +1014,23 @@ hidden object IniParse {
 
     hidden is_header(line is IniLine) is bool {
         match line {
-            case IniLine.header(name, column) {
-                true;
-            }
-            else {
-                false;
-            }
+            case IniLine.header(name, column) { true; }
+            else { false; }
         }
     }
 
     hidden is_binding(line is IniLine) is bool {
         match line {
-            case IniLine.binding(name, value, column) {
-                true;
-            }
-            else {
-                false;
-            }
+            case IniLine.binding(name, value, column) { true; }
+            else { false; }
         }
     }
 
     hidden name(line is IniLine) is string {
         match line {
-            case IniLine.header(name, column) {
-                name;
-            }
-            case IniLine.binding(name, value, column) {
-                name;
-            }
-            else {
-                "";
-            }
+            case IniLine.header(name, column) { name; }
+            case IniLine.binding(name, value, column) { name; }
+            else { ""; }
         }
     }
 }

@@ -34,19 +34,14 @@ object FormUrlEncoded {
     }
 
     // The encoded text as bytes, for a request body.
-    bytes() is @byte {
-        Utf8Encoded(self.string()).bytes();
-    }
+    bytes() is @byte { Utf8Encoded(self.string()).bytes(); }
 
     hidden field(text is string) is string {
         PercentEncoded(origin: text, component: UrlComponent.data)
             .string()
             .replace("%20", "+")
             .replace("%2A", "*")
-            .replace(
-                "~",
-                "%7E"
-            );
+            .replace("~", "%7E");
     }
 }
 
@@ -79,7 +74,8 @@ object ParsedForm {
                 form: true,
                 maximum_parameters: maximum_parameters,
                 maximum_bytes: maximum_bytes
-            ).parameters();
+            )
+                .parameters();
         }
         catch InvalidQueryEncoding.located(offset, _) {
             throw InvalidFormEncoding.at(offset);

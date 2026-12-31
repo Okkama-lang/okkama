@@ -38,19 +38,13 @@ object QueryParameter {
     }
 
     // Its name.
-    name() is string {
-        key;
-    }
+    name() is string { key; }
 
     // Its value; "" when it has none.
-    value() is string {
-        text;
-    }
+    value() is string { text; }
 
     // Whether it was written with `=`.
-    assigned() is bool {
-        assignment;
-    }
+    assigned() is bool { assignment; }
 }
 
 // The parameters of a query, in order.
@@ -74,27 +68,19 @@ object QueryParameters {
     }
 
     // Every parameter, in order.
-    entries() is Sequencing<QueryParameter> {
-        origin;
-    }
+    entries() is Sequencing<QueryParameter> { origin; }
 
     // Whether a parameter has that name.
     membership(name is string) is bool {
-        origin.reduce(false) -> found, entry {
-            found || entry.name() == name;
-        };
+        origin.reduce(false) -> found, entry { found || entry.name() == name; };
     }
 
     // The first value of name: query.text("q"). An absent name is
     // MissingQueryParameter.
     text(name is string) is string {
         match self.maybe(name).text() {
-            case Maybe.some(found) {
-                found;
-            }
-            else {
-                throw MissingQueryParameter.name(name);
-            }
+            case Maybe.some(found) { found; }
+            else { throw MissingQueryParameter.name(name); }
         }
     }
 
@@ -102,35 +88,23 @@ object QueryParameters {
     // is not one is InvalidQueryValue, naming the parameter and the value.
     int(name is string) is int {
         match self.maybe(name).int() {
-            case Maybe.some(found) {
-                found;
-            }
-            else {
-                throw MissingQueryParameter.name(name);
-            }
+            case Maybe.some(found) { found; }
+            else { throw MissingQueryParameter.name(name); }
         }
     }
 
     // The first value of name as true or false: query.boolean("all").
     boolean(name is string) is bool {
         match self.maybe(name).boolean() {
-            case Maybe.some(found) {
-                found;
-            }
-            else {
-                throw MissingQueryParameter.name(name);
-            }
+            case Maybe.some(found) { found; }
+            else { throw MissingQueryParameter.name(name); }
         }
     }
 
     // Every value of name in order: query.list("tag"); [] when it is absent.
     list(name is string) is @string {
-        let matches is @QueryParameter = origin.filter() -> entry {
-            entry.name() == name;
-        };
-        let values is @string = matches.map() -> entry {
-            entry.value();
-        };
+        let matches is @QueryParameter = origin.filter() -> entry { entry.name() == name; };
+        let values is @string = matches.map() -> entry { entry.value(); };
         values;
     }
 
@@ -202,7 +176,8 @@ object ParsedQuery {
             form: false,
             maximum_parameters: maximum_parameters,
             maximum_bytes: maximum_bytes
-        ).parameters();
+        )
+            .parameters();
     }
 }
 
@@ -219,9 +194,7 @@ object QueryMaybeValue {
     }
 
     // The value, or none when the parameter is absent.
-    text() is Maybe<string> {
-        value;
-    }
+    text() is Maybe<string> { value; }
 
     // The value as an int, or none.
     int() is Maybe<int> {
@@ -234,9 +207,7 @@ object QueryMaybeValue {
                     throw InvalidQueryValue.named(name, text, "an integer");
                 });
             }
-            else {
-                Maybe<int>.none;
-            }
+            else { Maybe<int>.none; }
         }
     }
 
@@ -251,9 +222,7 @@ object QueryMaybeValue {
                     throw InvalidQueryValue.named(name, text, "true or false");
                 });
             }
-            else {
-                Maybe<bool>.none;
-            }
+            else { Maybe<bool>.none; }
         }
     }
 }
@@ -287,9 +256,7 @@ hidden object ParameterSnapshot {
         confirm size >= 0
             else throw InvalidArgument.because("query source size must be nonnegative");
         confirm size <= maximum else throw QueryLimitExceeded.kind("parameters");
-        let entries is @QueryParameter = (0..size).map() -> index {
-            origin.item(index);
-        };
+        let entries is @QueryParameter = (0..size).map() -> index { origin.item(index); };
         entries;
     }
 }
@@ -322,9 +289,8 @@ object ParameterParsing {
         confirm size <= maximum_bytes else throw QueryLimitExceeded.kind("bytes");
         let parts = ParameterParts();
         if size > 0 {
-            let stops = (0..size + 1).filter() -> index {
-                index == size || origin[index] == byte(38);
-            };
+            let stops = (0..size + 1)
+                .filter() -> index { index == size || origin[index] == byte(38); };
             for stops -> end {
                 let start = parts.start();
                 if form && start == end {
@@ -351,7 +317,8 @@ object ParameterParsing {
                         origin: origin.slice(start, split),
                         form: form,
                         offset: start
-                    ).string();
+                    )
+                        .string();
                     let value = if equals < 0 {
                         "";
                     }
@@ -360,7 +327,8 @@ object ParameterParsing {
                             origin: origin.slice(equals + 1, end),
                             form: form,
                             offset: equals + 1
-                        ).string();
+                        )
+                            .string();
                     };
                     let entry = if form || equals >= 0 {
                         QueryParameter(name: name, value: value);
@@ -386,13 +354,9 @@ hidden object ParameterParts {
         reversed = empty;
     }
 
-    start() is int {
-        position;
-    }
+    start() is int { position; }
 
-    size() is int {
-        reversed.size();
-    }
+    size() is int { reversed.size(); }
 
     skipping(position is int) is ^ParameterParts {
         ^position = position;
@@ -404,12 +368,9 @@ hidden object ParameterParts {
     }
 
     entries() is @QueryParameter {
-        let backwards is @QueryParameter = reversed.map() -> entry {
-            entry;
-        };
-        let entries is @QueryParameter = (0..backwards.size()).map() -> index {
-            backwards[backwards.size() - index - 1];
-        };
+        let backwards is @QueryParameter = reversed.map() -> entry { entry; };
+        let entries is @QueryParameter = (0..backwards.size())
+            .map() -> index { backwards[backwards.size() - index - 1]; };
         entries;
     }
 }
@@ -422,13 +383,9 @@ hidden object ParameterPosition {
         decoded = 0;
     }
 
-    source() is int {
-        source;
-    }
+    source() is int { source; }
 
-    decoded() is int {
-        decoded;
-    }
+    decoded() is int { decoded; }
 
     following(width is int) is ^ParameterPosition {
         ^source = source + width;
@@ -555,9 +512,7 @@ test "parameters read like json values" {
 }
 
 test "query construction enforces its parameter limit" {
-    let entries is @QueryParameter = (0..10001).map() -> index {
-        QueryParameter(name: "");
-    };
+    let entries is @QueryParameter = (0..10001).map() -> index { QueryParameter(name: ""); };
     test.is(QueryParameters(entries: entries.slice(0, 10000)).entries().size(), 10000);
     test.throws(QueryLimitExceeded) {
         QueryParameters(entries: entries);

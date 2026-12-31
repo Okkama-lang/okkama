@@ -27,9 +27,7 @@ object Storage {
     }
 
     // The path it was made from.
-    path() is Path {
-        origin;
-    }
+    path() is Path { origin; }
 
     // How full it is now, asked fresh each time.
     usage() is StorageUsage {
@@ -63,19 +61,13 @@ object StorageUsage {
     }
 
     // All the bytes it holds.
-    capacity() is int {
-        total_capacity;
-    }
+    capacity() is int { total_capacity; }
 
     // capacity() minus available().
-    used() is int {
-        (total_capacity - available_capacity);
-    }
+    used() is int { (total_capacity - available_capacity); }
 
     // The bytes this process may still write, after reservations and quotas.
-    available() is int {
-        available_capacity;
-    }
+    available() is int { available_capacity; }
 
     // Whether amount bytes would fit in what is available.
     fits(amount is int) is bool {

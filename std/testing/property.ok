@@ -27,24 +27,16 @@ object PropertyReproduction {
     }
 
     // The seed.
-    seed() is int {
-        seed;
-    }
+    seed() is int { seed; }
 
     // The case.
-    case_index() is int {
-        case_index;
-    }
+    case_index() is int { case_index; }
 
     // The size.
-    size() is int {
-        size;
-    }
+    size() is int { size; }
 
     // The shrunk value, as text.
-    value() is string {
-        value;
-    }
+    value() is string { value; }
 
     // All of it as text.
     string() is string {
@@ -63,17 +55,11 @@ hidden object PropertyObservation {
         self.description = description;
     }
 
-    passed() is bool {
-        passed;
-    }
+    passed() is bool { passed; }
 
-    typed_error() is bool {
-        typed_error;
-    }
+    typed_error() is bool { typed_error; }
 
-    description() is string {
-        description;
-    }
+    description() is string { description; }
 }
 
 // A property that cannot run as given; reason says why.
@@ -139,7 +125,8 @@ object Property<T> does Checking {
                         case_index: index,
                         size: size,
                         value: reduced.string()
-                    ).string() + " " + observation.description()
+                    )
+                        .string() + " " + observation.description()
                 );
                 return;
             }
@@ -185,10 +172,8 @@ object Property<T> does Checking {
             let candidate = source.item(index);
             let result = self.observe(candidate.value());
             if result.typed_error() {
-                test.fail(
-                    "typed error during shrinking: " + candidate.string() + " " +
-                        result.description()
-                );
+                test.fail("typed error during shrinking: " + candidate.string() + " " +
+                    result.description());
                 return origin;
             }
             if !result.passed() {
@@ -263,7 +248,8 @@ object AsyncProperty<T> does AsyncChecking {
                         case_index: index,
                         size: size,
                         value: reduced.string()
-                    ).string() + " " + observation.description()
+                    )
+                        .string() + " " + observation.description()
                 );
                 return;
             }
@@ -315,10 +301,8 @@ object AsyncProperty<T> does AsyncChecking {
             let candidate = source.item(index);
             let result = await observe(candidate.value());
             if result.typed_error() {
-                test.fail(
-                    "typed error during shrinking: " + candidate.string() + " " +
-                        result.description()
-                );
+                test.fail("typed error during shrinking: " + candidate.string() + " " +
+                    result.description());
                 return origin;
             }
             if !result.passed() {

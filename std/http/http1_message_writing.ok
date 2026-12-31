@@ -37,9 +37,7 @@ object Http1RequestWriting {
     }
 
     // Writes the request; the future gives the writer back when done.
-    output() is Future<AsyncWriting> {
-        pending;
-    }
+    output() is Future<AsyncWriting> { pending; }
 }
 
 // Writes a response.
@@ -68,15 +66,11 @@ object Http1ResponseWriting {
     }
 
     // Writes the response; the future gives the writer back when done.
-    output() is Future<AsyncWriting> {
-        pending;
-    }
+    output() is Future<AsyncWriting> { pending; }
 
     // How the response is framed: whether the connection can carry another
     // message after it (#503).
-    plan() is Http1BodyPlan {
-        wire.plan();
-    }
+    plan() is Http1BodyPlan { wire.plan(); }
 }
 
 hidden object Http1MessageOutput {
@@ -151,9 +145,7 @@ hidden object Http1MessageOutput {
                     none_here;
                 }
             }
-            else {
-                none_here;
-            }
+            else { none_here; }
         }
     }
 
@@ -218,7 +210,8 @@ hidden object Http1MessageWriteOperation {
             head: fields,
             limits: limits,
             chunk_bytes: 65536
-        ).output();
+        )
+            .output();
         group.start(writing);
         await writing;
     }
@@ -245,9 +238,7 @@ hidden object ResponseWireCapture does AsyncWriting {
         self.buffer = buffer;
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         buffer.writing().write(bytes);
@@ -263,7 +254,8 @@ async test "a content response writes one length and the unchanged UTF-8 body (#
         origin: ResponseWireCapture(buffer),
         response: response,
         method: Method.get
-    ).output();
+    )
+        .output();
     test.is(
         Utf8Decoded(buffer.content().bytes()).string(),
         "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 3\r\n\r\nhé"

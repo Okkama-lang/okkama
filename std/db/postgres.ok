@@ -111,9 +111,7 @@ object PostgresCredentials {
     }
 
     // Whether there is a password.
-    has_password() is bool {
-        password.size() == 1;
-    }
+    has_password() is bool { password.size() == 1; }
 
     // The password; DbFailure when there is none.
     password() is SecretBytes {
@@ -129,9 +127,7 @@ object PostgresCredentials {
 
     // The user.
     cap Credentials {
-        user is string {
-            user;
-        }
+        user is string { user; }
     }
 }
 
@@ -176,25 +172,15 @@ object PostgresOptions {
     // The database, application name, whether MD5 and cleartext passwords are
     // allowed, and rows per batch.
     cap Settings {
-        database is string {
-            database;
-        }
+        database is string { database; }
 
-        application is string {
-            application;
-        }
+        application is string { application; }
 
-        md5 is bool {
-            md5;
-        }
+        md5 is bool { md5; }
 
-        cleartext is bool {
-            cleartext;
-        }
+        cleartext is bool { cleartext; }
 
-        batch is int {
-            batch;
-        }
+        batch is int { batch; }
     }
 }
 
@@ -231,29 +217,19 @@ object PgTransport does Closing {
     }
 
     // The bytes from the server.
-    input() is AsyncReading {
-        input;
-    }
+    input() is AsyncReading { input; }
 
     // The bytes to the server.
-    output() is AsyncWriting {
-        output;
-    }
+    output() is AsyncWriting { output; }
 
     // Where cancel requests go.
-    cancel_route() is PgCancelRoute {
-        cancel;
-    }
+    cancel_route() is PgCancelRoute { cancel; }
 
     // Whether it was closed.
-    closed() is bool {
-        origin.closed();
-    }
+    closed() is bool { origin.closed(); }
 
     // Ends the connection.
-    close() is void {
-        origin.close();
-    }
+    close() is void { origin.close(); }
 }
 
 // Where a CancelRequest for this connection's backend goes: a separate
@@ -271,9 +247,7 @@ role PgCancelRoute {
 hidden object PgNoCancelRoute does PgCancelRoute {
     PgNoCancelRoute();
 
-    routed() is bool {
-        false;
-    }
+    routed() is bool { false; }
 
     async cancel(process is int, secret is @byte) is void {}
 }
@@ -287,19 +261,19 @@ hidden object PgCancelTcp does PgCancelRoute {
         self.endpoint = endpoint;
     }
 
-    routed() is bool {
-        true;
-    }
+    routed() is bool { true; }
 
     async cancel(process is int, secret is @byte) is void {
         let tcp = await TcpConnecting(remote: endpoint, options: TcpOptions(true, true))
             .connection();
         defer tcp.close();
-        await PgOutput(tcp.output()).send(
-            PgUntypedFrame(
-                @byte(PgInt32(80877102).bytes()..., PgInt32(process).bytes()..., secret...)
-            ).bytes()
-        );
+        await PgOutput(tcp.output())
+            .send(
+                PgUntypedFrame(
+                    @byte(PgInt32(80877102).bytes()..., PgInt32(process).bytes()..., secret...)
+                )
+                    .bytes()
+            );
         // The server answers nothing and closes the connection once the
         // backend has been signalled.
         loop {
@@ -363,13 +337,8 @@ object PostgresTls does PostgresTransporting {
     async transport() is PgTransport {
         let tcp = await TcpConnecting(remote: endpoint, options: TcpOptions(true, true))
             .connection();
-        await PgTlsStart(
-            tcp: tcp,
-            server: server,
-            policy: policy,
-            cancel: endpoint,
-            clock: clock
-        ).transport();
+        await PgTlsStart(tcp: tcp, server: server, policy: policy, cancel: endpoint, clock: clock)
+            .transport();
     }
 }
 
@@ -414,7 +383,8 @@ hidden object PgTlsStart {
             server: server,
             policy: policy,
             clock: clock
-        ).connection();
+        )
+            .connection();
         published.set();
         PgTransport(
             input: tls.input(),
@@ -462,18 +432,15 @@ hidden object PgHostTransport does PostgresTransporting {
                     keep_alive: true,
                     no_delay: true,
                     clock: clock
-                ).connection();
+                )
+                    .connection();
             }
         };
         let remote = tcp.endpoints().remote_endpoint();
         if secure {
             let server is CertificateIdentity = match address {
-                case Maybe.some(literal) {
-                    IpCertificateIdentity(literal);
-                }
-                else {
-                    DnsCertificateIdentity(HostName(host));
-                }
+                case Maybe.some(literal) { IpCertificateIdentity(literal); }
+                else { DnsCertificateIdentity(HostName(host)); }
             };
             return await PgTlsStart(
                 tcp: tcp,
@@ -481,7 +448,8 @@ hidden object PgHostTransport does PostgresTransporting {
                 policy: TlsClientPolicy(SystemTrustStore()),
                 cancel: remote,
                 clock: clock
-            ).transport();
+            )
+                .transport();
         }
         PgTransport(
             input: tcp.input(),
@@ -509,12 +477,8 @@ hidden object PgUrl {
                 "a PostgreSQL URL starts with postgres:// or postgresql://"
             );
         let named = match parsed::Parts::host {
-            case Maybe.some(host) {
-                host != "";
-            }
-            else {
-                false;
-            }
+            case Maybe.some(host) { host != ""; }
+            else { false; }
         };
         confirm named else throw InvalidPostgresOptions.because("a PostgreSQL URL names its host");
         parts = parsed;
@@ -562,20 +526,12 @@ hidden object PgUrl {
 
     transport(clock is Timing) is PostgresTransporting {
         let port = match parts::Parts::port {
-            case Maybe.some(number) {
-                number;
-            }
-            else {
-                5432;
-            }
+            case Maybe.some(number) { number; }
+            else { 5432; }
         };
         let host = match parts::Parts::host {
-            case Maybe.some(text) {
-                text;
-            }
-            else {
-                "";
-            }
+            case Maybe.some(text) { text; }
+            else { ""; }
         };
         let address is Maybe<IpAddress> = if parts.host_kind() == UrlHostKind.address {
             Maybe.some(parts.host_address());
@@ -602,16 +558,12 @@ hidden object PgUrl {
             || mode == "require"
             || mode == "verify-ca"
             || mode == "verify-full"
-            else throw InvalidPostgresOptions.because(
-                "sslmode " + mode +
-                    " is not supported: use disable, require, verify-ca or verify-full"
-            );
+            else throw InvalidPostgresOptions.because("sslmode " + mode +
+            " is not supported: use disable, require, verify-ca or verify-full");
         mode;
     }
 
-    hidden application() is string {
-        self.parameter("application_name", "okkama");
-    }
+    hidden application() is string { self.parameter("application_name", "okkama"); }
 
     // Every parameter is understood or refused, never ignored.
     hidden parameter(name is string, fallback is string) is string {
@@ -626,26 +578,18 @@ hidden object PgUrl {
                 }
                 ParsedQuery(query).parameters().maybe(name).text() else fallback;
             }
-            else {
-                fallback;
-            }
+            else { fallback; }
         }
     }
 
     hidden userinfo() is string {
         match parts::Parts::userinfo {
-            case Maybe.some(info) {
-                info;
-            }
-            else {
-                throw InvalidPostgresOptions.because("a PostgreSQL URL names its user");
-            }
+            case Maybe.some(info) { info; }
+            else { throw InvalidPostgresOptions.because("a PostgreSQL URL names its user"); }
         }
     }
 
-    hidden decoded(text is string) is string {
-        Utf8Decoded(PercentDecoded(text).bytes()).string();
-    }
+    hidden decoded(text is string) is string { Utf8Decoded(PercentDecoded(text).bytes()).string(); }
 }
 
 hidden object PgTransportUnpublished {
@@ -712,9 +656,7 @@ object PostgresDatabase {
     }
 
     // Its options.
-    options() is PostgresOptions {
-        options;
-    }
+    options() is PostgresOptions { options; }
 
     // A new connection: startup, authentication, then ready; DbFailure when
     // that fails.
@@ -734,7 +676,8 @@ object PostgresDatabase {
             credentials: credentials,
             options: options,
             entropy: entropy
-        ).completed();
+        )
+            .completed();
         let version = Atomic("");
         let status = Atomic("");
         let process = Atomic(0);
@@ -794,9 +737,7 @@ object PostgresConnector does DbConnecting {
     }
 
     // A new connection.
-    async connection() is DbConnection {
-        await origin.connection();
-    }
+    async connection() is DbConnection { await origin.connection(); }
 }
 
 // A PostgreSQL database as a DbAcquiring, for prepared pools.
@@ -841,9 +782,7 @@ hidden object PgStartupMessage {
             "extra_float_digits",
             "3"
         ];
-        let encoded is @@byte = pairs.map() -> part {
-            PgCString(part).bytes();
-        };
+        let encoded is @@byte = pairs.map() -> part { PgCString(part).bytes(); };
         PgUntypedFrame(@byte(PgInt32(196608).bytes()..., PgJoined(encoded).bytes()..., 0.byte()))
             .bytes();
     }
@@ -887,7 +826,8 @@ hidden object PgAuthentication {
                     PgFrame(
                         kind: "p",
                         body: @byte(credentials.password().export_bytes()..., 0.byte())
-                    ).bytes()
+                    )
+                        .bytes()
                 );
             }
             if code == 5 {
@@ -898,7 +838,8 @@ hidden object PgAuthentication {
                     user: credentials::Credentials::user,
                     password: credentials.password(),
                     salt: salt
-                ).string();
+                )
+                    .string();
                 await output.send(PgFrame(kind: "p", body: PgCString(response).bytes()).bytes());
             }
             if code == 10 {
@@ -928,9 +869,7 @@ hidden object PgAuthentication {
 
     async scram(offer is PgFields) is void {
         let mechanisms is @string = PgMechanisms(offer).names();
-        let offered is @string = mechanisms.filter() -> name {
-            name == "SCRAM-SHA-256";
-        };
+        let offered is @string = mechanisms.filter() -> name { name == "SCRAM-SHA-256"; };
         confirm offered.size() == 1
             else throw DbFailure.detailed(
                 DbFailureKind.unsupported,
@@ -954,7 +893,8 @@ hidden object PgAuthentication {
                     PgInt32(first.size()).bytes()...,
                     first...
                 )
-            ).bytes()
+            )
+                .bytes()
         );
         let challenge = await self.request();
         confirm challenge.int32() == 11 else throw PgWireFailure.because("expected SASLContinue");
@@ -1048,24 +988,16 @@ object PostgresConnection does DbConnection, DbExecuting, DbPreparing, DbPrepare
     }
 
     // Runs statement.
-    async execution(statement is Statement) is Execution {
-        await origin.execution(statement, 0);
-    }
+    async execution(statement is Statement) is Execution { await origin.execution(statement, 0); }
 
     // Runs statement and streams its rows.
-    async rows(statement is Statement) is RowReading {
-        await origin.rows(statement, 0);
-    }
+    async rows(statement is Statement) is RowReading { await origin.rows(statement, 0); }
 
     // Begins a transaction with options.
-    async transaction(options is TransactionOptions) is Transaction {
-        await origin.begin(options);
-    }
+    async transaction(options is TransactionOptions) is Transaction { await origin.begin(options); }
 
     // Prepares text.
-    async prepared(text is string) is PreparedStatement {
-        await origin.prepare(text, 0);
-    }
+    async prepared(text is string) is PreparedStatement { await origin.prepare(text, 0); }
 
     // Begins a transaction that can prepare statements.
     async prepared_transaction(options is TransactionOptions) is DbPreparedTransaction {
@@ -1074,24 +1006,16 @@ object PostgresConnection does DbConnection, DbExecuting, DbPreparing, DbPrepare
     }
 
     // The server_version the server reported.
-    server_version() is string {
-        origin.server_version();
-    }
+    server_version() is string { origin.server_version(); }
 
     // Whether it was closed.
-    closed() is bool {
-        origin.closed();
-    }
+    closed() is bool { origin.closed(); }
 
     // Closes the transport.
-    close() is void {
-        origin.close();
-    }
+    close() is void { origin.close(); }
 
     // true at once: each operation is finished before it returns.
-    async settled() is bool {
-        true;
-    }
+    async settled() is bool { true; }
 
     destroy {
         origin.close();
@@ -1203,14 +1127,10 @@ object PgSession does Closing {
     }
 
     // The server version.
-    server_version() is string {
-        version;
-    }
+    server_version() is string { version; }
 
     // Whether it was closed.
-    closed() is bool {
-        stopped.ready() || transport.closed();
-    }
+    closed() is bool { stopped.ready() || transport.closed(); }
 
     // Closes it.
     close() is void {
@@ -1396,18 +1316,10 @@ object PgSession does Closing {
     observe(message is PgMessage, outcome is PgOutcome) is bool {
         let kind = message.kind();
         match kind {
-            case "C" {
-                outcome.tag(message.fields().cstring());
-            }
-            case "D" {
-                outcome.row(message.body());
-            }
-            case "T" {
-                outcome.describe(PgDescription(message.fields()));
-            }
-            case "t" {
-                outcome.parameters(message.fields().int16());
-            }
+            case "C" { outcome.tag(message.fields().cstring()); }
+            case "D" { outcome.row(message.body()); }
+            case "T" { outcome.describe(PgDescription(message.fields())); }
+            case "t" { outcome.parameters(message.fields().int16()); }
             case "E" {
                 let failure = PgError(message: message, operation: outcome.operation());
                 if failure.fatal() {
@@ -1416,17 +1328,11 @@ object PgSession does Closing {
                 }
                 outcome.fail(failure.failure());
             }
-            case "G" {
-                outcome.copied();
-            }
-            case "H" {
-                outcome.copied();
-            }
+            case "G" { outcome.copied(); }
+            case "H" { outcome.copied(); }
             else {
                 let ignored is @string = ["1", "2", "3", "n", "I", "N", "S", "A", "d", "c", "K"];
-                let known is @string = ignored.filter() -> entry {
-                    entry == kind;
-                };
+                let known is @string = ignored.filter() -> entry { entry == kind; };
                 if known.size() == 0 {
                     self.close();
                     throw PgLost(outcome.operation()).failure();
@@ -1505,9 +1411,7 @@ object PgSession does Closing {
     }
 
     // Whether the statements of token are closed.
-    prepared_closed(token is int) is bool {
-        self.closed() || (token > 0 && !self.active(token));
-    }
+    prepared_closed(token is int) is bool { self.closed() || (token > 0 && !self.active(token)); }
 
     // Runs statement for token.
     async execution(statement is Statement, token is int) is Execution {
@@ -1716,9 +1620,7 @@ object PgSession does Closing {
 
     // Closes prepared statement name on the next operation.
     unprepare(name is string) is void {
-        let kept is @string = transaction_prepared.value().filter() -> entry {
-            entry != name;
-        };
+        let kept is @string = transaction_prepared.value().filter() -> entry { entry != name; };
         transaction_prepared.replace(kept);
         if reader.value() > 0 && reader_statement.value() == name {
             self.release(reader.value());
@@ -1891,21 +1793,11 @@ hidden object PgBegin {
 
     sql() is string {
         let level = match options::Mode::isolation {
-            case Isolation.read_uncommitted {
-                " ISOLATION LEVEL READ UNCOMMITTED";
-            }
-            case Isolation.read_committed {
-                " ISOLATION LEVEL READ COMMITTED";
-            }
-            case Isolation.repeatable_read {
-                " ISOLATION LEVEL REPEATABLE READ";
-            }
-            case Isolation.serializable {
-                " ISOLATION LEVEL SERIALIZABLE";
-            }
-            else {
-                "";
-            }
+            case Isolation.read_uncommitted { " ISOLATION LEVEL READ UNCOMMITTED"; }
+            case Isolation.read_committed { " ISOLATION LEVEL READ COMMITTED"; }
+            case Isolation.repeatable_read { " ISOLATION LEVEL REPEATABLE READ"; }
+            case Isolation.serializable { " ISOLATION LEVEL SERIALIZABLE"; }
+            else { ""; }
         };
         "BEGIN" + level + if options::Mode::read_only {
             " READ ONLY";
@@ -1952,14 +1844,10 @@ object PgOutcome {
     }
 
     // The operation.
-    operation() is DbOperation {
-        operation;
-    }
+    operation() is DbOperation { operation; }
 
     // Records a CommandComplete tag.
-    tag(value is string) is void {
-        tags.replace(@string(tags.value()..., value));
-    }
+    tag(value is string) is void { tags.replace(@string(tags.value()..., value)); }
 
     // Records a DataRow.
     row(body is @byte) is void {
@@ -1981,19 +1869,13 @@ object PgOutcome {
     }
 
     // How many rows so far.
-    rows() is int {
-        rows.value();
-    }
+    rows() is int { rows.value(); }
 
     // Records the row description.
-    describe(value is PgDescription) is void {
-        columns.replace([value]);
-    }
+    describe(value is PgDescription) is void { columns.replace([value]); }
 
     // Records the parameter count.
-    parameters(value is int) is void {
-        count.replace(value);
-    }
+    parameters(value is int) is void { count.replace(value); }
 
     // Records a failure.
     fail(value is DbFailure) is void {
@@ -2003,19 +1885,13 @@ object PgOutcome {
     }
 
     // Records a refused COPY.
-    copied() is void {
-        copy.replace(true);
-    }
+    copied() is void { copy.replace(true); }
 
     // Marks the end of the answer.
-    end() is void {
-        finished.replace(true);
-    }
+    end() is void { finished.replace(true); }
 
     // Whether the answer ended.
-    ended() is bool {
-        finished.value();
-    }
+    ended() is bool { finished.value(); }
 
     // The data rows read so far as one result page of `description`.
     page(description is PgDescription) is DbPage {
@@ -2026,9 +1902,7 @@ object PgOutcome {
             rest.replace(list.tail());
             list.first();
         };
-        let ordered is @@byte = (0..count).map() -> index {
-            newest[count - 1 - index];
-        };
+        let ordered is @@byte = (0..count).map() -> index { newest[count - 1 - index]; };
         let width = description.columns().size();
         let state = native_pg.pg_page(PgJoined(ordered).bytes(), width, description.types());
         let failure = native_pg.pg_page_failure(state);
@@ -2047,9 +1921,7 @@ object PgOutcome {
     }
 
     // The parameter count.
-    parameter_count() is int {
-        count.value();
-    }
+    parameter_count() is int { count.value(); }
 
     // The row description.
     description() is PgDescription {
@@ -2144,28 +2016,27 @@ object PgDescription {
         }
         let all = names.value();
         let found = oids.value();
-        let described is @Column = (0..count).map() -> index {
-            Column(index: index, name: all[index], declaration: PgTypeName(found[index]).string());
-        };
+        let described is @Column = (0..count)
+            .map() -> index {
+                Column(
+                    index: index,
+                    name: all[index],
+                    declaration: PgTypeName(found[index]).string()
+                );
+            };
         columns = described;
         schema = DbRowSchema(columns: self.columns, limits: DbLimits());
         types = found;
     }
 
     // The columns.
-    columns() is @Column {
-        columns;
-    }
+    columns() is @Column { columns; }
 
     // The type OIDs.
-    types() is @int {
-        types;
-    }
+    types() is @int { types; }
 
     // The row schema.
-    schema() is DbRowSchema {
-        schema;
-    }
+    schema() is DbRowSchema { schema; }
 }
 
 hidden object PgTypeName {
@@ -2177,78 +2048,30 @@ hidden object PgTypeName {
 
     string() is string {
         match oid {
-            case 16 {
-                "bool";
-            }
-            case 17 {
-                "bytea";
-            }
-            case 18 {
-                "char";
-            }
-            case 19 {
-                "name";
-            }
-            case 20 {
-                "int8";
-            }
-            case 21 {
-                "int2";
-            }
-            case 23 {
-                "int4";
-            }
-            case 25 {
-                "text";
-            }
-            case 26 {
-                "oid";
-            }
-            case 114 {
-                "json";
-            }
-            case 700 {
-                "float4";
-            }
-            case 701 {
-                "float8";
-            }
-            case 1042 {
-                "bpchar";
-            }
-            case 1043 {
-                "varchar";
-            }
-            case 1082 {
-                "date";
-            }
-            case 1083 {
-                "time";
-            }
-            case 1114 {
-                "timestamp";
-            }
-            case 1184 {
-                "timestamptz";
-            }
-            case 1186 {
-                "interval";
-            }
-            case 1266 {
-                "timetz";
-            }
-            case 1700 {
-                "numeric";
-            }
-            case 2950 {
-                "uuid";
-            }
-            case 3802 {
-                "jsonb";
-            }
-            else {
-                "oid:" + oid.string();
-            }
+            case 16 { "bool"; }
+            case 17 { "bytea"; }
+            case 18 { "char"; }
+            case 19 { "name"; }
+            case 20 { "int8"; }
+            case 21 { "int2"; }
+            case 23 { "int4"; }
+            case 25 { "text"; }
+            case 26 { "oid"; }
+            case 114 { "json"; }
+            case 700 { "float4"; }
+            case 701 { "float8"; }
+            case 1042 { "bpchar"; }
+            case 1043 { "varchar"; }
+            case 1082 { "date"; }
+            case 1083 { "time"; }
+            case 1114 { "timestamp"; }
+            case 1184 { "timestamptz"; }
+            case 1186 { "interval"; }
+            case 1266 { "timetz"; }
+            case 1700 { "numeric"; }
+            case 2950 { "uuid"; }
+            case 3802 { "jsonb"; }
+            else { "oid:" + oid.string(); }
         }
     }
 }
@@ -2273,9 +2096,8 @@ hidden object PgRequest {
 
     PgRequest(text is string, values is Sequencing<DbValue>) {
         self.text = text;
-        let bound is @PgParameter = (0..values.size()).map() -> index {
-            PgParameter(ObservedDbValue(values.item(index)));
-        };
+        let bound is @PgParameter = (0..values.size())
+            .map() -> index { PgParameter(ObservedDbValue(values.item(index))); };
         self.values = bound;
     }
 
@@ -2298,26 +2120,27 @@ hidden object PgRequest {
                 PgCString(text).bytes()...,
                 PgInt16(0).bytes()...
             )
-        ).bytes();
+        )
+            .bytes();
     }
 
     bind(portal is string, statement is string) is @byte {
-        let formats is @@byte = values.map() -> value {
-            PgInt16(value.format()).bytes();
-        };
-        let payloads is @@byte = values.map() -> value {
-            value.bytes();
-        };
-        PgFrame(kind: "B", body: @byte(
-            PgCString(portal).bytes()...,
-            PgCString(statement).bytes()...,
-            PgInt16(values.size()).bytes()...,
-            PgJoined(formats).bytes()...,
-            PgInt16(values.size()).bytes()...,
-            PgJoined(payloads).bytes()...,
-            PgInt16(1).bytes()...,
-            PgInt16(0).bytes()...
-        )).bytes();
+        let formats is @@byte = values.map() -> value { PgInt16(value.format()).bytes(); };
+        let payloads is @@byte = values.map() -> value { value.bytes(); };
+        PgFrame(
+            kind: "B",
+            body: @byte(
+                PgCString(portal).bytes()...,
+                PgCString(statement).bytes()...,
+                PgInt16(values.size()).bytes()...,
+                PgJoined(formats).bytes()...,
+                PgInt16(values.size()).bytes()...,
+                PgJoined(payloads).bytes()...,
+                PgInt16(1).bytes()...,
+                PgInt16(0).bytes()...
+            )
+        )
+            .bytes();
     }
 }
 
@@ -2348,9 +2171,7 @@ hidden object PgParameter {
         };
         missing = value.kind() == DbValueKind.null_value;
         payload = match value.kind() {
-            case DbValueKind.null_value {
-                @byte();
-            }
+            case DbValueKind.null_value { @byte(); }
             case DbValueKind.boolean {
                 Utf8Encoded(if value.boolean() {
                     "true";
@@ -2359,27 +2180,15 @@ hidden object PgParameter {
                     "false";
                 }).bytes();
             }
-            case DbValueKind.integer {
-                Utf8Encoded(value.integer().string()).bytes();
-            }
-            case DbValueKind.floating {
-                Utf8Encoded(value.floating().string()).bytes();
-            }
-            case DbValueKind.decimal {
-                Utf8Encoded(value.decimal().string()).bytes();
-            }
-            case DbValueKind.text {
-                Utf8Encoded(value.text()).bytes();
-            }
-            case DbValueKind.bytes {
-                value.bytes();
-            }
+            case DbValueKind.integer { Utf8Encoded(value.integer().string()).bytes(); }
+            case DbValueKind.floating { Utf8Encoded(value.floating().string()).bytes(); }
+            case DbValueKind.decimal { Utf8Encoded(value.decimal().string()).bytes(); }
+            case DbValueKind.text { Utf8Encoded(value.text()).bytes(); }
+            case DbValueKind.bytes { value.bytes(); }
         };
     }
 
-    format() is int {
-        format;
-    }
+    format() is int { format; }
 
     bytes() is @byte {
         if missing {
@@ -2418,9 +2227,7 @@ hidden object PgError {
         column = PgErrorField(pairs: pairs, name: "c").text();
     }
 
-    fatal() is bool {
-        severity == "FATAL" || severity == "PANIC";
-    }
+    fatal() is bool { severity == "FATAL" || severity == "PANIC"; }
 
     failure() is DbFailure {
         let code = if state.length() == 5 {
@@ -2464,9 +2271,8 @@ hidden object PgErrorField {
     }
 
     text() is string {
-        let indexes is @int = (0..pairs.size()).filter() -> index {
-            index % 2 == 0 && pairs[index] == name;
-        };
+        let indexes is @int = (0..pairs.size())
+            .filter() -> index { index % 2 == 0 && pairs[index] == name; };
         if indexes.size() == 0 {
             "";
         }
@@ -2504,39 +2310,17 @@ hidden object PgFailureKind {
             return DbFailureKind.unexpected;
         }
         match class {
-            case "08" {
-                DbFailureKind.connection;
-            }
-            case "57" {
-                DbFailureKind.connection;
-            }
-            case "23" {
-                DbFailureKind.constraint;
-            }
-            case "42" {
-                DbFailureKind.syntax;
-            }
-            case "22" {
-                DbFailureKind.data;
-            }
-            case "28" {
-                DbFailureKind.permission;
-            }
-            case "40" {
-                DbFailureKind.serialization;
-            }
-            case "53" {
-                DbFailureKind.resource;
-            }
-            case "54" {
-                DbFailureKind.resource;
-            }
-            case "0A" {
-                DbFailureKind.unsupported;
-            }
-            else {
-                DbFailureKind.unexpected;
-            }
+            case "08" { DbFailureKind.connection; }
+            case "57" { DbFailureKind.connection; }
+            case "23" { DbFailureKind.constraint; }
+            case "42" { DbFailureKind.syntax; }
+            case "22" { DbFailureKind.data; }
+            case "28" { DbFailureKind.permission; }
+            case "40" { DbFailureKind.serialization; }
+            case "53" { DbFailureKind.resource; }
+            case "54" { DbFailureKind.resource; }
+            case "0A" { DbFailureKind.unsupported; }
+            else { DbFailureKind.unexpected; }
         }
     }
 }
@@ -2579,9 +2363,7 @@ object PgRows does RowReading, Closing {
     }
 
     // The columns.
-    columns() is Sequencing<Column> {
-        description.columns();
-    }
+    columns() is Sequencing<Column> { description.columns(); }
 
     // Whether it was closed.
     closed() is bool {
@@ -2655,9 +2437,7 @@ object PgTransaction does Transaction, DbExecuting, DbPreparing {
     }
 
     // Whether it is still open.
-    active() is bool {
-        outcome.value() == 0 && owner.active(token);
-    }
+    active() is bool { outcome.value() == 0 && owner.active(token); }
 
     // Runs statement.
     async execution(statement is Statement) is Execution {
@@ -2763,9 +2543,7 @@ hidden object PgPrepared does PreparedStatement, Closing {
         stopped = Event();
     }
 
-    closed() is bool {
-        stopped.ready() || owner.prepared_closed(token);
-    }
+    closed() is bool { stopped.ready() || owner.prepared_closed(token); }
 
     close() is void {
         if !stopped.ready() {
@@ -2819,7 +2597,8 @@ test "bind frames carry formats, NULL and binary bytes" {
     let fields = PgMessage(
         kind: "B",
         body: request.bind("", "s1").slice(5, request.bind("", "s1").size())
-    ).fields();
+    )
+        .fields();
     test.is(fields.cstring(), "");
     test.is(fields.cstring(), "s1");
     test.is(fields.int16(), 3);
@@ -2890,7 +2669,8 @@ test "transaction options become one BEGIN" {
     test.is(
         PgBegin(
             TransactionOptions(isolation: Isolation.serializable, read_only: true, deferrable: true)
-        ).sql(),
+        )
+            .sql(),
         "BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY DEFERRABLE"
     );
 }
@@ -2961,7 +2741,8 @@ hidden object PgTlsTestServer {
                 identity: TlsIdentity(certificates: PG_TLS_TEST_CERTIFICATE, key: PG_TLS_TEST_KEY)
             ),
             protocols: []
-        ).connection();
+        )
+            .connection();
         secure.close();
         request.size().string();
     }

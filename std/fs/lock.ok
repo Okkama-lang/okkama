@@ -73,13 +73,9 @@ hidden object LockOwner does Closing {
         state = buffer_state_create([]);
     }
 
-    closed() is bool {
-        buffer_state_closed(state);
-    }
+    closed() is bool { buffer_state_closed(state); }
 
-    close() is void {
-        buffer_state_close(state);
-    }
+    close() is void { buffer_state_close(state); }
 }
 
 test "a shared lock lets others share, an exclusive one lets none; closing twice is harmless" {

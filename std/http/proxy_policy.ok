@@ -36,14 +36,10 @@ object ProxyPolicy {
     }
 
     // Its URL.
-    url() is UrlParts {
-        url;
-    }
+    url() is UrlParts { url; }
 
     // Whether it has credentials.
-    authenticated() is bool {
-        credentials.size() == 1;
-    }
+    authenticated() is bool { credentials.size() == 1; }
 
     // The credentials; MissingProxyCredentials when there are none.
     credentials() is BasicCredentials {

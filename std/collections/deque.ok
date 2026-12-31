@@ -64,9 +64,7 @@ object Deque<T> does Iterating<T>, Sizing {
     }
 
     // How many items.
-    size() is int {
-        self.parts().size();
-    }
+    size() is int { self.parts().size(); }
 
     // The item at index from the front.
     item(index is int) is T {
@@ -193,9 +191,7 @@ hidden object ConcatenatedDequeCursor<T> does Cursor<T> {
         ending = back;
     }
 
-    available() is bool {
-        beginning.available() || ending.available();
-    }
+    available() is bool { beginning.available() || ending.available(); }
 
     item() is T {
         confirm self.available() else throw IterationEnded.ended;
@@ -227,9 +223,7 @@ hidden object ArrayItems<T> does Iterating<T> {
         self.witness = witness;
     }
 
-    cursor() is Cursor<T> {
-        ArrayCursor(values: origin, position: 0, witness: witness);
-    }
+    cursor() is Cursor<T> { ArrayCursor(values: origin, position: 0, witness: witness); }
 }
 
 hidden object ArrayCursor<T> does Cursor<T> {
@@ -245,9 +239,7 @@ hidden object ArrayCursor<T> does Cursor<T> {
         self.witness = witness;
     }
 
-    available() is bool {
-        position < origin.size();
-    }
+    available() is bool { position < origin.size(); }
 
     item() is T {
         confirm self.available() else throw IterationEnded.ended;
@@ -268,12 +260,8 @@ hidden object ForwardList<T> {
     }
 
     list() is List<T> {
-        let reversed is List<T> = origin.reduce(EmptyList()) -> items, item {
-            items.prefix(item);
-        };
-        let result is List<T> = reversed.reduce(EmptyList()) -> items, item {
-            items.prefix(item);
-        };
+        let reversed is List<T> = origin.reduce(EmptyList()) -> items, item { items.prefix(item); };
+        let result is List<T> = reversed.reduce(EmptyList()) -> items, item { items.prefix(item); };
         result;
     }
 }
@@ -286,9 +274,7 @@ hidden object ReversedList<T> {
     }
 
     list() is List<T> {
-        let result is List<T> = origin.reduce(EmptyList()) -> items, item {
-            items.prefix(item);
-        };
+        let result is List<T> = origin.reduce(EmptyList()) -> items, item { items.prefix(item); };
         result;
     }
 }
@@ -306,17 +292,11 @@ hidden object DequeParts<T> {
         amount = size;
     }
 
-    front() is List<T> {
-        beginning;
-    }
+    front() is List<T> { beginning; }
 
-    back() is List<T> {
-        ending;
-    }
+    back() is List<T> { ending; }
 
-    size() is int {
-        amount;
-    }
+    size() is int { amount; }
 }
 
 hidden object BalancedDeque<T> {
@@ -324,9 +304,7 @@ hidden object BalancedDeque<T> {
     has witness is Iterating<T>;
 
     BalancedDeque(values is Iterating<T>) {
-        let materialized is @T = values.map() -> item {
-            item;
-        };
+        let materialized is @T = values.map() -> item { item; };
         origin = materialized;
         witness = values;
     }
@@ -412,9 +390,7 @@ test "a deque reads, adds and drops at both ends" {
         },
         "body"
     );
-    let grown = (0..50).reduce(Deque(values: [0])) -> items, n {
-        items.suffix(n + 1);
-    };
+    let grown = (0..50).reduce(Deque(values: [0])) -> items, n { items.suffix(n + 1); };
     test.is(grown.item(25), 25);
     test.is(grown.body().last(), 49);
 }

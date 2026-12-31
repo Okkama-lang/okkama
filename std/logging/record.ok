@@ -32,19 +32,13 @@ object LogContext {
     }
 
     // The logger name.
-    name() is LogName {
-        origin;
-    }
+    name() is LogName { origin; }
 
     // Its fields.
-    fields() is LogFields {
-        fields;
-    }
+    fields() is LogFields { fields; }
 
     // The process id.
-    process() is int {
-        process;
-    }
+    process() is int { process; }
 }
 
 // One log record.
@@ -80,19 +74,13 @@ object LogRecord {
     }
 
     // When it happened.
-    time() is Instant {
-        occurred;
-    }
+    time() is Instant { occurred; }
 
     // Its logger's context.
-    context() is LogContext {
-        context;
-    }
+    context() is LogContext { context; }
 
     // Whether it has a cause.
-    has_cause() is bool {
-        causes.size() == 1;
-    }
+    has_cause() is bool { causes.size() == 1; }
 
     // The cause; MissingLogCause without one.
     cause() is Error {
@@ -102,13 +90,9 @@ object LogRecord {
 
     // The level and the message.
     cap Entry {
-        level is LogLevel {
-            level;
-        }
+        level is LogLevel { level; }
 
-        message is string {
-            message;
-        }
+        message is string { message; }
     }
 }
 

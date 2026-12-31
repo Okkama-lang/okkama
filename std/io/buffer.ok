@@ -45,24 +45,16 @@ object ByteBuffer {
     }
 
     // Reads from the front, consuming.
-    reading() is Reading {
-        BufferReading(state);
-    }
+    reading() is Reading { BufferReading(state); }
 
     // Appends at the end.
-    writing() is Writing {
-        BufferWriting(state);
-    }
+    writing() is Writing { BufferWriting(state); }
 
     // Shows the unread bytes without consuming them.
-    content() is BufferContent {
-        BufferContent(state);
-    }
+    content() is BufferContent { BufferContent(state); }
 
     // Closes the buffer and frees its bytes.
-    closing() is Closing {
-        BufferClosing(state);
-    }
+    closing() is Closing { BufferClosing(state); }
 }
 
 // The reading view of a ByteBuffer, from ByteBuffer.reading().
@@ -92,9 +84,7 @@ object BufferWriting does Writing {
     }
 
     // Appends the bytes of source.
-    write(source is ByteSource) is void {
-        self.write(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write(source.bytes()); }
 
     // Appends the bytes.
     write(bytes is @byte) is void {
@@ -119,14 +109,10 @@ object BufferClosing does Closing {
     }
 
     // Whether the buffer is closed.
-    closed() is bool {
-        buffer_state_closed(state);
-    }
+    closed() is bool { buffer_state_closed(state); }
 
     // Frees the bytes; every view then refuses with ClosedBuffer.
-    close() is void {
-        buffer_state_close(state);
-    }
+    close() is void { buffer_state_close(state); }
 }
 
 // The unread bytes of a ByteBuffer, seen without consuming them.

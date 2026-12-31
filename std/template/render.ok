@@ -28,9 +28,7 @@ object TemplateOutput {
     }
 
     // Writes it, checking the whole source first.
-    write() is void {
-        origin.write(data, destination);
-    }
+    write() is void { origin.write(data, destination); }
 }
 
 test "streamed template command repeats and borrows destination" {
@@ -52,6 +50,7 @@ test "empty streamed template has no implicit newline" {
         origin: TextTemplate(origin: "", maximum_input: 0, maximum_nodes: 0, maximum_output: 0),
         data: TemplateBindings(),
         destination: Utf8Output(origin: out.writing())
-    ).write();
+    )
+        .write();
     test.is(out.content().size(), 0);
 }

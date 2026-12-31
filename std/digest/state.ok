@@ -29,13 +29,9 @@ role Digesting {
     fake {
         has origin is @byte = [];
 
-        bytes() is @byte {
-            origin;
-        }
+        bytes() is @byte { origin; }
 
-        hex() is string {
-            HexEncoded(origin).string();
-        }
+        hex() is string { HexEncoded(origin).string(); }
 
         state(origin is @byte) is ^Digesting {
             let before = self.origin;

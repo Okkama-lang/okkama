@@ -32,9 +32,7 @@ object QuotedPrintableEncoded {
     }
 
     // The encoded bytes.
-    bytes() is @byte {
-        quoted_printable_encode(origin);
-    }
+    bytes() is @byte { quoted_printable_encode(origin); }
 }
 
 // Quoted-printable back to bytes; anything else is InvalidQuotedPrintable.
@@ -79,9 +77,7 @@ test "quoted-printable escapes what is not plain text" {
 }
 
 test "quoted-printable keeps lines within 76 bytes" {
-    let long is @byte = (0..100).map() -> index {
-        byte(97);
-    };
+    let long is @byte = (0..100).map() -> index { byte(97); };
     let encoded = QuotedPrintableEncoded(origin: long).bytes();
     test.ok(encoded.size() > 100);
     test.is(QuotedPrintableDecoded(origin: encoded).bytes(), long);

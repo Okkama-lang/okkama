@@ -71,17 +71,11 @@ object MessageKey does Comparing<MessageKey> {
 
     // The context, the identity and whether a context was given.
     cap Key {
-        context is string {
-            context;
-        }
+        context is string { context; }
 
-        identity is string {
-            identity;
-        }
+        identity is string { identity; }
 
-        has_context is bool {
-            present;
-        }
+        has_context is bool { present; }
     }
 }
 
@@ -117,13 +111,9 @@ object PluralForm {
 
     // The category and the text.
     cap Form {
-        category is PluralCategory {
-            category;
-        }
+        category is PluralCategory { category; }
 
-        text is string {
-            text;
-        }
+        text is string { text; }
     }
 }
 
@@ -141,29 +131,19 @@ object SingularMessage does MessageEntry {
     }
 
     // The key.
-    key() is MessageKey {
-        key;
-    }
+    key() is MessageKey { key; }
 
     // false.
-    plural() is bool {
-        false;
-    }
+    plural() is bool { false; }
 
     // The text.
-    text() is string {
-        text;
-    }
+    text() is string { text; }
 
     // WrongMessageEntry.
-    forms() is Sequencing<PluralForm> {
-        throw WrongMessageEntry.detailed(true, false);
-    }
+    forms() is Sequencing<PluralForm> { throw WrongMessageEntry.detailed(true, false); }
 
     // PluralKind.cardinal.
-    kind() is PluralKind {
-        throw WrongMessageEntry.detailed(true, false);
-    }
+    kind() is PluralKind { throw WrongMessageEntry.detailed(true, false); }
 }
 
 // A message with a text per plural category.
@@ -187,29 +167,19 @@ object PluralMessage does MessageEntry {
     }
 
     // The key.
-    key() is MessageKey {
-        key;
-    }
+    key() is MessageKey { key; }
 
     // true.
-    plural() is bool {
-        true;
-    }
+    plural() is bool { true; }
 
     // WrongMessageEntry.
-    text() is string {
-        throw WrongMessageEntry.detailed(false, true);
-    }
+    text() is string { throw WrongMessageEntry.detailed(false, true); }
 
     // The forms.
-    forms() is Sequencing<PluralForm> {
-        forms;
-    }
+    forms() is Sequencing<PluralForm> { forms; }
 
     // Its kind.
-    kind() is PluralKind {
-        kind;
-    }
+    kind() is PluralKind { kind; }
 }
 
 hidden object PluralFormSnapshot {
@@ -236,9 +206,7 @@ hidden object PluralFormSnapshot {
         self.values = values;
     }
 
-    values() is @PluralForm {
-        values;
-    }
+    values() is @PluralForm { values; }
 }
 
 // Something messages are looked up in.
@@ -291,9 +259,8 @@ object MessageCatalog does Translating {
         let scalars = snapshot.reduce(0) -> total, entry {
             total + (if entry.plural() {
                 let forms = entry.forms();
-                (0..forms.size()).reduce(0) -> sum, index {
-                    sum + forms.item(index)::Form::text.length();
-                };
+                (0..forms.size())
+                    .reduce(0) -> sum, index { sum + forms.item(index)::Form::text.length(); };
             }
             else {
                 entry.text().length();
@@ -306,20 +273,14 @@ object MessageCatalog does Translating {
     }
 
     // The locale.
-    locale() is Locale {
-        locale;
-    }
+    locale() is Locale { locale; }
 
     // Whether a message has the key.
-    membership(key is MessageKey) is bool {
-        self.index(key, 0, entries.size()) >= 0;
-    }
+    membership(key is MessageKey) is bool { self.index(key, 0, entries.size()) >= 0; }
 
     // The text of a singular message; MissingMessage or WrongMessageEntry
     // otherwise.
-    text(key is MessageKey) is string {
-        self.entry(key).text();
-    }
+    text(key is MessageKey) is string { self.entry(key).text(); }
 
     // The form of a plural message for count in the locale; MissingMessage or
     // WrongMessageEntry otherwise.
@@ -378,9 +339,7 @@ object FallbackTranslation does Translating {
     }
 
     // Whether a message has the key.
-    membership(key is MessageKey) is bool {
-        primary.membership(key) || fallback.membership(key);
-    }
+    membership(key is MessageKey) is bool { primary.membership(key) || fallback.membership(key); }
 
     // The text of a singular message; MissingMessage or WrongMessageEntry
     // otherwise.
@@ -417,9 +376,8 @@ enum InvalidMessageCatalog is Error = (because(reason is string));
 test "catalog retains exact translation including empty text" {
     let key = MessageKey(context: "", identity: "hello");
     test.is(
-        MessageCatalog(locale: Locale("en"), entries: [SingularMessage(key: key, text: "")]).text(
-            key
-        ),
+        MessageCatalog(locale: Locale("en"), entries: [SingularMessage(key: key, text: "")])
+            .text(key),
         ""
     );
 }

@@ -37,14 +37,10 @@ object GzipEncodedBody does BodyOpening {
     }
 
     // UnknownBodyLength: the coded size is not known in advance.
-    length() is int {
-        throw UnknownBodyLength.unknown;
-    }
+    length() is int { throw UnknownBodyLength.unknown; }
 
     // Whether origin is.
-    replayable() is bool {
-        origin.replayable();
-    }
+    replayable() is bool { origin.replayable(); }
 
     // Starts reading; a second call is BodyAlreadyOpened.
     reading() is BodyReading {
@@ -64,9 +60,7 @@ object GzipEncodedBody does BodyOpening {
             case Maybe.some(bytes) {
                 Maybe.some(GzipCompressed(origin: bytes, level: level).bytes());
             }
-            else {
-                Maybe<@byte>.none;
-            }
+            else { Maybe<@byte>.none; }
         };
     }
 }
@@ -88,14 +82,10 @@ object GzipDecodedBody does BodyOpening {
     }
 
     // UnknownBodyLength: the coded size is not known in advance.
-    length() is int {
-        throw UnknownBodyLength.unknown;
-    }
+    length() is int { throw UnknownBodyLength.unknown; }
 
     // Whether origin is.
-    replayable() is bool {
-        origin.replayable();
-    }
+    replayable() is bool { origin.replayable(); }
 
     // Starts reading; a second call is BodyAlreadyOpened.
     reading() is BodyReading {
@@ -109,9 +99,7 @@ object GzipDecodedBody does BodyOpening {
     }
 
     // None: a decoded body is always streamed.
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 }
 
 // The origin compressed as Brotli while it is read; level 5 unless told, a
@@ -129,14 +117,10 @@ object BrotliEncodedBody does BodyOpening {
     }
 
     // UnknownBodyLength: the coded size is not known in advance.
-    length() is int {
-        throw UnknownBodyLength.unknown;
-    }
+    length() is int { throw UnknownBodyLength.unknown; }
 
     // Whether origin is.
-    replayable() is bool {
-        origin.replayable();
-    }
+    replayable() is bool { origin.replayable(); }
 
     // Starts reading; a second call is BodyAlreadyOpened.
     reading() is BodyReading {
@@ -156,9 +140,7 @@ object BrotliEncodedBody does BodyOpening {
             case Maybe.some(bytes) {
                 Maybe.some(BrotliCompressed(origin: bytes, level: level).bytes());
             }
-            else {
-                Maybe<@byte>.none;
-            }
+            else { Maybe<@byte>.none; }
         };
     }
 }
@@ -180,14 +162,10 @@ object BrotliDecodedBody does BodyOpening {
     }
 
     // UnknownBodyLength: the coded size is not known in advance.
-    length() is int {
-        throw UnknownBodyLength.unknown;
-    }
+    length() is int { throw UnknownBodyLength.unknown; }
 
     // Whether origin is.
-    replayable() is bool {
-        origin.replayable();
-    }
+    replayable() is bool { origin.replayable(); }
 
     // Starts reading; a second call is BodyAlreadyOpened.
     reading() is BodyReading {
@@ -201,9 +179,7 @@ object BrotliDecodedBody does BodyOpening {
     }
 
     // None: a decoded body is always streamed.
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 }
 
 // Reads the origin in 64 KiB pieces through one codec and hands out its output.
@@ -255,28 +231,20 @@ hidden object CodedReading does BodyReading {
         }
     }
 
-    trailers() is Headers {
-        origin.trailers();
-    }
+    trailers() is Headers { origin.trailers(); }
 
-    closed() is bool {
-        shut.value();
-    }
+    closed() is bool { shut.value(); }
 
     close() is void {
         if !shut.value() {
             shut.replace(true);
             origin.close();
             match compressor {
-                case Maybe.some(codec) {
-                    codec.close();
-                }
+                case Maybe.some(codec) { codec.close(); }
                 else {}
             }
             match decompressor {
-                case Maybe.some(codec) {
-                    codec.close();
-                }
+                case Maybe.some(codec) { codec.close(); }
                 else {}
             }
         }
@@ -305,9 +273,7 @@ hidden object CodedReading does BodyReading {
                         }
                         codec.output().bytes(1073741824);
                     }
-                    else {
-                        chunk;
-                    }
+                    else { chunk; }
                 };
             }
         };
@@ -348,7 +314,8 @@ async test "a body is gzipped and gunzipped while it is read" {
         GzipDecompressed(
             origin: GzipEncodedBody(origin: ByteBody(plain)).contained() else [],
             limit: plain.size()
-        ).bytes(),
+        )
+            .bytes(),
         plain
     );
     let small = GzipDecodedBody(origin: ByteBody(packed.value()), limit: 100).reading();
@@ -396,7 +363,8 @@ async test "a body is compressed and decompressed as Brotli while it is read" {
             BrotliDecompressed(
                 origin: BrotliEncodedBody(origin: ByteBody(plain)).contained() else [],
                 limit: plain.size()
-            ).bytes(),
+            )
+                .bytes(),
             plain
         );
         let small = BrotliDecodedBody(origin: ByteBody(packed.value()), limit: 100).reading();

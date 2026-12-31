@@ -65,14 +65,16 @@ object CacheValidation {
             ReplacedHeader(
                 origin: original::Head::headers,
                 entry: Header(name: HeaderName("If-None-Match"), value: parsed[0].string())
-            ).headers();
+            )
+                .headers();
         }
         else {
             if dates_checked.size() == 1 {
                 ReplacedHeader(
                     origin: original::Head::headers,
                     entry: Header(name: HeaderName("If-Modified-Since"), value: dates_checked[0])
-                ).headers();
+                )
+                    .headers();
             }
             else {
                 original::Head::headers;
@@ -89,14 +91,10 @@ object CacheValidation {
 
     // The request to send: original with If-None-Match or If-Modified-Since
     // when the entry has a validator.
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 
     // Whether the request is conditional.
-    conditional() is bool {
-        tags.size() == 1 || modified.size() == 1;
-    }
+    conditional() is bool { tags.size() == 1 || modified.size() == 1; }
 
     // The entry updated by a 304 result; InvalidCacheRevalidation for another
     // status.
@@ -135,7 +133,8 @@ object CacheValidation {
                 let stored = ParsedHttpDate(
                     origin: modified[0],
                     reference: entry.timing().received()
-                ).instant();
+                )
+                    .instant();
                 confirm changed.order(stored) == Order.equal
                     else throw InvalidCacheRevalidation.invalid;
             }
@@ -143,9 +142,7 @@ object CacheValidation {
         let old = entry.response()::Exchange::response;
         if updated.membership(HeaderName("Content-Encoding")) {
             confirm updated.values(HeaderName("Content-Encoding")).size() ==
-                old::Head::headers.values(
-                    HeaderName("Content-Encoding")
-                ).size()
+                old::Head::headers.values(HeaderName("Content-Encoding")).size()
                 && updated.first(HeaderName("Content-Encoding")) == old::Head::headers.first(
                     HeaderName("Content-Encoding")
                 )
@@ -184,9 +181,8 @@ hidden object Cache304Fields {
         else {
             sanitized;
         };
-        let names is @HeaderName = (0..replacements.entries().size()).map() -> index {
-            replacements.entries().item(index).name();
-        };
+        let names is @HeaderName = (0..replacements.entries().size())
+            .map() -> index { replacements.entries().item(index).name(); };
         let initial = HeadersWithout(origin: stored, names: names).headers();
         let fields = CacheMergedFields(stored: initial, updated: replacements).headers();
         let dated = if updated.membership(HeaderName("Date")) {
@@ -196,7 +192,8 @@ hidden object Cache304Fields {
             ReplacedHeader(
                 origin: fields,
                 entry: Header(name: HeaderName("Date"), value: HttpDate(timing.received()).string())
-            ).headers();
+            )
+                .headers();
         };
         result = if updated.membership(HeaderName("Age")) {
             dated;
@@ -207,9 +204,7 @@ hidden object Cache304Fields {
         };
     }
 
-    headers() is Headers {
-        result;
-    }
+    headers() is Headers { result; }
 }
 
 hidden object CacheMergedFields {
@@ -230,9 +225,7 @@ hidden object CacheMergedFields {
         result = Headers(entries: all, limits: stored.limits());
     }
 
-    headers() is Headers {
-        result;
-    }
+    headers() is Headers { result; }
 }
 
 // Whether a cached entry may answer a request as it is.
@@ -280,7 +273,9 @@ object CacheRequestFreshness {
                         && (arguments.size() == 0
                         || age - observed.lifetime()::Span::seconds <= CacheDeltaSeconds(
                             arguments[0]
-                        ).seconds().rat());
+                        )
+                        .seconds()
+                        .rat());
                 }
             }
         }
@@ -303,13 +298,9 @@ hidden object ValidationTesting {
         url = "http://example.test/doc";
     }
 
-    address() is string {
-        url;
-    }
+    address() is string { url; }
 
-    now() is MonotonicInstant {
-        clock.monotonic_instant();
-    }
+    now() is MonotonicInstant { clock.monotonic_instant(); }
 
     details() is ExchangeDetails {
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(

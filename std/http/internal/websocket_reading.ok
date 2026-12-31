@@ -28,9 +28,7 @@ object WebSocketFrameReading {
     }
 
     // The frame, unmasked; WebSocketFailure for an invalid one.
-    async frame() is WebSocketFrame {
-        await waiting;
-    }
+    async frame() is WebSocketFrame { await waiting; }
 }
 
 hidden object WebSocketFrameInput {
@@ -95,7 +93,8 @@ hidden object WebSocketFrameInput {
             origin: HttpWireBytes([prefix, extended], 10).bytes(),
             masked: masked,
             maximum: maximum
-        ).header();
+        )
+            .header();
         let mask is @byte = if masked {
             await self.exact(4, false);
         }

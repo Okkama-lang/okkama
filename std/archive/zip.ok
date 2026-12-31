@@ -115,14 +115,10 @@ object ZipCompression {
     }
 
     // The method.
-    method() is ZipMethod {
-        selected;
-    }
+    method() is ZipMethod { selected; }
 
     // The level.
-    level() is int {
-        effective;
-    }
+    level() is int { effective; }
 }
 
 // One member's explicit ZIP writing request: an archive value paired with a
@@ -148,14 +144,10 @@ object ZipArchiveEntry {
     }
 
     // The member.
-    entry() is ArchiveEntry {
-        origin;
-    }
+    entry() is ArchiveEntry { origin; }
 
     // How it is compressed.
-    compression() is ZipCompression {
-        choice;
-    }
+    compression() is ZipCompression { choice; }
 }
 
 test "ZIP choices resolve defaults and preserve the method" {
@@ -235,9 +227,7 @@ object ZipArchive {
     }
 
     // The members in the order of the central directory, every one checked.
-    entries() is @ZipEntry {
-        ZipDirectory(origin: origin, limits: limits).entries();
-    }
+    entries() is @ZipEntry { ZipDirectory(origin: origin, limits: limits).entries(); }
 }
 
 // One member of a ZipArchive.
@@ -268,29 +258,19 @@ object ZipEntry {
     }
 
     // The name as stored; a directory's ends with "/".
-    name() is string {
-        label;
-    }
+    name() is string { label; }
 
     // Whether it is a directory.
-    directory() is bool {
-        label.ends_with("/");
-    }
+    directory() is bool { label.ends_with("/"); }
 
     // How it is compressed.
-    method() is ZipMethod {
-        kind;
-    }
+    method() is ZipMethod { kind; }
 
     // The size the archive declares; bytes() holds it to that.
-    size() is int {
-        expanded;
-    }
+    size() is int { expanded; }
 
     // Its size in the archive.
-    compressed_size() is int {
-        packed;
-    }
+    compressed_size() is int { packed; }
 
     // The member's bytes, at most limit of them: ArchiveLimitExceeded when it
     // declares more. Bytes beyond the declared size, a size that differs from
@@ -332,10 +312,8 @@ hidden object ZipFields {
     number(at is int, width is int) is int {
         confirm at >= 0 && at + width <= origin.size()
             else throw InvalidZip.because("truncated archive");
-        ByteRange(source: origin, start: at, end: at + width).integer(
-            Signedness.unsigned,
-            ByteOrder.little
-        );
+        ByteRange(source: origin, start: at, end: at + width)
+            .integer(Signedness.unsigned, ByteOrder.little);
     }
 
     bytes(at is int, width is int) is @byte {
@@ -355,17 +333,11 @@ hidden object ZipEnd {
         self.offset = offset;
     }
 
-    count() is int {
-        count;
-    }
+    count() is int { count; }
 
-    size() is int {
-        size;
-    }
+    size() is int { size; }
 
-    offset() is int {
-        offset;
-    }
+    offset() is int { offset; }
 }
 
 hidden object ZipDirectory {
@@ -398,12 +370,8 @@ hidden object ZipDirectory {
             let flags = fields.number(at + 8, 2);
             confirm flags % 2 == 0 else throw UnsupportedZip.because("encrypted members");
             let method = match fields.number(at + 10, 2) {
-                case 0 {
-                    ZipMethod.stored;
-                }
-                case 8 {
-                    ZipMethod.deflated;
-                }
+                case 0 { ZipMethod.stored; }
+                case 8 { ZipMethod.deflated; }
                 else {
                     throw UnsupportedZip.because(
                         "compression method " + fields.number(at + 10, 2).string()
@@ -611,9 +579,7 @@ object ZipWriting does Closing {
     // With the method and level chosen: stored or deflated.
     add(name is string, bytes is @byte, compression is ZipCompression) is void {
         match compression.method() {
-            case ZipMethod.stored {
-                self.member(name, bytes, bytes, 0);
-            }
+            case ZipMethod.stored { self.member(name, bytes, bytes, 0); }
             case ZipMethod.deflated {
                 self.member(
                     name,
@@ -622,16 +588,12 @@ object ZipWriting does Closing {
                     8
                 );
             }
-            else {
-                throw UnsupportedZip.because("writing a method other than stored or deflated");
-            }
+            else { throw UnsupportedZip.because("writing a method other than stored or deflated"); }
         }
     }
 
     // Whether it is closed.
-    closed() is bool {
-        finished.value();
-    }
+    closed() is bool { finished.value(); }
 
     // The central directory and its end record; ZIP64 ones when there are
     // more than 65 535 members or the directory starts past 4 GiB.
@@ -647,25 +609,21 @@ object ZipWriting does Closing {
         let wide = members > 65535 || start >= 4294967295 || directory.size() >= 4294967295;
         if wide {
             let at = start + directory.size();
-            destination.write(
-                ZipLittle(101075792, 4).bytes() + ZipLittle(44, 8).bytes() +
-                    ZipLittle(45, 2).bytes() + ZipLittle(45, 2).bytes() + ZipLittle(0, 4).bytes() +
-                    ZipLittle(0, 4).bytes() + ZipLittle(members, 8).bytes() +
-                    ZipLittle(members, 8).bytes() + ZipLittle(directory.size(), 8).bytes() +
-                    ZipLittle(start, 8).bytes()
-            );
-            destination.write(
-                ZipLittle(117853008, 4).bytes() + ZipLittle(0, 4).bytes() +
-                    ZipLittle(at, 8).bytes() + ZipLittle(1, 4).bytes()
-            );
+            destination.write(ZipLittle(101075792, 4).bytes() + ZipLittle(44, 8).bytes() +
+                ZipLittle(45, 2).bytes() + ZipLittle(45, 2).bytes() + ZipLittle(0, 4).bytes() +
+                ZipLittle(0, 4).bytes() + ZipLittle(members, 8).bytes() +
+                ZipLittle(members, 8).bytes() + ZipLittle(directory.size(), 8).bytes() +
+                ZipLittle(start, 8).bytes());
+            destination.write(ZipLittle(117853008, 4).bytes() + ZipLittle(0, 4).bytes() +
+                ZipLittle(at, 8).bytes() + ZipLittle(1, 4).bytes());
         }
         destination.write(
             ZipLittle(101010256, 4).bytes() + ZipLittle(0, 2).bytes() + ZipLittle(0, 2).bytes() +
                 ZipLittle(ZipClamped(members, 65535).value(), 2).bytes() +
                 ZipLittle(ZipClamped(members, 65535).value(), 2).bytes() +
                 ZipLittle(ZipClamped(directory.size(), 4294967295).value(), 4).bytes() +
-                ZipLittle(ZipClamped(start, 4294967295).value(), 4)
-                .bytes() + ZipLittle(0, 2).bytes()
+                ZipLittle(ZipClamped(start, 4294967295).value(), 4).bytes() + ZipLittle(0, 2)
+                .bytes()
         );
         destination.flush();
     }
@@ -709,7 +667,8 @@ object ZipWriting does Closing {
         let header = ZipLittle(67324752, 4).bytes() + ZipLittle(version, 2).bytes() + ZipLittle(
             flags,
             2
-        ).bytes() +
+        )
+            .bytes() +
             ZipLittle(method, 2).bytes() + ZipLittle(0, 2).bytes() + ZipLittle(33, 2).bytes() +
             ZipLittle(crc, 4).bytes() + ZipLittle(ZipClamped(packed.size(), 4294967295).value(), 4)
             .bytes() +
@@ -753,7 +712,8 @@ object ZipWriting does Closing {
         let record = ZipLittle(33639248, 4).bytes() + ZipLittle(813, 2).bytes() + ZipLittle(
             version,
             2
-        ).bytes() +
+        )
+            .bytes() +
             ZipLittle(flags, 2).bytes() + ZipLittle(method, 2).bytes() + ZipLittle(0, 2).bytes() +
             ZipLittle(33, 2).bytes() + ZipLittle(crc, 4).bytes() +
             ZipLittle(ZipClamped(packed.size(), 4294967295).value(), 4).bytes() +
@@ -783,7 +743,8 @@ hidden object ZipLittle {
             size: width,
             signedness: Signedness.unsigned,
             order: ByteOrder.little
-        ).bytes();
+        )
+            .bytes();
     }
 }
 
@@ -829,9 +790,7 @@ hidden const ZIP_OVERLAP = "UEsDBBQAAAAAAAAAIQCGphA2BQAAAAUAAAAFAAAAYS50eHRoZWxs
 async test "a ZIP archive is read through its central directory" {
     for [ZIP_MIXED, ZIP_ZIP64] -> fixture {
         let entries = ZipArchive(Base64Decoded(origin: fixture).bytes()).entries();
-        let names is @string = entries.map() -> entry {
-            entry.name();
-        };
+        let names is @string = entries.map() -> entry { entry.name(); };
         test.is(names, ["a.txt", "docs/", "docs/b.txt", "иконка.txt"]);
         test.is(entries[0].method(), ZipMethod.stored);
         test.is(entries[2].method(), ZipMethod.deflated);
@@ -941,22 +900,18 @@ async test "a written ZIP archive reads back" {
         },
         "a.txt"
     );
-    test.ok(
-        try {
-            zip.add(name: "../x", bytes: []);
-            false;
-        }
-        catch failure is Error {
-            failure.text().starts_with("UnsafeArchivePath");
-        }
-    );
+    test.ok(try {
+        zip.add(name: "../x", bytes: []);
+        false;
+    }
+    catch failure is Error {
+        failure.text().starts_with("UnsafeArchivePath");
+    });
     zip.close();
     test.ok(zip.closed());
     zip.close();
     let entries = ZipArchive(buffer.content().bytes()).entries();
-    let names is @string = entries.map() -> entry {
-        entry.name();
-    };
+    let names is @string = entries.map() -> entry { entry.name(); };
     test.is(names, ["a.txt", "docs/", "docs/b.txt", "иконка.txt"]);
     test.is(entries[0].method(), ZipMethod.stored);
     test.is(entries[2].method(), ZipMethod.deflated);
@@ -966,13 +921,11 @@ async test "a written ZIP archive reads back" {
         "tea tea tea tea tea tea tea tea"
     );
     test.is(Utf8Decoded(await entries[3].bytes(limit: 100)).string(), "чай");
-    test.ok(
-        try {
-            zip.add(name: "late.txt", bytes: []);
-            false;
-        }
-        catch failure is InvalidArgument {
-            true;
-        }
-    );
+    test.ok(try {
+        zip.add(name: "late.txt", bytes: []);
+        false;
+    }
+    catch failure is InvalidArgument {
+        true;
+    });
 }

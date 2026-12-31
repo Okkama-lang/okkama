@@ -55,9 +55,7 @@ object ByteInput {
     }
 
     // Unconsumed buffered bytes.
-    available() is int {
-        buffer.value().size() - position.value();
-    }
+    available() is int { buffer.value().size() - position.value(); }
 
     // The buffered byte at offset at.
     peek(at is int) is byte {
@@ -82,9 +80,7 @@ object ByteInput {
     }
 
     // Consume count buffered bytes.
-    skip(count is int) is void {
-        self.consume(count);
-    }
+    skip(count is int) is void { self.consume(count); }
 
     // The next line without its terminator, consumed together with it.
     // Maybe.none at the end of the source; unterminated bytes before the end
@@ -96,9 +92,8 @@ object ByteInput {
         let searched = Atomic(0);
         loop {
             let at is int = position.value();
-            let found is int = ByteSearch(source: buffer.value(), pattern: terminator).from(
-                at + searched.value()
-            );
+            let found is int = ByteSearch(source: buffer.value(), pattern: terminator)
+                .from(at + searched.value());
             if found >= 0 {
                 confirm found - at <= limit else throw LineTooLong.after(limit);
                 position.replace(found + terminator.size());

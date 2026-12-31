@@ -38,9 +38,7 @@ object ContentCoding {
     }
 
     // The name, lowercase.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // A name that is not a coding.

@@ -28,9 +28,7 @@ role Checksumming {
             ^count = count + origin.size();
         }
 
-        checksum() is int {
-            count;
-        }
+        checksum() is int { count; }
     }
 }
 

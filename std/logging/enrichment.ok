@@ -27,14 +27,10 @@ object FieldLogging does Logging {
     }
 
     // Drains the wrapped logger's destination.
-    async drain() is void {
-        await origin.drain();
-    }
+    async drain() is void { await origin.drain(); }
 
     // Logs message at level.
-    log(level is LogLevel, message is string) is void {
-        origin.log(level, message, fields);
-    }
+    log(level is LogLevel, message is string) is void { origin.log(level, message, fields); }
 
     // Logs message at level with fields.
     log(level is LogLevel, message is string, fields is LogFields) is void {
@@ -64,9 +60,7 @@ object ChildLogging {
     }
 
     // The child logger.
-    logging() is NamedLogging {
-        origin.child(segment);
-    }
+    logging() is NamedLogging { origin.child(segment); }
 }
 
 test "field logging adds its fields; a child logger extends the name" {

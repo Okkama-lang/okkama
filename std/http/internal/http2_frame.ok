@@ -28,36 +28,28 @@ object Http2FaultView {
     // Stream or connection.
     scope() is Http2FaultScope {
         match fault {
-            case Http2Fault.detailed(scope, _, _, _) {
-                scope;
-            }
+            case Http2Fault.detailed(scope, _, _, _) { scope; }
         }
     }
 
     // The HTTP/2 error code.
     code() is int {
         match fault {
-            case Http2Fault.detailed(_, code, _, _) {
-                code;
-            }
+            case Http2Fault.detailed(_, code, _, _) { code; }
         }
     }
 
     // The stream, 0 for the connection.
     stream() is int {
         match fault {
-            case Http2Fault.detailed(_, _, stream, _) {
-                stream;
-            }
+            case Http2Fault.detailed(_, _, stream, _) { stream; }
         }
     }
 
     // Why.
     reason() is string {
         match fault {
-            case Http2Fault.detailed(_, _, _, reason) {
-                reason;
-            }
+            case Http2Fault.detailed(_, _, _, reason) { reason; }
         }
     }
 }
@@ -83,24 +75,16 @@ object Http2FrameHeader {
     }
 
     // The frame type.
-    kind() is byte {
-        kind;
-    }
+    kind() is byte { kind; }
 
     // The flags.
-    flags() is byte {
-        flags;
-    }
+    flags() is byte { flags; }
 
     // The stream identifier.
-    stream() is int {
-        stream;
-    }
+    stream() is int { stream; }
 
     // The payload length.
-    length() is int {
-        length;
-    }
+    length() is int { length; }
 
     // The 9 bytes.
     bytes() is @byte {
@@ -181,14 +165,10 @@ object Http2Frame {
     }
 
     // The header.
-    header() is Http2FrameHeader {
-        header;
-    }
+    header() is Http2FrameHeader { header; }
 
     // The payload.
-    payload() is @byte {
-        payload;
-    }
+    payload() is @byte { payload; }
 
     // The frame's bytes.
     bytes() is @byte {
@@ -367,7 +347,8 @@ test "a frame header is nine bytes and refuses impossible coordinates" {
     );
     let parsed = ParsedHttp2FrameHeader(
         [0.byte(), 0.byte(), 8.byte(), 6.byte(), 0.byte(), 0.byte(), 0.byte(), 0.byte(), 0.byte()]
-    ).header();
+    )
+        .header();
     test.is(parsed.kind().int(), 6);
     test.is(parsed.length(), 8);
     test.is(parsed.stream(), 0);
@@ -390,7 +371,8 @@ test "a frame header is nine bytes and refuses impossible coordinates" {
                 header: acknowledged,
                 payload: [0.byte(), 3.byte(), 0.byte(), 0.byte(), 0.byte(), 100.byte()]
             )
-        ).check();
+        )
+            .check();
     };
     let fault = try {
         Http2HeaderRules(Http2FrameHeader(kind: 0.byte(), flags: 0.byte(), stream: 0, length: 0))

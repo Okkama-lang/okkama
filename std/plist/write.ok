@@ -109,7 +109,8 @@ hidden object PlistWireSession {
         if format == PlistFormat.xml {
             let header = Utf8Encoded(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">"
-            ).bytes();
+            )
+                .bytes();
             confirm header.size() + 9 <= maximum_bytes
                 else throw PlistWriteLimitExceeded.kind("bytes");
             self.output.writing() <- header;
@@ -120,9 +121,7 @@ hidden object PlistWireSession {
         }
     }
 
-    xml() is bool {
-        format == PlistFormat.xml;
-    }
+    xml() is bool { format == PlistFormat.xml; }
 
     remaining() is int {
         maximum_bytes - output.content().size() - (if self.xml() {
@@ -138,9 +137,7 @@ hidden object PlistWireSession {
             else throw PlistWriteLimitExceeded.kind("bytes");
     }
 
-    available_nodes() is int {
-        maximum_nodes - nodes.content().size();
-    }
+    available_nodes() is int { maximum_nodes - nodes.content().size(); }
 
     claim(depth is int) is void {
         confirm depth <= maximum_depth else throw PlistWriteLimitExceeded.kind("depth");
@@ -199,9 +196,7 @@ hidden object PlistWireSession {
         let scalars = Utf32Encoded(origin: value, order: ByteOrder.big).bytes();
         for (0..value.length()) -> index {
             let code = Binary(bytes: scalars.slice(index * 4, index * 4 + 4), order: ByteOrder.big)
-                .int(
-                    Signedness.unsigned
-                );
+                .int(Signedness.unsigned);
             confirm code == 9
                 || code == 10
                 || code == 13
@@ -211,21 +206,11 @@ hidden object PlistWireSession {
                 else throw UnsupportedPlistValue.because("character outside XML 1.0");
             let char = value.slice(index, index + 1);
             self.text(match char {
-                case "&" {
-                    "&amp;";
-                }
-                case "<" {
-                    "&lt;";
-                }
-                case ">" {
-                    "&gt;";
-                }
-                case "\r" {
-                    "&#13;";
-                }
-                else {
-                    char;
-                }
+                case "&" { "&amp;"; }
+                case "<" { "&lt;"; }
+                case ">" { "&gt;"; }
+                case "\r" { "&#13;"; }
+                else { char; }
             });
         }
     }
@@ -238,7 +223,8 @@ hidden object PlistWireSession {
             size: 8,
             signedness: Signedness.unsigned,
             order: ByteOrder.big
-        ).bytes();
+        )
+            .bytes();
         output.writing() <- header <- payload;
         index;
     }
@@ -287,17 +273,20 @@ hidden object PlistWireSession {
                 size: 8,
                 signedness: Signedness.unsigned,
                 order: ByteOrder.big
-            ).bytes() <- IntegerBytes(
-                value: root,
-                size: 8,
-                signedness: Signedness.unsigned,
-                order: ByteOrder.big
-            ).bytes() <- IntegerBytes(
-                value: table,
-                size: 8,
-                signedness: Signedness.unsigned,
-                order: ByteOrder.big
-            ).bytes();
+            )
+                .bytes() <- IntegerBytes(
+                    value: root,
+                    size: 8,
+                    signedness: Signedness.unsigned,
+                    order: ByteOrder.big
+                )
+                .bytes() <- IntegerBytes(
+                    value: table,
+                    size: 8,
+                    signedness: Signedness.unsigned,
+                    order: ByteOrder.big
+                )
+                .bytes();
         }
         confirm output.content().size() <= maximum_bytes
             else throw PlistWriteLimitExceeded.kind("bytes");
@@ -424,9 +413,7 @@ hidden object PlistWireValue does PlistWriting {
             else throw UnsupportedPlistValue.because("date outside UTC years 0001..9999");
         if session.xml() {
             session.text("<date>");
-            session.text(
-                Rfc3339(origin: value, offset: Duration(seconds: 0.rat())).string()
-            );
+            session.text(Rfc3339(origin: value, offset: Duration(seconds: 0.rat())).string());
             session.text("</date>");
             self.end(0);
         }
@@ -469,7 +456,8 @@ hidden object PlistWireValue does PlistWriting {
                     size: 8,
                     signedness: Signedness.unsigned,
                     order: ByteOrder.big
-                ).bytes();
+                )
+                    .bytes();
             }
         }
         if session.xml() {
@@ -510,13 +498,15 @@ hidden object PlistWireValue does PlistWriting {
                     size: 8,
                     signedness: Signedness.unsigned,
                     order: ByteOrder.big
-                ).bytes();
+                )
+                    .bytes();
                 refs.writing() <- IntegerBytes(
                     value: value,
                     size: 8,
                     signedness: Signedness.unsigned,
                     order: ByteOrder.big
-                ).bytes();
+                )
+                    .bytes();
             }
         }
         if session.xml() {
@@ -550,7 +540,8 @@ hidden object PlistWireValue does PlistWriting {
             size: 8,
             signedness: Signedness.unsigned,
             order: ByteOrder.big
-        ).bytes();
+        )
+            .bytes();
     }
 }
 
@@ -635,9 +626,7 @@ hidden object PlistWireInteger {
         }
     }
 
-    width() is int {
-        size;
-    }
+    width() is int { size; }
 
     power() is int {
         if size == 1 {
@@ -748,26 +737,19 @@ test "plist binary envelope and reserved suffix fit an exact byte budget" {
 
 test "511 plist int byte extraction keeps signed and unsigned 128 bit limits" {
     test.is(PlistWireInteger(value: 258, uid: false).bytes(), [1.byte(), 2.byte()]);
-    test.is(PlistWireInteger(value: -1, uid: false).bytes(), (0..8).map() -> i {
-        255.byte();
-    });
+    test.is(PlistWireInteger(value: -1, uid: false).bytes(), (0..8).map() -> i { 255.byte(); });
     let minimum = -170141183460469231731687303715884105728;
-    test.is(
-        PlistWireInteger(value: minimum, uid: false).bytes(),
-        (0..16).map() -> i {
-            if i == 0 {
-                128.byte();
-            }
-            else {
-                0.byte();
-            }
+    test.is(PlistWireInteger(value: minimum, uid: false).bytes(), (0..16).map() -> i {
+        if i == 0 {
+            128.byte();
         }
-    );
+        else {
+            0.byte();
+        }
+    });
     test.is(
         PlistWireInteger(value: 340282366920938463463374607431768211455, uid: true).bytes(),
-        (0..16).map() -> i {
-            255.byte();
-        }
+        (0..16).map() -> i { 255.byte(); }
     );
     test.ok(try {
         PlistWireInteger(value: minimum - 1, uid: false);

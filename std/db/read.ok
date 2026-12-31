@@ -25,9 +25,7 @@ hidden object RowReader {
         self.origin = origin;
     }
 
-    int(name is string) is int {
-        DbColumnReader(name: name, origin: origin.value(name)).int();
-    }
+    int(name is string) is int { DbColumnReader(name: name, origin: origin.value(name)).int(); }
 
     integer(name is string) is int {
         DbColumnReader(name: name, origin: origin.value(name)).integer();
@@ -45,9 +43,7 @@ hidden object RowReader {
         DbColumnReader(name: name, origin: origin.value(name)).boolean();
     }
 
-    flag(name is string) is bool {
-        DbColumnReader(name: name, origin: origin.value(name)).flag();
-    }
+    flag(name is string) is bool { DbColumnReader(name: name, origin: origin.value(name)).flag(); }
 
     text(name is string) is string {
         DbColumnReader(name: name, origin: origin.value(name)).text();
@@ -103,54 +99,30 @@ object DbPage {
     }
 
     // Cells per row.
-    width() is int {
-        width;
-    }
+    width() is int { width; }
 
     // Cells of the page (rows × width).
-    size() is int {
-        kinds.size();
-    }
+    size() is int { kinds.size(); }
 
     // The native kind code of a cell.
-    kind(at is int) is int {
-        kinds[at];
-    }
+    kind(at is int) is int { kinds[at]; }
 
     // An integer cell.
-    integer(at is int) is int {
-        values[at];
-    }
+    integer(at is int) is int { values[at]; }
 
     // A text cell.
-    text(at is int) is string {
-        texts[values[at]];
-    }
+    text(at is int) is string { texts[values[at]]; }
 
     // An owned native cell for the less common projections.
     cell(at is int) is native_db.DbCellState {
         match kinds[at] {
-            case 0 {
-                native_db.db_null();
-            }
-            case 2 {
-                native_db.db_integer(values[at].string());
-            }
-            case 3 {
-                native_db.db_floating(floats[values[at]]);
-            }
-            case 1 {
-                native_db.db_boolean(values[at] != 0);
-            }
-            case 4 {
-                native_db.db_decimal(texts[values[at]]);
-            }
-            case 5 {
-                native_db.db_text(texts[values[at]]);
-            }
-            else {
-                native_db.db_bytes(blobs[values[at]]);
-            }
+            case 0 { native_db.db_null(); }
+            case 2 { native_db.db_integer(values[at].string()); }
+            case 3 { native_db.db_floating(floats[values[at]]); }
+            case 1 { native_db.db_boolean(values[at] != 0); }
+            case 4 { native_db.db_decimal(texts[values[at]]); }
+            case 5 { native_db.db_text(texts[values[at]]); }
+            else { native_db.db_bytes(blobs[values[at]]); }
         }
     }
 }
@@ -187,15 +159,9 @@ object DbColumnReader {
     // The value.
     cell() is DbValue {
         match source {
-            case DbReaderSource.protocol(origin) {
-                origin;
-            }
-            case DbReaderSource.cell(state) {
-                DbNativeValue(state);
-            }
-            case DbReaderSource.page(page, at) {
-                DbNativeValue(page.cell(at));
-            }
+            case DbReaderSource.protocol(origin) { origin; }
+            case DbReaderSource.cell(state) { DbNativeValue(state); }
+            case DbReaderSource.page(page, at) { DbNativeValue(page.cell(at)); }
         }
     }
 
@@ -211,9 +177,7 @@ object DbColumnReader {
                     self.checked_int();
                 }
             }
-            else {
-                self.checked_int();
-            }
+            else { self.checked_int(); }
         }
     }
 
@@ -305,9 +269,7 @@ object DbColumnReader {
                     self.checked_text();
                 }
             }
-            else {
-                self.checked_text();
-            }
+            else { self.checked_text(); }
         }
     }
 
@@ -337,29 +299,17 @@ object DbColumnReader {
 
     hidden native_cell() is native_db.DbCellState {
         match source {
-            case DbReaderSource.cell(state) {
-                state;
-            }
-            case DbReaderSource.protocol(origin) {
-                ObservedDbValue(origin).state();
-            }
-            case DbReaderSource.page(page, at) {
-                page.cell(at);
-            }
+            case DbReaderSource.cell(state) { state; }
+            case DbReaderSource.protocol(origin) { ObservedDbValue(origin).state(); }
+            case DbReaderSource.page(page, at) { page.cell(at); }
         }
     }
 
     hidden kind() is DbValueKind {
         match source {
-            case DbReaderSource.cell(state) {
-                DbNativeKind(native_db.db_kind(state)).kind();
-            }
-            case DbReaderSource.protocol(origin) {
-                origin.kind();
-            }
-            case DbReaderSource.page(page, at) {
-                DbNativeKind(page.kind(at)).kind();
-            }
+            case DbReaderSource.cell(state) { DbNativeKind(native_db.db_kind(state)).kind(); }
+            case DbReaderSource.protocol(origin) { origin.kind(); }
+            case DbReaderSource.page(page, at) { DbNativeKind(page.kind(at)).kind(); }
         }
     }
 
@@ -380,90 +330,54 @@ object DbPresenceReader {
     // The value, or none for NULL, missing for no such column.
     cell() is Presence<DbValue> {
         match origin {
-            case Presence.some(column) {
-                Presence.some(column.cell());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+            case Presence.some(column) { Presence.some(column.cell()); }
+            case Presence.none { Presence.none; }
+            case Presence.missing { Presence.missing; }
         }
     }
 
     // An integer as int, or none for NULL, missing for no such column.
     int() is Presence<int> {
         match origin {
-            case Presence.some(column) {
-                Presence.some(column.int());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+            case Presence.some(column) { Presence.some(column.int()); }
+            case Presence.none { Presence.none; }
+            case Presence.missing { Presence.missing; }
         }
     }
 
     // An integer as int, or none for NULL, missing for no such column.
     integer() is Presence<int> {
         match origin {
-            case Presence.some(column) {
-                Presence.some(column.integer());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+            case Presence.some(column) { Presence.some(column.integer()); }
+            case Presence.none { Presence.none; }
+            case Presence.missing { Presence.missing; }
         }
     }
 
     // A decimal, or none for NULL, missing for no such column.
     decimal() is Presence<Decimal> {
         match origin {
-            case Presence.some(column) {
-                Presence.some(column.decimal());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+            case Presence.some(column) { Presence.some(column.decimal()); }
+            case Presence.none { Presence.none; }
+            case Presence.missing { Presence.missing; }
         }
     }
 
     // A float, or none for NULL, missing for no such column.
     floating() is Presence<float> {
         match origin {
-            case Presence.some(column) {
-                Presence.some(column.floating());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+            case Presence.some(column) { Presence.some(column.floating()); }
+            case Presence.none { Presence.none; }
+            case Presence.missing { Presence.missing; }
         }
     }
 
     // A boolean, or none for NULL, missing for no such column.
     boolean() is Presence<bool> {
         match origin {
-            case Presence.some(column) {
-                Presence.some(column.boolean());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+            case Presence.some(column) { Presence.some(column.boolean()); }
+            case Presence.none { Presence.none; }
+            case Presence.missing { Presence.missing; }
         }
     }
 
@@ -471,45 +385,27 @@ object DbPresenceReader {
     // column.
     flag() is Presence<bool> {
         match origin {
-            case Presence.some(column) {
-                Presence.some(column.flag());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+            case Presence.some(column) { Presence.some(column.flag()); }
+            case Presence.none { Presence.none; }
+            case Presence.missing { Presence.missing; }
         }
     }
 
     // Text, or none for NULL, missing for no such column.
     text() is Presence<string> {
         match origin {
-            case Presence.some(column) {
-                Presence.some(column.text());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+            case Presence.some(column) { Presence.some(column.text()); }
+            case Presence.none { Presence.none; }
+            case Presence.missing { Presence.missing; }
         }
     }
 
     // Bytes, or none for NULL, missing for no such column.
     bytes() is Presence<@byte> {
         match origin {
-            case Presence.some(column) {
-                Presence.some(column.bytes());
-            }
-            case Presence.none {
-                Presence.none;
-            }
-            case Presence.missing {
-                Presence.missing;
-            }
+            case Presence.some(column) { Presence.some(column.bytes()); }
+            case Presence.none { Presence.none; }
+            case Presence.missing { Presence.missing; }
         }
     }
 }
@@ -524,49 +420,31 @@ object DbMaybeReader {
     }
 
     // The value, or none for NULL.
-    cell() is Maybe<DbValue> {
-        origin.cell().fold();
-    }
+    cell() is Maybe<DbValue> { origin.cell().fold(); }
 
     // An integer as int, or none for NULL.
-    int() is Maybe<int> {
-        origin.int().fold();
-    }
+    int() is Maybe<int> { origin.int().fold(); }
 
     // An integer as int, or none for NULL.
-    integer() is Maybe<int> {
-        origin.integer().fold();
-    }
+    integer() is Maybe<int> { origin.integer().fold(); }
 
     // A decimal, or none for NULL.
-    decimal() is Maybe<Decimal> {
-        origin.decimal().fold();
-    }
+    decimal() is Maybe<Decimal> { origin.decimal().fold(); }
 
     // A float, or none for NULL.
-    floating() is Maybe<float> {
-        origin.floating().fold();
-    }
+    floating() is Maybe<float> { origin.floating().fold(); }
 
     // A boolean, or none for NULL.
-    boolean() is Maybe<bool> {
-        origin.boolean().fold();
-    }
+    boolean() is Maybe<bool> { origin.boolean().fold(); }
 
     // An integer 0 or 1 as a bool, or none for NULL.
-    flag() is Maybe<bool> {
-        origin.flag().fold();
-    }
+    flag() is Maybe<bool> { origin.flag().fold(); }
 
     // Text, or none for NULL.
-    text() is Maybe<string> {
-        origin.text().fold();
-    }
+    text() is Maybe<string> { origin.text().fold(); }
 
     // Bytes, or none for NULL.
-    bytes() is Maybe<@byte> {
-        origin.bytes().fold();
-    }
+    bytes() is Maybe<@byte> { origin.bytes().fold(); }
 }
 
 // A column read as the wrong type, or NULL read as a value; column, expected,

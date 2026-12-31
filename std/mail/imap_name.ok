@@ -38,13 +38,9 @@ object ImapNameLimits {
 
     // Characters and encoded bytes.
     cap Limits {
-        scalars is int {
-            scalars;
-        }
+        scalars is int { scalars; }
 
-        wire_bytes is int {
-            wire_bytes;
-        }
+        wire_bytes is int { wire_bytes; }
     }
 }
 
@@ -59,9 +55,7 @@ hidden object ImapUtf7Encoded {
         value = ImapUtf7Encoder(origin: origin, limits: limits).string();
     }
 
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 }
 
 // A name decoded from modified UTF-7.
@@ -79,9 +73,7 @@ object ImapUtf7Decoded {
     }
 
     // The name; InvalidImapUtf7 for an encoding that is not canonical.
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 }
 
 // A mailbox name.
@@ -105,19 +97,13 @@ object ImapMailboxName {
     }
 
     // The name.
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 
     // The name in modified UTF-7.
-    wire_name() is string {
-        wire;
-    }
+    wire_name() is string { wire; }
 
     // The encoded name as a command argument, quoted when needed.
-    quoted() is string {
-        argument;
-    }
+    quoted() is string { argument; }
 }
 
 // Text that is not canonical modified UTF-7; offset says where.
@@ -321,13 +307,9 @@ hidden object ImapNameValue {
         argument = Utf8Decoded(buffer.content().bytes()).string();
     }
 
-    wire() is string {
-        wire;
-    }
+    wire() is string { wire; }
 
-    quoted() is string {
-        argument;
-    }
+    quoted() is string { argument; }
 }
 
 hidden object ImapNameOutput {

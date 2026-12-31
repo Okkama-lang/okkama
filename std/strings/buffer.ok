@@ -44,9 +44,7 @@ object TextBuffer does WritingText {
     }
 
     // The text so far.
-    string() is string {
-        text_buffer_text(state);
-    }
+    string() is string { text_buffer_text(state); }
 }
 
 hidden object TextBufferReport {

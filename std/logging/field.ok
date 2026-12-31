@@ -19,9 +19,7 @@ object LogFields {
         let size = members.size();
         confirm size >= 0 && size <= 256
             else throw InvalidLogField.because("field count exceeds 256");
-        let snapshot is @JsonField = (0..size).map() -> index {
-            members.item(index);
-        };
+        let snapshot is @JsonField = (0..size).map() -> index { members.item(index); };
         let fields = try {
             Json(snapshot);
         }
@@ -42,9 +40,7 @@ object LogFields {
             throw InvalidLogField.because("duplicate field name");
         };
         // An object of the listed names: only the names and the text to check.
-        let names is @string = listed.map() -> field {
-            field::Member::name;
-        };
+        let names is @string = listed.map() -> field { field::Member::name; };
         origin = LogFieldLimits(fields).checked(names);
     }
 
@@ -54,9 +50,7 @@ object LogFields {
     }
 
     // Whether a field has the name.
-    membership(name is string) is bool {
-        origin.has(name);
-    }
+    membership(name is string) is bool { origin.has(name); }
 
     // The field's value; MissingLogField when absent.
     value(name is string) is Json {
@@ -65,16 +59,10 @@ object LogFields {
     }
 
     // The fields as a JSON object.
-    values() is Json {
-        origin;
-    }
+    values() is Json { origin; }
 
     // The fields, in order.
-    members() is @JsonField {
-        origin.names().map() -> name {
-            JsonField(name, origin.get(name));
-        };
-    }
+    members() is @JsonField { origin.names().map() -> name { JsonField(name, origin.get(name)); }; }
 }
 
 hidden object LogFieldLimits {
@@ -127,9 +115,7 @@ object EmptyLogFields {
     EmptyLogFields();
 
     // The empty fields.
-    fields() is LogFields {
-        LogFields();
-    }
+    fields() is LogFields { LogFields(); }
 }
 
 // Two sets of fields together, the added ones winning.
@@ -193,9 +179,7 @@ test "log fields keep member order, reject bad names and merge by name" {
         },
         "InvalidLogField.because(\"invalid field name\")"
     );
-    let many is @JsonField = (0..257).map() -> index {
-        JsonField("k" + index.string(), index);
-    };
+    let many is @JsonField = (0..257).map() -> index { JsonField("k" + index.string(), index); };
     test.is(
         try {
             LogFields(many).values().string();
@@ -238,14 +222,10 @@ test "log fields keep member order, reject bad names and merge by name" {
 }
 
 test "fields are at most 1 MiB of compact text and 32 levels deep" {
-    let ays is @string = (0..(1048576 - 8)).map() -> index {
-        "a";
-    };
+    let ays is @string = (0..(1048576 - 8)).map() -> index { "a"; };
     let fits = ays.join("");
     test.is(LogFields(JsonField("v", fits)).values().string().length(), 1048576);
-    let wides is @string = (0..((1048576 - 8) / 2).int()).map() -> index {
-        "ж";
-    };
+    let wides is @string = (0..((1048576 - 8) / 2).int()).map() -> index { "ж"; };
     test.is(LogFields(JsonField("v", wides.join(""))).values().string().length(), 524292);
     for [fits + "a", wides.join("") + "a"] -> value {
         test.is(
@@ -258,12 +238,8 @@ test "fields are at most 1 MiB of compact text and 32 levels deep" {
             "InvalidLogField.because(\"fields exceed 1 MiB\")"
         );
     }
-    let opens is @string = (0..31).map() -> index {
-        "[";
-    };
-    let closes is @string = (0..31).map() -> index {
-        "]";
-    };
+    let opens is @string = (0..31).map() -> index { "["; };
+    let closes is @string = (0..31).map() -> index { "]"; };
     let deepest = ParsedJson(opens.join("") + closes.join("")).root();
     test.is(LogFields(JsonField("v", deepest)).values().string().length(), 68);
     test.is(LogFields(Json([JsonField("v", deepest)])).values().string().length(), 68);
@@ -286,9 +262,7 @@ test "fields are at most 1 MiB of compact text and 32 levels deep" {
         },
         "JsonError.invalid(40, 1, 41, \"maximum JSON depth exceeded\")"
     );
-    let too_long is @string = (0..4097).map() -> index {
-        "n";
-    };
+    let too_long is @string = (0..4097).map() -> index { "n"; };
     test.is(
         try {
             LogFields(JsonField(too_long.join(""), 1)).values().string();

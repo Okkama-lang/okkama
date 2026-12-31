@@ -43,14 +43,10 @@ object ScramExchange {
     }
 
     // The client-first message without its GS2 header.
-    bare() is string {
-        "n=" + user + ",r=" + nonce;
-    }
+    bare() is string { "n=" + user + ",r=" + nonce; }
 
     // The client-first message.
-    client_first() is string {
-        "n,," + self.bare();
-    }
+    client_first() is string { "n,," + self.bare(); }
 
     // The client-final message with the proof; ScramFailure for a bad
     // server-first.
@@ -64,10 +60,9 @@ object ScramExchange {
             hash: HmacHash.sha256,
             key: SecretBytes(Sha256(client_key).bytes()),
             origin: message
-        ).bytes();
-        let proof is @byte = (0..32).map() -> index {
-            client_key[index] ^ signature[index];
-        };
+        )
+            .bytes();
+        let proof is @byte = (0..32).map() -> index { client_key[index] ^ signature[index]; };
         without + ",p=" + Base64Encoded(proof).string();
     }
 
@@ -82,11 +77,13 @@ object ScramExchange {
             hash: HmacHash.sha256,
             key: SecretBytes(ScramKeys(password: password, first: parsed).server()),
             origin: message
-        ).bytes();
+        )
+            .bytes();
         ConstantTimeEqual(
             left: expected,
             right: Base64Decoded(server_final.slice(2, server_final.length())).bytes()
-        ).matches();
+        )
+            .matches();
     }
 }
 
@@ -101,9 +98,8 @@ hidden object ScramServerFirst {
     }
 
     attribute(name is string) is string {
-        let matches is @string = origin.split(",").filter() -> part {
-            part.length() >= 2 && part.slice(0, 2) == name + "=";
-        };
+        let matches is @string = origin.split(",")
+            .filter() -> part { part.length() >= 2 && part.slice(0, 2) == name + "="; };
         confirm matches.size() == 1
             else throw ScramFailure.because("server first message lacks " + name);
         matches[0].slice(2, matches[0].length());
@@ -116,9 +112,7 @@ hidden object ScramServerFirst {
         value;
     }
 
-    salt() is @byte {
-        Base64Decoded(self.attribute("s")).bytes();
-    }
+    salt() is @byte { Base64Decoded(self.attribute("s")).bytes(); }
 
     iterations() is int {
         let count = Number(self.attribute("i")).int();
@@ -145,7 +139,8 @@ hidden object ScramKeys {
             salt: first.salt(),
             iterations: first.iterations(),
             length: 32
-        ).secret();
+        )
+            .secret();
     }
 
     client() is @byte {
@@ -177,7 +172,8 @@ object Md5Password {
     string() is string {
         let inner = HexEncoded(
             Md5(@byte(password.export_bytes()..., Utf8Encoded(user).bytes()...)).bytes()
-        ).string();
+        )
+            .string();
         "md5" + HexEncoded(Md5(@byte(Utf8Encoded(inner).bytes()..., salt...)).bytes()).string();
     }
 }
@@ -216,6 +212,7 @@ test "MD5 password response matches the PostgreSQL formula" {
         user: "postgres",
         password: SecretBytes(Utf8Encoded("secret").bytes()),
         salt: [1.byte(), 2.byte(), 3.byte(), 4.byte()]
-    ).string();
+    )
+        .string();
     test.is(response, "md5bb41a296aab6baccb36ff243a562abff");
 }

@@ -88,7 +88,8 @@ object HttpSelectedConnecting does HttpConversationConnecting {
             options: TcpOptions(),
             delay: Duration(seconds: rat(250, 1000)),
             clock: clock
-        ).connection();
+        )
+            .connection();
         pending.replace([waiting]);
         group.start(waiting);
         let tcp = await waiting;
@@ -113,7 +114,8 @@ object HttpSelectedConnecting does HttpConversationConnecting {
             policy: policy,
             client: client,
             clock: clock
-        ).acquisition();
+        )
+            .acquisition();
         pending_acquired.replace([adopting]);
         adopted_group.start(adopting);
         let acquired = await adopting;
@@ -179,7 +181,8 @@ object HttpConversationAdopting does HttpConversationConnecting {
                 server: identity,
                 policy: policy,
                 clock: clock
-            ).connection();
+            )
+                .connection();
             tls_pending.replace([upgrading]);
             tls_group.start(upgrading);
             let tls = await upgrading;
@@ -210,7 +213,8 @@ object HttpConversationAdopting does HttpConversationConnecting {
                 input: tls.input(),
                 output: tls.output(),
                 settings: local
-            ).settings();
+            )
+                .settings();
             let session = Http2Conversation(
                 Http2Session(
                     input: tls.input(),
@@ -255,7 +259,8 @@ object HttpConversationAdopting does HttpConversationConnecting {
             input: tcp.input(),
             output: tcp.output(),
             settings: local
-        ).settings();
+        )
+            .settings();
         let session = Http2Conversation(
             Http2Session(
                 input: tcp.input(),
@@ -286,9 +291,7 @@ hidden object SelectedTesting {
         );
     }
 
-    tls() is TlsClientPolicy {
-        TlsClientPolicy(TrustedCertificates());
-    }
+    tls() is TlsClientPolicy { TlsClientPolicy(TrustedCertificates()); }
 
     // A client that speaks only HTTP/2, which cleartext takes on prior knowledge.
     prior_knowledge() is ClientPolicy {
@@ -319,7 +322,8 @@ async test "a selected connection opens TCP to its route and speaks cleartext HT
         policy: testing.tls(),
         client: ClientPolicy(),
         clock: SystemClock()
-    ).acquisition();
+    )
+        .acquisition();
     let wire = await arriving;
     defer wire.close();
     test.is(acquired.details().version(), HttpVersion.http_1_1);
@@ -339,9 +343,8 @@ async test "an adopted connection speaks HTTP/2 on prior knowledge after the ser
     let testing = SelectedTesting();
     let accepting is async () is TcpConnection = listener.connection;
     let arriving = spawn accepting();
-    let tcp = await TcpConnecting(
-        remote: IpEndpoint(IpAddress("127.0.0.1"), listener::Local::port)
-    ).connection();
+    let tcp = await TcpConnecting(remote: IpEndpoint(IpAddress("127.0.0.1"), listener::Local::port))
+        .connection();
     let wire = await arriving;
     defer wire.close();
     await wire.output().write(testing.settings());
@@ -351,7 +354,8 @@ async test "an adopted connection speaks HTTP/2 on prior knowledge after the ser
         policy: testing.tls(),
         client: testing.prior_knowledge(),
         clock: SystemClock()
-    ).acquisition();
+    )
+        .acquisition();
     test.is(acquired.details().version(), HttpVersion.http_2);
     test.ok(acquired.session().multiplexed());
     acquired.session().close();

@@ -51,9 +51,7 @@ object SizeRotating does Rotating {
     }
 
     // The index.
-    suffix(now is Instant, index is int) is string {
-        index.string();
-    }
+    suffix(now is Instant, index is int) is string { index.string(); }
 }
 
 // Rotation once a file is older than an interval; backups carry their time.
@@ -90,13 +88,9 @@ hidden object LogArchive {
         self.generation = generation;
     }
 
-    path() is Path {
-        path;
-    }
+    path() is Path { path; }
 
-    generation() is int {
-        generation;
-    }
+    generation() is int { generation; }
 }
 
 // The prefix is reserved to this sink. Recover generation and retention after
@@ -158,9 +152,7 @@ hidden object LogArchiveCatalog {
                 old;
             }
         };
-        let snapshot is @LogArchive = entries.map() -> entry {
-            entry;
-        };
+        let snapshot is @LogArchive = entries.map() -> entry { entry; };
         snapshot;
     }
 
@@ -233,9 +225,7 @@ object RotatingLogFile does Writing, Closing {
     }
 
     // Appends source's bytes.
-    write(source is ByteSource) is void {
-        self.write(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write(source.bytes()); }
 
     // Appends bytes.
     write(bytes is @byte) is void {
@@ -261,9 +251,7 @@ object RotatingLogFile does Writing, Closing {
     }
 
     // Sends what is buffered to the file.
-    flush() is void {
-        file.flush();
-    }
+    flush() is void { file.flush(); }
 
     // Closes and opens the path again, as after an outside rotation.
     reopen() is void {
@@ -273,14 +261,10 @@ object RotatingLogFile does Writing, Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        file.closed();
-    }
+    closed() is bool { file.closed(); }
 
     // Closes it.
-    close() is void {
-        file.close();
-    }
+    close() is void { file.close(); }
 
     destroy {
         self.close();
@@ -389,9 +373,8 @@ test "a rotating file archives by generation and keeps the newest backups" {
         logs.write(Utf8Encoded(letter.repeat(8) + "\n").bytes());
     }
     logs.close();
-    let listed is @string = DirectoryEntries(origin: scratch).map() -> entry {
-        entry.path().string();
-    };
+    let listed is @string = DirectoryEntries(origin: scratch)
+        .map() -> entry { entry.path().string(); };
     test.is(
         listed,
         [path.string(), path.string() + ".archive.2.2", path.string() + ".archive.3.3"]

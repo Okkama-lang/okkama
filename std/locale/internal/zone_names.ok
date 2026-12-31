@@ -11,13 +11,9 @@ object CldrZoneNames {
     CldrZoneNames();
 
     // Hour, GMT and GMT-zero formats; empty for a tag without them.
-    gmt(tag is string) is @string {
-        cldr_fields("zones.gmt", tag);
-    }
+    gmt(tag is string) is @string { cldr_fields("zones.gmt", tag); }
 
     // Short standard, short daylight, long standard and long daylight names
     // of "m:<metazone>" or "z:<zone>"; empty when the tag has none.
-    row(tag is string, key is string) is @string {
-        cldr_fields("zones.name", tag + "|" + key);
-    }
+    row(tag is string, key is string) is @string { cldr_fields("zones.name", tag + "|" + key); }
 }

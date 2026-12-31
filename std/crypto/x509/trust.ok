@@ -75,14 +75,10 @@ object DnsCertificateIdentity does CertificateIdentity {
     }
 
     // CertificateIdentityKind.dns.
-    kind() is CertificateIdentityKind {
-        CertificateIdentityKind.dns;
-    }
+    kind() is CertificateIdentityKind { CertificateIdentityKind.dns; }
 
     // The host name.
-    string() is string {
-        host.ascii();
-    }
+    string() is string { host.ascii(); }
 }
 
 // An IP address a certificate must cover.
@@ -95,14 +91,10 @@ object IpCertificateIdentity does CertificateIdentity {
     }
 
     // CertificateIdentityKind.ip.
-    kind() is CertificateIdentityKind {
-        CertificateIdentityKind.ip;
-    }
+    kind() is CertificateIdentityKind { CertificateIdentityKind.ip; }
 
     // The address.
-    string() is string {
-        address.string();
-    }
+    string() is string { address.string(); }
 }
 
 // A verification request with an explicit immutable root selection, wall-clock
@@ -141,12 +133,8 @@ object VerifiedCertificateChain {
         let identifier = purpose.identifier();
         confirm identifier == "1.3.6.1.5.5.7.3.1" || identifier == "1.3.6.1.5.5.7.3.2"
             else throw UnsupportedCertificatePurpose.identifier(identifier);
-        let chain is @@byte = supplied.certificates().map() -> certificate {
-            certificate.der();
-        };
-        let anchors is @@byte = roots.certificates().map() -> certificate {
-            certificate.der();
-        };
+        let chain is @@byte = supplied.certificates().map() -> certificate { certificate.der(); };
+        let anchors is @@byte = roots.certificates().map() -> certificate { certificate.der(); };
         let verified = try {
             x509.verify_chain(
                 chain,
@@ -176,16 +164,12 @@ object VerifiedCertificateChain {
             }
             throw;
         };
-        let certificates is @Certificate = verified.map() -> der {
-            Certificate(der);
-        };
+        let certificates is @Certificate = verified.map() -> der { Certificate(der); };
         CertificateChain(certificates);
     }
 
     // The verified leaf.
-    leaf() is Certificate {
-        self.path().certificates().first();
-    }
+    leaf() is Certificate { self.path().certificates().first(); }
 }
 
 // The chain is not trusted; reason says why.
@@ -243,9 +227,7 @@ object SystemTrustStore does TrustStore {
     certificates() is Sequencing<Certificate> {
         try {
             let sources = x509.system_certificates();
-            let values is @Certificate = sources.map() -> source {
-                Certificate(source);
-            };
+            let values is @Certificate = sources.map() -> source { Certificate(source); };
             TrustedCertificates(values).certificates();
         }
         catch e is NativeFailure {
@@ -272,12 +254,8 @@ object TrustedCertificates does TrustStore {
         let count = certificates.size();
         confirm count >= 0 else throw InvalidTrustStore.because("negative certificate count");
         confirm count <= 1024 else throw TrustStoreLimitExceeded.kind("certificates");
-        let values is @Certificate = (0..count).map() -> index {
-            certificates.item(index);
-        };
-        let bytes = values.reduce(0) -> sum, certificate {
-            sum + certificate.der().size();
-        };
+        let values is @Certificate = (0..count).map() -> index { certificates.item(index); };
+        let bytes = values.reduce(0) -> sum, certificate { sum + certificate.der().size(); };
         confirm bytes <= 16777216 else throw TrustStoreLimitExceeded.kind("DER bytes");
         origin = values;
     }
@@ -288,20 +266,14 @@ object TrustedCertificates does TrustStore {
         let count = listed.size();
         confirm count >= 0 else throw InvalidTrustStore.because("negative certificate count");
         confirm count <= 1024 else throw TrustStoreLimitExceeded.kind("listed");
-        let values is @Certificate = (0..count).map() -> index {
-            listed.item(index);
-        };
-        let bytes = values.reduce(0) -> sum, certificate {
-            sum + certificate.der().size();
-        };
+        let values is @Certificate = (0..count).map() -> index { listed.item(index); };
+        let bytes = values.reduce(0) -> sum, certificate { sum + certificate.der().size(); };
         confirm bytes <= 16777216 else throw TrustStoreLimitExceeded.kind("DER bytes");
         origin = values;
     }
 
     // The roots.
-    certificates() is Sequencing<Certificate> {
-        origin;
-    }
+    certificates() is Sequencing<Certificate> { origin; }
 }
 
 // Strict CERTIFICATE-only PEM input, snapshotted at construction. It does not
@@ -328,9 +300,7 @@ object PemTrustStore does TrustStore {
     }
 
     // The roots.
-    certificates() is Sequencing<Certificate> {
-        origin.certificates();
-    }
+    certificates() is Sequencing<Certificate> { origin.certificates(); }
 }
 
 // Roots that cannot be read; reason says why.

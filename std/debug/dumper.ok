@@ -57,26 +57,18 @@ object Dumper {
     }
 
     // Runtime type: `Point`, `Box<int>`, `@int`, `%string:int`, `string`.
-    type() is string {
-        data_type(value);
-    }
+    type() is string { data_type(value); }
 
     // Category: int, float, rat, bool, byte, char, string, enum, array, map,
     // object, range, action, future, failure, native.
-    kind() is string {
-        data_kind(value);
-    }
+    kind() is string { data_kind(value); }
 
     // Elements of an array or map, characters of a string, fields of an
     // object; 0 for other values.
-    size() is int {
-        data_size(value);
-    }
+    size() is int { data_size(value); }
 
     // Field names of an object, in declaration order; empty for other values.
-    fields() is @string {
-        data_names(value);
-    }
+    fields() is @string { data_names(value); }
 
     // Everything as a multi-line dump; a single value with its type.
     all() is string {
@@ -124,9 +116,10 @@ object Dumper {
         else {
             count;
         };
-        let lines is @string = (0..shown).map() -> index {
-            inner + "[" + index.string() + "] " + self.render(parts[index], inner, level + 1);
-        };
+        let lines is @string = (0..shown)
+            .map() -> index {
+                inner + "[" + index.string() + "] " + self.render(parts[index], inner, level + 1);
+            };
         head + " [\n" + lines.join(",\n") + self.more(count, shown, inner) + "\n" + indent + "]";
     }
 
@@ -149,9 +142,10 @@ object Dumper {
         else {
             count;
         };
-        let lines is @string = (0..shown).map() -> index {
-            inner + data_leaf(keys[index]) + ": " + self.render(parts[index], inner, level + 1);
-        };
+        let lines is @string = (0..shown)
+            .map() -> index {
+                inner + data_leaf(keys[index]) + ": " + self.render(parts[index], inner, level + 1);
+            };
         head + " {\n" + lines.join(",\n") + self.more(count, shown, inner) + "\n" + indent + "}";
     }
 
@@ -168,9 +162,10 @@ object Dumper {
         }
         let inner = indent + "    ";
         let parts = data_items(item);
-        let lines is @string = (0..count).map() -> index {
-            inner + names[index] + ": " + self.render(parts[index], inner, level + 1);
-        };
+        let lines is @string = (0..count)
+            .map() -> index {
+                inner + names[index] + ": " + self.render(parts[index], inner, level + 1);
+            };
         head + " {\n" + lines.join(",\n") + "\n" + indent + "}";
     }
 

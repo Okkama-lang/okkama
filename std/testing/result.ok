@@ -29,17 +29,11 @@ object TestPosition {
 
     // The source, line and column.
     cap Position {
-        source is string {
-            source;
-        }
+        source is string { source; }
 
-        line is int {
-            line;
-        }
+        line is int { line; }
 
-        column is int {
-            column;
-        }
+        column is int { column; }
     }
 }
 
@@ -82,12 +76,9 @@ object TestFailure {
             && causes.size() >= 0
             && causes.size() <= 1
             else throw InvalidTestResult.because("failure details bounds");
-        let places is @TestPosition = (0..positions.size()).map() -> index {
-            positions.item(index);
-        };
-        let reasons is @TestFailure = (0..causes.size()).map() -> index {
-            causes.item(index);
-        };
+        let places is @TestPosition = (0..positions.size())
+            .map() -> index { positions.item(index); };
+        let reasons is @TestFailure = (0..causes.size()).map() -> index { causes.item(index); };
         let depth = if reasons.size() == 0 {
             0;
         }
@@ -102,9 +93,7 @@ object TestFailure {
     }
 
     // Whether it has a position.
-    located() is bool {
-        position.size() == 1;
-    }
+    located() is bool { position.size() == 1; }
 
     // Its position; MissingTestPosition without one.
     position() is TestPosition {
@@ -113,19 +102,13 @@ object TestFailure {
     }
 
     // The failures behind it.
-    causes() is Sequencing<TestFailure> {
-        causes;
-    }
+    causes() is Sequencing<TestFailure> { causes; }
 
     // The message and how deep its causes go.
     cap Failure {
-        message is string {
-            message;
-        }
+        message is string { message; }
 
-        depth is int {
-            depth;
-        }
+        depth is int { depth; }
     }
 }
 
@@ -166,17 +149,11 @@ object TestOutput {
 
     // The output, the errors and whether they were cut short.
     cap Captured {
-        output is @byte {
-            output;
-        }
+        output is @byte { output; }
 
-        errors is @byte {
-            errors;
-        }
+        errors is @byte { errors; }
 
-        truncated is bool {
-            truncated;
-        }
+        truncated is bool { truncated; }
     }
 }
 
@@ -203,9 +180,7 @@ object TestResult {
         confirm count >= 0 && count <= 1024 else throw InvalidTestResult.because("failure count");
         confirm (status != TestStatus.passed && status != TestStatus.skipped) || count == 0
             else throw InvalidTestResult.because("passed/skipped result carries failures");
-        let snapshot is @TestFailure = (0..count).map() -> index {
-            failures.item(index);
-        };
+        let snapshot is @TestFailure = (0..count).map() -> index { failures.item(index); };
         self.name = name;
         self.status = status;
         self.duration = duration;
@@ -231,9 +206,7 @@ object TestResult {
         confirm count >= 0 && count <= 1024 else throw InvalidTestResult.because("failure count");
         confirm (status != TestStatus.passed && status != TestStatus.skipped) || count == 0
             else throw InvalidTestResult.because("passed/skipped result carries failures");
-        let snapshot is @TestFailure = (0..count).map() -> index {
-            failures.item(index);
-        };
+        let snapshot is @TestFailure = (0..count).map() -> index { failures.item(index); };
         self.name = name;
         self.status = status;
         self.duration = duration;
@@ -243,33 +216,21 @@ object TestResult {
     }
 
     // How long it ran.
-    duration() is Duration {
-        duration;
-    }
+    duration() is Duration { duration; }
 
     // Why it failed.
-    failures() is Sequencing<TestFailure> {
-        failures;
-    }
+    failures() is Sequencing<TestFailure> { failures; }
 
     // What it printed.
-    output() is TestOutput {
-        output;
-    }
+    output() is TestOutput { output; }
 
     // Its name, status and skip reason.
     cap Outcome {
-        name is string {
-            name;
-        }
+        name is string { name; }
 
-        status is TestStatus {
-            status;
-        }
+        status is TestStatus { status; }
 
-        skip_reason is string {
-            skip_reason;
-        }
+        skip_reason is string { skip_reason; }
     }
 }
 
@@ -287,23 +248,15 @@ object TestCounts {
     }
 
     // All of them.
-    total() is int {
-        passes + failures + skips;
-    }
+    total() is int { passes + failures + skips; }
 
     // Passes, failures and skips.
     cap Counts {
-        passes is int {
-            passes;
-        }
+        passes is int { passes; }
 
-        failures is int {
-            failures;
-        }
+        failures is int { failures; }
 
-        skips is int {
-            skips;
-        }
+        skips is int { skips; }
     }
 }
 
@@ -326,18 +279,17 @@ object TestReport {
             else throw InvalidTestResult.because("negative report duration");
         let size = results.size();
         confirm size >= 0 && size <= 4096 else throw InvalidTestResult.because("result count");
-        let snapshot is @TestResult = (0..size).map() -> index {
-            results.item(index);
-        };
+        let snapshot is @TestResult = (0..size).map() -> index { results.item(index); };
         let bytes = snapshot.reduce(0) -> total, result {
             total + result.output()::Captured::output.size() +
                 result.output()::Captured::errors.size();
         };
         let scalars = snapshot.reduce(0) -> total, result {
             let failures = result.failures();
-            let messages = (0..failures.size()).reduce(0) -> sum, index {
-                sum + TestFailureText(failures.item(index)).string().length();
-            };
+            let messages = (0..failures.size())
+                .reduce(0) -> sum, index {
+                    sum + TestFailureText(failures.item(index)).string().length();
+                };
             total + result::Outcome::name.length() + result::Outcome::skip_reason.length() +
                 messages;
         };
@@ -367,29 +319,19 @@ object TestReport {
     }
 
     // When it started.
-    start() is Instant {
-        start;
-    }
+    start() is Instant { start; }
 
     // How long it took.
-    duration() is Duration {
-        duration;
-    }
+    duration() is Duration { duration; }
 
     // The seed of the run.
-    seed() is int {
-        seed;
-    }
+    seed() is int { seed; }
 
     // Every result, in order.
-    results() is Sequencing<TestResult> {
-        results;
-    }
+    results() is Sequencing<TestResult> { results; }
 
     // The counts.
-    counts() is TestCounts {
-        counts;
-    }
+    counts() is TestCounts { counts; }
 
     // 0 when nothing failed, 1 otherwise.
     exit_status() is int {

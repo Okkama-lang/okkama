@@ -99,7 +99,8 @@ object Http1Connecting {
             options: TcpOptions(),
             delay: Duration(seconds: rat(250, 1000)),
             clock: clock
-        ).connection();
+        )
+            .connection();
         pending.replace([waiting]);
         group.start(waiting);
         let tcp = await waiting;
@@ -132,7 +133,8 @@ object Http1Connecting {
                 server: identity,
                 policy: policy,
                 clock: clock
-            ).connection();
+            )
+                .connection();
             tls_pending.replace([upgrading]);
             tls_group.start(upgrading);
             let tls = await upgrading;
@@ -210,22 +212,16 @@ object Http1Acquisition {
     }
 
     // The session.
-    session() is Http1Session {
-        session;
-    }
+    session() is Http1Session { session; }
 
     // How it connected.
-    details() is ExchangeDetails {
-        details;
-    }
+    details() is ExchangeDetails { details; }
 }
 
 hidden object Http1AcquisitionDisposal {
     Http1AcquisitionDisposal();
 
-    release(acquired is Http1Acquisition) is void {
-        acquired.session().close();
-    }
+    release(acquired is Http1Acquisition) is void { acquired.session().close(); }
 }
 
 // Own the raw result before eager adaptation. A granted successful connection
@@ -286,9 +282,7 @@ object HttpTcpDisposal {
     HttpTcpDisposal();
 
     // Closes connection.
-    release(connection is TcpConnection) is void {
-        connection.close();
-    }
+    release(connection is TcpConnection) is void { connection.close(); }
 }
 
 // Closes a TLS connection nobody took.
@@ -297,9 +291,7 @@ object HttpTlsDisposal {
     HttpTlsDisposal();
 
     // Closes connection.
-    release(connection is TlsConnection) is void {
-        connection.close();
-    }
+    release(connection is TlsConnection) is void { connection.close(); }
 }
 
 // A TCP connection closed unless it is handed out.
@@ -403,10 +395,13 @@ async test "an HTTP1 opener's sessions wait for a 100 on the clock it is given" 
             protocols: ["http/1.1"]
         ),
         clock: clock
-    ).session();
+    )
+        .session();
     let request = ParsedHttp1RequestHead(
         "PUT / HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\n"
-    ).head().request(ByteBody([1.byte(), 2.byte(), 3.byte()]));
+    )
+        .head()
+        .request(ByteBody([1.byte(), 2.byte(), 3.byte()]));
     let exchanging is async (Request) is Http1Exchange = session.exchange;
     let pending = spawn exchanging(request);
     for 0..5000 -> attempt {

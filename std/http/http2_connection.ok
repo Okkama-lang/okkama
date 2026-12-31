@@ -101,7 +101,8 @@ object Http2Connecting {
             options: TcpOptions(),
             delay: Duration(seconds: rat(250, 1000)),
             clock: clock
-        ).connection();
+        )
+            .connection();
         pending.replace([waiting]);
         group.start(waiting);
         let tcp = await waiting;
@@ -134,7 +135,8 @@ object Http2Connecting {
                 server: identity,
                 policy: policy,
                 clock: clock
-            ).connection();
+            )
+                .connection();
             tls_pending.replace([upgrading]);
             tls_group.start(upgrading);
             let tls = await upgrading;
@@ -146,7 +148,8 @@ object Http2Connecting {
                 input: tls.input(),
                 output: tls.output(),
                 settings: local
-            ).settings();
+            )
+                .settings();
             let session = Http2Session(
                 input: tls.input(),
                 output: tls.output(),
@@ -170,7 +173,8 @@ object Http2Connecting {
             input: tcp.input(),
             output: tcp.output(),
             settings: local
-        ).settings();
+        )
+            .settings();
         let session = Http2Session(
             input: tcp.input(),
             output: tcp.output(),
@@ -200,22 +204,16 @@ object Http2Acquisition {
     }
 
     // The session.
-    session() is Http2Session {
-        session;
-    }
+    session() is Http2Session { session; }
 
     // How it connected.
-    details() is ExchangeDetails {
-        details;
-    }
+    details() is ExchangeDetails { details; }
 }
 
 hidden object Http2AcquisitionDisposal {
     Http2AcquisitionDisposal();
 
-    release(acquired is Http2Acquisition) is void {
-        acquired.session().close();
-    }
+    release(acquired is Http2Acquisition) is void { acquired.session().close(); }
 }
 
 // The test certificates of net/tls: a CA, and a certificate for 127.0.0.1 it
@@ -245,7 +243,8 @@ hidden object Http2TlsTestServer {
                 )
             ),
             protocols: ["h2"]
-        ).connection();
+        )
+            .connection();
         secure.close();
         "handshaken";
     }
@@ -274,7 +273,8 @@ async test "an HTTP2 opener checks the certificate's dates on the clock it is gi
                 protocols: ["h2"]
             ),
             clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
-        ).session();
+        )
+            .session();
         session.close();
         "accepted";
     }

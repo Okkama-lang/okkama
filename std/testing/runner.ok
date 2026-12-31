@@ -37,9 +37,7 @@ object RecordedTestReport {
     }
 
     // The report; InvalidTestResult for text that is not one.
-    report() is TestReport {
-        report;
-    }
+    report() is TestReport { report; }
 }
 
 hidden object RecordedTestResult {
@@ -48,24 +46,12 @@ hidden object RecordedTestResult {
     RecordedTestResult(entry is Json) {
         let label = entry.text("status");
         let status = match label {
-            case "passed" {
-                TestStatus.passed;
-            }
-            case "failed" {
-                TestStatus.failed;
-            }
-            case "skipped" {
-                TestStatus.skipped;
-            }
-            case "timed_out" {
-                TestStatus.timed_out;
-            }
-            case "crashed" {
-                TestStatus.crashed;
-            }
-            else {
-                throw InvalidTestResult.because("unknown runner status");
-            }
+            case "passed" { TestStatus.passed; }
+            case "failed" { TestStatus.failed; }
+            case "skipped" { TestStatus.skipped; }
+            case "timed_out" { TestStatus.timed_out; }
+            case "crashed" { TestStatus.crashed; }
+            else { throw InvalidTestResult.because("unknown runner status"); }
         };
         let messages = entry.get("failures").items();
         confirm messages.size() <= 1024
@@ -130,9 +116,7 @@ hidden object RecordedTestResult {
         );
     }
 
-    outcome() is TestResult {
-        result;
-    }
+    outcome() is TestResult { result; }
 }
 
 hidden object RecordedTestCause {
@@ -154,9 +138,7 @@ hidden object RecordedTestCause {
         );
     }
 
-    failure() is TestFailure {
-        failure;
-    }
+    failure() is TestFailure { failure; }
 }
 
 test "a runner report reads results, failures, positions, causes and output" {

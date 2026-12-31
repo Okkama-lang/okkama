@@ -37,24 +37,16 @@ object WebSocketFrameHeader {
     }
 
     // The opcode.
-    opcode() is int {
-        opcode;
-    }
+    opcode() is int { opcode; }
 
     // The payload length.
-    length() is int {
-        length;
-    }
+    length() is int { length; }
 
     // Whether FIN is set.
-    final() is bool {
-        final;
-    }
+    final() is bool { final; }
 
     // Whether the payload is masked.
-    masked() is bool {
-        masked;
-    }
+    masked() is bool { masked; }
 
     // The header's bytes, with mask when masked.
     bytes(mask is @byte) is @byte {
@@ -94,7 +86,8 @@ object WebSocketFrameHeader {
                 size: 2,
                 signedness: Signedness.unsigned,
                 order: ByteOrder.big
-            ).bytes();
+            )
+                .bytes();
         }
         else {
             if indicator == 127 {
@@ -103,7 +96,8 @@ object WebSocketFrameHeader {
                     size: 8,
                     signedness: Signedness.unsigned,
                     order: ByteOrder.big
-                ).bytes();
+                )
+                    .bytes();
             }
             else {
                 let empty is @byte = [];
@@ -218,9 +212,7 @@ hidden object WebSocketMaskPosition {
         self.index = index;
     }
 
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 
     following(index is int) is ^WebSocketMaskPosition {
         ^index = index;
@@ -278,19 +270,13 @@ object WebSocketFrame {
     }
 
     // The opcode.
-    opcode() is int {
-        opcode;
-    }
+    opcode() is int { opcode; }
 
     // Whether FIN is set.
-    final() is bool {
-        final;
-    }
+    final() is bool { final; }
 
     // The payload, unmasked.
-    payload() is @byte {
-        payload;
-    }
+    payload() is @byte { payload; }
 
     // The frame's bytes, masked with mask when it is not empty.
     bytes(mask is @byte) is @byte {
@@ -301,9 +287,8 @@ object WebSocketFrame {
             final: final,
             length: payload.size(),
             masked: mask.size() == 4
-        ).bytes(
-            mask
-        );
+        )
+            .bytes(mask);
         let data = if mask.size() == 4 {
             WebSocketMaskedBytes(origin: payload, mask: mask, offset: 0).bytes();
         }

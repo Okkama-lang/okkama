@@ -46,9 +46,7 @@ object Repeating<T> does Iterating<T> {
     }
 
     // Walks the items.
-    cursor() is Cursor<T> {
-        RepeatingCursor(value: origin);
-    }
+    cursor() is Cursor<T> { RepeatingCursor(value: origin); }
 }
 
 hidden object RepeatingCursor<T> does Cursor<T> {
@@ -58,17 +56,11 @@ hidden object RepeatingCursor<T> does Cursor<T> {
         origin = value;
     }
 
-    available() is bool {
-        true;
-    }
+    available() is bool { true; }
 
-    item() is T {
-        origin;
-    }
+    item() is T { origin; }
 
-    successor() is Cursor<T> {
-        self;
-    }
+    successor() is Cursor<T> { self; }
 }
 
 // One value count times.
@@ -85,14 +77,10 @@ object Repeated<T> does Sequencing<T>, Iterating<T>, Sizing {
     }
 
     // Walks the items.
-    cursor() is Cursor<T> {
-        RepeatedCursor(value: origin, position: 0, count: amount);
-    }
+    cursor() is Cursor<T> { RepeatedCursor(value: origin, position: 0, count: amount); }
 
     // count.
-    size() is int {
-        amount;
-    }
+    size() is int { amount; }
 
     // The value, for any index below count.
     item(index is int) is T {
@@ -129,9 +117,7 @@ hidden object RepeatedCursor<T> does Cursor<T> {
         amount = count;
     }
 
-    available() is bool {
-        position < amount;
-    }
+    available() is bool { position < amount; }
 
     item() is T {
         confirm self.available() else throw IterationEnded.ended;
@@ -179,13 +165,9 @@ hidden object CycledCursor<T> does Cursor<T> {
         self.position = position;
     }
 
-    available() is bool {
-        true;
-    }
+    available() is bool { true; }
 
-    item() is T {
-        origin.item(position);
-    }
+    item() is T { origin.item(position); }
 
     successor() is Cursor<T> {
         CycledCursor(
@@ -211,35 +193,22 @@ hidden object EmptyCycleCursor<T> does Cursor<T> {
         self.origin = origin;
     }
 
-    available() is bool {
-        false;
-    }
+    available() is bool { false; }
 
-    item() is T {
-        throw IterationEnded.ended;
-    }
+    item() is T { throw IterationEnded.ended; }
 
-    successor() is Cursor<T> {
-        throw IterationEnded.ended;
-    }
+    successor() is Cursor<T> { throw IterationEnded.ended; }
 }
 
 test "repeating is endless, repeated is finite, cycled goes round" {
     let step = (cursor is Cursor<string>, count is int) is Cursor<string> {
-        (0..count).reduce(cursor) -> current, index {
-            current.successor();
-        };
+        (0..count).reduce(cursor) -> current, index { current.successor(); };
     };
     test.is(step(Repeating(value: "tick").cursor(), 1000).item(), "tick");
     let padding = Repeated(value: " ", count: 4);
     test.is(padding.size(), 4);
     test.is(padding.item(2), " ");
-    test.is(
-        padding.map() -> value {
-            "[" + value + "]";
-        }.join(""),
-        "[ ][ ][ ][ ]"
-    );
+    test.is(padding.map() -> value { "[" + value + "]"; }.join(""), "[ ][ ][ ][ ]");
     test.is(
         try {
             Repeated(value: 1, count: 0).first();

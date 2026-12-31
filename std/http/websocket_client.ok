@@ -77,24 +77,16 @@ object WebSocketPolicy {
     }
 
     // The message limits.
-    limits() is WebSocketLimits {
-        limits;
-    }
+    limits() is WebSocketLimits { limits; }
 
     // To connect and finish the handshake.
-    opening_timeout() is Duration {
-        opening;
-    }
+    opening_timeout() is Duration { opening; }
 
     // To wait for the peer's close.
-    closing_timeout() is Duration {
-        closing;
-    }
+    closing_timeout() is Duration { closing; }
 
     // Which endpoints it may reach.
-    access() is EndpointAllowing {
-        access;
-    }
+    access() is EndpointAllowing { access; }
 }
 
 // Direct HTTP1 Upgrade opener; ordinary Exchanging cannot transfer the socket.
@@ -122,7 +114,8 @@ object WebSocketConnecting {
             tls: TlsClientPolicy(trust),
             policy: policy,
             clock: clock
-        ).outcome();
+        )
+            .outcome();
     }
 
     // The same with an explicit TLS policy.
@@ -143,7 +136,8 @@ object WebSocketConnecting {
             tls: tls,
             policy: policy,
             clock: clock
-        ).outcome();
+        )
+            .outcome();
     }
 
     // Connects once and gives the connection; later calls give the same one.
@@ -188,9 +182,7 @@ hidden object WebSocketStart {
     }
 
     outcome() is Future<WebSocketSession> {
-        let nonce is @byte = (0..16).map() -> index {
-            0.byte();
-        };
+        let nonce is @byte = (0..16).map() -> index { 0.byte(); };
         WebSocketClientHandshake(url: url, protocols: protocols, headers: headers, nonce: nonce);
         for tls.protocols() -> protocol {
             confirm protocol == "http/1.1"
@@ -289,7 +281,8 @@ object WebSocketOpening {
             options: TcpOptions(),
             delay: Duration(seconds: rat(250, 1000)),
             clock: clock
-        ).connection();
+        )
+            .connection();
         pending.replace([waiting]);
         group.start(waiting);
         let tcp = await waiting;
@@ -321,7 +314,8 @@ object WebSocketOpening {
                 server: identity,
                 policy: tls,
                 clock: clock
-            ).connection();
+            )
+                .connection();
             pending.replace([waiting]);
             group.start(waiting);
             let secure = await waiting;
@@ -378,7 +372,8 @@ object WebSocketOpening {
                 prefix: prefix.value(),
                 limits: Http1Limits(),
                 chunk_bytes: 4096
-            ).head();
+            )
+                .head();
             let received = await pending;
             let status = received.head()::Head::status;
             if StatusCode(status).class() == StatusClass.informational
@@ -398,9 +393,7 @@ object WebSocketOpening {
 hidden object AnyWebSocketOrigin does WebSocketAllowing {
     AnyWebSocketOrigin();
 
-    allowed(request is Request, destination is UrlParts) is bool {
-        true;
-    }
+    allowed(request is Request, destination is UrlParts) is bool { true; }
 }
 
 hidden object ShoutingEcho does Handling, WebSocketHandling {
@@ -452,7 +445,8 @@ async test "a WebSocket client talks to a server over loopback and closes cleanl
         policy: ServerPolicy(),
         clock: clock,
         url: own
-    ).started();
+    )
+        .started();
     let url = ParsedUrl("ws://127.0.0.1:" + server::Local::port.string() + "/echo").parts();
     let policy = WebSocketPolicy(
         limits: WebSocketLimits(),
@@ -464,7 +458,8 @@ async test "a WebSocket client talks to a server over loopback and closes cleanl
         url: url,
         resolver: FixedResolution(),
         policy: policy
-    ).connection();
+    )
+        .connection();
     await connection.send(TextWebSocketMessage("hello"));
     test.is((await connection.message()).text(), "HELLO");
     await connection.send(BinaryWebSocketMessage([1.byte(), 2.byte()]));

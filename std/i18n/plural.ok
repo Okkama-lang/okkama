@@ -44,9 +44,11 @@ object PluralNumber does PluralOperands {
         confirm parts.size() >= 1 && parts.size() <= 2
             else throw InvalidPluralNumber.because("plain decimal required");
         for parts -> part {
-            let valid = Utf8Encoded(part).bytes().reduce(true) -> previous, octet {
-                previous && octet.int() >= 48 && octet.int() <= 57;
-            };
+            let valid = Utf8Encoded(part)
+                .bytes()
+                .reduce(true) -> previous, octet {
+                    previous && octet.int() >= 48 && octet.int() <= 57;
+                };
             confirm part.length() > 0 && valid
                 else throw InvalidPluralNumber.because("ASCII decimal digits required");
         }
@@ -83,42 +85,22 @@ object PluralNumber does PluralOperands {
     }
 
     // The number as written.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 
     // Its value.
-    number() is Decimal {
-        Decimal(origin);
-    }
+    number() is Decimal { Decimal(origin); }
 
     // A CLDR operand: n, i, v, w, f, t, c or e.
     operand(name is string) is int {
         match name {
-            case "i" {
-                integer;
-            }
-            case "f" {
-                fraction;
-            }
-            case "t" {
-                trimmed_fraction;
-            }
-            case "v" {
-                visible;
-            }
-            case "w" {
-                trimmed;
-            }
-            case "c" {
-                0;
-            }
-            case "e" {
-                0;
-            }
-            else {
-                throw InvalidPluralNumber.because("unknown integer operand: " + name);
-            }
+            case "i" { integer; }
+            case "f" { fraction; }
+            case "t" { trimmed_fraction; }
+            case "v" { visible; }
+            case "w" { trimmed; }
+            case "c" { 0; }
+            case "e" { 0; }
+            else { throw InvalidPluralNumber.because("unknown integer operand: " + name); }
         }
     }
 
@@ -168,9 +150,7 @@ hidden object CanonicalPluralNumber {
             else throw InvalidPluralNumber.because("expanded Decimal length");
         let point = digits.length() + exponent;
         let spelling = if exponent >= 0 {
-            let zeros is @string = (0..exponent).map() -> index {
-                "0";
-            };
+            let zeros is @string = (0..exponent).map() -> index { "0"; };
             digits + zeros.join("");
         }
         else {
@@ -178,9 +158,7 @@ hidden object CanonicalPluralNumber {
                 digits.slice(0, point) + "." + digits.slice(point, digits.length());
             }
             else {
-                let zeros is @string = (0..0 - point).map() -> index {
-                    "0";
-                };
+                let zeros is @string = (0..0 - point).map() -> index { "0"; };
                 "0." + zeros.join("") + digits;
             }
         };
@@ -210,24 +188,12 @@ object PluralCategoryOf {
     category() is PluralCategory {
         let index = CldrPlurals().category(origin, locale.string(), kind == PluralKind.ordinal);
         match index {
-            case 0 {
-                PluralCategory.zero;
-            }
-            case 1 {
-                PluralCategory.one;
-            }
-            case 2 {
-                PluralCategory.two;
-            }
-            case 3 {
-                PluralCategory.few;
-            }
-            case 4 {
-                PluralCategory.many;
-            }
-            else {
-                PluralCategory.other;
-            }
+            case 0 { PluralCategory.zero; }
+            case 1 { PluralCategory.one; }
+            case 2 { PluralCategory.two; }
+            case 3 { PluralCategory.few; }
+            case 4 { PluralCategory.many; }
+            else { PluralCategory.other; }
         }
     }
 }
@@ -246,7 +212,8 @@ test "visible decimal precision affects English cardinal category" {
             origin: PluralNumber("1.0"),
             locale: Locale("en"),
             kind: PluralKind.cardinal
-        ).category(),
+        )
+            .category(),
         PluralCategory.other
     );
 }

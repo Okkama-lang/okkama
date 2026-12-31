@@ -42,13 +42,9 @@ object DateTimeStyle {
 
     // The date and time styles.
     cap Styles {
-        date is DateStyle {
-            date;
-        }
+        date is DateStyle { date; }
 
-        time is TimeStyle {
-            time;
-        }
+        time is TimeStyle { time; }
     }
 }
 
@@ -60,24 +56,14 @@ hidden object DateStyleIndex {
 
     DateStyleIndex(style is DateStyle) {
         value = match style {
-            case DateStyle.full {
-                0;
-            }
-            case DateStyle.long {
-                1;
-            }
-            case DateStyle.medium {
-                2;
-            }
-            else {
-                3;
-            }
+            case DateStyle.full { 0; }
+            case DateStyle.long { 1; }
+            case DateStyle.medium { 2; }
+            else { 3; }
         };
     }
 
-    index() is int {
-        value;
-    }
+    index() is int { value; }
 }
 
 hidden object TimeStyleIndex {
@@ -85,24 +71,14 @@ hidden object TimeStyleIndex {
 
     TimeStyleIndex(style is TimeStyle) {
         value = match style {
-            case TimeStyle.full {
-                0;
-            }
-            case TimeStyle.long {
-                1;
-            }
-            case TimeStyle.medium {
-                2;
-            }
-            else {
-                3;
-            }
+            case TimeStyle.full { 0; }
+            case TimeStyle.long { 1; }
+            case TimeStyle.medium { 2; }
+            else { 3; }
         };
     }
 
-    index() is int {
-        value;
-    }
+    index() is int { value; }
 }
 
 // A locale's Gregorian patterns and names.
@@ -127,9 +103,7 @@ object GregorianLocaleData {
         }
         let table = CldrGregorian();
         let chain = LocaleFallbacks(locale);
-        let tags is @string = (0..chain.size()).map() -> index {
-            chain.item(index).string();
-        };
+        let tags is @string = (0..chain.size()).map() -> index { chain.item(index).string(); };
         let profile = tags.reduce(-1) -> chosen, tag {
             if chosen >= 0 {
                 chosen;
@@ -174,14 +148,10 @@ object GregorianLocaleData {
     }
 
     // The data keys it falls back through.
-    tags() is @string {
-        tags;
-    }
+    tags() is @string { tags; }
 
     // Its number data.
-    numbers() is NumberLocaleData {
-        numbers;
-    }
+    numbers() is NumberLocaleData { numbers; }
 
     // The date pattern of style.
     date(style is DateStyle) is string {
@@ -229,27 +199,13 @@ object GregorianLocaleData {
     // A weekday's name at width, standalone or in a date.
     weekday(day is Weekday, width is int, standalone is bool) is string {
         let index = match day {
-            case Weekday.monday {
-                0;
-            }
-            case Weekday.tuesday {
-                1;
-            }
-            case Weekday.wednesday {
-                2;
-            }
-            case Weekday.thursday {
-                3;
-            }
-            case Weekday.friday {
-                4;
-            }
-            case Weekday.saturday {
-                5;
-            }
-            else {
-                6;
-            }
+            case Weekday.monday { 0; }
+            case Weekday.tuesday { 1; }
+            case Weekday.wednesday { 2; }
+            case Weekday.thursday { 3; }
+            case Weekday.friday { 4; }
+            case Weekday.saturday { 5; }
+            else { 6; }
         };
         let style = if width <= 3 {
             0;
@@ -380,21 +336,13 @@ hidden object GregorianProgram {
         self.values = values;
     }
 
-    size() is int {
-        (values.size() / 3).int();
-    }
+    size() is int { (values.size() / 3).int(); }
 
-    kind(index is int) is string {
-        values[index * 3];
-    }
+    kind(index is int) is string { values[index * 3]; }
 
-    width(index is int) is int {
-        Number(values[index * 3 + 1]).int();
-    }
+    width(index is int) is int { Number(values[index * 3 + 1]).int(); }
 
-    literal(index is int) is string {
-        values[index * 3 + 2];
-    }
+    literal(index is int) is string { values[index * 3 + 2]; }
 }
 
 // Freeze one explicit zone observation for consistent local fields and naming.
@@ -428,24 +376,16 @@ object LocalizedZoneObservation {
     }
 
     // The zone's IANA name.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // Its offset then.
-    offset() is Duration {
-        offset;
-    }
+    offset() is Duration { offset; }
 
     // Whether daylight time is in effect.
-    daylight() is bool {
-        daylight;
-    }
+    daylight() is bool { daylight; }
 
     // The instant.
-    instant() is Instant {
-        instant;
-    }
+    instant() is Instant { instant; }
 }
 
 // A zone's name in a locale.
@@ -570,9 +510,7 @@ object LocalizedGmtOffset {
         self.offset = offset;
         self.data = data;
         self.wide = wide;
-        let rows is @@string = data.tags().map() -> tag {
-            table.gmt(tag);
-        };
+        let rows is @@string = data.tags().map() -> tag { table.gmt(tag); };
         let fields is @string = (0..3).map() -> index {
             rows.reduce("") -> chosen, row {
                 if chosen != "" {
@@ -626,19 +564,17 @@ object LocalizedGmtOffset {
         };
         let split = pattern.split("m");
         let hour_text = split[0];
-        let with_hour = hour_text.replace("HH", data.number(hour, 2)).replace(
-            "H",
-            data.number(hour, 1)
-        );
+        let with_hour = hour_text.replace("HH", data.number(hour, 2))
+            .replace("H", data.number(hour, 1));
         let separator = pattern.split("H").last().split("m")[0];
         let body = if !wide && minute == 0 && second == 0 {
             with_hour.slice(0, with_hour.length() - separator.length());
         }
         else {
-            pattern.replace("HH", data.number(hour, 2)).replace("H", data.number(hour, 1)).replace(
-                "mm",
-                data.number(minute, 2)
-            ).replace("ss", data.number(second, 2)) + (if second != 0
+            pattern.replace("HH", data.number(hour, 2))
+                .replace("H", data.number(hour, 1))
+                .replace("mm", data.number(minute, 2))
+                .replace("ss", data.number(second, 2)) + (if second != 0
                 && !pattern.contains("s") {
                 (if separator == "" {
                     ":";
@@ -687,9 +623,7 @@ hidden object GregorianPrinting {
                 self.field(kind, program.width(index));
             }
         };
-        let length = parts.reduce(0) -> total, part {
-            total + part.length();
-        };
+        let length = parts.reduce(0) -> total, part { total + part.length(); };
         confirm length <= 8192
             else throw InvalidLocalizedDateTime.because("output exceeds 8192 scalars");
         parts.join("");
@@ -709,9 +643,7 @@ hidden object GregorianPrinting {
 
     hidden field(kind is string, width is int) is string {
         match kind {
-            case "G" {
-                data.era(width);
-            }
+            case "G" { data.era(width); }
             case "y" {
                 let year = self.date()::Calendar::year;
                 data.number(
@@ -749,15 +681,9 @@ hidden object GregorianPrinting {
                     "xii"
                 ][self.date()::Calendar::month - 1];
             }
-            case "d" {
-                data.number(self.date()::Calendar::day, width);
-            }
-            case "E", "c" {
-                data.weekday(self.date().weekday(), width, kind == "c");
-            }
-            case "H" {
-                data.number(self.time()::Clock::hour, width);
-            }
+            case "d" { data.number(self.date()::Calendar::day, width); }
+            case "E", "c" { data.weekday(self.date().weekday(), width, kind == "c"); }
+            case "H" { data.number(self.time()::Clock::hour, width); }
             case "h" {
                 let hour = self.time()::Clock::hour % 12;
                 data.number(
@@ -770,15 +696,9 @@ hidden object GregorianPrinting {
                     width
                 );
             }
-            case "m" {
-                data.number(self.time()::Clock::minute, width);
-            }
-            case "s" {
-                data.number(self.time()::Clock::second, width);
-            }
-            case "a", "B" {
-                data.period(self.time(), width, kind == "B");
-            }
+            case "m" { data.number(self.time()::Clock::minute, width); }
+            case "s" { data.number(self.time()::Clock::second, width); }
+            case "a", "B" { data.period(self.time(), width, kind == "B"); }
             case "z" {
                 confirm zones.size() == 1
                     else throw InvalidLocalizedDateTime.because(
@@ -786,9 +706,7 @@ hidden object GregorianPrinting {
                     );
                 LocalizedZoneName(origin: zones[0], data: data, wide: width >= 4).string();
             }
-            else {
-                throw InvalidLocalizedDateTime.because("unsupported compiled field: " + kind);
-            }
+            else { throw InvalidLocalizedDateTime.because("unsupported compiled field: " + kind); }
         }
     }
 }
@@ -837,9 +755,8 @@ object LocalizedDate {
         let data = GregorianLocaleData(locale);
         let times is @TimeOfDay = [];
         let zones is @LocalizedZoneObservation = [];
-        GregorianPrinting(dates: [origin], times: times, zones: zones, data: data).string(
-            data.date(style)
-        );
+        GregorianPrinting(dates: [origin], times: times, zones: zones, data: data)
+            .string(data.date(style));
     }
 }
 
@@ -866,9 +783,8 @@ object LocalizedTime {
         let data = GregorianLocaleData(locale);
         let dates is @Date = [];
         let zones is @LocalizedZoneObservation = [];
-        GregorianPrinting(dates: dates, times: [origin], zones: zones, data: data).string(
-            data.time(style, false)
-        );
+        GregorianPrinting(dates: dates, times: [origin], zones: zones, data: data)
+            .string(data.time(style, false));
     }
 }
 
@@ -904,7 +820,8 @@ object LocalizedLocalDateTime {
             date: printing.string(data.date(style::Styles::date)),
             time: printing.string(data.time(style::Styles::time, false)),
             pattern: data.combination(style::Styles::date)
-        ).string();
+        )
+            .string();
     }
 }
 
@@ -945,7 +862,8 @@ object LocalizedInstant {
             date: printing.string(data.date(style::Styles::date)),
             time: printing.string(data.time(style::Styles::time, true)),
             pattern: data.combination(style::Styles::date)
-        ).string();
+        )
+            .string();
     }
 }
 
@@ -955,7 +873,8 @@ test "localized date keeps the Gregorian year explicit" {
             origin: Date(year: 2026, month: 8, day: 11),
             locale: Locale("en"),
             style: DateStyle.short
-        ).string(),
+        )
+            .string(),
         "8/11/26"
     );
 }

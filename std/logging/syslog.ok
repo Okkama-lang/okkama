@@ -60,78 +60,30 @@ hidden object SyslogFacilityCode {
 
     code() is int {
         match origin {
-            case SyslogFacility.kernel {
-                0;
-            }
-            case SyslogFacility.user {
-                1;
-            }
-            case SyslogFacility.mail {
-                2;
-            }
-            case SyslogFacility.daemon {
-                3;
-            }
-            case SyslogFacility.authorization {
-                4;
-            }
-            case SyslogFacility.syslog {
-                5;
-            }
-            case SyslogFacility.printer {
-                6;
-            }
-            case SyslogFacility.news {
-                7;
-            }
-            case SyslogFacility.uucp {
-                8;
-            }
-            case SyslogFacility.clock {
-                9;
-            }
-            case SyslogFacility.private_authorization {
-                10;
-            }
-            case SyslogFacility.ftp {
-                11;
-            }
-            case SyslogFacility.ntp {
-                12;
-            }
-            case SyslogFacility.audit {
-                13;
-            }
-            case SyslogFacility.alert {
-                14;
-            }
-            case SyslogFacility.clock2 {
-                15;
-            }
-            case SyslogFacility.local0 {
-                16;
-            }
-            case SyslogFacility.local1 {
-                17;
-            }
-            case SyslogFacility.local2 {
-                18;
-            }
-            case SyslogFacility.local3 {
-                19;
-            }
-            case SyslogFacility.local4 {
-                20;
-            }
-            case SyslogFacility.local5 {
-                21;
-            }
-            case SyslogFacility.local6 {
-                22;
-            }
-            case SyslogFacility.local7 {
-                23;
-            }
+            case SyslogFacility.kernel { 0; }
+            case SyslogFacility.user { 1; }
+            case SyslogFacility.mail { 2; }
+            case SyslogFacility.daemon { 3; }
+            case SyslogFacility.authorization { 4; }
+            case SyslogFacility.syslog { 5; }
+            case SyslogFacility.printer { 6; }
+            case SyslogFacility.news { 7; }
+            case SyslogFacility.uucp { 8; }
+            case SyslogFacility.clock { 9; }
+            case SyslogFacility.private_authorization { 10; }
+            case SyslogFacility.ftp { 11; }
+            case SyslogFacility.ntp { 12; }
+            case SyslogFacility.audit { 13; }
+            case SyslogFacility.alert { 14; }
+            case SyslogFacility.clock2 { 15; }
+            case SyslogFacility.local0 { 16; }
+            case SyslogFacility.local1 { 17; }
+            case SyslogFacility.local2 { 18; }
+            case SyslogFacility.local3 { 19; }
+            case SyslogFacility.local4 { 20; }
+            case SyslogFacility.local5 { 21; }
+            case SyslogFacility.local6 { 22; }
+            case SyslogFacility.local7 { 23; }
         }
     }
 }
@@ -148,21 +100,11 @@ object SyslogSeverity {
     // critical 2, error 3, warning 4, info 6, debug 7.
     code() is int {
         match origin {
-            case LogLevel.debug {
-                7;
-            }
-            case LogLevel.info {
-                6;
-            }
-            case LogLevel.warning {
-                4;
-            }
-            case LogLevel.error {
-                3;
-            }
-            case LogLevel.critical {
-                2;
-            }
+            case LogLevel.debug { 7; }
+            case LogLevel.info { 6; }
+            case LogLevel.warning { 4; }
+            case LogLevel.error { 3; }
+            case LogLevel.critical { 2; }
         }
     }
 }
@@ -185,9 +127,7 @@ hidden object SyslogHeaderName {
         };
     }
 
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // How syslog messages are made.
@@ -214,21 +154,13 @@ object SyslogOptions {
 
     // The facility, host, application and payload limit.
     cap Settings {
-        facility is SyslogFacility {
-            facility;
-        }
+        facility is SyslogFacility { facility; }
 
-        host is string {
-            host;
-        }
+        host is string { host; }
 
-        application is string {
-            application;
-        }
+        application is string { application; }
 
-        maximum_payload is int {
-            maximum;
-        }
+        maximum_payload is int { maximum; }
     }
 }
 
@@ -253,7 +185,8 @@ object SyslogMessage does ByteSource {
     hidden encoded() is @byte {
         let priority = SyslogFacilityCode(options::Settings::facility).code() * 8 + SyslogSeverity(
             record::Entry::level
-        ).code();
+        )
+            .code();
         let time = Rfc3339(origin: record.time(), offset: Duration(seconds: 0.rat())).string();
         let parts = time.split(".");
         let timestamp = if parts.size() == 1 {
@@ -356,34 +289,22 @@ object SyslogLogs does LogWriting, LogDraining, Closing {
     }
 
     // Queues record.
-    write(record is LogRecord) is void {
-        queue.write(record);
-    }
+    write(record is LogRecord) is void { queue.write(record); }
 
     // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
-        true;
-    }
+    enabled(name is LogName, level is LogLevel) is bool { true; }
 
     // Waits until the queue is empty.
-    async drain() is void {
-        await queue.drain();
-    }
+    async drain() is void { await queue.drain(); }
 
     // How many records were dropped.
-    dropped_records() is int {
-        queue.dropped_records();
-    }
+    dropped_records() is int { queue.dropped_records(); }
 
     // Whether it was closed.
-    closed() is bool {
-        queue.closed();
-    }
+    closed() is bool { queue.closed(); }
 
     // Stops taking records.
-    close() is void {
-        queue.close();
-    }
+    close() is void { queue.close(); }
 
     destroy {
         self.close();
@@ -482,7 +403,8 @@ test "a syslog message is an RFC 5424 header, a BOM and the JSON line" {
         seconds: 17000000001234567.rat() / 10000000.rat(),
         level: LogLevel.critical,
         process: 0
-    ).record();
+    )
+        .record();
     let kernel = SyslogOptions(
         facility: SyslogFacility.kernel,
         host: "h",

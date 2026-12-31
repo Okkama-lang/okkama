@@ -97,36 +97,22 @@ object Option {
 
     // The option as declared: --name, -short, its value placeholder.
     cap Spec {
-        name is string {
-            long;
-        }
+        name is string { long; }
 
-        short is string {
-            letter;
-        }
+        short is string { letter; }
 
-        value is string {
-            placeholder;
-        }
+        value is string { placeholder; }
 
-        repeated is bool {
-            many;
-        }
+        repeated is bool { many; }
 
-        help is string {
-            text;
-        }
+        help is string { text; }
     }
 
     // The setting key; SettingKey(name) unless given.
-    key() is SettingKey {
-        setting;
-    }
+    key() is SettingKey { setting; }
 
     // The spellings on the command line: "--name" and, if given, "-n".
-    names() is @string {
-        spellings;
-    }
+    names() is @string { spellings; }
 }
 
 // A flag without a value: `--name` or `-n`.
@@ -155,28 +141,18 @@ object Flag {
 
     // The flag as declared.
     cap Spec {
-        name is string {
-            long;
-        }
+        name is string { long; }
 
-        short is string {
-            letter;
-        }
+        short is string { letter; }
 
-        help is string {
-            text;
-        }
+        help is string { text; }
     }
 
     // The setting key; SettingKey(name) unless given.
-    key() is SettingKey {
-        setting;
-    }
+    key() is SettingKey { setting; }
 
     // The spellings on the command line: `--name` and, if given, `-n`.
-    names() is @string {
-        spellings;
-    }
+    names() is @string { spellings; }
 }
 
 // A positional argument.
@@ -210,23 +186,15 @@ object Operand {
 
     // The operand as declared; its name is the placeholder in usage text.
     cap Spec {
-        name is string {
-            label;
-        }
+        name is string { label; }
 
-        count is OperandCount {
-            amount;
-        }
+        count is OperandCount { amount; }
 
-        help is string {
-            text;
-        }
+        help is string { text; }
     }
 
     // The setting key; SettingKey(name) unless given.
-    key() is SettingKey {
-        setting;
-    }
+    key() is SettingKey { setting; }
 }
 
 // The command-line spellings of a long name and an optional short letter.
@@ -292,15 +260,9 @@ hidden object CommandSyntax {
             && operand_count >= 0
             && option_count + flag_count + operand_count <= 1024
             else throw InvalidCommandSyntax.because("syntax declaration budget");
-        let options_copy is @Option = (0..option_count).map() -> index {
-            options.item(index);
-        };
-        let flags_copy is @Flag = (0..flag_count).map() -> index {
-            flags.item(index);
-        };
-        let operands_copy is @Operand = (0..operand_count).map() -> index {
-            operands.item(index);
-        };
+        let options_copy is @Option = (0..option_count).map() -> index { options.item(index); };
+        let flags_copy is @Flag = (0..flag_count).map() -> index { flags.item(index); };
+        let operands_copy is @Operand = (0..operand_count).map() -> index { operands.item(index); };
         self.options = options_copy;
         self.flags = flags_copy;
         self.operands = operands_copy;
@@ -313,17 +275,11 @@ hidden object CommandSyntax {
         aliases = validation.aliases();
     }
 
-    options() is Sequencing<Option> {
-        options;
-    }
+    options() is Sequencing<Option> { options; }
 
-    flags() is Sequencing<Flag> {
-        flags;
-    }
+    flags() is Sequencing<Flag> { flags; }
 
-    operands() is Sequencing<Operand> {
-        operands;
-    }
+    operands() is Sequencing<Operand> { operands; }
 
     option_index(name is string) is int {
         let index = aliases.position(name);
@@ -360,18 +316,13 @@ hidden object CliSyntaxValidation {
         lookup = CliAliasIndex(options: options, flags: flags);
     }
 
-    aliases() is CliAliasIndex {
-        lookup;
-    }
+    aliases() is CliAliasIndex { lookup; }
 
     validate() is void {
         let declarations = options.size() + flags.size();
-        let keys is @SettingKey = (0..declarations).map() -> index {
-            self.key(index);
-        };
-        let ranked is @Ranked<int, SettingKey> = (0..declarations).map() -> index {
-            Ranked(item: index, key: keys[index]);
-        };
+        let keys is @SettingKey = (0..declarations).map() -> index { self.key(index); };
+        let ranked is @Ranked<int, SettingKey> = (0..declarations)
+            .map() -> index { Ranked(item: index, key: keys[index]); };
         let sorted = ranked.ordering();
         let incompatible = (0..sorted.size()).reduce(
             CliKeyFailure(position: declarations, message: "")
@@ -407,13 +358,14 @@ hidden object CliSyntaxValidation {
 
     // The earliest pair of flag alternatives that share a key and a value, else incompatible.
     hidden flag_conflict(keys is @SettingKey, incompatible is CliKeyFailure) is CliKeyFailure {
-        let alternatives is @CliFlagAlternative = (0..flags.size()).map() -> index {
-            CliFlagAlternative(
-                identity: keys[index + options.size()],
-                value: "true",
-                position: index + options.size()
-            );
-        };
+        let alternatives is @CliFlagAlternative = (0..flags.size())
+            .map() -> index {
+                CliFlagAlternative(
+                    identity: keys[index + options.size()],
+                    value: "true",
+                    position: index + options.size()
+                );
+            };
         let ordered = alternatives.ordering();
         (0..ordered.size()).reduce(incompatible) -> old, index {
             if index > 0
@@ -432,9 +384,7 @@ hidden object CliSyntaxValidation {
 
     // Operand keys are new and distinct; a repeated operand is last; no required operand follows an optional one.
     hidden operand_order(declared is SettingKeyIndex) is void {
-        let operand_keys is @SettingKey = operands.map() -> operand {
-            operand.key();
-        };
+        let operand_keys is @SettingKey = operands.map() -> operand { operand.key(); };
         let operand_index = SettingKeyIndex(operand_keys);
         let prefix = (0..operands.size()).reduce(
             CliOperandPrefix(repeated: operands.size(), optional: operands.size())
@@ -498,13 +448,9 @@ hidden object CliKeyFailure {
         self.message = message;
     }
 
-    index() is int {
-        position;
-    }
+    index() is int { position; }
 
-    reason() is string {
-        message;
-    }
+    reason() is string { message; }
 
     earlier(index is int, reason is string) is CliKeyFailure {
         if index < position {
@@ -527,17 +473,11 @@ hidden object CliFlagAlternative does Comparing<CliFlagAlternative> {
         self.position = position;
     }
 
-    key() is SettingKey {
-        identity;
-    }
+    key() is SettingKey { identity; }
 
-    present() is string {
-        value;
-    }
+    present() is string { value; }
 
-    index() is int {
-        position;
-    }
+    index() is int { position; }
 
     order(other is CliFlagAlternative) is Order {
         let key = identity.order(other.key());
@@ -564,13 +504,9 @@ hidden object CliOperandPrefix {
         self.optional = optional;
     }
 
-    repeated() is int {
-        repeated;
-    }
+    repeated() is int { repeated; }
 
-    optional() is int {
-        optional;
-    }
+    optional() is int { optional; }
 }
 
 // Cached immutable aliases. Explicit ordinal preserves declaration order even
@@ -584,13 +520,9 @@ hidden object CliAliasSlot does Comparing<CliAliasSlot> {
         self.ordinal = ordinal;
     }
 
-    name() is string {
-        spelling;
-    }
+    name() is string { spelling; }
 
-    ordinal() is int {
-        ordinal;
-    }
+    ordinal() is int { ordinal; }
 
     order(other is CliAliasSlot) is Order {
         let result = spelling.order(other.name());
@@ -618,22 +550,17 @@ hidden object CliAliasIndex {
             else {
                 flags[index - options.size()].names();
             };
-            (0..aliases.size()).reduce(items) -> prior, alias {
-                prior.prefix(
-                    CliAliasSlot(spelling: aliases.item(alias), ordinal: index * 32 + alias)
-                );
-            };
+            (0..aliases.size())
+                .reduce(items) -> prior, alias {
+                    prior.prefix(
+                        CliAliasSlot(spelling: aliases.item(alias), ordinal: index * 32 + alias)
+                    );
+                };
         };
-        let materialized is @CliAliasSlot = CursorItems(slots.cursor()).map() -> slot {
-            slot;
-        };
+        let materialized is @CliAliasSlot = CursorItems(slots.cursor()).map() -> slot { slot; };
         let sorted = materialized.ordering();
-        let spellings is @string = sorted.map() -> slot {
-            slot.name();
-        };
-        let indices is @int = sorted.map() -> slot {
-            (slot.ordinal() / 32).int();
-        };
+        let spellings is @string = sorted.map() -> slot { slot.name(); };
+        let indices is @int = sorted.map() -> slot { (slot.ordinal() / 32).int(); };
         names = spellings;
         positions = indices;
         duplicate = (0..spellings.size()).reduce(count) -> earliest, index {
@@ -646,9 +573,7 @@ hidden object CliAliasIndex {
         };
     }
 
-    duplicate_index() is int {
-        duplicate;
-    }
+    duplicate_index() is int { duplicate; }
 
     position(name is string) is int {
         let index = LowerBound(origin: names, item: name).index();
@@ -708,9 +633,7 @@ object CliCommand {
         // Validation only: the parser builds the same index when it reads.
         CommandSyntax(options: options, flags: flags, operands: operands);
         // Uniqueness sorts only cached names; the published children keep order.
-        let names is @string = commands.map() -> child {
-            child::Spec::name;
-        };
+        let names is @string = commands.map() -> child { child::Spec::name; };
         let ordered = names.ordering();
         for (0..ordered.size()) -> index {
             if index > 0 {
@@ -730,34 +653,22 @@ object CliCommand {
 
     // The command as declared.
     cap Spec {
-        name is string {
-            label;
-        }
+        name is string { label; }
 
-        summary is string {
-            text;
-        }
+        summary is string { text; }
     }
 
     // Its options.
-    options() is @Option {
-        declared_options;
-    }
+    options() is @Option { declared_options; }
 
     // Its flags.
-    flags() is @Flag {
-        declared_flags;
-    }
+    flags() is @Flag { declared_flags; }
 
     // Its operands.
-    operands() is @Operand {
-        declared_operands;
-    }
+    operands() is @Operand { declared_operands; }
 
     // Its subcommands.
-    commands() is @CliCommand {
-        declared_commands;
-    }
+    commands() is @CliCommand { declared_commands; }
 
     // The arguments read by this command: values by name, the selected
     // subcommand, the operands. A command with subcommands needs one of them,
@@ -795,9 +706,7 @@ hidden object CliTreeBudget {
         };
     }
 
-    size() is int {
-        count;
-    }
+    size() is int { count; }
 }
 
 // A declaration that is not valid; reason says why.
@@ -834,21 +743,13 @@ object Invocation {
     }
 
     // The command the arguments selected: the root, or a subcommand.
-    command() is CliCommand {
-        selected;
-    }
+    command() is CliCommand { selected; }
 
     // The names of the commands from the root to the selected one.
-    path() is @string {
-        commands.map() -> command {
-            command::Spec::name;
-        };
-    }
+    path() is @string { commands.map() -> command { command::Spec::name; }; }
 
     // Every value as a setting, to layer over configuration.
-    settings() is Settings {
-        entries;
-    }
+    settings() is Settings { entries; }
 
     // The value of an option, the last one if it was repeated.
     text(name is string) is Maybe<string> {
@@ -862,9 +763,7 @@ object Invocation {
     }
 
     // Every value of a repeated option, in order.
-    texts(name is string) is @string {
-        self.values(self.option_key(name));
-    }
+    texts(name is string) is @string { self.values(self.option_key(name)); }
 
     // An option's value as int, or none; CliFailure when it is not one.
     int(name is string) is Maybe<int> {
@@ -878,9 +777,7 @@ object Invocation {
                 };
                 Maybe.some(number);
             }
-            else {
-                Maybe<int>.none;
-            }
+            else { Maybe<int>.none; }
         }
     }
 
@@ -896,9 +793,7 @@ object Invocation {
                 };
                 Maybe.some(number);
             }
-            else {
-                Maybe<float>.none;
-            }
+            else { Maybe<float>.none; }
         }
     }
 
@@ -915,18 +810,16 @@ object Invocation {
                 };
                 Maybe.some(truth);
             }
-            else {
-                Maybe<bool>.none;
-            }
+            else { Maybe<bool>.none; }
         }
     }
 
     // Whether a flag was given.
     flag(name is string) is bool {
         let found = (0..commands.size()).reduce(Maybe<SettingKey>.none) -> key, index {
-            let declared is @Flag = commands[index].flags().filter() -> flag {
-                flag::Spec::name == name;
-            };
+            let declared is @Flag = commands[index]
+                .flags()
+                .filter() -> flag { flag::Spec::name == name; };
             if declared.size() == 1 {
                 Maybe.some(declared[0].key());
             }
@@ -940,16 +833,14 @@ object Invocation {
 
     // The operands of the selected command, in order.
     operands() is @string {
-        selected.operands().reduce([]) -> all, operand {
-            all + self.values(operand.key());
-        };
+        selected.operands().reduce([]) -> all, operand { all + self.values(operand.key()); };
     }
 
     hidden option_key(name is string) is SettingKey {
         let found = (0..commands.size()).reduce(Maybe<SettingKey>.none) -> key, index {
-            let declared is @Option = commands[index].options().filter() -> option {
-                option::Spec::name == name;
-            };
+            let declared is @Option = commands[index]
+                .options()
+                .filter() -> option { option::Spec::name == name; };
             if declared.size() == 1 {
                 Maybe.some(declared[0].key());
             }
@@ -963,9 +854,7 @@ object Invocation {
     hidden values(key is SettingKey) is @string {
         if entries.membership(key) {
             let values = entries.entry(key).values();
-            (0..values.size()).map() -> index {
-                values.item(index);
-            };
+            (0..values.size()).map() -> index { values.item(index); };
         }
         else {
             [];
@@ -985,13 +874,9 @@ hidden object CliOperandToken {
         self.index = index;
     }
 
-    token() is string {
-        token;
-    }
+    token() is string { token; }
 
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 }
 
 // The arguments, taken once and checked against the budgets.
@@ -1004,12 +889,8 @@ hidden object CliArgumentSnapshot {
         let size = arguments.size();
         confirm size >= 0 && size <= 4096
             else throw CliFailure.detailed(0, "", "argument count budget");
-        let snapshot is @string = (0..size).map() -> index {
-            arguments.item(index);
-        };
-        let length = snapshot.reduce(0) -> used, value {
-            used + value.length();
-        };
+        let snapshot is @string = (0..size).map() -> index { arguments.item(index); };
+        let length = snapshot.reduce(0) -> used, value { used + value.length(); };
         confirm length <= 1048576 else throw CliFailure.detailed(0, "", "argument text budget");
         snapshot;
     }
@@ -1078,13 +959,9 @@ hidden object CliParsing {
         );
     }
 
-    hidden option_index(name is string) is int {
-        syntax.value().option_index(name);
-    }
+    hidden option_index(name is string) is int { syntax.value().option_index(name); }
 
-    hidden flag_index(name is string) is int {
-        syntax.value().flag_index(name);
-    }
+    hidden flag_index(name is string) is int { syntax.value().flag_index(name); }
 
     // The long and the short spellings are methods of their own: a run compiles only the ones its arguments
     // use (#1404).
@@ -1104,11 +981,7 @@ hidden object CliParsing {
         if option >= 0 {
             let descriptor = syntax.value().options().item(option);
             if token.length() > name.length() {
-                self.value_option(
-                    descriptor,
-                    token.slice(name.length() + 1, token.length()),
-                    at
-                );
+                self.value_option(descriptor, token.slice(name.length() + 1, token.length()), at);
                 position.replace(at + 1);
             }
             else {
@@ -1188,15 +1061,12 @@ hidden object CliParsing {
         let declared = syntax.value();
         let options = declared.options();
         let flags = declared.flags();
-        let option_names is @string = (0..options.size()).map() -> index {
-            options.item(index)::Spec::name;
-        };
-        let flag_names is @string = (0..flags.size()).map() -> index {
-            flags.item(index)::Spec::name;
-        };
-        let meant = CliSuggestion(names: option_names + flag_names, exact: exact).meant(
-            token.split("=").first()
-        );
+        let option_names is @string = (0..options.size())
+            .map() -> index { options.item(index)::Spec::name; };
+        let flag_names is @string = (0..flags.size())
+            .map() -> index { flags.item(index)::Spec::name; };
+        let meant = CliSuggestion(names: option_names + flag_names, exact: exact)
+            .meant(token.split("=").first());
         if meant == "" {
             "";
         }
@@ -1209,9 +1079,7 @@ hidden object CliParsing {
     // meant (#1403), else "".
     hidden command_hint(token is string) is string {
         let children = command.value().commands();
-        let names is @string = (0..children.size()).map() -> index {
-            children[index]::Spec::name;
-        };
+        let names is @string = (0..children.size()).map() -> index { children[index]::Spec::name; };
         let meant = CliSuggestion(names: names, exact: false).meant(token);
         if meant == "" {
             "";
@@ -1243,16 +1111,14 @@ hidden object CliParsing {
                 }
             };
             entries.replace(
-                entries.value().replaced(
-                    SettingEntry(key: option.key(), values: revised, source: source)
-                )
+                entries.value()
+                    .replaced(SettingEntry(key: option.key(), values: revised, source: source))
             );
         }
         else {
             entries.replace(
-                entries.value().replaced(
-                    SettingEntry(key: option.key(), values: [text], source: source)
-                )
+                entries.value()
+                    .replaced(SettingEntry(key: option.key(), values: [text], source: source))
             );
         }
     }
@@ -1260,9 +1126,8 @@ hidden object CliParsing {
     hidden flag(flag is Flag) is void {
         flagged.replace(true);
         entries.replace(
-            entries.value().replaced(
-                SettingEntry(key: flag.key(), values: ["true"], source: source)
-            )
+            entries.value()
+                .replaced(SettingEntry(key: flag.key(), values: ["true"], source: source))
         );
     }
 
@@ -1329,13 +1194,10 @@ hidden object CliParsing {
                 }
             };
             if size > 0 || spec::Spec::count == OperandCount.repeated {
-                let texts is @string = (0..size).map() -> index {
-                    values[at + index].token();
-                };
+                let texts is @string = (0..size).map() -> index { values[at + index].token(); };
                 entries.replace(
-                    entries.value().replaced(
-                        SettingEntry(key: spec.key(), values: texts, source: source)
-                    )
+                    entries.value()
+                        .replaced(SettingEntry(key: spec.key(), values: texts, source: source))
                 );
             }
             consumed.replace(at + size);
@@ -1438,17 +1300,13 @@ hidden object CliSuggestion {
 
     hidden codes(text is string) is @int {
         let bytes = Utf8Encoded(text).bytes();
-        let codes is @int = (0..bytes.size()).map() -> index {
-            bytes[index].int();
-        };
+        let codes is @int = (0..bytes.size()).map() -> index { bytes[index].int(); };
         codes;
     }
 
     // Levenshtein distance, one row at a time.
     hidden distance(left is @int, right is @int) is int {
-        let first is @int = (0..right.size() + 1).map() -> index {
-            index;
-        };
+        let first is @int = (0..right.size() + 1).map() -> index { index; };
         let start is @int = [];
         let final_row = (0..left.size()).reduce(first) -> previous, row {
             (0..right.size()).reduce(start + [row + 1]) -> current, column {
@@ -1485,17 +1343,11 @@ hidden object CliNearest {
 
     CliNearest(:name, :distance, :ties);
 
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
-    distance() is int {
-        distance;
-    }
+    distance() is int { distance; }
 
-    ties() is int {
-        ties;
-    }
+    ties() is int { ties; }
 }
 
 // The shells completion scripts are written for.
@@ -1543,9 +1395,7 @@ hidden object Usage {
             "";
         };
         let values_lines is @string = origin.options().map() -> option {
-            let names is @string = option.names().map() -> name {
-                name;
-            };
+            let names is @string = option.names().map() -> name { name; };
             "  " + names.join(", ") + " <" + option::Spec::value + ">" +
                 if option::Spec::repeated {
                 "...";
@@ -1561,9 +1411,7 @@ hidden object Usage {
         };
         let values = values_lines.join("");
         let flags_lines is @string = origin.flags().map() -> flag {
-            let names is @string = flag.names().map() -> name {
-                name;
-            };
+            let names is @string = flag.names().map() -> name { name; };
             "  " + names.join(", ") + (if flag::Spec::help == "" {
                 "\n";
             }
@@ -1631,9 +1479,9 @@ hidden object ShellCompletion {
 
     string() is string {
         DisplayWidth(program).columns();
-        let codes is @string = Utf8Encoded(program).bytes().map() -> octet {
-            octet.int().string();
-        };
+        let codes is @string = Utf8Encoded(program)
+            .bytes()
+            .map() -> octet { octet.int().string(); };
         let function = "_okkama_" + codes.join("_");
         let words = CompletionWords(origin).items();
         if shell == CompletionShell.fish {
@@ -1661,9 +1509,7 @@ hidden object ShellCompletion {
             }
         }
         else {
-            let quoted is @string = words.map() -> word {
-                CompletionLiteral(word).string();
-            };
+            let quoted is @string = words.map() -> word { CompletionLiteral(word).string(); };
             let literals = quoted.join(" ");
             if shell == CompletionShell.bash {
                 let iteration = if words.size() > 0 {
@@ -1675,9 +1521,8 @@ hidden object ShellCompletion {
                 };
                 function +
                     "() {\n  local candidate cur=\"${COMP_WORDS[COMP_CWORD]}\"\n  COMPREPLY=()\n" +
-                    iteration + "}\ncomplete -F " + function + " -- " + CompletionLiteral(
-                        program
-                    ).string() + "\n";
+                    iteration + "}\ncomplete -F " + function + " -- " + CompletionLiteral(program)
+                    .string() + "\n";
             }
             else {
                 let operation = if words.size() > 0 {
@@ -1687,9 +1532,7 @@ hidden object ShellCompletion {
                     "  return 0\n";
                 };
                 function + "() {\n" + operation + "}\ncompdef " + function + " " +
-                    CompletionLiteral(
-                        program
-                    ).string() + "\n";
+                    CompletionLiteral(program).string() + "\n";
             }
         }
     }
@@ -1699,27 +1542,24 @@ hidden object CompletionWords {
     has origin is @string;
 
     CompletionWords(command is CliCommand) {
-        let all = command.options().reduce(CompletionNames()) -> old, option {
-            option.names().reduce(old) -> state, name {
-                state.added(name);
+        let all = command.options()
+            .reduce(CompletionNames()) -> old, option {
+                option.names().reduce(old) -> state, name { state.added(name); };
             };
-        };
-        let flags = command.flags().reduce(all) -> old, flag {
-            flag.names().reduce(old) -> state, name {
-                state.added(name);
+        let flags = command.flags()
+            .reduce(all) -> old, flag {
+                flag.names().reduce(old) -> state, name { state.added(name); };
             };
-        };
-        let children = command.commands().reduce(flags) -> old, child {
-            CompletionWords(child).items().reduce(old.added(child::Spec::name)) -> state, name {
-                state.added(name);
+        let children = command.commands()
+            .reduce(flags) -> old, child {
+                CompletionWords(child)
+                    .items()
+                    .reduce(old.added(child::Spec::name)) -> state, name { state.added(name); };
             };
-        };
         origin = children.items();
     }
 
-    items() is @string {
-        origin;
-    }
+    items() is @string { origin; }
 }
 
 hidden object CompletionNames {
@@ -1737,9 +1577,7 @@ hidden object CompletionNames {
         }
     }
 
-    items() is @string {
-        origin;
-    }
+    items() is @string { origin; }
 }
 
 hidden object CompletionLiteral {
@@ -1749,9 +1587,7 @@ hidden object CompletionLiteral {
         self.origin = origin;
     }
 
-    string() is string {
-        "'" + origin.replace("'", "'\"'\"'") + "'";
-    }
+    string() is string { "'" + origin.replace("'", "'\"'\"'") + "'"; }
 }
 
 hidden object FishCompletionLiteral {
@@ -1761,9 +1597,7 @@ hidden object FishCompletionLiteral {
         self.origin = origin;
     }
 
-    string() is string {
-        "'" + origin.replace("\\", "\\\\").replace("'", "\\'") + "'";
-    }
+    string() is string { "'" + origin.replace("\\", "\\\\").replace("'", "\\'") + "'"; }
 }
 
 // A usage width too small to lay out.
@@ -1805,9 +1639,7 @@ test "a command reads as many arguments as a process has" {
         options: [Option(name: "tag", repeated: true)],
         operands: [Operand(name: "FILE", count: OperandCount.repeated)]
     );
-    let files is @string = (0..4096).map() -> index {
-        index.string();
-    };
+    let files is @string = (0..4096).map() -> index { index.string(); };
     test.is(tool.invocation(files).operands(), files);
     let tags is @string = (0..4096).map() -> index {
         if index % 2 == 0 {

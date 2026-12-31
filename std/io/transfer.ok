@@ -66,9 +66,7 @@ object ReadUntilEnd {
     }
 
     // Every byte up to the end as strict UTF-8 text.
-    async text() is string {
-        Utf8Decoded(await self.bytes()).string();
-    }
+    async text() is string { Utf8Decoded(await self.bytes()).string(); }
 
     // The most to ask for after taken bytes: 64 KiB, or one past the limit.
     hidden piece(taken is int) is int {
@@ -136,9 +134,7 @@ hidden object ReadingAsync does AsyncReading {
         self.origin = origin;
     }
 
-    async bytes(limit is int) is @byte {
-        origin.bytes(limit);
-    }
+    async bytes(limit is int) is @byte { origin.bytes(limit); }
 }
 
 // A Writing seen as an AsyncWriting.
@@ -187,13 +183,9 @@ hidden object TransferPieces does AsyncReading {
         piece;
     }
 
-    count() is int {
-        reads.value();
-    }
+    count() is int { reads.value(); }
 
-    limits() is @int {
-        asked.value();
-    }
+    limits() is @int { asked.value(); }
 }
 
 // Writes kept in order, for the tests below.
@@ -215,9 +207,7 @@ hidden object TransferSink does AsyncWriting {
         self;
     }
 
-    bytes() is @byte {
-        kept.value();
-    }
+    bytes() is @byte { kept.value(); }
 }
 
 async test "a source is read to its end in pieces" {
@@ -282,10 +272,7 @@ async test "copy carries every byte between sync and async sides" {
     test.is(await Copy(from: ByteBuffer(text).reading(), to: buffer.writing()).count(), 160000);
     test.is(Utf8Decoded(buffer.content().bytes()).string(), text);
     let sink = TransferSink();
-    test.is(
-        await Copy(from: TransferPieces([[byte(1)], [byte(2), byte(3)]]), to: sink).count(),
-        3
-    );
+    test.is(await Copy(from: TransferPieces([[byte(1)], [byte(2), byte(3)]]), to: sink).count(), 3);
     test.is(sink.bytes(), [byte(1), byte(2), byte(3)]);
     let gathered = ByteBuffer();
     test.is(

@@ -90,33 +90,19 @@ object TemplateLimits {
     // rendered section bodies and partials, output bytes, members an object
     // and partial depth.
     cap Limits {
-        partials is int {
-            partials;
-        }
+        partials is int { partials; }
 
-        characters is int {
-            characters;
-        }
+        characters is int { characters; }
 
-        tokens is int {
-            tokens;
-        }
+        tokens is int { tokens; }
 
-        depth is int {
-            depth;
-        }
+        depth is int { depth; }
 
-        iterations is int {
-            iterations;
-        }
+        iterations is int { iterations; }
 
-        output is int {
-            output;
-        }
+        output is int { output; }
 
-        members is int {
-            members;
-        }
+        members is int { members; }
     }
 }
 
@@ -146,9 +132,7 @@ object Template {
     }
 
     // Its source.
-    source() is string {
-        origin;
-    }
+    source() is string { origin; }
 
     // The text for data; the source is checked whole first.
     string(data is Json) is string {
@@ -168,7 +152,8 @@ object Template {
             limits: limits,
             depth: 0,
             nesting: 0
-        ).write(plan.root(), data);
+        )
+            .write(plan.root(), data);
     }
 
     hidden plan() is TemplatePlan {
@@ -178,7 +163,8 @@ object Template {
                     .plan(),
                 partials: partials,
                 limits: limits
-            ).plan();
+            )
+                .plan();
         }
         else {
             TemplateCompilation(source: origin, partials: partials, limits: limits).plan();
@@ -215,9 +201,7 @@ object TemplatePartials {
     }
 
     // Whether a partial has the name.
-    membership(name is string) is bool {
-        sources.has(name);
-    }
+    membership(name is string) is bool { sources.has(name); }
 
     // The source of the partial named name; TemplateError.partial(name) when none.
     source(name is string) is string {
@@ -246,17 +230,11 @@ hidden object TemplatePlan {
 
     TemplatePlan(:root, :partials, :html);
 
-    html() is bool {
-        html;
-    }
+    html() is bool { html; }
 
-    root() is @TemplateStep {
-        root;
-    }
+    root() is @TemplateStep { root; }
 
-    partial(name is string) is @TemplateStep {
-        partials[name];
-    }
+    partial(name is string) is @TemplateStep { partials[name]; }
 }
 
 // Compiles a template, then each partial it reaches, once, following their
@@ -284,9 +262,7 @@ hidden object TemplateCompilation {
     }
 
     // The steps of the partial named name.
-    partial(name is string) is @TemplateStep {
-        self.compiled(partials.source(name));
-    }
+    partial(name is string) is @TemplateStep { self.compiled(partials.source(name)); }
 
     hidden compiled(text is string) is @TemplateStep {
         TemplateSteps(
@@ -295,8 +271,10 @@ hidden object TemplateCompilation {
                 maximum_input: limits::Limits::characters,
                 maximum_tokens: limits::Limits::tokens,
                 maximum_depth: limits::Limits::depth
-            ).nodes()
-        ).steps();
+            )
+                .nodes()
+        )
+            .steps();
     }
 }
 
@@ -309,13 +287,9 @@ hidden object TemplateReached {
 
     TemplateReached(:compilation, :done, :pending);
 
-    finished() is bool {
-        pending.size() == 0;
-    }
+    finished() is bool { pending.size() == 0; }
 
-    done() is %string:@TemplateStep {
-        done;
-    }
+    done() is %string:@TemplateStep { done; }
 
     following() is ^TemplateReached {
         let name = pending[0];
@@ -387,22 +361,14 @@ hidden object TemplateHtmlResult {
     }
 
     steps() is @TemplateStep {
-        let backwards is @TemplateStep = reversed.map() -> step {
-            step;
-        };
+        let backwards is @TemplateStep = reversed.map() -> step { step; };
         let count = backwards.size();
-        (0..count).map() -> index {
-            backwards[count - 1 - index];
-        };
+        (0..count).map() -> index { backwards[count - 1 - index]; };
     }
 
-    state() is HtmlTemplateState {
-        state;
-    }
+    state() is HtmlTemplateState { state; }
 
-    done() is %string:@TemplateStep {
-        done;
-    }
+    done() is %string:@TemplateStep { done; }
 
     // This result with step after its steps, in state, with done.
     following(
@@ -460,9 +426,7 @@ hidden object TemplateHtmlPass {
                     // rendering stops with TemplateError.partial_depth first.
                     if nesting >= limits::Limits::partials
                         || result.done().has(entry)
-                        || open.filter() -> key {
-                            key == entry;
-                        }.size() > 0 {
+                        || open.filter() -> key { key == entry; }.size() > 0 {
                         result.following(marked, here, result.done());
                     }
                     else {
@@ -474,10 +438,8 @@ hidden object TemplateHtmlPass {
                             open: open + [entry]
                         );
                         confirm inner.state().key() == here.key()
-                            else throw TemplateError.html(
-                                "partial " + step.text() +
-                                    " does not leave the HTML context it is included in"
-                            );
+                            else throw TemplateError.html("partial " + step.text() +
+                            " does not leave the HTML context it is included in");
                         result.following(marked, here, inner.done() + [entry: inner.steps()]);
                     }
                 }
@@ -490,10 +452,8 @@ hidden object TemplateHtmlPass {
                         open: open
                     );
                     confirm inner.state().key() == here.key()
-                        else throw TemplateError.html(
-                            "section " + step.text() +
-                                " does not leave the HTML context it opens in"
-                        );
+                        else throw TemplateError.html("section " + step.text() +
+                        " does not leave the HTML context it opens in");
                     result.following(
                         TemplateStep(
                             origin: step,
@@ -550,9 +510,7 @@ hidden object TemplateStep {
         entry = text;
         path = if (kind == TemplateTreeKind.section || kind == TemplateTreeKind.inverted)
             && text != "." {
-            TemplatePathFromString(text).path().segments().map() -> part {
-                part;
-            };
+            TemplatePathFromString(text).path().segments().map() -> part { part; };
         }
         else {
             let none_here is @string = [];
@@ -572,29 +530,17 @@ hidden object TemplateStep {
         self.entry = entry;
     }
 
-    kind() is TemplateTreeKind {
-        kind;
-    }
+    kind() is TemplateTreeKind { kind; }
 
-    text() is string {
-        text;
-    }
+    text() is string { text; }
 
-    path() is @string {
-        path;
-    }
+    path() is @string { path; }
 
-    quotes() is bool {
-        quotes;
-    }
+    quotes() is bool { quotes; }
 
-    entry() is string {
-        entry;
-    }
+    entry() is string { entry; }
 
-    steps() is @TemplateStep {
-        steps;
-    }
+    steps() is @TemplateStep { steps; }
 }
 
 // The steps of a parsed tree.
@@ -630,15 +576,14 @@ hidden object TemplateRun {
     write(steps is @TemplateStep, data is Json) is void {
         for steps -> step {
             match step.kind() {
-                case TemplateTreeKind.literal {
-                    sink.append(step.text());
-                }
+                case TemplateTreeKind.literal { sink.append(step.text()); }
                 case TemplateTreeKind.variable {
                     let value = JsonTemplateStrings(
                         origin: data,
                         maximum_members: limits::Limits::members,
                         maximum_output: sink.remaining()
-                    ).string(step.text());
+                    )
+                        .string(step.text());
                     sink.append(if plan.html() {
                         EscapedHtml(origin: value, quotes: step.quotes()).string();
                     }
@@ -646,12 +591,8 @@ hidden object TemplateRun {
                         value;
                     });
                 }
-                case TemplateTreeKind.partial {
-                    self.partial(step.entry(), data);
-                }
-                else {
-                    self.section(step, data);
-                }
+                case TemplateTreeKind.partial { self.partial(step.entry(), data); }
+                else { self.section(step, data); }
             }
         }
     }
@@ -661,7 +602,8 @@ hidden object TemplateRun {
             origin: data,
             path: step.path(),
             maximum_members: limits::Limits::members
-        ).json();
+        )
+            .json();
         let inverted = step.kind() == TemplateTreeKind.inverted;
         match found.kind() {
             case JsonKind.array_value {
@@ -708,7 +650,8 @@ hidden object TemplateRun {
             limits: limits,
             depth: depth + 1,
             nesting: nesting
-        ).write(step.steps(), context);
+        )
+            .write(step.steps(), context);
     }
 
     // A partial renders with the current context; it counts as an iteration,
@@ -724,7 +667,8 @@ hidden object TemplateRun {
             limits: limits,
             depth: depth,
             nesting: nesting + 1
-        ).write(plan.partial(name), context);
+        )
+            .write(plan.partial(name), context);
     }
 }
 
@@ -780,9 +724,7 @@ hidden object TemplateCounter {
         left = Atomic(maximum);
     }
 
-    remaining() is int {
-        left.value();
-    }
+    remaining() is int { left.value(); }
 
     // Spends one; TemplateError.iterations(limit) when none is left.
     claim(limit is int) is void {
@@ -805,9 +747,7 @@ hidden object TemplateSink {
         used = Atomic(0);
     }
 
-    remaining() is int {
-        maximum - used.value();
-    }
+    remaining() is int { maximum - used.value(); }
 
     append(value is string) is void {
         let size = template_output_size(value, maximum - used.value());
@@ -855,13 +795,9 @@ hidden object TemplateCollected does WritingText {
     }
 
     string() is string {
-        let reversed is @string = parts.value().map() -> part {
-            part;
-        };
+        let reversed is @string = parts.value().map() -> part { part; };
         let count = reversed.size();
-        let ordered is @string = (0..count).map() -> index {
-            reversed[count - 1 - index];
-        };
+        let ordered is @string = (0..count).map() -> index { reversed[count - 1 - index]; };
         ordered.join("");
     }
 }
@@ -888,9 +824,7 @@ hidden object HtmlTemplateState {
     // The whole state as one text, to compare two states: a section or a
     // partial must leave the state it found.
     key() is string {
-        let open is @string = stack.map() -> name {
-            name;
-        };
+        let open is @string = stack.map() -> name { name; };
         // In text the lexer looks at nothing but the open elements.
         if mode == "text" {
             return "text|||||" + open.join(",");
@@ -900,9 +834,7 @@ hidden object HtmlTemplateState {
 
     // The state after text, character by character.
     after(text is string) is HtmlTemplateState {
-        text.characters().reduce(self) -> state, char {
-            state.following(char.string());
-        };
+        text.characters().reduce(self) -> state, char { state.following(char.string()); };
     }
 
     quotes() is bool {
@@ -921,9 +853,7 @@ hidden object HtmlTemplateState {
             || (attribute.length() > 5 && attribute.starts_with("aria-"))
             || (attribute.length() > 5 && attribute.starts_with("data-"));
         confirm allowed
-            else throw TemplateError.html(
-                "interpolation in restricted attribute: " + attribute
-            );
+            else throw TemplateError.html("interpolation in restricted attribute: " + attribute);
         true;
     }
 
@@ -1424,13 +1354,9 @@ hidden object HtmlTemplateCharacter {
         self.origin = origin;
     }
 
-    letter() is bool {
-        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(origin);
-    }
+    letter() is bool { "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(origin); }
 
-    name() is bool {
-        self.letter() || "0123456789-".contains(origin);
-    }
+    name() is bool { self.letter() || "0123456789-".contains(origin); }
 
     space() is bool {
         origin == " "
@@ -1470,9 +1396,7 @@ hidden object TemplateTestWrites does WritingText {
         writes.replace(writes.value() + listed + ["\n"]);
     }
 
-    writes() is @string {
-        writes.value();
-    }
+    writes() is @string { writes.value(); }
 }
 
 test "values: dotted paths, the current context, comments, escaped delimiters and standalone lines" {
@@ -1495,7 +1419,8 @@ test "values: dotted paths, the current context, comments, escaped delimiters an
 test "every JSON kind as a value: text, canonical number, boolean, nothing for null; others refused" {
     let data = ParsedJson(
         "{\"s\":\"x & y\",\"n\":12.50,\"i\":-3,\"t\":true,\"f\":false,\"z\":null,\"o\":{},\"a\":[]}"
-    ).root();
+    )
+        .root();
     test.is(
         Template("{{s}}|{{n}}|{{i}}|{{t}}|{{f}}|{{z}}|").string(data),
         "x & y|12.5|-3|true|false||"
@@ -1531,7 +1456,8 @@ test "every JSON kind as a value: text, canonical number, boolean, nothing for n
 test "sections: arrays per item, objects once, scalars by truth; inverted sections are the opposite" {
     let data = ParsedJson(
         "{\"items\":[{\"t\":\"Tea\"},{\"t\":\"Cake\"}],\"none\":[],\"user\":{\"name\":\"Ada\"},\"empty\":{},\"yes\":true,\"no\":false,\"zero\":0,\"blank\":\"\",\"word\":\"w\",\"nil\":null}"
-    ).root();
+    )
+        .root();
     test.is(
         Template("{{#items}}[{{t}}]{{/items}}{{^items}}none{{/items}}").string(data),
         "[Tea][Cake]"
@@ -1539,11 +1465,11 @@ test "sections: arrays per item, objects once, scalars by truth; inverted sectio
     test.is(Template("{{#none}}x{{/none}}{{^none}}none{{/none}}").string(data), "none");
     test.is(Template("{{#user}}{{name}}{{/user}}{{^user}}no{{/user}}").string(data), "Ada");
     test.is(Template("{{#empty}}e{{/empty}}{{^empty}}no{{/empty}}").string(data), "e");
-    let shown = ["yes", "no", "zero", "blank", "word", "nil", "missing"].map() -> name {
-        Template("{{#" + name + "}}+{{/" + name + "}}{{^" + name + "}}-{{/" + name + "}}").string(
-            data
-        );
-    };
+    let shown = ["yes", "no", "zero", "blank", "word", "nil", "missing"]
+        .map() -> name {
+            Template("{{#" + name + "}}+{{/" + name + "}}{{^" + name + "}}-{{/" + name + "}}")
+                .string(data);
+        };
     test.is(shown, ["+", "-", "+", "-", "+", "-", "-"]);
     test.is(Template("{{#word}}{{.}}{{/word}} {{#zero}}{{.}}{{/zero}}").string(data), "w 0");
     test.is(Template("{{#user.name}}{{.}}{{/user.name}}").string(data), "Ada");
@@ -1593,12 +1519,12 @@ test "write goes out piece by piece, and what came before a failure stays writte
 test "every limit is its own failure" {
     let data = ParsedJson(
         "{\"xs\":[1,2,3],\"o\":{\"a\":1,\"b\":2},\"deep\":{\"deep\":{\"deep\":{}}}}"
-    ).root();
+    )
+        .root();
     test.is(
         try {
-            Template(source: "{{#xs}}{{.}}{{/xs}}", limits: TemplateLimits(iterations: 2)).string(
-                data
-            );
+            Template(source: "{{#xs}}{{.}}{{/xs}}", limits: TemplateLimits(iterations: 2))
+                .string(data);
             0;
         }
         catch TemplateError.iterations(limit) {
@@ -1614,24 +1540,18 @@ test "every limit is its own failure" {
     // body counts, nested ones too.
     let refused = TemplateTestWrites();
     test.throws(TemplateError) {
-        Template(source: "{{#xs}}{{.}}{{/xs}}", limits: TemplateLimits(iterations: 2)).write(
-            data,
-            refused
-        );
+        Template(source: "{{#xs}}{{.}}{{/xs}}", limits: TemplateLimits(iterations: 2))
+            .write(data, refused);
     };
     test.is(refused.writes().size(), 0);
     let nested = ParsedJson("{\"xs\":[1,2,3],\"t\":true}").root();
     test.throws(TemplateError) {
         Template(source: "{{#xs}}{{#.}}x{{/.}}{{/xs}}", limits: TemplateLimits(iterations: 5))
-            .string(
-                nested
-            );
+            .string(nested);
     };
     test.is(
         Template(source: "{{#xs}}{{#.}}x{{/.}}{{/xs}}", limits: TemplateLimits(iterations: 6))
-            .string(
-                nested
-            ),
+            .string(nested),
         "xxx"
     );
     test.throws(TemplateOutputLimitExceeded) {
@@ -1654,9 +1574,8 @@ test "every limit is its own failure" {
         Template(source: "abc", limits: TemplateLimits(characters: 2)).string(data);
     };
     test.throws(TemplateFailure) {
-        Template(source: "a{{b}}c", limits: TemplateLimits(tokens: 2)).string(
-            Json(JsonField("b", 1))
-        );
+        Template(source: "a{{b}}c", limits: TemplateLimits(tokens: 2))
+            .string(Json(JsonField("b", 1)));
     };
     test.throws(InvalidTemplateLimits) {
         TemplateLimits(output: -1);
@@ -1684,7 +1603,8 @@ test "partials render in the current context, inside sections and inside each ot
     let order = Template(source: "{{>header}}{{>list}}", partials: partials);
     let data = ParsedJson(
         "{\"id\":17,\"items\":[{\"title\":\"Tea\",\"tags\":[\"hot\"]},{\"title\":\"Cake\",\"tags\":[]}]}"
-    ).root();
+    )
+        .root();
     test.is(order.string(data), "Order 17\n- Tea #hot\n- Cake\n");
     test.is(order.string(ParsedJson("{\"id\":18,\"items\":[]}").root()), "Order 18\n(empty)\n");
     let writes = TemplateTestWrites();
@@ -1727,15 +1647,14 @@ test "a partial may include itself; how deep and how many is bounded" {
     let tree = TemplatePartials(["node": "({{name}}{{#children}}{{>node}}{{/children}})"]);
     let data = ParsedJson(
         "{\"name\":\"a\",\"children\":[{\"name\":\"b\",\"children\":[{\"name\":\"c\",\"children\":[]}]},{\"name\":\"d\",\"children\":[]}]}"
-    ).root();
+    )
+        .root();
     test.is(Template(source: "{{>node}}", partials: tree).string(data), "(a(b(c))(d))");
     let forever = TemplatePartials(["loop": "x{{>loop}}"]);
     test.is(
         try {
             Template(source: "{{>loop}}", partials: forever, limits: TemplateLimits(partials: 5))
-                .string(
-                    Json()
-                );
+                .string(Json());
             0;
         }
         catch TemplateError.partial_depth(limit) {
@@ -1746,9 +1665,7 @@ test "a partial may include itself; how deep and how many is bounded" {
     test.is(
         try {
             Template(source: "{{>loop}}", partials: forever, limits: TemplateLimits(iterations: 3))
-                .string(
-                    Json()
-                );
+                .string(Json());
             0;
         }
         catch TemplateError.iterations(limit) {
@@ -1757,16 +1674,14 @@ test "a partial may include itself; how deep and how many is bounded" {
         3
     );
     test.throws(TemplateOutputLimitExceeded) {
-        Template(source: "{{>loop}}", partials: forever, limits: TemplateLimits(output: 4)).string(
-            Json()
-        );
+        Template(source: "{{>loop}}", partials: forever, limits: TemplateLimits(output: 4))
+            .string(Json());
     };
     let deep = TemplatePartials(["in": "{{#.}}{{>in}}{{/.}}"]);
     test.is(
         try {
-            Template(source: "{{>in}}", partials: deep, limits: TemplateLimits(depth: 3)).string(
-                Json(true)
-            );
+            Template(source: "{{>in}}", partials: deep, limits: TemplateLimits(depth: 3))
+                .string(Json(true));
             0;
         }
         catch TemplateError.depth(limit) {
@@ -1789,10 +1704,8 @@ hidden object TemplateHtmlRefusal {
     reason() is string {
         let writes = TemplateTestWrites();
         let reason = try {
-            Template(source: source, escaping: TemplateEscaping.html, partials: partials).write(
-                ParsedJson("{\"x\":\"v\",\"t\":true,\"items\":[1]}").root(),
-                writes
-            );
+            Template(source: source, escaping: TemplateEscaping.html, partials: partials)
+                .write(ParsedJson("{\"x\":\"v\",\"t\":true,\"items\":[1]}").root(), writes);
             "accepted";
         }
         catch TemplateError.html(reason) {
@@ -1816,7 +1729,8 @@ test "HTML: text escapes markup, a quoted ordinary attribute escapes quotes too"
     let shown = Template(
         source: "<div data-x=\"{{.}}\">{{.}}</div>",
         escaping: TemplateEscaping.html
-    ).string(attack);
+    )
+        .string(attack);
     test.ok(
         shown.starts_with(
             "<div data-x=\"&lt;script&gt;alert(1)&lt;/script&gt;&quot; onmouseover=&quot;alert(2)\">"
@@ -1827,15 +1741,13 @@ test "HTML: text escapes markup, a quoted ordinary attribute escapes quotes too"
         Template(
             source: "<!doctype html><ul>{{#items}}<li>{{.}}</li>{{/items}}</ul>",
             escaping: TemplateEscaping.html
-        ).string(
-            ParsedJson("{\"items\":[\"a<b\",\"c\"]}").root()
-        ),
+        )
+            .string(ParsedJson("{\"items\":[\"a<b\",\"c\"]}").root()),
         "<!doctype html><ul><li>a&lt;b</li><li>c</li></ul>"
     );
     test.is(
-        Template(source: "{{x}}", escaping: TemplateEscaping.text).string(
-            Json(JsonField("x", "<b>"))
-        ),
+        Template(source: "{{x}}", escaping: TemplateEscaping.text)
+            .string(Json(JsonField("x", "<b>"))),
         "<b>"
     );
 }
@@ -1870,12 +1782,14 @@ test "HTML: every other place for a value fails closed, before anything is writt
 test "HTML: a section or an inverted one must leave the context it opens in" {
     let data = ParsedJson(
         "{\"items\":[{\"name\":\"a\"},{\"name\":\"b\"}],\"vip\":true,\"none\":[]}"
-    ).root();
+    )
+        .root();
     test.is(
         Template(
             source: "<ul>{{#items}}<li class=\"{{#vip}}gold{{/vip}}\">{{name}}</li>{{/items}}{{^none}}<li>none</li>{{/none}}</ul>",
             escaping: TemplateEscaping.html
-        ).string(data),
+        )
+            .string(data),
         "<ul><li class=\"\">a</li><li class=\"\">b</li><li>none</li></ul>"
     );
     for [
@@ -1887,10 +1801,8 @@ test "HTML: a section or an inverted one must leave the context it opens in" {
         "{{#t}}<!--{{/t}}-->",
         "<p class=\"{{#t}}\"{{/t}}\">",
     ] -> source {
-        test.ok(
-            TemplateHtmlRefusal(source).reason().contains("does not leave")
-                || TemplateHtmlRefusal(source).reason() != "accepted"
-        );
+        test.ok(TemplateHtmlRefusal(source).reason().contains("does not leave")
+            || TemplateHtmlRefusal(source).reason() != "accepted");
     }
     test.is(
         TemplateHtmlRefusal("{{#t}}<b>{{/t}}</b>").reason(),
@@ -1918,7 +1830,8 @@ test "HTML: a partial is checked where it is included, and must leave that conte
             source: "<p title=\"{{>name}}\">{{>name}}</p>",
             escaping: TemplateEscaping.html,
             partials: partials
-        ).string(data),
+        )
+            .string(data),
         "<p title=\"&quot;&lt;&amp;&gt;&#39;\">\"&lt;&amp;&gt;'</p>"
     );
     test.is(
@@ -1926,7 +1839,8 @@ test "HTML: a partial is checked where it is included, and must leave that conte
             source: "<ul>{{>row}}{{>row}}</ul>",
             escaping: TemplateEscaping.html,
             partials: partials
-        ).string(data),
+        )
+            .string(data),
         "<ul><li>\"&lt;&amp;&gt;'</li><li>\"&lt;&amp;&gt;'</li></ul>"
     );
     test.is(
@@ -1942,7 +1856,8 @@ test "HTML: a partial is checked where it is included, and must leave that conte
             escaping: TemplateEscaping.html,
             partials: partials,
             limits: TemplateLimits(partials: 8)
-        ).string(tree),
+        )
+            .string(tree),
         "<ul><li>a<ul><li>&lt;b&gt;<ul></ul></li></ul></li></ul>"
     );
 }

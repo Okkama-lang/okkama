@@ -35,9 +35,7 @@ object DeflateCompressed {
     }
 
     // The compressed bytes.
-    bytes() is @byte {
-        NativeCompressed(origin: origin, format: "deflate", level: level).bytes();
-    }
+    bytes() is @byte { NativeCompressed(origin: origin, format: "deflate", level: level).bytes(); }
 }
 
 // Compressed bytes decompressed whole, at most limit bytes of them. Bytes after
@@ -69,34 +67,22 @@ object DeflateCompressor does Compressing {
     }
 
     // Feeds origin to the codec; output may come now or later.
-    write(origin is @byte) is void {
-        codec.write(origin);
-    }
+    write(origin is @byte) is void { codec.write(origin); }
 
     // The output ready so far, taken out of the codec.
-    output() is Reading {
-        codec.output();
-    }
+    output() is Reading { codec.output(); }
 
     // Ends the input; the rest of the output becomes ready.
-    finish() is void {
-        codec.finish();
-    }
+    finish() is void { codec.finish(); }
 
     // Whether finish() was called.
-    finished() is bool {
-        codec.finished();
-    }
+    finished() is bool { codec.finished(); }
 
     // Drops the codec and any output not taken.
-    close() is void {
-        codec.close();
-    }
+    close() is void { codec.close(); }
 
     // Whether it is closed.
-    closed() is bool {
-        codec.closed();
-    }
+    closed() is bool { codec.closed(); }
 }
 
 // A stream decompressor of at most limit bytes; remainder() gives the bytes
@@ -110,39 +96,25 @@ object DeflateDecompressor does Decompressing {
     }
 
     // Feeds origin to the codec; output may come now or later.
-    write(origin is @byte) is void {
-        codec.write(origin);
-    }
+    write(origin is @byte) is void { codec.write(origin); }
 
     // The output ready so far, taken out of the codec.
-    output() is Reading {
-        codec.output();
-    }
+    output() is Reading { codec.output(); }
 
     // Ends the input; the rest of the output becomes ready.
-    finish() is void {
-        codec.finish();
-    }
+    finish() is void { codec.finish(); }
 
     // Whether finish() was called.
-    finished() is bool {
-        codec.finished();
-    }
+    finished() is bool { codec.finished(); }
 
     // Drops the codec and any output not taken.
-    close() is void {
-        codec.close();
-    }
+    close() is void { codec.close(); }
 
     // Whether it is closed.
-    closed() is bool {
-        codec.closed();
-    }
+    closed() is bool { codec.closed(); }
 
     // The bytes that came after the end of the compressed stream.
-    remainder() is @byte {
-        codec.remainder();
-    }
+    remainder() is @byte { codec.remainder(); }
 }
 
 test "deflate round-trips text whole and by pieces" {

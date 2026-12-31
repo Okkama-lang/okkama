@@ -1147,9 +1147,7 @@ object CldrPlurals {
                 "root";
             }
             else {
-                let shorter is @string = (0..parts.size() - 1).map() -> index {
-                    parts[index];
-                };
+                let shorter is @string = (0..parts.size() - 1).map() -> index { parts[index]; };
                 shorter.join("-");
             }
         };

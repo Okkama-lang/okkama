@@ -29,9 +29,7 @@ object SqliteScript {
     }
 
     // Runs it; one Execution per statement.
-    async executions() is Sequencing<Execution> {
-        await origin.script(source);
-    }
+    async executions() is Sequencing<Execution> { await origin.script(source); }
 }
 
 // A script that cannot be run.
@@ -40,9 +38,7 @@ enum InvalidSqliteScript is Error = (invalid);
 hidden object NoScripts does SqliteScripting {
     NoScripts();
 
-    async script(source is string) is Sequencing<Execution> {
-        throw InvalidSqliteScript.invalid;
-    }
+    async script(source is string) is Sequencing<Execution> { throw InvalidSqliteScript.invalid; }
 }
 
 test "a script is at most one MiB of UTF-8" {

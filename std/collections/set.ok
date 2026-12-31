@@ -75,38 +75,26 @@ object KeyedSet<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     // The distinct values, kept as map keys in key order.
     KeyedSet(values is Iterating<T>) {
         let empty is %T:bool = [:];
-        entries = values.reduce(empty) -> found, value {
-            found + [value: true];
-        };
+        entries = values.reduce(empty) -> found, value { found + [value: true]; };
     }
 
     // A set over a map of entries; KeyedSet(values) makes it.
     KeyedSet(:entries);
 
     // Walks the values in key order.
-    cursor() is Cursor<T> {
-        entries.keys().cursor();
-    }
+    cursor() is Cursor<T> { entries.keys().cursor(); }
 
     // How many values.
-    size() is int {
-        entries.size();
-    }
+    size() is int { entries.size(); }
 
     // Whether value is in the set, in O(log n).
-    membership(value is T) is bool {
-        entries.has(value);
-    }
+    membership(value is T) is bool { entries.has(value); }
 
     // This set with value added.
-    addition(value is T) is Set<T> {
-        KeyedSet(entries: entries + [value: true]);
-    }
+    addition(value is T) is Set<T> { KeyedSet(entries: entries + [value: true]); }
 
     // This set without value.
-    difference(value is T) is Set<T> {
-        KeyedSet(entries: entries - [value: true]);
-    }
+    difference(value is T) is Set<T> { KeyedSet(entries: entries - [value: true]); }
 
     test "keeps map keys in key order with logarithmic membership" {
         let seen = KeyedSet(values: ["b", "a", "b"]);
@@ -129,14 +117,10 @@ object OrderedSet<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     }
 
     // Walks in first-appearance order.
-    cursor() is Cursor<T> {
-        self.distinct().cursor();
-    }
+    cursor() is Cursor<T> { self.distinct().cursor(); }
 
     // How many values.
-    size() is int {
-        self.distinct().size();
-    }
+    size() is int { self.distinct().size(); }
 
     // Whether value is in the set.
     membership(value is T) is bool {
@@ -155,14 +139,10 @@ object OrderedSet<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     }
 
     // This set with value added at the end.
-    addition(value is T) is Set<T> {
-        SetWith(origin: self, value: value);
-    }
+    addition(value is T) is Set<T> { SetWith(origin: self, value: value); }
 
     // This set without value.
-    difference(value is T) is Set<T> {
-        SetWithout(origin: self, value: value);
-    }
+    difference(value is T) is Set<T> { SetWithout(origin: self, value: value); }
 }
 
 // The values of either set: left's first, then right's that left lacks.
@@ -185,26 +165,16 @@ object Union<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     }
 
     // How many values.
-    size() is int {
-        self.reduce(0) -> amount, item {
-            amount + 1;
-        };
-    }
+    size() is int { self.reduce(0) -> amount, item { amount + 1; }; }
 
     // Whether either set has value.
-    membership(value is T) is bool {
-        left.membership(value) || right.membership(value);
-    }
+    membership(value is T) is bool { left.membership(value) || right.membership(value); }
 
     // This set with value added.
-    addition(value is T) is Set<T> {
-        SetWith(origin: self, value: value);
-    }
+    addition(value is T) is Set<T> { SetWith(origin: self, value: value); }
 
     // This set without value.
-    difference(value is T) is Set<T> {
-        SetWithout(origin: self, value: value);
-    }
+    difference(value is T) is Set<T> { SetWithout(origin: self, value: value); }
 }
 
 // The values both sets have, in left's order.
@@ -224,26 +194,16 @@ object Intersection<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     }
 
     // How many values.
-    size() is int {
-        self.reduce(0) -> amount, item {
-            amount + 1;
-        };
-    }
+    size() is int { self.reduce(0) -> amount, item { amount + 1; }; }
 
     // Whether both sets have value.
-    membership(value is T) is bool {
-        left.membership(value) && right.membership(value);
-    }
+    membership(value is T) is bool { left.membership(value) && right.membership(value); }
 
     // This set with value added.
-    addition(value is T) is Set<T> {
-        SetWith(origin: self, value: value);
-    }
+    addition(value is T) is Set<T> { SetWith(origin: self, value: value); }
 
     // This set without value.
-    difference(value is T) is Set<T> {
-        SetWithout(origin: self, value: value);
-    }
+    difference(value is T) is Set<T> { SetWithout(origin: self, value: value); }
 }
 
 // The values of left that right lacks, in left's order.
@@ -263,26 +223,16 @@ object Difference<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     }
 
     // How many values.
-    size() is int {
-        self.reduce(0) -> amount, item {
-            amount + 1;
-        };
-    }
+    size() is int { self.reduce(0) -> amount, item { amount + 1; }; }
 
     // Whether left has value and right does not.
-    membership(value is T) is bool {
-        left.membership(value) && !right.membership(value);
-    }
+    membership(value is T) is bool { left.membership(value) && !right.membership(value); }
 
     // This set with value added.
-    addition(value is T) is Set<T> {
-        SetWith(origin: self, value: value);
-    }
+    addition(value is T) is Set<T> { SetWith(origin: self, value: value); }
 
     // This set without value.
-    difference(value is T) is Set<T> {
-        SetWithout(origin: self, value: value);
-    }
+    difference(value is T) is Set<T> { SetWithout(origin: self, value: value); }
 }
 
 // The values exactly one of the sets has: left's, then right's.
@@ -308,26 +258,16 @@ object SymmetricDifference<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     }
 
     // How many values.
-    size() is int {
-        self.reduce(0) -> amount, item {
-            amount + 1;
-        };
-    }
+    size() is int { self.reduce(0) -> amount, item { amount + 1; }; }
 
     // Whether exactly one set has value.
-    membership(value is T) is bool {
-        left.membership(value) != right.membership(value);
-    }
+    membership(value is T) is bool { left.membership(value) != right.membership(value); }
 
     // This set with value added.
-    addition(value is T) is Set<T> {
-        SetWith(origin: self, value: value);
-    }
+    addition(value is T) is Set<T> { SetWith(origin: self, value: value); }
 
     // This set without value.
-    difference(value is T) is Set<T> {
-        SetWithout(origin: self, value: value);
-    }
+    difference(value is T) is Set<T> { SetWithout(origin: self, value: value); }
 }
 
 // A set with one more value, as Set.addition() gives it.
@@ -362,19 +302,13 @@ object SetWith<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     }
 
     // Whether value is value or in origin.
-    membership(value is T) is bool {
-        self.value == value || origin.membership(value);
-    }
+    membership(value is T) is bool { self.value == value || origin.membership(value); }
 
     // This set with value added.
-    addition(value is T) is Set<T> {
-        SetWith(origin: self, value: value);
-    }
+    addition(value is T) is Set<T> { SetWith(origin: self, value: value); }
 
     // This set without value.
-    difference(value is T) is Set<T> {
-        SetWithout(origin: self, value: value);
-    }
+    difference(value is T) is Set<T> { SetWithout(origin: self, value: value); }
 }
 
 // A set with one value less, as Set.difference() gives it.
@@ -407,19 +341,13 @@ object SetWithout<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     }
 
     // Whether origin has value and it is not the one removed.
-    membership(value is T) is bool {
-        self.value != value && origin.membership(value);
-    }
+    membership(value is T) is bool { self.value != value && origin.membership(value); }
 
     // This set with value added.
-    addition(value is T) is Set<T> {
-        SetWith(origin: self, value: value);
-    }
+    addition(value is T) is Set<T> { SetWith(origin: self, value: value); }
 
     // This set without value.
-    difference(value is T) is Set<T> {
-        SetWithout(origin: self, value: value);
-    }
+    difference(value is T) is Set<T> { SetWithout(origin: self, value: value); }
 }
 
 hidden object SetWithCursor<T> does Cursor<T> {
@@ -429,9 +357,7 @@ hidden object SetWithCursor<T> does Cursor<T> {
 
     SetWithCursor(:origin, :value, :emitted);
 
-    available() is bool {
-        origin.available() || !emitted;
-    }
+    available() is bool { origin.available() || !emitted; }
 
     item() is T {
         confirm self.available() else throw IterationEnded.ended;
@@ -460,9 +386,7 @@ hidden object ConcatenatedSetCursor<T> does Cursor<T> {
 
     ConcatenatedSetCursor(:left, :right);
 
-    available() is bool {
-        left.available() || right.available();
-    }
+    available() is bool { left.available() || right.available(); }
 
     item() is T {
         confirm self.available() else throw IterationEnded.ended;
@@ -493,9 +417,7 @@ object AbsentFrom<T> {
     AbsentFrom(:origin);
 
     // Whether origin lacks value.
-    membership(value is T) is bool {
-        !origin.membership(value);
-    }
+    membership(value is T) is bool { !origin.membership(value); }
 }
 
 // A condition true for values other than one, for Filtered.
@@ -506,9 +428,7 @@ object DifferentFrom<T> {
     DifferentFrom(:origin);
 
     // Whether value differs from origin.
-    comparison(value is T) is bool {
-        origin != value;
-    }
+    comparison(value is T) is bool { origin != value; }
 }
 
 // The distinct values as a List, in first-appearance order.
@@ -530,9 +450,7 @@ object DistinctList<T> {
                 items.prefix(item);
             }
         };
-        let result is List<T> = reversed.reduce(EmptyList()) -> items, item {
-            items.prefix(item);
-        };
+        let result is List<T> = reversed.reduce(EmptyList()) -> items, item { items.prefix(item); };
         result;
     }
 

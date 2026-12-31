@@ -45,9 +45,7 @@ hidden object DiffListValues<T> {
         self.values = values;
     }
 
-    values() is @T {
-        values;
-    }
+    values() is @T { values; }
 }
 
 hidden object DiffLines {
@@ -63,16 +61,12 @@ hidden object DiffLines {
                 else throw InvalidDiff.because("line length or embedded LF");
             text;
         };
-        let scalars = values.reduce(0) -> sum, text {
-            sum + text.length();
-        };
+        let scalars = values.reduce(0) -> sum, text { sum + text.length(); };
         confirm scalars <= 1048576 else throw InvalidDiff.because("aggregate input length");
         self.values = values;
     }
 
-    values() is @string {
-        values;
-    }
+    values() is @string { values; }
 }
 
 // Whether a line was kept, removed from the left or added on the right.
@@ -95,21 +89,13 @@ object DiffEdit {
     // One line of the comparison: kept, removed or added, with its text and
     // its index on each side.
     cap Line {
-        kind is DiffEditKind {
-            kind;
-        }
+        kind is DiffEditKind { kind; }
 
-        text is string {
-            text;
-        }
+        text is string { text; }
 
-        left is int {
-            left;
-        }
+        left is int { left; }
 
-        right is int {
-            right;
-        }
+        right is int { right; }
     }
 }
 
@@ -164,17 +150,11 @@ hidden object DiffScript {
         edits = DiffSearching(left: first, right: second).values();
     }
 
-    edits() is @DiffEdit {
-        edits;
-    }
+    edits() is @DiffEdit { edits; }
 
-    left_size() is int {
-        left.size();
-    }
+    left_size() is int { left.size(); }
 
-    right_size() is int {
-        right.size();
-    }
+    right_size() is int { right.size(); }
 }
 
 hidden object MatchingBlock {
@@ -186,17 +166,11 @@ hidden object MatchingBlock {
         amount = size;
     }
 
-    left() is int {
-        left;
-    }
+    left() is int { left; }
 
-    right() is int {
-        right;
-    }
+    right() is int { right; }
 
-    size() is int {
-        amount;
-    }
+    size() is int { amount; }
 }
 
 hidden object MatchingBlocks {
@@ -214,13 +188,14 @@ hidden object MatchingBlocks {
                     && current.first().right() + current.first().size() == edit::Line::right {
                     let previous = current.first();
                     blocks.replace(
-                        current.tail().prefix(
-                            MatchingBlock(
-                                left: previous.left(),
-                                right: previous.right(),
-                                size: previous.size() + 1
+                        current.tail()
+                            .prefix(
+                                MatchingBlock(
+                                    left: previous.left(),
+                                    right: previous.right(),
+                                    size: previous.size() + 1
+                                )
                             )
-                        )
                     );
                 }
                 else {
@@ -239,9 +214,7 @@ hidden object MatchingBlocks {
         ).values();
     }
 
-    values() is Sequencing<MatchingBlock> {
-        values;
-    }
+    values() is Sequencing<MatchingBlock> { values; }
 }
 
 hidden object DiffSpan {
@@ -252,13 +225,9 @@ hidden object DiffSpan {
         self.end = end;
     }
 
-    start() is int {
-        start;
-    }
+    start() is int { start; }
 
-    end() is int {
-        end;
-    }
+    end() is int { end; }
 }
 
 hidden object DiffHunks {
@@ -298,9 +267,7 @@ hidden object DiffHunks {
         values = DiffListValues(origin: spans.value(), reverse: true).values();
     }
 
-    values() is @DiffSpan {
-        values;
-    }
+    values() is @DiffSpan { values; }
 }
 
 hidden object DiffRange {
@@ -385,23 +352,15 @@ hidden object DiffPrinting {
                 let rows is @string = (span.start()..span.end()).map() -> index {
                     let edit = edits[index];
                     (match edit::Line::kind {
-                        case DiffEditKind.equal {
-                            " ";
-                        }
-                        case DiffEditKind.removed {
-                            "-";
-                        }
-                        else {
-                            "+";
-                        }
+                        case DiffEditKind.equal { " "; }
+                        case DiffEditKind.removed { "-"; }
+                        else { "+"; }
                     }) + edit::Line::text + "\n";
                 };
                 "@@ -" + old_range.unified() + " +" + new_range.unified() + " @@\n" + rows.join("");
             }
         };
-        let amount = texts.reduce(0) -> sum, text {
-            sum + text.length();
-        };
+        let amount = texts.reduce(0) -> sum, text { sum + text.length(); };
         confirm amount <= 1048576 else throw DiffLimitExceeded.off_budget;
         (if context_style {
             "*** left\n--- right\n";
@@ -440,12 +399,14 @@ hidden object DiffContextRows {
                     }
                     position.replace(position.value() + 1);
                 }
-                let removed = (start..position.value()).reduce(false) -> found, index {
-                    found || edits[index]::Line::kind == DiffEditKind.removed;
-                };
-                let added = (start..position.value()).reduce(false) -> found, index {
-                    found || edits[index]::Line::kind == DiffEditKind.added;
-                };
+                let removed = (start..position.value())
+                    .reduce(false) -> found, index {
+                        found || edits[index]::Line::kind == DiffEditKind.removed;
+                    };
+                let added = (start..position.value())
+                    .reduce(false) -> found, index {
+                        found || edits[index]::Line::kind == DiffEditKind.added;
+                    };
                 for (start..position.value()) -> index {
                     let edit = edits[index];
                     if edit::Line::kind == DiffEditKind.removed {
@@ -473,9 +434,7 @@ hidden object DiffContextRows {
         ];
     }
 
-    values() is @string {
-        values;
-    }
+    values() is @string { values; }
 }
 
 // Diff compares two sequences of lines, once, and answers in several forms.
@@ -501,14 +460,10 @@ object Diff {
     }
 
     // Every line of both sides, in order: kept, removed or added.
-    edits() is @DiffEdit {
-        self.script().edits();
-    }
+    edits() is @DiffEdit { self.script().edits(); }
 
     // The unified diff with 3 lines of context; "" when nothing changed.
-    unified() is string {
-        self.unified(3);
-    }
+    unified() is string { self.unified(3); }
 
     // The unified diff with context lines, 0 to 64.
     unified(context is int) is string {
@@ -518,9 +473,7 @@ object Diff {
     }
 
     // The context diff with 3 lines of context.
-    contextual() is string {
-        self.contextual(3);
-    }
+    contextual() is string { self.contextual(3); }
 
     // The context diff with context lines, 0 to 64.
     contextual(context is int) is string {
@@ -535,9 +488,8 @@ object Diff {
         let script = self.script();
         let size = script.left_size() + script.right_size();
         let blocks = MatchingBlocks(script).values();
-        let matched = (0..blocks.size()).reduce(0) -> sum, index {
-            sum + blocks.item(index).size();
-        };
+        let matched = (0..blocks.size())
+            .reduce(0) -> sum, index { sum + blocks.item(index).size(); };
         if size == 0 {
             1.0;
         }
@@ -604,29 +556,12 @@ test "edits walk both sides in order with their indexes" {
 test "repeated lines keep the native LCS tie order" {
     let edits = Diff(left: ["a", "b", "a"], right: ["b", "a", "b"]).edits();
     test.is(
-        edits.map() -> edit {
-            edit::Line::kind;
-        },
+        edits.map() -> edit { edit::Line::kind; },
         [DiffEditKind.removed, DiffEditKind.equal, DiffEditKind.equal, DiffEditKind.added]
     );
-    test.is(
-        edits.map() -> edit {
-            edit::Line::text;
-        },
-        ["a", "b", "a", "b"]
-    );
-    test.is(
-        edits.map() -> edit {
-            edit::Line::left;
-        },
-        [0, 1, 2, 3]
-    );
-    test.is(
-        edits.map() -> edit {
-            edit::Line::right;
-        },
-        [0, 0, 1, 2]
-    );
+    test.is(edits.map() -> edit { edit::Line::text; }, ["a", "b", "a", "b"]);
+    test.is(edits.map() -> edit { edit::Line::left; }, [0, 1, 2, 3]);
+    test.is(edits.map() -> edit { edit::Line::right; }, [0, 0, 1, 2]);
     test.is(
         Diff(left: ["", "ж\r", "🙂"], right: ["", "x", "🙂"]).unified(0),
         "--- left\n+++ right\n@@ -2 +2 @@\n-ж\r\n+x\n"
@@ -635,9 +570,7 @@ test "repeated lines keep the native LCS tie order" {
 
 test "line count accepts 512 and rejects 513 on either side" {
     let nothing is @string = [];
-    let limit is @string = (0..512).map() -> i {
-        "";
-    };
+    let limit is @string = (0..512).map() -> i { ""; };
     test.is(Diff(left: limit, right: nothing).edits().size(), 512);
     test.is(Diff(left: nothing, right: limit).edits().size(), 512);
     test.throws(InvalidDiff) {
@@ -667,9 +600,7 @@ test "lines accept 4096 Unicode scalars and CR but reject LF" {
 
 test "aggregate scalar limit is per input and inclusive" {
     let line = "x".repeat(4096);
-    let limit is @string = (0..256).map() -> i {
-        line;
-    };
+    let limit is @string = (0..256).map() -> i { line; };
     test.is(Diff(left: limit, right: limit).edits().size(), 256);
     test.throws(InvalidDiff) {
         Diff(left: limit + ["x"], right: limit).edits();
@@ -680,12 +611,8 @@ test "aggregate scalar limit is per input and inclusive" {
 }
 
 test "rendering refuses output beyond the scalar budget" {
-    let left is @string = (0..256).map() -> i {
-        "a".repeat(4096);
-    };
-    let right is @string = (0..256).map() -> i {
-        "b".repeat(4096);
-    };
+    let left is @string = (0..256).map() -> i { "a".repeat(4096); };
+    let right is @string = (0..256).map() -> i { "b".repeat(4096); };
     let changes = Diff(left: left, right: right);
     test.is(changes.edits().size(), 512);
     test.throws(DiffLimitExceeded) {

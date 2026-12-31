@@ -67,9 +67,7 @@ object Environment {
     }
 
     // Whether the variable is set, even to an empty value.
-    membership(name is string) is bool {
-        origin.has(self.normalized(name));
-    }
+    membership(name is string) is bool { origin.has(self.normalized(name)); }
 
     // The value of name: env.text("HOME"). An absent variable is
     // MissingEnvironmentVariable.
@@ -84,24 +82,16 @@ object Environment {
     // one is InvalidEnvironmentValue, naming the variable and the value.
     int(name is string) is int {
         match self.maybe(name).int() {
-            case Maybe.some(found) {
-                found;
-            }
-            else {
-                throw MissingEnvironmentVariable.name(name);
-            }
+            case Maybe.some(found) { found; }
+            else { throw MissingEnvironmentVariable.name(name); }
         }
     }
 
     // The value of name as true or false: env.boolean("DEBUG").
     boolean(name is string) is bool {
         match self.maybe(name).boolean() {
-            case Maybe.some(found) {
-                found;
-            }
-            else {
-                throw MissingEnvironmentVariable.name(name);
-            }
+            case Maybe.some(found) { found; }
+            else { throw MissingEnvironmentVariable.name(name); }
         }
     }
 
@@ -132,9 +122,7 @@ object Environment {
     }
 
     // Every variable.
-    variables() is %string:string {
-        origin;
-    }
+    variables() is %string:string { origin; }
 
     // The home directory this environment names (HOME, or USERPROFILE on
     // Windows), not the account database's (os/account's User().home()).
@@ -211,16 +199,14 @@ object SearchPath does Sequencing<Path>, Iterating<Path>, Sizing {
 
     hidden paths() is @Path {
         if environment.membership("PATH") {
-            environment.text("PATH")
-                .split(environment_path_separator())
-                .map() -> part {
-                    Path(if part.empty() {
-                        ".";
-                    }
-                    else {
-                        part;
-                    });
-                };
+            environment.text("PATH").split(environment_path_separator()).map() -> part {
+                Path(if part.empty() {
+                    ".";
+                }
+                else {
+                    part;
+                });
+            };
         }
         else {
             [];
@@ -228,14 +214,10 @@ object SearchPath does Sequencing<Path>, Iterating<Path>, Sizing {
     }
 
     // Walks the directories.
-    cursor() is Cursor<Path> {
-        SearchPathCursor(paths: self.paths(), position: 0);
-    }
+    cursor() is Cursor<Path> { SearchPathCursor(paths: self.paths(), position: 0); }
 
     // How many directories.
-    size() is int {
-        self.paths().size();
-    }
+    size() is int { self.paths().size(); }
 
     // The directory at index.
     item(index is int) is Path {
@@ -266,9 +248,7 @@ hidden object SearchPathCursor does Cursor<Path> {
 
     SearchPathCursor(:paths, :position);
 
-    available() is bool {
-        position < paths.size();
-    }
+    available() is bool { position < paths.size(); }
 
     item() is Path {
         confirm self.available() else throw IterationEnded.ended;
@@ -294,9 +274,7 @@ object EnvironmentMaybeValue {
     }
 
     // The value, or none when the variable is not set.
-    text() is Maybe<string> {
-        value;
-    }
+    text() is Maybe<string> { value; }
 
     // The value as an int, or none; InvalidEnvironmentValue when it is not one.
     int() is Maybe<int> {
@@ -309,9 +287,7 @@ object EnvironmentMaybeValue {
                     throw InvalidEnvironmentValue.named(name, text, "an integer");
                 });
             }
-            else {
-                Maybe<int>.none;
-            }
+            else { Maybe<int>.none; }
         }
     }
 
@@ -326,9 +302,7 @@ object EnvironmentMaybeValue {
                     throw InvalidEnvironmentValue.named(name, text, "true or false");
                 });
             }
-            else {
-                Maybe<bool>.none;
-            }
+            else { Maybe<bool>.none; }
         }
     }
 }
@@ -411,9 +385,7 @@ test "the search path keeps order and duplicates; an empty part is the current d
     test.is(search.first(), Path("/usr/bin"));
     test.is(search.item(1), Path("."));
     test.is(search.last(), Path("/usr/bin"));
-    let walked is @string = search.map() -> directory {
-        directory.string();
-    };
+    let walked is @string = search.map() -> directory { directory.string(); };
     test.is(walked, ["/usr/bin", ".", "/bin", "/usr/bin"]);
     test.throws(OutOfRange) {
         search.item(4);

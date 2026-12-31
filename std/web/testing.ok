@@ -112,7 +112,8 @@ object WebTestClient {
         let pathed = request::Head::target.kind() == RequestTargetKind.origin;
         let site = ParsedUrl(
             "https://127.0.0.1" + (if pathed: request::Head::target.string() else: "/")
-        ).parts();
+        )
+            .parts();
         let cookie_context = CookieContext(
             site: site,
             top_level: true,
@@ -121,7 +122,8 @@ object WebTestClient {
         let caller_cookie = request::Head::headers.membership(HeaderName("Cookie"));
         let pairs = if pathed && !caller_cookie: TestCookiePairs(
             cookies.cookies(site, cookie_context)
-        ).string() else: "";
+        )
+            .string() else: "";
         let sent = if pairs == "" {
             request;
         }
@@ -312,15 +314,11 @@ hidden object TestCookiePairs {
     has text is string;
 
     TestCookiePairs(cookies is Sequencing<Cookie>) {
-        let pairs is @string = (0..cookies.size()).map() -> index {
-            cookies.item(index).pair();
-        };
+        let pairs is @string = (0..cookies.size()).map() -> index { cookies.item(index).pair(); };
         text = pairs.join("; ");
     }
 
-    string() is string {
-        text;
-    }
+    string() is string { text; }
 }
 
 hidden object TestSessionSite {
@@ -337,12 +335,8 @@ hidden object TestSessionSite {
 
     async me(request is WebRequest) is Responding {
         match await sessions.found(request) {
-            case Maybe.some(session) {
-                TextReply("hi " + session.text("user"));
-            }
-            else {
-                TextReply(text: "anonymous", status: Status.unauthorized);
-            }
+            case Maybe.some(session) { TextReply("hi " + session.text("user")); }
+            else { TextReply(text: "anonymous", status: Status.unauthorized); }
         }
     }
 
@@ -367,12 +361,8 @@ hidden object TestNotes {
 
     async me(request is WebRequest) is Responding {
         match request.cookies().maybe("sid").text() {
-            case Maybe.some(sid) {
-                TextReply("session " + sid);
-            }
-            else {
-                TextReply(text: "anonymous", status: Status.unauthorized);
-            }
+            case Maybe.some(sid) { TextReply("session " + sid); }
+            else { TextReply(text: "anonymous", status: Status.unauthorized); }
         }
     }
 
@@ -431,47 +421,41 @@ async test "a test client calls the routes without a network" {
     test.is(text::Head::code, 405);
     // A JSON body goes to the parser as bytes (#135): non-ASCII text reads
     // back, and bytes that are not UTF-8 are a 400 naming where they start.
-    let tea = await client.post(
-        "/notes",
-        BytesBody(
-            bytes: [
-                123.byte(),
-                34.byte(),
-                116.byte(),
-                105.byte(),
-                116.byte(),
-                108.byte(),
-                101.byte(),
-                34.byte(),
-                58.byte(),
-                34.byte(),
-                195.byte(),
-                167.byte(),
-                97.byte(),
-                34.byte(),
-                125.byte()
-            ],
-            media_type: "application/json"
-        )
-    );
+    let tea = await client.post("/notes", BytesBody(
+        bytes: [
+            123.byte(),
+            34.byte(),
+            116.byte(),
+            105.byte(),
+            116.byte(),
+            108.byte(),
+            101.byte(),
+            34.byte(),
+            58.byte(),
+            34.byte(),
+            195.byte(),
+            167.byte(),
+            97.byte(),
+            34.byte(),
+            125.byte()
+        ],
+        media_type: "application/json"
+    ));
     test.is((await tea.json()).text("title"), "ça");
-    let broken = await client.post(
-        "/notes",
-        BytesBody(
-            bytes: [
-                123.byte(),
-                34.byte(),
-                116.byte(),
-                34.byte(),
-                58.byte(),
-                34.byte(),
-                255.byte(),
-                34.byte(),
-                125.byte()
-            ],
-            media_type: "application/json"
-        )
-    );
+    let broken = await client.post("/notes", BytesBody(
+        bytes: [
+            123.byte(),
+            34.byte(),
+            116.byte(),
+            34.byte(),
+            58.byte(),
+            34.byte(),
+            255.byte(),
+            34.byte(),
+            125.byte()
+        ],
+        media_type: "application/json"
+    ));
     test.is(broken::Head::code, 400);
     test.ok((await broken.json()).text("detail").contains("6, 1, 7, \"invalid UTF-8\""));
 }
@@ -555,7 +539,8 @@ async test "a client with a jar carries the cookies replies set (#650)" {
         await (await browser.get(
             target: "/me",
             headers: Headers(Header(name: "Cookie", value: "sid=mine"))
-        )).text(),
+        ))
+            .text(),
         "session mine"
     );
     test.is(await (await browser.post("/logout", TextBody(""))).text(), "out");
@@ -573,13 +558,9 @@ hidden enum TestBreakage is Error = (database);
 hidden object TestFailures {
     TestFailures() {}
 
-    async broken(request is WebRequest) is Responding {
-        throw TestBreakage.database;
-    }
+    async broken(request is WebRequest) is Responding { throw TestBreakage.database; }
 
-    async gone(request is WebRequest) is Responding {
-        throw Exception.status(410, "gone");
-    }
+    async gone(request is WebRequest) is Responding { throw Exception.status(410, "gone"); }
 
     async cancelled(request is WebRequest) is Responding {
         let cancellation = Cancellation();
@@ -588,13 +569,9 @@ hidden object TestFailures {
         TextReply("not cancelled");
     }
 
-    async late(request is WebRequest) is Responding {
-        throw TimedOut.elapsed;
-    }
+    async late(request is WebRequest) is Responding { throw TimedOut.elapsed; }
 
-    async paused(request is WebRequest) is Responding {
-        throw HttpServerBodyTimedOut.elapsed;
-    }
+    async paused(request is WebRequest) is Responding { throw HttpServerBodyTimedOut.elapsed; }
 
     async invalid(request is WebRequest) is Responding {
         throw InvalidHttpMessage.because("bad chunk");

@@ -71,9 +71,7 @@ object Http1BodyReading does BodyReading {
     }
 
     // At most limit bytes of the body; [] at its end.
-    async bytes(limit is int) is @byte {
-        await reading.bytes(limit);
-    }
+    async bytes(limit is int) is @byte { await reading.bytes(limit); }
 
     // The chunked trailers; TrailersUnavailable before the end.
     trailers() is Headers {
@@ -88,23 +86,17 @@ object Http1BodyReading does BodyReading {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        reading.closed();
-    }
+    closed() is bool { reading.closed(); }
 
     // Stops reading and closes the owner.
-    close() is void {
-        reading.close();
-    }
+    close() is void { reading.close(); }
 
     destroy {
         reading.abort();
     }
 
     // The length of a fixed body; UnknownBodyLength otherwise.
-    length() is int {
-        plan.length();
-    }
+    length() is int { plan.length(); }
 }
 
 // A body arriving on an HTTP/1 connection, as a one-shot opening.
@@ -120,19 +112,13 @@ object Http1IncomingBody does BodyOpening {
     }
 
     // Its length when fixed; UnknownBodyLength otherwise.
-    length() is int {
-        origin.length();
-    }
+    length() is int { origin.length(); }
 
     // false.
-    replayable() is bool {
-        false;
-    }
+    replayable() is bool { false; }
 
     // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
     // origin the first time; BodyAlreadyOpened after.
     reading() is BodyReading {
@@ -210,13 +196,9 @@ hidden object Http1BodyInput does AsyncReading {
         cache.closing().close();
     }
 
-    trailers() is Headers {
-        trailers.value();
-    }
+    trailers() is Headers { trailers.value(); }
 
-    remainder() is @byte {
-        cache.content().bytes();
-    }
+    remainder() is @byte { cache.content().bytes(); }
 
     hidden async read_step(group is Supervising<@byte>, limit is int) is @byte {
         if kind == Http1BodyKind.empty {
@@ -317,7 +299,8 @@ hidden object Http1BodyInput does AsyncReading {
                             origin: Latin1Decoded(raw.content().bytes()).string(),
                             head: head,
                             limits: limits
-                        ).trailers();
+                        )
+                            .trailers();
                         trailers.replace(fields);
                         phase.replace(4);
                         return [];
@@ -404,9 +387,7 @@ hidden object Http1LineTail {
         ^origin = origin;
     }
 
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 hidden object Http1BodyOperationCleanup {

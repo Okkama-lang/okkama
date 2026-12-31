@@ -35,13 +35,9 @@ object TerminalSize {
 
     // The columns and rows.
     cap Size {
-        columns is int {
-            width;
-        }
+        columns is int { width; }
 
-        rows is int {
-            height;
-        }
+        rows is int { height; }
     }
 }
 
@@ -65,23 +61,15 @@ object TerminalCapabilities {
     }
 
     // Its size.
-    size() is TerminalSize {
-        geometry;
-    }
+    size() is TerminalSize { geometry; }
 
     // Whether input and output are interactive, and the color depth.
     cap Support {
-        input_interactive is bool {
-            input;
-        }
+        input_interactive is bool { input; }
 
-        output_interactive is bool {
-            output;
-        }
+        output_interactive is bool { output; }
 
-        colors is TerminalColorDepth {
-            depth;
-        }
+        colors is TerminalColorDepth { depth; }
     }
 }
 
@@ -153,9 +141,7 @@ object DetectedTerminalCapabilities {
     }
 
     // The capabilities.
-    capabilities() is TerminalCapabilities {
-        origin;
-    }
+    capabilities() is TerminalCapabilities { origin; }
 }
 
 hidden object TerminalFallback {
@@ -214,7 +200,8 @@ test "detected capabilities follow the policy, NO_COLOR, TERM, COLORTERM and the
         rows: 0,
         environment: wide,
         policy: ColorPolicy.automatic
-    ).capabilities();
+    )
+        .capabilities();
     test.is(found::Support::colors == TerminalColorDepth.indexed, true);
     test.is(found::Support::input_interactive, true);
     test.is(found.size()::Size::columns, 120);
@@ -227,7 +214,8 @@ test "detected capabilities follow the policy, NO_COLOR, TERM, COLORTERM and the
         rows: 30,
         environment: wide,
         policy: ColorPolicy.automatic
-    ).capabilities();
+    )
+        .capabilities();
     test.is(sized.size()::Size::columns, 100);
     let plain = Environment(values: ["TERM": "xterm", "NO_COLOR": "1", "COLUMNS": "wide"]);
     let quiet = DetectedTerminalCapabilities(
@@ -238,7 +226,8 @@ test "detected capabilities follow the policy, NO_COLOR, TERM, COLORTERM and the
         rows: 0,
         environment: plain,
         policy: ColorPolicy.automatic
-    ).capabilities();
+    )
+        .capabilities();
     test.is(quiet::Support::colors == TerminalColorDepth.disabled, true);
     test.is(quiet.size()::Size::columns, 0);
     let forced = DetectedTerminalCapabilities(
@@ -249,7 +238,8 @@ test "detected capabilities follow the policy, NO_COLOR, TERM, COLORTERM and the
         rows: 0,
         environment: plain,
         policy: ColorPolicy.always
-    ).capabilities();
+    )
+        .capabilities();
     test.is(forced::Support::colors == TerminalColorDepth.basic, true);
     let piped = DetectedTerminalCapabilities(
         input: false,
@@ -259,7 +249,8 @@ test "detected capabilities follow the policy, NO_COLOR, TERM, COLORTERM and the
         rows: 0,
         environment: wide,
         policy: ColorPolicy.automatic
-    ).capabilities();
+    )
+        .capabilities();
     test.is(piped::Support::colors == TerminalColorDepth.disabled, true);
     let truecolor = Environment(values: ["TERM": "xterm", "COLORTERM": "truecolor"]);
     let rich = DetectedTerminalCapabilities(
@@ -270,7 +261,8 @@ test "detected capabilities follow the policy, NO_COLOR, TERM, COLORTERM and the
         rows: 24,
         environment: truecolor,
         policy: ColorPolicy.automatic
-    ).capabilities();
+    )
+        .capabilities();
     test.is(rich::Support::colors == TerminalColorDepth.true_color, true);
     let never = DetectedTerminalCapabilities(
         input: true,
@@ -280,7 +272,8 @@ test "detected capabilities follow the policy, NO_COLOR, TERM, COLORTERM and the
         rows: 24,
         environment: truecolor,
         policy: ColorPolicy.never
-    ).capabilities();
+    )
+        .capabilities();
     test.is(never::Support::colors == TerminalColorDepth.disabled, true);
 }
 
@@ -294,7 +287,8 @@ test "NO_COLOR disables automatic color only when nonempty" {
             rows: 24,
             environment: Environment(values: ["TERM": "xterm", "NO_COLOR": value]),
             policy: ColorPolicy.automatic
-        ).capabilities();
+        )
+            .capabilities();
         test.is(found::Support::colors == TerminalColorDepth.disabled, value != "");
     }
 }

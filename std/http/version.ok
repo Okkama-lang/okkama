@@ -24,15 +24,9 @@ object Http1VersionText {
     // `HTTP/1.0` or `HTTP/1.1`; UnsupportedHttpVersion for HTTP/2.
     string() is string {
         match origin {
-            case HttpVersion.http_1_0 {
-                "HTTP/1.0";
-            }
-            case HttpVersion.http_1_1 {
-                "HTTP/1.1";
-            }
-            else {
-                throw UnsupportedHttpVersion.unsupported;
-            }
+            case HttpVersion.http_1_0 { "HTTP/1.0"; }
+            case HttpVersion.http_1_1 { "HTTP/1.1"; }
+            else { throw UnsupportedHttpVersion.unsupported; }
         }
     }
 }
@@ -50,15 +44,9 @@ object ParsedHttp1Version {
     // `HTTP/1.1`.
     version() is HttpVersion {
         match origin {
-            case "HTTP/1.0" {
-                HttpVersion.http_1_0;
-            }
-            case "HTTP/1.1" {
-                HttpVersion.http_1_1;
-            }
-            else {
-                throw UnsupportedHttpVersion.unsupported;
-            }
+            case "HTTP/1.0" { HttpVersion.http_1_0; }
+            case "HTTP/1.1" { HttpVersion.http_1_1; }
+            else { throw UnsupportedHttpVersion.unsupported; }
         }
     }
 }

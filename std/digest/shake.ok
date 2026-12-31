@@ -31,20 +31,15 @@ object Shake128 does Digesting {
     // Text, as UTF-8.
     Shake128(length is int, text is string) {
         confirm length >= 1 && length <= 1048576 else throw InvalidShakeLength.length(length);
-        digest = HostDigest(algorithm: "shake128", key: [], width: length).appended(
-            Utf8Encoded(text).bytes()
-        );
+        digest = HostDigest(algorithm: "shake128", key: [], width: length)
+            .appended(Utf8Encoded(text).bytes());
     }
 
     // The output.
-    bytes() is @byte {
-        digest.bytes();
-    }
+    bytes() is @byte { digest.bytes(); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        HexEncoded(self.bytes()).string();
-    }
+    hex() is string { HexEncoded(self.bytes()).string(); }
 
     // The function continued with origin.
     state(origin is @byte) is ^Shake128 {
@@ -78,20 +73,15 @@ object Shake256 does Digesting {
     // Text, as UTF-8.
     Shake256(length is int, text is string) {
         confirm length >= 1 && length <= 1048576 else throw InvalidShakeLength.length(length);
-        digest = HostDigest(algorithm: "shake256", key: [], width: length).appended(
-            Utf8Encoded(text).bytes()
-        );
+        digest = HostDigest(algorithm: "shake256", key: [], width: length)
+            .appended(Utf8Encoded(text).bytes());
     }
 
     // The output.
-    bytes() is @byte {
-        digest.bytes();
-    }
+    bytes() is @byte { digest.bytes(); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        HexEncoded(self.bytes()).string();
-    }
+    hex() is string { HexEncoded(self.bytes()).string(); }
 
     // The function continued with origin.
     state(origin is @byte) is ^Shake256 {

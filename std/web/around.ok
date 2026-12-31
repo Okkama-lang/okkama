@@ -71,17 +71,18 @@ object AccessLog does Surrounding {
     // Runs the endpoint and logs it.
     async around(request is WebRequest, inner is async (WebRequest) is Responding) is Responding {
         // The line is written when the server reports what it wrote (#1281).
-        request.context().watch(
-            WrittenExchange(
-                log: RequestLog(
-                    request: request.request(),
-                    context: request.context(),
-                    clock: clock,
-                    start: clock.monotonic_instant()
-                ),
-                out: out
-            )
-        );
+        request.context()
+            .watch(
+                WrittenExchange(
+                    log: RequestLog(
+                        request: request.request(),
+                        context: request.context(),
+                        clock: clock,
+                        start: clock.monotonic_instant()
+                    ),
+                    out: out
+                )
+            );
         await inner(request);
     }
 }
@@ -114,7 +115,8 @@ object BearerAuth does Surrounding {
         if !ConstantTimeEqual(
             left: Utf8Encoded(token).bytes(),
             right: Utf8Encoded(supplied).bytes()
-        ).matches() {
+        )
+            .matches() {
             return ProblemReply(
                 status: Status.unauthorized,
                 detail: "the bearer token is not valid",
@@ -157,19 +159,13 @@ object Cors does WebRouting {
     }
 
     // None.
-    fallback() is Maybe<Fallback> {
-        Maybe<Fallback>.none;
-    }
+    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
 
     // The marking of replies with CORS headers.
-    around() is Maybe<Surrounding> {
-        Maybe.some(CorsMarking(origin));
-    }
+    around() is Maybe<Surrounding> { Maybe.some(CorsMarking(origin)); }
 
     // None.
-    slashes() is Maybe<SlashPolicy> {
-        Maybe<SlashPolicy>.none;
-    }
+    slashes() is Maybe<SlashPolicy> { Maybe<SlashPolicy>.none; }
 }
 
 // An origin that is not a URL origin.
@@ -298,9 +294,7 @@ object Compression does Surrounding {
         }
         let body = response.body();
         let small = match body.contained() {
-            case Maybe.some(bytes) {
-                bytes.size() < minimum;
-            }
+            case Maybe.some(bytes) { bytes.size() < minimum; }
             else {
                 try {
                     body.length().order((minimum)) == Order.less;
@@ -313,15 +307,12 @@ object Compression does Surrounding {
         if small {
             return answer;
         }
-        let kept = HeadersWithout(
-            origin: response::Head::headers,
-            names: [
-                HeaderName("Content-Length"),
-                HeaderName("Accept-Ranges"),
-                HeaderName("ETag"),
-                HeaderName("Vary")
-            ]
-        ).headers();
+        let kept = HeadersWithout(origin: response::Head::headers, names: [
+            HeaderName("Content-Length"),
+            HeaderName("Accept-Ranges"),
+            HeaderName("ETag"),
+            HeaderName("Vary")
+        ]).headers();
         let tag = response::Head::headers.maybe("ETag").text() else "";
         let tagged = if tag == "" {
             kept;
@@ -479,13 +470,9 @@ hidden object AroundLines does WritingText {
 hidden object AroundProbe {
     AroundProbe() {}
 
-    async answer(request is WebRequest) is Responding {
-        Response(status: Status.ok);
-    }
+    async answer(request is WebRequest) is Responding { Response(status: Status.ok); }
 
-    async gone(request is WebRequest) is Responding {
-        throw Exception.status(410, "gone");
-    }
+    async gone(request is WebRequest) is Responding { throw Exception.status(410, "gone"); }
 }
 
 // The status a table answers to a GET of target with an Authorization field.
@@ -573,9 +560,7 @@ hidden object TimedAccessProbe {
         throw AccessLogFailure.broken;
     }
 
-    async late(request is WebRequest) is Responding {
-        throw TimedOut.elapsed;
-    }
+    async late(request is WebRequest) is Responding { throw TimedOut.elapsed; }
 }
 
 async test "an access log keeps its exact timing and failure format" {
@@ -682,13 +667,10 @@ async test "cors answers preflights and marks replies to its origin" {
         "authorization, content-type"
     );
     let actual = await routes.handling(
-        Request(
-            target: OriginTarget(path: "/notes", query: Maybe<string>.none),
-            headers: Headers(
-                Header(name: "Origin", value: "https://app.example"),
-                Header(name: "Authorization", value: "Bearer s3cret"),
-            )
-        ),
+        Request(target: OriginTarget(path: "/notes", query: Maybe<string>.none), headers: Headers(
+            Header(name: "Origin", value: "https://app.example"),
+            Header(name: "Authorization", value: "Bearer s3cret"),
+        )),
         context
     );
     test.is(actual.response()::Head::status, Status.ok);
@@ -698,13 +680,10 @@ async test "cors answers preflights and marks replies to its origin" {
     );
     test.is(actual.response()::Head::headers.text("Vary"), "Origin");
     let foreign = await routes.handling(
-        Request(
-            target: OriginTarget(path: "/notes", query: Maybe<string>.none),
-            headers: Headers(
-                Header(name: "Origin", value: "https://evil.example"),
-                Header(name: "Authorization", value: "Bearer s3cret"),
-            )
-        ),
+        Request(target: OriginTarget(path: "/notes", query: Maybe<string>.none), headers: Headers(
+            Header(name: "Origin", value: "https://evil.example"),
+            Header(name: "Authorization", value: "Bearer s3cret"),
+        )),
         context
     );
     test.ok(
@@ -724,9 +703,7 @@ hidden object CompressionProbe {
         );
     }
 
-    async short(request is WebRequest) is Responding {
-        TextReply("tea");
-    }
+    async short(request is WebRequest) is Responding { TextReply("tea"); }
 
     async stream(request is WebRequest) is Responding {
         StreamReply(
@@ -773,7 +750,8 @@ async test "replies are compressed for clients that accept it" {
     let long = (await routes.handling(
         Request(target: OriginTarget(path: "/long", query: Maybe<string>.none), headers: gzip),
         context
-    )).response();
+    ))
+        .response();
     test.is(long::Head::headers.text("Content-Encoding"), "gzip");
     test.is(long::Head::headers.text("Vary"), "Accept-Encoding");
     test.is(long::Head::headers.text("ETag"), "W/\"v1\"");
@@ -786,23 +764,27 @@ async test "replies are compressed for clients that accept it" {
     let plain = (await routes.handling(
         Request(target: OriginTarget(path: "/long", query: Maybe<string>.none)),
         context
-    )).response();
+    ))
+        .response();
     test.ok(!plain::Head::headers.membership(HeaderName("Content-Encoding")));
     let short = (await routes.handling(
         Request(target: OriginTarget(path: "/short", query: Maybe<string>.none), headers: gzip),
         context
-    )).response();
+    ))
+        .response();
     test.ok(!short::Head::headers.membership(HeaderName("Content-Encoding")));
     let image = (await routes.handling(
         Request(target: OriginTarget(path: "/image", query: Maybe<string>.none), headers: gzip),
         context
-    )).response();
+    ))
+        .response();
     test.ok(!image::Head::headers.membership(HeaderName("Content-Encoding")));
     let refused = Headers(Header(name: "Accept-Encoding", value: "gzip;q=0, identity"));
     let none_wanted = (await routes.handling(
         Request(target: OriginTarget(path: "/long", query: Maybe<string>.none), headers: refused),
         context
-    )).response();
+    ))
+        .response();
     test.ok(!none_wanted::Head::headers.membership(HeaderName("Content-Encoding")));
     // A field that cannot be read asks for nothing: the page goes out as it is
     // (#1740).
@@ -825,7 +807,8 @@ async test "replies are compressed for clients that accept it" {
                 headers: Headers(Header(name: "Accept-Encoding", value: asked))
             ),
             context
-        )).response();
+        ))
+            .response();
         test.is(whole::Head::code, 200);
         test.ok(!whole::Head::headers.membership(HeaderName("Content-Encoding")));
     }
@@ -842,7 +825,8 @@ async test "replies are compressed for clients that accept it" {
     let packed_long = (await routes.handling(
         Request(target: OriginTarget(path: "/long", query: Maybe<string>.none), headers: browser),
         context
-    )).response();
+    ))
+        .response();
     test.is(packed_long::Head::headers.text("Content-Encoding"), chosen);
     if brotli {
         let squeezed = packed_long.body().contained() else [];
@@ -856,7 +840,8 @@ async test "replies are compressed for clients that accept it" {
     let streamed = (await routes.handling(
         Request(target: OriginTarget(path: "/json", query: Maybe<string>.none), headers: only_br),
         context
-    )).response();
+    ))
+        .response();
     if brotli {
         test.is(streamed::Head::headers.text("Content-Encoding"), "br");
         test.ok(!streamed::Head::headers.membership(HeaderName("Content-Length")));

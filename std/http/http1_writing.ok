@@ -31,9 +31,7 @@ object Http1RequestHeadWriting {
     }
 
     // Writes the head; the future gives the writer back when done.
-    output() is Future<AsyncWriting> {
-        pending;
-    }
+    output() is Future<AsyncWriting> { pending; }
 }
 
 // The bytes of a head, for a writer that sends the head and a body that is
@@ -108,9 +106,7 @@ object Http1ResponseHeadWriting {
     }
 
     // Writes the head; the future gives the writer back when done.
-    output() is Future<AsyncWriting> {
-        pending;
-    }
+    output() is Future<AsyncWriting> { pending; }
 }
 
 hidden object Http1HeadOutput {
@@ -132,9 +128,7 @@ hidden object Http1HeadOutput {
     // The bytes of a head whose framing is already checked.
     request_bytes(head is Http1RequestHead, limits is Http1Limits) is @byte {
         let start = MethodName(head::Head::method).string() + " " + head.target().string() + " " +
-            Http1VersionText(
-                head::Head::version
-            ).string();
+            Http1VersionText(head::Head::version).string();
         // The wire is built from checked parts within the limits; it is not
         // parsed back (#113).
         Http1HeadWire(start: start, fields: head.headers(), limits: limits).bytes();
@@ -158,15 +152,13 @@ hidden object Http1HeadOutput {
     response_bytes(head is Http1ResponseHead, limits is Http1Limits) is @byte {
         let start = Http1VersionText(head::Head::version).string() + " " + StatusCode(
             head::Head::status
-        ).number().string() + " " + StatusCode(
-            head::Head::status
-        ).phrase();
+        )
+            .number()
+            .string() + " " + StatusCode(head::Head::status).phrase();
         Http1HeadWire(start: start, fields: head.headers(), limits: limits).bytes();
     }
 
-    writing(origin is AsyncWriting, wire is @byte) is Future<AsyncWriting> {
-        origin.write(wire);
-    }
+    writing(origin is AsyncWriting, wire is @byte) is Future<AsyncWriting> { origin.write(wire); }
 }
 
 // Implementation-only serializer; Request/Response/Head metadata never exposes

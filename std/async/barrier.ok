@@ -44,47 +44,31 @@ object Barrier {
 
     // Waits for the others; the arrival index, 0 to parties - 1, the last one
     // parties - 1.
-    async wait() is int {
-        panic "Barrier.wait is a VM intrinsic";
-    }
+    async wait() is int { panic "Barrier.wait is a VM intrinsic"; }
 
     // A snapshot of the barrier now.
-    state() is BarrierState {
-        panic "Barrier.state is a VM intrinsic";
-    }
+    state() is BarrierState { panic "Barrier.state is a VM intrinsic"; }
 
     // Breaks the barrier: every waiter gets BrokenBarrier.
-    abort() is void {
-        panic "Barrier.abort is a VM intrinsic";
-    }
+    abort() is void { panic "Barrier.abort is a VM intrinsic"; }
 
     // Starts a new generation after a break.
-    reset() is void {
-        panic "Barrier.reset is a VM intrinsic";
-    }
+    reset() is void { panic "Barrier.reset is a VM intrinsic"; }
 }
 
 // A snapshot of a barrier.
 object BarrierState {
     // How many tasks it waits for.
-    parties() is int {
-        panic "BarrierState.parties is a VM intrinsic";
-    }
+    parties() is int { panic "BarrierState.parties is a VM intrinsic"; }
 
     // How many are waiting now.
-    waiters() is int {
-        panic "BarrierState.waiters is a VM intrinsic";
-    }
+    waiters() is int { panic "BarrierState.waiters is a VM intrinsic"; }
 
     // How many times it has released everyone.
-    generation() is int {
-        panic "BarrierState.generation is a VM intrinsic";
-    }
+    generation() is int { panic "BarrierState.generation is a VM intrinsic"; }
 
     // Whether it is broken.
-    broken() is bool {
-        panic "BarrierState.broken is a VM intrinsic";
-    }
+    broken() is bool { panic "BarrierState.broken is a VM intrinsic"; }
 }
 
 // A barrier for fewer than one task.

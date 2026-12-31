@@ -28,24 +28,12 @@ hidden object HmacAlgorithm {
 
     name() is string {
         match hash {
-            case HmacHash.sha224 {
-                "hmac-sha224";
-            }
-            case HmacHash.sha256 {
-                "hmac-sha256";
-            }
-            case HmacHash.sha384 {
-                "hmac-sha384";
-            }
-            case HmacHash.sha512 {
-                "hmac-sha512";
-            }
-            case HmacHash.sha3_256 {
-                "hmac-sha3-256";
-            }
-            case HmacHash.sha3_512 {
-                "hmac-sha3-512";
-            }
+            case HmacHash.sha224 { "hmac-sha224"; }
+            case HmacHash.sha256 { "hmac-sha256"; }
+            case HmacHash.sha384 { "hmac-sha384"; }
+            case HmacHash.sha512 { "hmac-sha512"; }
+            case HmacHash.sha3_256 { "hmac-sha3-256"; }
+            case HmacHash.sha3_512 { "hmac-sha3-512"; }
         }
     }
 }
@@ -70,7 +58,8 @@ object Hmac does Digesting {
             algorithm: HmacAlgorithm(hash).name(),
             key: key.export_bytes(),
             width: 0
-        ).appended(origin);
+        )
+            .appended(origin);
     }
 
     // Text, as UTF-8.
@@ -79,18 +68,15 @@ object Hmac does Digesting {
             algorithm: HmacAlgorithm(hash).name(),
             key: key.export_bytes(),
             width: 0
-        ).appended(Utf8Encoded(text).bytes());
+        )
+            .appended(Utf8Encoded(text).bytes());
     }
 
     // The tag.
-    bytes() is @byte {
-        digest.bytes();
-    }
+    bytes() is @byte { digest.bytes(); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        HexEncoded(self.bytes()).string();
-    }
+    hex() is string { HexEncoded(self.bytes()).string(); }
 
     // The HMAC continued with origin.
     state(origin is @byte) is ^Hmac {
@@ -105,9 +91,7 @@ object Hmac does Digesting {
     }
 
     // Whether tag is this HMAC's tag, compared in constant time.
-    matches(tag is @byte) is bool {
-        ConstantTimeEqual(left: digest.bytes(), right: tag).matches();
-    }
+    matches(tag is @byte) is bool { ConstantTimeEqual(left: digest.bytes(), right: tag).matches(); }
 }
 
 test "HMAC matches RFC 4231 test case 2" {
@@ -141,9 +125,7 @@ test "HMAC matches RFC 4231 test case 2" {
         110,
         103,
         63
-    ].map() -> value {
-        value.byte();
-    };
+    ].map() -> value { value.byte(); };
     test.is(
         HexEncoded(Hmac(hash: HmacHash.sha256, key: key, origin: message).bytes()).string(),
         "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
@@ -168,7 +150,8 @@ test "HMAC successors and constant-time matching" {
                 hash: HmacHash.sha3_256,
                 key: SecretBytes([9.byte()]),
                 origin: [1.byte(), 2.byte()]
-            ).bytes()
+            )
+                .bytes()
         )
     );
     test.ok(!whole.matches([]));

@@ -147,14 +147,10 @@ hidden object CsvPrinted {
                 maximum_rows: maximum_rows,
                 maximum_columns: maximum_columns
             )
-        ) -> prefix, row {
-            prefix.following(row);
-        };
+        ) -> prefix, row { prefix.following(row); };
         let printed = snapshot.rows().reduce(
             CsvPrintPrefix(maximum_output: maximum_output, dialect: dialect)
-        ) -> prefix, row {
-            prefix.following(row);
-        };
+        ) -> prefix, row { prefix.following(row); };
         printed.string();
     }
 }
@@ -184,31 +180,21 @@ object CsvRecord {
     }
 
     // The field in column, as written.
-    text(column is string) is string {
-        self.maybe(column).text() else "";
-    }
+    text(column is string) is string { self.maybe(column).text() else ""; }
 
     // The field in column as an int; InvalidCsvValue when it is not one.
     int(column is string) is int {
         match self.maybe(column).int() {
-            case Maybe.some(found) {
-                found;
-            }
-            else {
-                throw MissingCsvValue.at(row, column);
-            }
+            case Maybe.some(found) { found; }
+            else { throw MissingCsvValue.at(row, column); }
         }
     }
 
     // The field in column as true or false; InvalidCsvValue otherwise.
     boolean(column is string) is bool {
         match self.maybe(column).boolean() {
-            case Maybe.some(found) {
-                found;
-            }
-            else {
-                throw MissingCsvValue.at(row, column);
-            }
+            case Maybe.some(found) { found; }
+            else { throw MissingCsvValue.at(row, column); }
         }
     }
 
@@ -228,9 +214,7 @@ object CsvRecord {
     // The record as one CSV line.
     string() is string {
         confirm fields.size() > 0 else throw EmptyCsvRecord.no_fields;
-        let encoded is @string = fields.map() -> field {
-            CsvField(origin: field).string();
-        };
+        let encoded is @string = fields.map() -> field { CsvField(origin: field).string(); };
         encoded.join(",") + "\r\n";
     }
 }
@@ -289,9 +273,7 @@ object CsvMaybeValue {
 
     // The field, or none when it is empty or the row is too short; a column the
     // header lacks is MissingCsvColumn.
-    text() is Maybe<string> {
-        value;
-    }
+    text() is Maybe<string> { value; }
 
     // The field as an int, or none.
     int() is Maybe<int> {
@@ -304,9 +286,7 @@ object CsvMaybeValue {
                     throw InvalidCsvValue.at(row, column, text, "an integer");
                 });
             }
-            else {
-                Maybe<int>.none;
-            }
+            else { Maybe<int>.none; }
         }
     }
 
@@ -321,9 +301,7 @@ object CsvMaybeValue {
                     throw InvalidCsvValue.at(row, column, text, "true or false");
                 });
             }
-            else {
-                Maybe<bool>.none;
-            }
+            else { Maybe<bool>.none; }
         }
     }
 }
@@ -384,14 +362,16 @@ object CsvRecords does Iterating<CsvRecord> {
     // The records of a stream, read as they come, with the default limits.
     CsvRecords(origin is AsyncReading) {
         rows = CsvRows("");
-        upstream = Maybe.some(CsvAsyncRows(
-            origin: origin,
-            maximum_bytes: 4194304,
-            maximum_input: 1048576,
-            maximum_field: 65536,
-            maximum_rows: 10000,
-            maximum_columns: 1024
-        ));
+        upstream = Maybe.some(
+            CsvAsyncRows(
+                origin: origin,
+                maximum_bytes: 4194304,
+                maximum_input: 1048576,
+                maximum_field: 65536,
+                maximum_rows: 10000,
+                maximum_columns: 1024
+            )
+        );
         let none_yet is @%string:int = [];
         header = Atomic(none_yet);
         counted = Atomic(2);
@@ -409,14 +389,16 @@ object CsvRecords does Iterating<CsvRecord> {
         maximum_columns is int
     ) {
         rows = CsvRows("");
-        upstream = Maybe.some(CsvAsyncRows(
-            origin: origin,
-            maximum_bytes: maximum_bytes,
-            maximum_input: maximum_input,
-            maximum_field: maximum_field,
-            maximum_rows: maximum_rows,
-            maximum_columns: maximum_columns
-        ));
+        upstream = Maybe.some(
+            CsvAsyncRows(
+                origin: origin,
+                maximum_bytes: maximum_bytes,
+                maximum_input: maximum_input,
+                maximum_field: maximum_field,
+                maximum_rows: maximum_rows,
+                maximum_columns: maximum_columns
+            )
+        );
         let none_yet is @%string:int = [];
         header = Atomic(none_yet);
         counted = Atomic(2);
@@ -441,32 +423,22 @@ object CsvRecords does Iterating<CsvRecord> {
     // it. Records of a text come in order as for walks them.
     async next() is Maybe<CsvRecord> {
         match upstream {
-            case Maybe.some(source) {
-                await self.received(source);
-            }
-            else {
-                self.walked();
-            }
+            case Maybe.some(source) { await self.received(source); }
+            else { self.walked(); }
         }
     }
 
     hidden streamed() is bool {
         match upstream {
-            case Maybe.some(_source) {
-                true;
-            }
-            else {
-                false;
-            }
+            case Maybe.some(_source) { true; }
+            else { false; }
         }
     }
 
     hidden async received(source is CsvAsyncRows) is Maybe<CsvRecord> {
         if header.value().size() == 0 {
             match await source.next() {
-                case Maybe.some(names) {
-                    header.replace([CsvHeader(names).columns()]);
-                }
+                case Maybe.some(names) { header.replace([CsvHeader(names).columns()]); }
                 else {
                     return Maybe<CsvRecord>.none;
                 }
@@ -478,9 +450,7 @@ object CsvRecords does Iterating<CsvRecord> {
                 counted.replace(row + 1);
                 Maybe.some(CsvRecord(fields: fields, header: header.value()[0], row: row));
             }
-            else {
-                Maybe<CsvRecord>.none;
-            }
+            else { Maybe<CsvRecord>.none; }
         }
     }
 
@@ -600,13 +570,9 @@ hidden object CsvRecordCursor does Cursor<CsvRecord> {
         self.row = row;
     }
 
-    available() is bool {
-        rows.available();
-    }
+    available() is bool { rows.available(); }
 
-    item() is CsvRecord {
-        CsvRecord(fields: rows.item(), header: header, row: row);
-    }
+    item() is CsvRecord { CsvRecord(fields: rows.item(), header: header, row: row); }
 
     successor() is Cursor<CsvRecord> {
         CsvRecordCursor(rows: rows.successor(), header: header, row: row + 1);
@@ -703,9 +669,7 @@ object CsvRows does Iterating<@string> {
     }
 
     // Checks the whole text, then walks its rows.
-    cursor() is Cursor<@string> {
-        self.records().cursor();
-    }
+    cursor() is Cursor<@string> { self.records().cursor(); }
 
     // The rows, read and checked once (#203).
     hidden records() is List<@string> {
@@ -724,17 +688,19 @@ object CsvRows does Iterating<@string> {
                 maximum_field: maximum_field,
                 maximum_rows: maximum_rows,
                 maximum_columns: maximum_columns
-            ).rows();
+            )
+                .rows();
         }
-        let parsed = (0..origin.length()).reduce(CsvPrefix(
-            origin: origin,
-            maximum_field: maximum_field,
-            maximum_rows: maximum_rows,
-            maximum_columns: maximum_columns,
-            dialect: dialect
-        )) -> prefix, index {
-            prefix.following(origin.slice(index, index + 1), index);
-        };
+        let parsed = (0..origin.length())
+            .reduce(
+                CsvPrefix(
+                    origin: origin,
+                    maximum_field: maximum_field,
+                    maximum_rows: maximum_rows,
+                    maximum_columns: maximum_columns,
+                    dialect: dialect
+                )
+            ) -> prefix, index { prefix.following(origin.slice(index, index + 1), index); };
         parsed.records(origin.length());
     }
 }
@@ -761,14 +727,15 @@ hidden object CsvScanned {
 
     rows() is List<@string> {
         let points = origin.characters();
-        let parsed = (0..points.size()).reduce(CsvDefaultPrefix(
-            origin: origin,
-            maximum_field: maximum_field,
-            maximum_rows: maximum_rows,
-            maximum_columns: maximum_columns
-        )) -> prefix, index {
-            prefix.point(points[index].code(), index);
-        };
+        let parsed = (0..points.size())
+            .reduce(
+                CsvDefaultPrefix(
+                    origin: origin,
+                    maximum_field: maximum_field,
+                    maximum_rows: maximum_rows,
+                    maximum_columns: maximum_columns
+                )
+            ) -> prefix, index { prefix.point(points[index].code(), index); };
         parsed.records(points.size());
     }
 }
@@ -923,12 +890,8 @@ hidden object CsvPrefix {
 
     hidden record(end is int) is @string {
         confirm fields.size() < maximum_columns else throw CsvLimitExceeded.kind(CsvLimit.columns);
-        let backwards is @string = fields.prefix(self.field(end)).map() -> field {
-            field;
-        };
-        (0..backwards.size()).map() -> index {
-            backwards[backwards.size() - 1 - index];
-        };
+        let backwards is @string = fields.prefix(self.field(end)).map() -> field { field; };
+        (0..backwards.size()).map() -> index { backwards[backwards.size() - 1 - index]; };
     }
 }
 
@@ -981,12 +944,9 @@ hidden object CsvDefaultPrefix {
         if mode == CsvMode.cr {
             confirm code == 10 else throw InvalidCsv.at(offset);
             confirm completed.size() < maximum_rows else throw CsvLimitExceeded.kind(CsvLimit.rows);
-            let backwards is @string = fields.map() -> field {
-                field;
-            };
-            let row = (0..backwards.size()).map() -> index {
-                backwards[backwards.size() - 1 - index];
-            };
+            let backwards is @string = fields.map() -> field { field; };
+            let row = (0..backwards.size())
+                .map() -> index { backwards[backwards.size() - 1 - index]; };
             ^completed = completed.prefix(row);
             let empty is List<string> = EmptyList();
             ^fields = empty;
@@ -1081,12 +1041,8 @@ hidden object CsvDefaultPrefix {
 
     hidden record(end is int) is @string {
         confirm fields.size() < maximum_columns else throw CsvLimitExceeded.kind(CsvLimit.columns);
-        let backwards is @string = fields.prefix(self.field(end)).map() -> field {
-            field;
-        };
-        (0..backwards.size()).map() -> index {
-            backwards[backwards.size() - 1 - index];
-        };
+        let backwards is @string = fields.prefix(self.field(end)).map() -> field { field; };
+        (0..backwards.size()).map() -> index { backwards[backwards.size() - 1 - index]; };
     }
 }
 
@@ -1125,12 +1081,9 @@ hidden object CsvSnapshot {
     }
 
     rows() is @@string {
-        let backwards is @@string = completed.map() -> row {
-            row;
-        };
-        let ordered is @@string = (0..backwards.size()).map() -> index {
-            backwards[backwards.size() - 1 - index];
-        };
+        let backwards is @@string = completed.map() -> row { row; };
+        let ordered is @@string = (0..backwards.size())
+            .map() -> index { backwards[backwards.size() - 1 - index]; };
         ordered;
     }
 }
@@ -1164,12 +1117,9 @@ hidden object CsvPrintPrefix {
     }
 
     string() is string {
-        let backwards is @string = completed.map() -> record {
-            record;
-        };
-        let ordered is @string = (0..backwards.size()).map() -> index {
-            backwards[backwards.size() - 1 - index];
-        };
+        let backwards is @string = completed.map() -> record { record; };
+        let ordered is @string = (0..backwards.size())
+            .map() -> index { backwards[backwards.size() - 1 - index]; };
         ordered.join("");
     }
 }
@@ -1259,9 +1209,7 @@ object CsvDialect {
     }
 
     // A quoted field's text with doubled quotes undone.
-    decoded(value is string) is string {
-        value.replace(quote + quote, quote);
-    }
+    decoded(value is string) is string { value.replace(quote + quote, quote); }
 
     // How many characters the field takes when written.
     size(value is string) is int {
@@ -1285,9 +1233,7 @@ object CsvDialect {
             confirm size <= remaining - 1 else throw CsvLimitExceeded.kind(CsvLimit.output);
             used + size + 1;
         };
-        let encoded is @string = fields.map() -> field {
-            self.encoded(field);
-        };
+        let encoded is @string = fields.map() -> field { self.encoded(field); };
         encoded.join(delimiter) + line_ending;
     }
 
@@ -1395,17 +1341,11 @@ hidden object CsvScanner {
         answer;
     }
 
-    offset() is int {
-        error_at.value();
-    }
+    offset() is int { error_at.value(); }
 
-    closed() is bool {
-        status.value() == "closed";
-    }
+    closed() is bool { status.value() == "closed"; }
 
-    close() is void {
-        self.failed("closed", 0);
-    }
+    close() is void { self.failed("closed", 0); }
 
     hidden failed(kind is string, at is int) is string {
         status.replace(kind);
@@ -1656,13 +1596,9 @@ test "default field and record representations" {
 }
 
 test "default grammar empty trailing quoted and multiline fields" {
-    let empty is @@string = CsvRows("").map() -> row {
-        row;
-    };
+    let empty is @@string = CsvRows("").map() -> row { row; };
     test.is(empty, []);
-    let rows is @@string = CsvRows("\r\na,,\r\n\"a\r\nb\",\"\"\"\"\r\nlast").map() -> row {
-        row;
-    };
+    let rows is @@string = CsvRows("\r\na,,\r\n\"a\r\nb\",\"\"\"\"\r\nlast").map() -> row { row; };
     test.is(rows, [[""], ["a", "", ""], ["a\r\nb", "\""], ["last"]]);
     test.is(CsvString(rows).string(), "\r\na,,\r\n\"a\r\nb\",\"\"\"\"\r\nlast\r\n");
     let repeated = CsvRows("first,last");
@@ -1724,7 +1660,9 @@ test "read budgets are scalar decoded and document bounded" {
             maximum_field: 0,
             maximum_rows: 0,
             maximum_columns: 0
-        ).cursor().available()
+        )
+            .cursor()
+            .available()
     );
     test.is(
         CsvRows(
@@ -1733,7 +1671,9 @@ test "read budgets are scalar decoded and document bounded" {
             maximum_field: 1,
             maximum_rows: 1,
             maximum_columns: 1
-        ).cursor().item(),
+        )
+            .cursor()
+            .item(),
         ["\""]
     );
     try {
@@ -1743,7 +1683,8 @@ test "read budgets are scalar decoded and document bounded" {
             maximum_field: 1,
             maximum_rows: 1,
             maximum_columns: 1
-        ).cursor();
+        )
+            .cursor();
         test.fail("input budget ignored");
     }
     catch CsvLimitExceeded.kind(kind) {
@@ -1756,7 +1697,8 @@ test "read budgets are scalar decoded and document bounded" {
             maximum_field: 1,
             maximum_rows: 1,
             maximum_columns: 1
-        ).cursor();
+        )
+            .cursor();
         test.fail("field budget ignored");
     }
     catch CsvLimitExceeded.kind(kind) {
@@ -1769,7 +1711,8 @@ test "read budgets are scalar decoded and document bounded" {
             maximum_field: 1,
             maximum_rows: 1,
             maximum_columns: 1
-        ).cursor();
+        )
+            .cursor();
         test.fail("quoted budget ignored");
     }
     catch CsvLimitExceeded.kind(kind) {
@@ -1782,7 +1725,8 @@ test "read budgets are scalar decoded and document bounded" {
             maximum_field: 0,
             maximum_rows: 1,
             maximum_columns: 1
-        ).cursor();
+        )
+            .cursor();
         test.fail("doubled budget ignored");
     }
     catch CsvLimitExceeded.kind(kind) {
@@ -1795,7 +1739,8 @@ test "read budgets are scalar decoded and document bounded" {
             maximum_field: 1,
             maximum_rows: 1,
             maximum_columns: 1
-        ).cursor();
+        )
+            .cursor();
         test.fail("columns ignored");
     }
     catch CsvLimitExceeded.kind(kind) {
@@ -1808,7 +1753,8 @@ test "read budgets are scalar decoded and document bounded" {
             maximum_field: 1,
             maximum_rows: 1,
             maximum_columns: 0
-        ).cursor();
+        )
+            .cursor();
         test.fail("final column ignored");
     }
     catch CsvLimitExceeded.kind(kind) {
@@ -1821,7 +1767,8 @@ test "read budgets are scalar decoded and document bounded" {
             maximum_field: 1,
             maximum_rows: 1,
             maximum_columns: 1
-        ).cursor();
+        )
+            .cursor();
         test.fail("final row ignored");
     }
     catch CsvLimitExceeded.kind(kind) {
@@ -1834,7 +1781,8 @@ test "read budgets are scalar decoded and document bounded" {
             maximum_field: 1,
             maximum_rows: 0,
             maximum_columns: 1
-        ).cursor();
+        )
+            .cursor();
         test.fail("terminated row ignored");
     }
     catch CsvLimitExceeded.kind(kind) {
@@ -1864,7 +1812,8 @@ test "snapshot and output bounds repeat without partial results" {
             maximum_field: 0,
             maximum_rows: 0,
             maximum_columns: 0
-        ).string(),
+        )
+            .string(),
         ""
     );
     test.is(
@@ -1874,7 +1823,8 @@ test "snapshot and output bounds repeat without partial results" {
             maximum_field: 2,
             maximum_rows: 1,
             maximum_columns: 1
-        ).string(),
+        )
+            .string(),
         "é😀\r\n"
     );
     let csv = CsvString(
@@ -1900,7 +1850,8 @@ test "snapshot and output bounds repeat without partial results" {
             maximum_field: 1,
             maximum_rows: 1,
             maximum_columns: 1
-        ).string();
+        )
+            .string();
         test.fail("snapshot field ignored");
     }
     catch CsvLimitExceeded.kind(kind) {
@@ -1913,7 +1864,8 @@ test "snapshot and output bounds repeat without partial results" {
             maximum_field: 1,
             maximum_rows: 1,
             maximum_columns: 1
-        ).string();
+        )
+            .string();
         test.fail("snapshot rows ignored");
     }
     catch CsvLimitExceeded.kind(kind) {
@@ -1926,7 +1878,8 @@ test "snapshot and output bounds repeat without partial results" {
             maximum_field: 1,
             maximum_rows: 1,
             maximum_columns: 1
-        ).string();
+        )
+            .string();
         test.fail("snapshot columns ignored");
     }
     catch CsvLimitExceeded.kind(kind) {
@@ -1952,9 +1905,7 @@ test "custom grammar has independent wire fixtures" {
     let rows is @@string = [["a,b", "x\ty", "say 'hi'", ""]];
     test.is(CsvString(rows: rows, dialect: dialect).string(), "a,b\t'x\ty'\t'say ''hi'''\t\n");
     let parsed is @@string = CsvRows(origin: "a,b\t'x\ty'\t'say ''hi'''\t\n", dialect: dialect)
-        .map() -> row {
-            row;
-        };
+        .map() -> row { row; };
     test.is(parsed, rows);
     test.is(
         CsvString(
@@ -1964,7 +1915,8 @@ test "custom grammar has independent wire fixtures" {
             maximum_rows: 1,
             maximum_columns: 1,
             dialect: CsvDialect("😀", "§", "\n")
-        ).string(),
+        )
+            .string(),
         "§§§§\n"
     );
     test.is(
@@ -1975,7 +1927,9 @@ test "custom grammar has independent wire fixtures" {
             maximum_rows: 1,
             maximum_columns: 1,
             dialect: CsvDialect("😀", "§", "\n")
-        ).cursor().item(),
+        )
+            .cursor()
+            .item(),
         ["§"]
     );
     test.is(dialect.encoded("x'y"), "'x''y'");
@@ -2063,13 +2017,9 @@ test "dialect validation and bounded records" {
 
 test "records read their fields by column name" {
     let text = "name,age,note,active\r\nAda,36,first,true\r\nBob,,,false\r\nCy\r\n";
-    let names is @string = CsvRecords(text).map() -> record {
-        record.text("name");
-    };
+    let names is @string = CsvRecords(text).map() -> record { record.text("name"); };
     test.is(names, ["Ada", "Bob", "Cy"]);
-    let records is @CsvRecord = CsvRecords(text).map() -> record {
-        record;
-    };
+    let records is @CsvRecord = CsvRecords(text).map() -> record { record; };
     test.is(records[0].int("age"), 36);
     test.ok(records[0].boolean("active"));
     test.is(records[1].text("note"), "");
@@ -2090,21 +2040,16 @@ test "records read their fields by column name" {
         column == "email";
     });
     test.ok(try {
-        CsvRecords("n\r\nx\r\n").map() -> record {
-            record.int("n");
-        };
+        CsvRecords("n\r\nx\r\n").map() -> record { record.int("n"); };
         false;
     }
     catch InvalidCsvValue.at(row, column, value, expected) {
         row == 2 && column == "n" && value == "x" && expected == "an integer";
     });
-    let none_read is @string = CsvRecords("").map() -> record {
-        record.text("a");
-    };
+    let none_read is @string = CsvRecords("").map() -> record { record.text("a"); };
     test.is(none_read.size(), 0);
-    let first_of_twice is @string = CsvRecords("a,a\r\n1,2\r\n").map() -> record {
-        record.text("a");
-    };
+    let first_of_twice is @string = CsvRecords("a,a\r\n1,2\r\n")
+        .map() -> record { record.text("a"); };
     test.is(first_of_twice, ["1"]);
     test.is(records[0].string(), "Ada,36,first,true\r\n");
 }
@@ -2198,18 +2143,8 @@ async test "records stream from an upload as they come" {
 test "CSV scalar spans preserve BOM controls escapes and quoted line endings" {
     let rows = CsvRows("\u{feff},\"é😀\"\"\u{0}\r\n\",\"\"\r\nlast,");
     let expected is @@string = [["\u{feff}", "é😀\"\u{0}\r\n", ""], ["last", ""]];
-    test.is(
-        rows.map() -> row {
-            row;
-        },
-        expected
-    );
-    test.is(
-        rows.map() -> row {
-            row;
-        },
-        expected
-    );
+    test.is(rows.map() -> row { row; }, expected);
+    test.is(rows.map() -> row { row; }, expected);
 }
 
 test "CSV default error precedence includes EOF and pending CR" {
@@ -2220,7 +2155,8 @@ test "CSV default error precedence includes EOF and pending CR" {
             maximum_field: 1,
             maximum_rows: 0,
             maximum_columns: 1
-        ).cursor();
+        )
+            .cursor();
         "accepted";
     }
     catch error is Error {
@@ -2234,7 +2170,8 @@ test "CSV default error precedence includes EOF and pending CR" {
             maximum_field: 1,
             maximum_rows: 0,
             maximum_columns: 1
-        ).cursor();
+        )
+            .cursor();
         "accepted";
     }
     catch error is Error {
@@ -2249,7 +2186,8 @@ test "CSV default error precedence includes EOF and pending CR" {
                 maximum_field: 1,
                 maximum_rows: 0,
                 maximum_columns: 0
-            ).cursor();
+            )
+                .cursor();
             "accepted";
         }
         catch error is Error {
@@ -2264,7 +2202,8 @@ test "CSV default error precedence includes EOF and pending CR" {
             maximum_field: 1,
             maximum_rows: 1,
             maximum_columns: 1
-        ).cursor();
+        )
+            .cursor();
         "accepted";
     }
     catch error is Error {

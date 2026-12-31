@@ -25,21 +25,15 @@ object Http2StreamLife {
     }
 
     // The stream.
-    stream() is int {
-        stream;
-    }
+    stream() is int { stream; }
 
     // Its state.
-    state() is Http2StreamState {
-        state;
-    }
+    state() is Http2StreamState { state; }
 
     // Inspect BEFORE applying a received frame. A final accepted frame closes
     // the state but its data must still be delivered. Closed frames require
     // minimal HPACK/connection-flow processing before discarding application data.
-    discarding() is bool {
-        state == Http2StreamState.closed;
-    }
+    discarding() is bool { state == Http2StreamState.closed; }
 
     // After we send HEADERS; Http2Fault where that is not allowed.
     local_headers(end_stream is bool) is ^Http2StreamLife {

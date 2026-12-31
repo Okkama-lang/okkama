@@ -33,14 +33,10 @@ object LevelOverride {
     }
 
     // The name.
-    name() is LogName {
-        name;
-    }
+    name() is LogName { name; }
 
     // The level.
-    level() is LogLevel {
-        level;
-    }
+    level() is LogLevel { level; }
 }
 
 // A level per logger name, the longest matching name winning.
@@ -54,9 +50,7 @@ object LevelThresholds does LogAllowing {
     LevelThresholds(fallback is LogLevel, overrides is Sequencing<LevelOverride>) {
         let size = overrides.size();
         confirm size >= 0 && size <= 1024 else throw InvalidLogThreshold.invalid;
-        let snapshot is @LevelOverride = (0..size).map() -> index {
-            overrides.item(index);
-        };
+        let snapshot is @LevelOverride = (0..size).map() -> index { overrides.item(index); };
         for (0..size) -> index {
             for (0..index) -> previous {
                 confirm snapshot[index].name().order(snapshot[previous].name()) != Order.equal
@@ -75,9 +69,10 @@ object LevelThresholds does LogAllowing {
         let names = overrides.keys();
         let levels = overrides.values();
         confirm names.size() <= 1024 else throw InvalidLogThreshold.invalid;
-        let listed is @LevelOverride = (0..names.size()).map() -> index {
-            LevelOverride(name: LogName(names[index].split(".")), level: levels[index]);
-        };
+        let listed is @LevelOverride = (0..names.size())
+            .map() -> index {
+                LevelOverride(name: LogName(names[index].split(".")), level: levels[index]);
+            };
         self.fallback = fallback;
         self.overrides = listed;
         let empty is %string:LogLevel = [:];
@@ -117,9 +112,10 @@ object LevelThresholds does LogAllowing {
                 false;
             }
             else {
-                (0..prefix.size()).reduce(true) -> same, index {
-                    same && prefix.item(index) == actual.item(index);
-                };
+                (0..prefix.size())
+                    .reduce(true) -> same, index {
+                        same && prefix.item(index) == actual.item(index);
+                    };
             };
             if matches && prefix.size() > old.size() {
                 LogThresholdChoice(level: override.level(), size: prefix.size());
@@ -141,13 +137,9 @@ hidden object LogThresholdChoice {
         self.size = size;
     }
 
-    level() is LogLevel {
-        level;
-    }
+    level() is LogLevel { level; }
 
-    size() is int {
-        size;
-    }
+    size() is int { size; }
 }
 
 // Records that pass a filter.
@@ -169,9 +161,7 @@ object AllowedLogs does LogWriting {
     }
 
     // Drains the wrapped destination.
-    async drain() is void {
-        await origin.drain();
-    }
+    async drain() is void { await origin.drain(); }
 
     // Writes record when it passes.
     write(record is LogRecord) is void {
@@ -197,9 +187,7 @@ hidden object EnabledLog {
         self.level = level;
     }
 
-    enabled() is bool {
-        origin.allowed(name, level);
-    }
+    enabled() is bool { origin.allowed(name, level); }
 }
 
 // Thresholds that cannot be built.
@@ -273,9 +261,7 @@ test "allowed logs say which levels pass before a record exists" {
     test.ok(logs.enabled(LogName("shop"), LogLevel.warning));
     test.ok(logs.enabled(LogName(["shop", "db"]), LogLevel.debug));
     test.ok(
-        !AllowedLogs(origin: DiscardingLogs(), level: LogLevel.debug).enabled(
-            LogName("shop"),
-            LogLevel.error
-        )
+        !AllowedLogs(origin: DiscardingLogs(), level: LogLevel.debug)
+            .enabled(LogName("shop"), LogLevel.error)
     );
 }

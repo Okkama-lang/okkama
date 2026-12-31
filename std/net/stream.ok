@@ -36,14 +36,10 @@ object ConnectionEndpoints<T> {
     }
 
     // This end.
-    local_endpoint() is T {
-        local;
-    }
+    local_endpoint() is T { local; }
 
     // The other end.
-    remote_endpoint() is T {
-        remote;
-    }
+    remote_endpoint() is T { remote; }
 }
 
 // Owned nonblocking IP stream. The native state is private; halves borrow this
@@ -83,24 +79,16 @@ object StreamConnection does Closing {
     }
 
     // The reading side.
-    input() is StreamReading {
-        StreamReading(self);
-    }
+    input() is StreamReading { StreamReading(self); }
 
     // The writing side.
-    output() is StreamWriting {
-        StreamWriting(self);
-    }
+    output() is StreamWriting { StreamWriting(self); }
 
     // Its two ends.
-    endpoints() is ConnectionEndpoints<IpEndpoint> {
-        ends;
-    }
+    endpoints() is ConnectionEndpoints<IpEndpoint> { ends; }
 
     // Whether the connection is closed.
-    closed() is bool {
-        network.closed(state);
-    }
+    closed() is bool { network.closed(state); }
 
     // Closes the connection; closing again does nothing.
     close() is void {
@@ -121,9 +109,7 @@ object StreamConnection does Closing {
     }
 
     // Whether the reading side is closed.
-    input_closed() is bool {
-        network.closed(state) || network.stream_half_closed(state, false);
-    }
+    input_closed() is bool { network.closed(state) || network.stream_half_closed(state, false); }
 
     // Used by input() and output(); programs read and write through those.
     close_input() is void {
@@ -329,19 +315,13 @@ object StreamReading does AsyncReading, Closing {
     }
 
     // Whether the reading side is closed.
-    closed() is bool {
-        owner.input_closed();
-    }
+    closed() is bool { owner.input_closed(); }
 
     // Closes the reading side; closing again does nothing.
-    close() is void {
-        owner.close_input();
-    }
+    close() is void { owner.close_input(); }
 
     // At most limit bytes once they come; [] when the other side has finished.
-    async bytes(limit is int) is @byte {
-        await owner.read_bytes(limit);
-    }
+    async bytes(limit is int) is @byte { await owner.read_bytes(limit); }
 
     // Starts a TLS client session on this connection; net/tls uses it.
     tls_client(versions is int, protocols is @string, server is string) is tls.TlsState {
@@ -369,29 +349,19 @@ object StreamWriting does AsyncWriting, Closing {
     }
 
     // Whether the writing side is closed.
-    closed() is bool {
-        owner.output_closed();
-    }
+    closed() is bool { owner.output_closed(); }
 
     // Closes the writing side; closing again does nothing.
-    close() is void {
-        owner.close_output();
-    }
+    close() is void { owner.close_output(); }
 
     // Sends the end of the stream.
-    shutdown() is void {
-        owner.shutdown_output();
-    }
+    shutdown() is void { owner.shutdown_output(); }
 
     // Used by input() and output(); programs read and write through those.
-    reserve() is void {
-        owner.reserve_output();
-    }
+    reserve() is void { owner.reserve_output(); }
 
     // Used by input() and output(); programs read and write through those.
-    released() is void {
-        owner.released_output();
-    }
+    released() is void { owner.released_output(); }
 
     // Writes the bytes of source once the network takes them.
     async write(source is ByteSource) is AsyncWriting {
@@ -420,9 +390,7 @@ hidden object StreamWriteTicket {
         self.owner = owner;
     }
 
-    close() is void {
-        owner.released();
-    }
+    close() is void { owner.released(); }
 }
 
 hidden object StreamReadTicket {
@@ -432,9 +400,7 @@ hidden object StreamReadTicket {
         self.busy = busy;
     }
 
-    close() is void {
-        busy.replace(false);
-    }
+    close() is void { busy.replace(false); }
 }
 
 // The write of an uncontended writer: cancelled, it waits for the native
@@ -515,9 +481,7 @@ object StreamFailure {
     }
 
     // Whether it is a stream failure.
-    applicable() is bool {
-        NetworkError(operation: operation, failure: failure).applicable();
-    }
+    applicable() is bool { NetworkError(operation: operation, failure: failure).applicable(); }
 
     // The error.
     error() is Error {

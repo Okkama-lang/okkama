@@ -68,24 +68,16 @@ object ByteBody does BodyOpening {
     }
 
     // The number of bytes.
-    length() is int {
-        origin.size();
-    }
+    length() is int { origin.size(); }
 
     // true.
-    replayable() is bool {
-        true;
-    }
+    replayable() is bool { true; }
 
     // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe.some(origin);
-    }
+    contained() is Maybe<@byte> { Maybe.some(origin); }
 
     // A new reading from the start.
-    reading() is BodyReading {
-        MemoryBodyReading(origin);
-    }
+    reading() is BodyReading { MemoryBodyReading(origin); }
 }
 
 // A body already in memory, read directly: no lock and no task per read
@@ -124,13 +116,9 @@ hidden object MemoryBodyReading does BodyReading, AsyncReading, Closing {
         Headers();
     }
 
-    closed() is bool {
-        stopped.value();
-    }
+    closed() is bool { stopped.value(); }
 
-    close() is void {
-        stopped.replace(true);
-    }
+    close() is void { stopped.replace(true); }
 }
 
 // A body together with its media type: what a client's post, put and patch
@@ -152,14 +140,10 @@ object JsonBody does Content {
     }
 
     // `application/json`.
-    media_type() is string {
-        "application/json";
-    }
+    media_type() is string { "application/json"; }
 
     // The body to send.
-    opening() is BodyOpening {
-        ByteBody(Utf8Encoded(value.string()).bytes());
-    }
+    opening() is BodyOpening { ByteBody(Utf8Encoded(value.string()).bytes()); }
 }
 
 // Text as a UTF-8 body; `text/plain` unless another type is given.
@@ -174,14 +158,10 @@ object TextBody does Content {
     }
 
     // The media type it was given.
-    media_type() is string {
-        media;
-    }
+    media_type() is string { media; }
 
     // The body to send.
-    opening() is BodyOpening {
-        ByteBody(Utf8Encoded(text).bytes());
-    }
+    opening() is BodyOpening { ByteBody(Utf8Encoded(text).bytes()); }
 }
 
 // Bytes as a body; `application/octet-stream` unless another type is given.
@@ -196,14 +176,10 @@ object BytesBody does Content {
     }
 
     // The media type it was given.
-    media_type() is string {
-        media;
-    }
+    media_type() is string { media; }
 
     // The body to send.
-    opening() is BodyOpening {
-        ByteBody(bytes);
-    }
+    opening() is BodyOpening { ByteBody(bytes); }
 }
 
 // An HTML form as a body, `application/x-www-form-urlencoded` (url/form:
@@ -217,14 +193,10 @@ object FormBody does Content {
     }
 
     // `application/x-www-form-urlencoded`.
-    media_type() is string {
-        "application/x-www-form-urlencoded";
-    }
+    media_type() is string { "application/x-www-form-urlencoded"; }
 
     // The body to send.
-    opening() is BodyOpening {
-        ByteBody(FormUrlEncoded(fields).bytes());
-    }
+    opening() is BodyOpening { ByteBody(FormUrlEncoded(fields).bytes()); }
 }
 
 // A body with no bytes.
@@ -233,14 +205,10 @@ object EmptyBody does BodyOpening {
     EmptyBody();
 
     // 0.
-    length() is int {
-        0;
-    }
+    length() is int { 0; }
 
     // true.
-    replayable() is bool {
-        true;
-    }
+    replayable() is bool { true; }
 
     // The whole body when it is already in memory (#115).
     contained() is Maybe<@byte> {
@@ -268,19 +236,13 @@ object OneShotBody does BodyOpening {
     }
 
     // UnknownBodyLength.
-    length() is int {
-        throw UnknownBodyLength.unknown;
-    }
+    length() is int { throw UnknownBodyLength.unknown; }
 
     // false.
-    replayable() is bool {
-        false;
-    }
+    replayable() is bool { false; }
 
     // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
     // origin the first time; BodyAlreadyOpened after.
     reading() is BodyReading {
@@ -324,9 +286,7 @@ object StreamBodyReading does BodyReading, AsyncReading, Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
     // The trailer fields; TrailersUnavailable before the end.
     trailers() is Headers {
@@ -428,14 +388,10 @@ object ByteBodyInput does AsyncReading, Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
     // Closes it.
-    close() is void {
-        stopped.set();
-    }
+    close() is void { stopped.set(); }
 }
 
 // One group per read: it owns exactly one child, so completed bodies never

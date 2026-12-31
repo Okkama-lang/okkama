@@ -63,9 +63,7 @@ object PcgRandom does Randomizing {
     }
 
     // A float from 0.0 up to, not including, 1.0.
-    float() is float {
-        pcg_float(state);
-    }
+    float() is float { pcg_float(state); }
 
     // size random bytes.
     bytes(size is int) is @byte {
@@ -234,11 +232,7 @@ test "secure source answers within the same contract" {
         let value = secure.integer(-span, span);
         test.ok(value >= -span && value < span);
     }
-    let picks is @int = (0..64).map() -> index {
-        secure.integer(0, wide);
-    };
+    let picks is @int = (0..64).map() -> index { secure.integer(0, wide); };
     // 64 draws over 2^70 values: at least one lands above 2^64.
-    test.ok(picks.reduce(false) -> found, pick {
-        found || pick >= 18446744073709551616;
-    });
+    test.ok(picks.reduce(false) -> found, pick { found || pick >= 18446744073709551616; });
 }

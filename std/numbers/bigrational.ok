@@ -22,14 +22,10 @@ object BigRational does Comparing<BigRational> {
     }
 
     // The numerator, with the sign.
-    numerator() is int {
-        upper;
-    }
+    numerator() is int { upper; }
 
     // The denominator, always positive.
-    denominator() is int {
-        lower;
-    }
+    denominator() is int { lower; }
 
     // Compares the values.
     order(other is BigRational) is Order {
@@ -39,9 +35,7 @@ object BigRational does Comparing<BigRational> {
     }
 
     // `numerator/denominator`: "2/3".
-    string() is string {
-        upper.string() + "/" + lower.string();
-    }
+    string() is string { upper.string() + "/" + lower.string(); }
 
     // The exact sum.
     plus(other is BigRational) is BigRational {

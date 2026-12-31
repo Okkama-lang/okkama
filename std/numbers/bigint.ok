@@ -56,9 +56,7 @@ object BigInt does Comparing<BigInt>, Adding<BigInt, BigInt>, Subtracting<BigInt
     }
 
     // -1, 0 or 1.
-    sign() is int {
-        value.sign();
-    }
+    sign() is int { value.sign(); }
 
     // The bits of the magnitude: 0 for 0, 65 for 2^64.
     bits() is int {
@@ -89,36 +87,24 @@ object BigInt does Comparing<BigInt>, Adding<BigInt, BigInt>, Subtracting<BigInt
     }
 
     // The decimal digits, with a minus when negative.
-    string() is string {
-        value.string();
-    }
+    string() is string { value.string(); }
 
     // The same number as an int; every BigInt fits.
-    int() is int {
-        value;
-    }
+    int() is int { value; }
 
     // The canonical decimal digits.
     cap Digits {
-        text is string {
-            value.string();
-        }
+        text is string { value.string(); }
     }
 
     // a + b
-    plus(other is BigInt) is BigInt {
-        BigInt(value + other.int());
-    }
+    plus(other is BigInt) is BigInt { BigInt(value + other.int()); }
 
     // a - b
-    minus(other is BigInt) is BigInt {
-        BigInt(value - other.int());
-    }
+    minus(other is BigInt) is BigInt { BigInt(value - other.int()); }
 
     // a * b
-    times(other is BigInt) is BigInt {
-        BigInt(value * other.int());
-    }
+    times(other is BigInt) is BigInt { BigInt(value * other.int()); }
 
     // a / b: truncates toward zero, unlike int's `/`, which gives a rat.
     divided(other is BigInt) is BigInt {
@@ -135,9 +121,7 @@ object BigInt does Comparing<BigInt>, Adding<BigInt, BigInt>, Subtracting<BigInt
     }
 
     // -a
-    negated() is BigInt {
-        BigInt(-value);
-    }
+    negated() is BigInt { BigInt(-value); }
 
     // Non-negative; gcd(0, 0) = 0.
     gcd(other is BigInt) is BigInt {
@@ -163,9 +147,7 @@ object BigInt does Comparing<BigInt>, Adding<BigInt, BigInt>, Subtracting<BigInt
     }
 
     // self^exponent with at most 1048576 result bits.
-    power(exponent is int) is BigInt {
-        self.power(exponent, 1048576);
-    }
+    power(exponent is int) is BigInt { self.power(exponent, 1048576); }
 
     // self^exponent with at most maximum_bits result bits; 0^0 is 1.
     power(exponent is int, maximum_bits is int) is BigInt {
@@ -356,9 +338,7 @@ test "a BigInt holds an int and takes one" {
     test.is(BigInt(-8).divided(BigInt(2)).int(), -4);
     test.is(BigInt(-7).remainder(BigInt(2)).int(), -1);
     test.ok(BigInt(7) == BigInt("7") && BigInt(-0) == BigInt("-0"));
-    let factorial = (1..=30).reduce(BigInt(1)) -> product, n {
-        product * BigInt(n);
-    };
+    let factorial = (1..=30).reduce(BigInt(1)) -> product, n { product * BigInt(n); };
     test.is(factorial.string(), "265252859812191058636308480000000");
     test.is(BigInt(6).lcm(BigInt(-4)).int(), 12);
     test.is(BigInt(-2).power(3).int(), -8);

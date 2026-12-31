@@ -44,12 +44,12 @@ object TextLogLine {
         PhysicalLogLine(
             LogTime(origin: time, offset: zone.offset(time)).string() + " level=" + LogLevelName(
                 origin::Entry::level
-            ).string() + " name=" + json_quoted(context.name().string()) + " process=" + context
-                .process()
-                .string() + " message=" + json_quoted(origin::Entry::message) + " fields=" + context
-                .fields()
-                .values()
-                .string() + cause
+            )
+                .string() + " name=" + json_quoted(
+                    context.name().string()
+                ) + " process=" + context.process().string() + " message=" + json_quoted(
+                    origin::Entry::message
+                ) + " fields=" + context.fields().values().string() + cause
         ).string();
     }
 }
@@ -82,15 +82,13 @@ object JsonLogLine {
         else {
             "";
         };
-        PhysicalLogLine(
-            "{\"time\":\"" +
-                LogTime(origin: origin.time(), offset: Duration(seconds: 0.rat())).string() +
-                "\",\"level\":\"" + LogLevelName(origin::Entry::level).string() + "\",\"name\":" +
-                json_quoted(context.name().string()) + ",\"process\":" + pid + ",\"message\":" +
-                json_quoted(
-                    origin::Entry::message
-                ) + ",\"fields\":" + context.fields().values().string() + cause + "}"
-        ).string();
+        PhysicalLogLine("{\"time\":\"" +
+            LogTime(origin: origin.time(), offset: Duration(seconds: 0.rat())).string() +
+            "\",\"level\":\"" + LogLevelName(origin::Entry::level).string() + "\",\"name\":" +
+            json_quoted(context.name().string()) + ",\"process\":" + pid + ",\"message\":" +
+            json_quoted(origin::Entry::message) + ",\"fields\":" + context.fields()
+            .values()
+            .string() + cause + "}").string();
     }
 }
 
@@ -187,7 +185,8 @@ test "a record is one physical line of text or JSON, quotes escaped" {
         TextLogLine(
             origin: record,
             zone: FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()))
-        ).string(),
+        )
+            .string(),
         "2023-11-14T22:13:20Z level=WARNING name=\"app.db\" process=7 message=\"slow \\\"query\\\"\" fields={\"ms\":900} cause=\"InvalidLogProcess.invalid\""
     );
     test.is(
@@ -302,13 +301,9 @@ test "lines keep long values whole and write times from year 1 to 9999" {
     let utc = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()));
     let west = FixedZone(name: "PST", offset: Duration(seconds: (-28800).rat()));
     let plain = LogContext(name: LogName("app"), fields: LogFields(), process: 1);
-    let xs is @string = (0..10000).map() -> index {
-        "x";
-    };
+    let xs is @string = (0..10000).map() -> index { "x"; };
     let long_message = xs.join("") + "ж";
-    let ys is @string = (0..5000).map() -> index {
-        "й";
-    };
+    let ys is @string = (0..5000).map() -> index { "й"; };
     let long_value = ys.join("");
     let long = LogRecord(
         occurred: Instant(Duration(seconds: 1700000000.rat())),
@@ -405,25 +400,21 @@ test "a line is at most 1 MiB of UTF-8 after escaping, text or JSON" {
     let plain = LogContext(name: LogName("app"), fields: LogFields(), process: 1);
     let at = Instant(Duration(seconds: 1700000000.rat()));
     // The plain text line is 73 bytes without its message, the JSON line 96.
-    let ays is @string = (0..(1048576 - 73)).map() -> index {
-        "a";
-    };
+    let ays is @string = (0..(1048576 - 73)).map() -> index { "a"; };
     let fits = ays.join("");
     let line = TextLogLine(
         origin: LogRecord(occurred: at, level: LogLevel.info, message: fits, context: plain),
         zone: utc
-    ).string();
+    )
+        .string();
     test.is(line.length(), 1048576);
     test.is(
         line,
         "2023-11-14T22:13:20Z level=INFO name=\"app\" process=1 message=\"" + fits + "\" fields={}"
     );
-    let wides is @string = (0..(((1048576 - 73) / 2).int() + 1)).map() -> index {
-        "ж";
-    };
-    let escapes is @string = (0..(((1048576 - 73) / 6).int() + 1)).map() -> index {
-        127.char().string();
-    };
+    let wides is @string = (0..(((1048576 - 73) / 2).int() + 1)).map() -> index { "ж"; };
+    let escapes is @string = (0..(((1048576 - 73) / 6).int() + 1))
+        .map() -> index { 127.char().string(); };
     for [fits + "a", wides.join(""), escapes.join("")] -> message {
         let record = LogRecord(
             occurred: at,
@@ -438,9 +429,7 @@ test "a line is at most 1 MiB of UTF-8 after escaping, text or JSON" {
             JsonLogLine(record).string();
         };
     }
-    let json_ays is @string = (0..(1048576 - 96)).map() -> index {
-        "a";
-    };
+    let json_ays is @string = (0..(1048576 - 96)).map() -> index { "a"; };
     let json_fits = json_ays.join("");
     let json_record = LogRecord(
         occurred: at,
@@ -452,7 +441,8 @@ test "a line is at most 1 MiB of UTF-8 after escaping, text or JSON" {
     test.throws(LogLineLimit) {
         JsonLogLine(
             LogRecord(occurred: at, level: LogLevel.info, message: json_fits + "a", context: plain)
-        ).string();
+        )
+            .string();
     };
 }
 

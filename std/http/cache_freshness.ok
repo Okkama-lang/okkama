@@ -36,19 +36,13 @@ object CacheResponseTiming {
     }
 
     // The wall-clock instant.
-    received() is Instant {
-        received;
-    }
+    received() is Instant { received; }
 
     // When the response came.
-    finished() is MonotonicInstant {
-        finished;
-    }
+    finished() is MonotonicInstant { finished; }
 
     // How long the request took.
-    delay() is Duration {
-        finished.minus(started);
-    }
+    delay() is Duration { finished.minus(started); }
 }
 
 // The age and lifetime of a response.
@@ -90,15 +84,11 @@ object CacheFreshness {
     }
 
     // How long it stays fresh.
-    lifetime() is Duration {
-        lifetime;
-    }
+    lifetime() is Duration { lifetime; }
 
     // Whether it may be reused without revalidation at all: no no-cache or
     // no-store.
-    reusable() is bool {
-        reusable;
-    }
+    reusable() is bool { reusable; }
 
     // Reusable and younger than its lifetime at now.
     fresh(now is MonotonicInstant) is bool {
@@ -126,21 +116,13 @@ hidden object CacheFreshnessMetadata {
         reusable = observed.reusable();
     }
 
-    date() is Instant {
-        date;
-    }
+    date() is Instant { date; }
 
-    age() is int {
-        age;
-    }
+    age() is int { age; }
 
-    lifetime() is Duration {
-        lifetime;
-    }
+    lifetime() is Duration { lifetime; }
 
-    reusable() is bool {
-        reusable;
-    }
+    reusable() is bool { reusable; }
 }
 
 hidden object CacheFreshnessObservations {
@@ -187,9 +169,7 @@ hidden object CacheFreshnessObservations {
             if expires.size() == 1 {
                 let difference = ParsedHttpDate(origin: expires.item(0), reference: received)
                     .instant()
-                    .minus(
-                        observed
-                    )::Span::seconds;
+                    .minus(observed)::Span::seconds;
                 if difference > 0.rat() {
                     difference;
                 }
@@ -205,21 +185,13 @@ hidden object CacheFreshnessObservations {
         reusable = !control.present("no-cache") && !control.present("no-store");
     }
 
-    date() is Instant {
-        date;
-    }
+    date() is Instant { date; }
 
-    age() is int {
-        age;
-    }
+    age() is int { age; }
 
-    lifetime() is Duration {
-        lifetime;
-    }
+    lifetime() is Duration { lifetime; }
 
-    reusable() is bool {
-        reusable;
-    }
+    reusable() is bool { reusable; }
 }
 
 // Date, Age or Expires that cannot be used.

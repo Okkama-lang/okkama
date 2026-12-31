@@ -20,14 +20,10 @@ object Atomic<T> does Closing {
     Atomic(value is T) {}
 
     // The value now; AtomicClosed after close.
-    value() is T {
-        panic "Atomic.value is a VM intrinsic";
-    }
+    value() is T { panic "Atomic.value is a VM intrinsic"; }
 
     // Puts value in.
-    replace(value is T) is void {
-        panic "Atomic.replace is a VM intrinsic";
-    }
+    replace(value is T) is void { panic "Atomic.replace is a VM intrinsic"; }
 
     // Puts revised in only when the value equals expected; whether it did.
     compare_and_replace(expected is T, revised is T) is bool {
@@ -35,14 +31,10 @@ object Atomic<T> does Closing {
     }
 
     // Whether it is closed.
-    closed() is bool {
-        panic "Atomic.closed is a VM intrinsic";
-    }
+    closed() is bool { panic "Atomic.closed is a VM intrinsic"; }
 
     // Closes it; closing again does nothing.
-    close() is void {
-        panic "Atomic.close is a VM intrinsic";
-    }
+    close() is void { panic "Atomic.close is a VM intrinsic"; }
 }
 
 // The atomic was closed.

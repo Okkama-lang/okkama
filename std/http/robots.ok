@@ -129,17 +129,11 @@ hidden object RobotsRecord {
         parsed_delay[0];
     }
 
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
-    value() is string {
-        value;
-    }
+    value() is string { value; }
 
-    group() is int {
-        group;
-    }
+    group() is int { group; }
 }
 
 // The rules of a robots.txt.
@@ -219,9 +213,8 @@ object RobotsPolicy {
                 confirm records.value().size() < 4096
                     else throw RobotsLimitExceeded.kind("records");
                 records.replace(
-                    records.value().prefix(
-                        RobotsRecord(name: name, value: token, group: group.value())
-                    )
+                    records.value()
+                        .prefix(RobotsRecord(name: name, value: token, group: group.value()))
                 );
                 next;
             }
@@ -243,14 +236,15 @@ object RobotsPolicy {
                     confirm records.value().size() < 4096
                         else throw RobotsLimitExceeded.kind("records");
                     records.replace(
-                        records.value().prefix(
-                            RobotsRecord(
-                                name: name,
-                                value: value,
-                                group: group.value(),
-                                pattern: checked
+                        records.value()
+                            .prefix(
+                                RobotsRecord(
+                                    name: name,
+                                    value: value,
+                                    group: group.value(),
+                                    pattern: checked
+                                )
                             )
-                        )
                     );
                 }
             }
@@ -266,53 +260,38 @@ object RobotsPolicy {
                     confirm records.value().size() < 4096
                         else throw RobotsLimitExceeded.kind("records");
                     records.replace(
-                        records.value().prefix(
-                            RobotsRecord(
-                                name: name,
-                                value: value,
-                                group: group.value(),
-                                patterns: [],
-                                delays: [checked]
+                        records.value()
+                            .prefix(
+                                RobotsRecord(
+                                    name: name,
+                                    value: value,
+                                    group: group.value(),
+                                    patterns: [],
+                                    delays: [checked]
+                                )
                             )
-                        )
                     );
                 }
             }
         }
-        let backward is @RobotsRecord = records.value().map() -> entry {
-            entry;
-        };
-        let entries is @RobotsRecord = (0..backward.size()).map() -> index {
-            backward[backward.size() - index - 1];
-        };
-        agents = entries.filter() -> entry {
-            entry.name() == "user-agent";
-        };
+        let backward is @RobotsRecord = records.value().map() -> entry { entry; };
+        let entries is @RobotsRecord = (0..backward.size())
+            .map() -> index { backward[backward.size() - index - 1]; };
+        agents = entries.filter() -> entry { entry.name() == "user-agent"; };
         let rule_entries = entries.filter() -> entry {
             entry.name() == "allow" || entry.name() == "disallow";
         };
-        let compiled is @RobotsRule = rule_entries.map() -> entry {
-            RobotsRule(entry);
-        };
+        let compiled is @RobotsRule = rule_entries.map() -> entry { RobotsRule(entry); };
         rules = compiled;
-        let groups is @int = compiled.map() -> rule {
-            rule.group();
-        };
+        let groups is @int = compiled.map() -> rule { rule.group(); };
         rule_groups = groups;
-        let delay_records = entries.filter() -> entry {
-            entry.name() == "crawl-delay";
-        };
+        let delay_records = entries.filter() -> entry { entry.name() == "crawl-delay"; };
         delays = delay_records;
-        let delay_ids is @int = delay_records.map() -> entry {
-            entry.group();
-        };
+        let delay_ids is @int = delay_records.map() -> entry { entry.group(); };
         delay_groups = delay_ids;
-        let reverse_maps is @UrlParts = sitemaps.value().map() -> url {
-            url;
-        };
-        let ordered_maps is @UrlParts = (0..reverse_maps.size()).map() -> index {
-            reverse_maps[reverse_maps.size() - index - 1];
-        };
+        let reverse_maps is @UrlParts = sitemaps.value().map() -> url { url; };
+        let ordered_maps is @UrlParts = (0..reverse_maps.size())
+            .map() -> index { reverse_maps[reverse_maps.size() - index - 1]; };
         maps = ordered_maps;
     }
 
@@ -337,12 +316,9 @@ object RobotsPolicy {
                 old;
             }
         };
-        let positions = (0..agents.size()).filter() -> index {
-            scores[index] == best && best >= 0;
-        };
-        let ids is @int = positions.map() -> index {
-            agents[index].group();
-        };
+        let positions = (0..agents.size())
+            .filter() -> index { scores[index] == best && best >= 0; };
+        let ids is @int = positions.map() -> index { agents[index].group(); };
         ids;
     }
 
@@ -361,12 +337,8 @@ object RobotsPolicy {
             return true;
         }
         let target = (path + match parts::Parts::query {
-            case Maybe.some(query) {
-                "?" + query;
-            }
-            else {
-                "";
-            }
+            case Maybe.some(query) { "?" + query; }
+            else { ""; }
         }).replace("*", "%2A").replace("$", "%24");
         let ids = self.selected(agent);
         let score = Atomic(-1);
@@ -423,9 +395,7 @@ object RobotsPolicy {
     }
 
     // The Sitemap URLs.
-    sitemaps() is Sequencing<UrlParts> {
-        maps;
-    }
+    sitemaps() is Sequencing<UrlParts> { maps; }
 }
 
 // The name in a User-agent line, without a version: `Bad/1.0 (spam)` is for `bad`. "" when there is none.
@@ -437,9 +407,7 @@ hidden object RobotsAgent {
         value = if name.length() <= 128: name.lower() else: "";
     }
 
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 }
 
 hidden object RobotsAgentMatch {
@@ -474,21 +442,13 @@ hidden object RobotsRule {
         pattern = entry.pattern();
     }
 
-    group() is int {
-        entry.group();
-    }
+    group() is int { entry.group(); }
 
-    name() is string {
-        entry.name();
-    }
+    name() is string { entry.name(); }
 
-    matches(target is string) is bool {
-        pattern.matches(target);
-    }
+    matches(target is string) is bool { pattern.matches(target); }
 
-    specificity() is int {
-        pattern.specificity();
-    }
+    specificity() is int { pattern.specificity(); }
 }
 
 hidden object RobotsPattern {
@@ -528,9 +488,7 @@ hidden object RobotsPattern {
         };
     }
 
-    specificity() is int {
-        weight;
-    }
+    specificity() is int { weight; }
 
     matches(target is string) is bool {
         // Exact literal and prefix checks need no per-character mutable state.
@@ -581,9 +539,7 @@ hidden object RobotsDelay {
         confirm self.seconds <= 86400.rat() else throw InvalidRobots.because("delay cap");
     }
 
-    duration() is Duration {
-        Duration(seconds: seconds);
-    }
+    duration() is Duration { Duration(seconds: seconds); }
 }
 
 // The robots.txt of a site, fetched.
@@ -616,9 +572,7 @@ object FetchedRobots {
     }
 
     // The policy; RobotsFetchFailed for a status other than 2xx, 4xx or 5xx.
-    async policy() is RobotsPolicy {
-        await self.operation();
-    }
+    async policy() is RobotsPolicy { await self.operation(); }
 
     // Fetches it now; policy() is the usual call.
     async fetch() is RobotsPolicy {
@@ -722,9 +676,7 @@ test "a delay is a rule of its group (#1765)" {
 }
 
 test "a page in place of robots.txt has no rules (#1765)" {
-    let page = "<html>" + (0..9000).map() -> _index {
-        "x";
-    }.join("") + "</html>\n";
+    let page = "<html>" + (0..9000).map() -> _index { "x"; }.join("") + "</html>\n";
     test.ok(RobotsAsking().allowed(page, "okkabot", "/"));
     test.ok(!RobotsAsking().allowed(page + "User-agent: *\nDisallow: /", "okkabot", "/"));
 }

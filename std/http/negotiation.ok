@@ -48,19 +48,13 @@ object Quality does Comparing<Quality> {
     }
 
     // The value.
-    weight() is rat {
-        thousandths.rat() / 1000.rat();
-    }
+    weight() is rat { thousandths.rat() / 1000.rat(); }
 
     // Whether it is above 0.
-    acceptable() is bool {
-        thousandths > 0;
-    }
+    acceptable() is bool { thousandths > 0; }
 
     // Lower qualities first.
-    order(other is Quality) is Order {
-        self.weight().order(other.weight());
-    }
+    order(other is Quality) is Order { self.weight().order(other.weight()); }
 
     // The shortest q-value text: `1`, `0.5`, `0.125`.
     string() is string {
@@ -154,19 +148,13 @@ object WeightedValue {
     }
 
     // The token, as spelled.
-    value() is string {
-        token;
-    }
+    value() is string { token; }
 
     // The quality.
-    quality() is Quality {
-        quality;
-    }
+    quality() is Quality { quality; }
 
     // `value` or `value;q=…`.
-    string() is string {
-        token + ";q=" + quality.string();
-    }
+    string() is string { token + ";q=" + quality.string(); }
 }
 
 // How large a negotiation field may be.
@@ -191,17 +179,11 @@ object NegotiationLimits {
 
     // The bytes, entries and available choices.
     cap Limits {
-        bytes is int {
-            bytes;
-        }
+        bytes is int { bytes; }
 
-        entries is int {
-            entries;
-        }
+        entries is int { entries; }
 
-        available is int {
-            available;
-        }
+        available is int { available; }
     }
 }
 
@@ -243,9 +225,7 @@ object AcceptedContentCodings {
     }
 
     // Whether the field was sent.
-    present() is bool {
-        present;
-    }
+    present() is bool { present; }
 
     // The entries, in order.
     values() is Sequencing<WeightedValue> {
@@ -266,9 +246,7 @@ object AcceptedContentCodings {
 
     // How much the client wants this coding; 0 when it is not acceptable.
     // `identity` stays acceptable unless excluded.
-    quality(coding is ContentCoding) is Quality {
-        self.match(coding).quality();
-    }
+    quality(coding is ContentCoding) is Quality { self.match(coding).quality(); }
 
     // The coding of available the client prefers most, earlier entries winning
     // ties; NoAcceptableValue when none is acceptable.
@@ -278,9 +256,7 @@ object AcceptedContentCodings {
             else throw InvalidArgument.because("negative coding choice sequence size");
         confirm count <= limits::Limits::available
             else throw NegotiationLimitExceeded.kind("available");
-        let choices is @ContentCoding = (0..count).map() -> index {
-            available.item(index);
-        };
+        let choices is @ContentCoding = (0..count).map() -> index { available.item(index); };
         let chosen = CodingChoice();
         for choices -> coding {
             chosen = chosen.following(coding, self.match(coding));
@@ -339,21 +315,13 @@ hidden object CodingPreference does Comparing<CodingPreference> {
         self.position = position;
     }
 
-    token() is string {
-        token;
-    }
+    token() is string { token; }
 
-    quality() is Quality {
-        quality;
-    }
+    quality() is Quality { quality; }
 
-    position() is int {
-        position;
-    }
+    position() is int { position; }
 
-    order(other is CodingPreference) is Order {
-        token.order(other.token());
-    }
+    order(other is CodingPreference) is Order { token.order(other.token()); }
 }
 
 // Common exact key observation used by field-specific policies. The legacy
@@ -425,9 +393,7 @@ hidden object CodingField {
         let texts is @string = parts.map() -> part {
             Header(name: HeaderName("Accept-Encoding"), value: part).value();
         };
-        let nonempty is @string = texts.filter() -> part {
-            part != "";
-        };
+        let nonempty is @string = texts.filter() -> part { part != ""; };
         let values is @CodingPreference = (0..nonempty.size()).map() -> index {
             CodingMember(origin: nonempty[index], position: index).preference();
         };
@@ -518,14 +484,10 @@ object CharsetName does Comparing<CharsetName> {
     }
 
     // The name, as spelled.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 
     // Orders by the lowercase name.
-    order(other is CharsetName) is Order {
-        origin.order(other.string());
-    }
+    order(other is CharsetName) is Order { origin.order(other.string()); }
 }
 
 // Shared weighted-token syntax/index, distinct charset matching policy:
@@ -566,9 +528,7 @@ object AcceptedCharsets {
     }
 
     // Whether the field was sent.
-    present() is bool {
-        present;
-    }
+    present() is bool { present; }
 
     // The entries, in order.
     values() is Sequencing<WeightedValue> {
@@ -589,9 +549,7 @@ object AcceptedCharsets {
 
     // How much the client wants this charset; 0 when it is not acceptable. An
     // empty field accepts none.
-    quality(charset is CharsetName) is Quality {
-        self.lookup_match(charset).quality();
-    }
+    quality(charset is CharsetName) is Quality { self.lookup_match(charset).quality(); }
 
     // The charset of available the client prefers most, earlier entries winning
     // ties; NoAcceptableValue when none is acceptable.
@@ -601,9 +559,7 @@ object AcceptedCharsets {
             else throw InvalidArgument.because("negative charset choice sequence size");
         confirm count <= limits::Limits::available
             else throw NegotiationLimitExceeded.kind("available");
-        let choices is @CharsetName = (0..count).map() -> index {
-            available.item(index);
-        };
+        let choices is @CharsetName = (0..count).map() -> index { available.item(index); };
         let chosen = CharsetChoice();
         for choices -> charset {
             chosen = chosen.following(charset, self.lookup_match(charset));
@@ -679,19 +635,13 @@ object WeightedLanguageRange {
     }
 
     // The range.
-    range() is BasicLanguageRange {
-        range;
-    }
+    range() is BasicLanguageRange { range; }
 
     // The quality.
-    quality() is Quality {
-        quality;
-    }
+    quality() is Quality { quality; }
 
     // `range` or `range;q=…`.
-    string() is string {
-        range.string() + ";q=" + quality.string();
-    }
+    string() is string { range.string() + ";q=" + quality.string(); }
 }
 
 // An Accept-Language field: the client's preferences, read when it is built.
@@ -731,9 +681,7 @@ object AcceptedLanguages {
     }
 
     // Whether the field was sent.
-    present() is bool {
-        present;
-    }
+    present() is bool { present; }
 
     // The entries, in order.
     values() is Sequencing<WeightedLanguageRange> {
@@ -757,9 +705,7 @@ object AcceptedLanguages {
 
     // How much the client wants this locale; 0 when it is not acceptable.
     // Ranges match by basic filtering (RFC 4647).
-    quality(locale is Locale) is Quality {
-        self.lookup_match(locale).quality();
-    }
+    quality(locale is Locale) is Quality { self.lookup_match(locale).quality(); }
 
     // The locale of available the client prefers most, earlier entries winning
     // ties; NoAcceptableValue when none is acceptable.
@@ -769,9 +715,7 @@ object AcceptedLanguages {
             else throw InvalidArgument.because("negative language choice sequence size");
         confirm count <= limits::Limits::available
             else throw NegotiationLimitExceeded.kind("available");
-        let choices is @Locale = (0..count).map() -> index {
-            available.item(index);
-        };
+        let choices is @Locale = (0..count).map() -> index { available.item(index); };
         let chosen = LanguageChoice();
         for choices -> locale {
             chosen = chosen.following(locale, self.lookup_match(locale));
@@ -843,17 +787,11 @@ hidden object LanguageMatch {
         self.position = position;
     }
 
-    quality() is Quality {
-        origin.quality();
-    }
+    quality() is Quality { origin.quality(); }
 
-    specificity() is int {
-        origin.range().specificity();
-    }
+    specificity() is int { origin.range().specificity(); }
 
-    position() is int {
-        position;
-    }
+    position() is int { position; }
 }
 
 hidden object LanguageChoice {
@@ -981,19 +919,13 @@ object MediaRange {
     }
 
     // Its parameters, without q.
-    parameters() is HttpMediaParameters {
-        parameters;
-    }
+    parameters() is HttpMediaParameters { parameters; }
 
     // Its quality.
-    quality() is Quality {
-        quality;
-    }
+    quality() is Quality { quality; }
 
     // How specific it is.
-    specificity() is MediaSpecificity {
-        specificity;
-    }
+    specificity() is MediaSpecificity { specificity; }
 
     // The range as Accept writes it.
     string() is string {
@@ -1025,13 +957,9 @@ object MediaRange {
 
     // The type and subtype, either of which may be `*`.
     cap Range {
-        type is string {
-            major;
-        }
+        type is string { major; }
 
-        subtype is string {
-            minor;
-        }
+        subtype is string { minor; }
     }
 }
 
@@ -1066,9 +994,7 @@ hidden object ParsedMediaRange {
                 "";
             }
         };
-        let present is @string = weights.filter() -> value {
-            value != "";
-        };
+        let present is @string = weights.filter() -> value { value != ""; };
         let quality = if present.size() == 0 {
             Quality(1.rat());
         }
@@ -1080,12 +1006,9 @@ hidden object ParsedMediaRange {
                 throw InvalidNegotiation.because(reason);
             }
         };
-        let parameters is @HttpMediaParameter = (0..wire.size()).map() -> index {
-            wire.item(index).parameter();
-        };
-        let kept is @HttpMediaParameter = parameters.filter() -> entry {
-            entry.name() != "q";
-        };
+        let parameters is @HttpMediaParameter = (0..wire.size())
+            .map() -> index { wire.item(index).parameter(); };
+        let kept is @HttpMediaParameter = parameters.filter() -> entry { entry.name() != "q"; };
         MediaRange(
             type: fields.type(),
             subtype: fields.subtype(),
@@ -1109,14 +1032,10 @@ object MediaSpecificity does Comparing<MediaSpecificity> {
     }
 
     // 0, 1 or 2.
-    kind() is int {
-        kind;
-    }
+    kind() is int { kind; }
 
     // How many parameters.
-    parameters() is int {
-        parameters;
-    }
+    parameters() is int { parameters; }
 
     // Less specific first.
     order(other is MediaSpecificity) is Order {
@@ -1153,21 +1072,13 @@ object MediaNegotiationLimits {
 
     // The limits.
     cap Limits {
-        bytes is int {
-            bytes;
-        }
+        bytes is int { bytes; }
 
-        entries is int {
-            entries;
-        }
+        entries is int { entries; }
 
-        parameters is int {
-            parameters;
-        }
+        parameters is int { parameters; }
 
-        available is int {
-            available;
-        }
+        available is int { available; }
     }
 }
 
@@ -1201,29 +1112,21 @@ object AcceptedMediaTypes {
     }
 
     // Whether the field was sent.
-    present() is bool {
-        present;
-    }
+    present() is bool { present; }
 
     // The entries, in order.
-    values() is Sequencing<MediaRange> {
-        origin;
-    }
+    values() is Sequencing<MediaRange> { origin; }
 
     // The field as it would be written.
     string() is string {
         confirm present else throw MissingNegotiationField.missing;
-        let parts is @string = origin.map() -> range {
-            range.string();
-        };
+        let parts is @string = origin.map() -> range { range.string(); };
         parts.join(", ");
     }
 
     // How much the client wants this media type; 0 when it is not acceptable.
     // The most specific matching range decides.
-    quality(media is HttpMediaType) is Quality {
-        self.lookup_match(media).quality();
-    }
+    quality(media is HttpMediaType) is Quality { self.lookup_match(media).quality(); }
 
     // The media type of available the client prefers most, earlier entries
     // winning ties; NoAcceptableValue when none is acceptable.
@@ -1233,9 +1136,7 @@ object AcceptedMediaTypes {
             else throw InvalidArgument.because("negative media choice sequence size");
         confirm count <= limits::Limits::available
             else throw NegotiationLimitExceeded.kind("available");
-        let choices is @HttpMediaType = (0..count).map() -> index {
-            available.item(index);
-        };
+        let choices is @HttpMediaType = (0..count).map() -> index { available.item(index); };
         let selected = MediaChoice();
         for choices -> media {
             selected = selected.following(media, self.lookup_match(media));
@@ -1307,9 +1208,7 @@ object MediaMatch {
     }
 
     // Where the range stood in the field.
-    position() is int {
-        position;
-    }
+    position() is int { position; }
 }
 
 hidden object MediaChoice {
@@ -1367,9 +1266,7 @@ hidden object MediaField {
         let texts is @string = parts.map() -> part {
             Header(name: HeaderName("Accept"), value: part).value();
         };
-        let nonempty is @string = texts.filter() -> part {
-            part != "";
-        };
+        let nonempty is @string = texts.filter() -> part { part != ""; };
         let values is @MediaRange = nonempty.map() -> part {
             MediaRange(
                 origin: part,
@@ -1466,12 +1363,9 @@ hidden object MediaMemberPosition {
             return empty;
         }
         let all = reversed.prefix(origin.slice(start, origin.length()));
-        let backwards is @string = all.map() -> value {
-            value;
-        };
-        let values is @string = (0..backwards.size()).map() -> index {
-            backwards[backwards.size() - index - 1];
-        };
+        let backwards is @string = all.map() -> value { value; };
+        let values is @string = (0..backwards.size())
+            .map() -> index { backwards[backwards.size() - index - 1]; };
         values;
     }
 }

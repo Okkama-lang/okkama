@@ -55,14 +55,10 @@ object Heap<T: Comparing<T>> does Sizing {
     }
 
     // How many items.
-    size() is int {
-        self.tree().size();
-    }
+    size() is int { self.tree().size(); }
 
     // The least item; EmptySequence when empty.
-    top() is T {
-        self.tree().top();
-    }
+    top() is T { self.tree().top(); }
 
     // This heap without one least item.
     remainder() is Heap<T> {
@@ -95,7 +91,8 @@ object Heap<T: Comparing<T>> does Sizing {
     hidden planted() is HeapRepresenting<T> {
         once let tree = values.reduce(HeapBuilding(root: origin)) -> building, value {
             building.addition(value);
-        }.root();
+        }
+            .root();
         tree;
     }
 }
@@ -107,9 +104,7 @@ hidden object HeapBuilding<T: Comparing<T>> {
         origin = root;
     }
 
-    root() is HeapRepresenting<T> {
-        origin;
-    }
+    root() is HeapRepresenting<T> { origin; }
 
     addition(value is T) is HeapBuilding<T> {
         let empty is HeapRepresenting<T> = EmptyHeapTree();
@@ -139,25 +134,15 @@ role HeapRepresenting<T> {
 hidden object EmptyHeapTree<T: Comparing<T>> does HeapRepresenting<T> {
     EmptyHeapTree();
 
-    size() is int {
-        0;
-    }
+    size() is int { 0; }
 
-    rank() is int {
-        0;
-    }
+    rank() is int { 0; }
 
-    top() is T {
-        throw EmptySequence.empty;
-    }
+    top() is T { throw EmptySequence.empty; }
 
-    remainder() is HeapRepresenting<T> {
-        throw EmptySequence.empty;
-    }
+    remainder() is HeapRepresenting<T> { throw EmptySequence.empty; }
 
-    combination(other is HeapRepresenting<T>) is HeapRepresenting<T> {
-        other;
-    }
+    combination(other is HeapRepresenting<T>) is HeapRepresenting<T> { other; }
 }
 
 hidden object HeapTreeNode<T: Comparing<T>> does HeapRepresenting<T> {
@@ -180,21 +165,13 @@ hidden object HeapTreeNode<T: Comparing<T>> does HeapRepresenting<T> {
         amount = left.size() + right.size() + 1;
     }
 
-    size() is int {
-        amount;
-    }
+    size() is int { amount; }
 
-    rank() is int {
-        height;
-    }
+    rank() is int { height; }
 
-    top() is T {
-        origin;
-    }
+    top() is T { origin; }
 
-    remainder() is HeapRepresenting<T> {
-        beginning.combination(ending);
-    }
+    remainder() is HeapRepresenting<T> { beginning.combination(ending); }
 
     combination(other is HeapRepresenting<T>) is HeapRepresenting<T> {
         if other.size() == 0 {
@@ -269,15 +246,11 @@ test "a heap gives its least value and stays persistent" {
 
 test "draining a heap yields ascending order" {
     let after = (heap is Heap<int>, removed is int) is Heap<int> {
-        (0..removed).reduce(heap) -> current, index {
-            current.remainder();
-        };
+        (0..removed).reduce(heap) -> current, index { current.remainder(); };
     };
     let source = Heap(values: [5, 3, 9, 1, 3, 8]);
     test.is(
-        (0..6).map() -> index {
-            after(source, index).top().string();
-        }.join(" "),
+        (0..6).map() -> index { after(source, index).top().string(); }.join(" "),
         "1 3 3 5 8 9"
     );
     test.is(after(source, 6).size(), 0);

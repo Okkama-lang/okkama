@@ -99,13 +99,9 @@ object WebSocketPrefixedInput does AsyncReading {
 hidden object UpgradeQuietOutput does AsyncWriting {
     UpgradeQuietOutput() {}
 
-    async write(source is ByteSource) is AsyncWriting {
-        self;
-    }
+    async write(source is ByteSource) is AsyncWriting { self; }
 
-    async write(bytes is @byte) is AsyncWriting {
-        self;
-    }
+    async write(bytes is @byte) is AsyncWriting { self; }
 }
 
 hidden object UpgradeOpening {
@@ -139,9 +135,7 @@ async test "a prefixed input gives its prefix first, in pieces, then its origin"
         await input.bytes(0);
     };
     test.ok(!origin.closed());
-    let heavy is @byte = (0..65537).map() -> index {
-        0.byte();
-    };
+    let heavy is @byte = (0..65537).map() -> index { 0.byte(); };
     test.throws(WebSocketFailure) {
         WebSocketPrefixedInput(origin, heavy);
     };

@@ -47,20 +47,14 @@ object HttpLimits {
     }
 
     // Bytes in a whole head.
-    header_bytes() is int {
-        header_bytes;
-    }
+    header_bytes() is int { header_bytes; }
 
     // Bytes in one line of a head.
-    line_bytes() is int {
-        line_bytes;
-    }
+    line_bytes() is int { line_bytes; }
 
     // Bytes in a response body, whole or read piece by piece; in a compressed
     // answer the client decodes, the decoded bytes.
-    body_bytes() is int {
-        body_bytes;
-    }
+    body_bytes() is int { body_bytes; }
 
     // Once per limits (#503): a server asks for them on every request.
     http1() is Http1Limits {
@@ -74,9 +68,9 @@ object HttpLimits {
     }
 
     hidden body_amount() is int {
-        body_bytes.string().characters().reduce(0) -> count, character {
-            count * 10 + character.code() - 48;
-        };
+        body_bytes.string()
+            .characters()
+            .reduce(0) -> count, character { count * 10 + character.code() - 48; };
     }
 }
 
@@ -104,19 +98,13 @@ object ClientTimeouts {
     }
 
     // To connect, TLS included.
-    connection_timeout() is Duration {
-        connection;
-    }
+    connection_timeout() is Duration { connection; }
 
     // From sending to the end of the response head.
-    headers_timeout() is Duration {
-        headers;
-    }
+    headers_timeout() is Duration { headers; }
 
     // For each pause while the body is read.
-    body_idle_timeout() is Duration {
-        body_idle;
-    }
+    body_idle_timeout() is Duration { body_idle; }
 }
 
 // Everything a transport needs besides DNS, TLS and a clock.
@@ -154,9 +142,7 @@ object ClientPolicy {
             HttpVersion.http_1_0,
             HttpVersion.http_1_1,
             HttpVersion.http_2
-        ].filter() -> version {
-            protocols.membership(version);
-        };
+        ].filter() -> version { protocols.membership(version); };
         confirm selected.size() == count
             else throw InvalidClientPolicy.because("inconsistent protocol set");
         let snapshot is Set<HttpVersion> = OrderedSet(selected);
@@ -168,29 +154,19 @@ object ClientPolicy {
     }
 
     // The versions it may speak.
-    protocols() is Set<HttpVersion> {
-        protocols;
-    }
+    protocols() is Set<HttpVersion> { protocols; }
 
     // The limits.
-    limits() is HttpLimits {
-        limits;
-    }
+    limits() is HttpLimits { limits; }
 
     // The timeouts.
-    timeouts() is ClientTimeouts {
-        timeouts;
-    }
+    timeouts() is ClientTimeouts { timeouts; }
 
     // How many connections it keeps at most.
-    connections() is int {
-        connections;
-    }
+    connections() is int { connections; }
 
     // Which endpoints it may reach.
-    access() is EndpointAllowing {
-        access;
-    }
+    access() is EndpointAllowing { access; }
 }
 
 // The currently available transport is deliberately selected here. A policy
@@ -207,9 +183,7 @@ object Http1ClientProtocols {
     }
 
     // HTTP/1.1; UnsupportedHttpVersion when the policy does not allow it.
-    version() is HttpVersion {
-        HttpVersion.http_1_1;
-    }
+    version() is HttpVersion { HttpVersion.http_1_1; }
 }
 
 // A policy that cannot be used; reason says why.

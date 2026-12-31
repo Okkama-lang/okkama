@@ -140,9 +140,7 @@ object ReplyMediaType {
     }
 
     // The media type.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // The reply's own fields, then the given ones, which may not take over the
@@ -186,9 +184,7 @@ object BodyStatus {
     }
 
     // The status.
-    status() is Status {
-        code;
-    }
+    status() is Status { code; }
 }
 
 // A reply that cannot be built; reason says why.
@@ -209,7 +205,8 @@ test "framing headers are owned by the reply" {
         media: "text/plain",
         content: [104.byte()],
         headers: traced
-    ).response();
+    )
+        .response();
     test.is(response::Head::headers.entries().size(), 4);
     test.is(response::Head::headers.first(HeaderName("Content-Length")), "1");
 }

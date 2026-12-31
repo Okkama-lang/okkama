@@ -36,33 +36,19 @@ object LocalizedList {
                 else throw InvalidLocalizedList.because("item length exceeds 65536 scalars");
             text;
         };
-        let length = items.reduce(0) -> total, text {
-            total + text.length();
-        };
+        let length = items.reduce(0) -> total, text { total + text.length(); };
         confirm length <= 1048576
             else throw InvalidLocalizedList.because("aggregate input exceeds 1048576 scalars");
         self.values = items;
         let base = match kind {
-            case ListKind.conjunction {
-                0;
-            }
-            case ListKind.disjunction {
-                3;
-            }
-            else {
-                6;
-            }
+            case ListKind.conjunction { 0; }
+            case ListKind.disjunction { 3; }
+            else { 6; }
         };
         let selected = base + match style {
-            case ListStyle.long {
-                0;
-            }
-            case ListStyle.short {
-                1;
-            }
-            else {
-                2;
-            }
+            case ListStyle.long { 0; }
+            case ListStyle.short { 1; }
+            else { 2; }
         };
         patterns = if count < 2 {
             [];
@@ -88,9 +74,7 @@ object LocalizedList {
         // Expanding the nested CLDR composition into fragments avoids copying
         // the complete accumulated list for each item. Placeholder text in an
         // item is never reinterpreted as a pattern.
-        let prefixes is @string = (0..count - 3).map() -> index {
-            pattern[6];
-        };
+        let prefixes is @string = (0..count - 3).map() -> index { pattern[6]; };
         let parts is @string = (0..count).map() -> index {
             if index == 0 {
                 pattern[9] + prefixes.join("") + pattern[3] + values[0];
@@ -146,7 +130,8 @@ test "list item placeholders remain literal" {
             locale: Locale("en"),
             kind: ListKind.conjunction,
             style: ListStyle.long
-        ).string(),
+        )
+            .string(),
         "{1} and {0}"
     );
 }

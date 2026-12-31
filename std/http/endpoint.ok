@@ -31,9 +31,7 @@ object AllEndpoints does EndpointAllowing {
     AllEndpoints();
 
     // true.
-    allowed(url is UrlParts, endpoint is IpEndpoint) is bool {
-        true;
-    }
+    allowed(url is UrlParts, endpoint is IpEndpoint) is bool { true; }
 }
 
 // Global addresses only: no loopback, private or special ranges.
@@ -79,9 +77,7 @@ object ListedNetworks does EndpointAllowing {
     ListedNetworks(origins is Sequencing<IpNetwork>) {
         let count = origins.size();
         confirm count >= 0 && count <= 1024 else throw EndpointSelectionLimit.stage("networks");
-        let snapshot is @IpNetwork = (0..count).map() -> index {
-            origins.item(index);
-        };
+        let snapshot is @IpNetwork = (0..count).map() -> index { origins.item(index); };
         networks = snapshot;
     }
 
@@ -90,9 +86,7 @@ object ListedNetworks does EndpointAllowing {
         let listed is @IpNetwork = origins...;
         let count = listed.size();
         confirm count >= 0 && count <= 1024 else throw EndpointSelectionLimit.stage("networks");
-        let snapshot is @IpNetwork = (0..count).map() -> index {
-            listed.item(index);
-        };
+        let snapshot is @IpNetwork = (0..count).map() -> index { listed.item(index); };
         networks = snapshot;
     }
 
@@ -140,9 +134,7 @@ object HttpEndpointSelection {
     }
 
     // The URL.
-    url() is UrlParts {
-        url;
-    }
+    url() is UrlParts { url; }
 
     // The allowed addresses with the URL's port (at most 256); EndpointDenied
     // when none.

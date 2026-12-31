@@ -27,9 +27,7 @@ object Base32Encoded {
     }
 
     // The encoded text.
-    string() is string {
-        base32_encode(origin);
-    }
+    string() is string { base32_encode(origin); }
 }
 
 // RFC 4648 Base32 text back to bytes; anything else is InvalidBase32.
@@ -63,15 +61,13 @@ test "base32 round-trips with canonical padding" {
 
 test "base32 refuses lowercase and broken padding" {
     for ["mzxw6===", "MZXW6==", "MZXW6=A=", "MZ XW6==="] -> invalid {
-        test.ok(
-            try {
-                Base32Decoded(origin: invalid).bytes();
-                false;
-            }
-            catch InvalidBase32.at(offset) {
-                offset >= 0 && offset <= invalid.length();
-            }
-        );
+        test.ok(try {
+            Base32Decoded(origin: invalid).bytes();
+            false;
+        }
+        catch InvalidBase32.at(offset) {
+            offset >= 0 && offset <= invalid.length();
+        });
     }
     test.is(
         try {

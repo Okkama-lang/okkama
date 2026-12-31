@@ -37,13 +37,9 @@ object SettingSource {
 
     // Its kind and name.
     cap Source {
-        kind is SettingSourceKind {
-            category;
-        }
+        kind is SettingSourceKind { category; }
 
-        name is string {
-            label;
-        }
+        name is string { label; }
     }
 }
 
@@ -57,12 +53,8 @@ object SettingEntry {
     SettingEntry(key is SettingKey, values is Sequencing<string>, source is SettingSource) {
         let size = values.size();
         confirm size >= 0 && size <= 4096 else throw SettingLimitExceeded.exceeded;
-        let snapshot is @string = (0..size).map() -> index {
-            values.item(index);
-        };
-        let length = snapshot.reduce(0) -> used, text {
-            used + text.length();
-        };
+        let snapshot is @string = (0..size).map() -> index { values.item(index); };
+        let length = snapshot.reduce(0) -> used, text { used + text.length(); };
         confirm length <= 1048576 else throw SettingLimitExceeded.exceeded;
         identity = key;
         origin = snapshot;
@@ -70,19 +62,13 @@ object SettingEntry {
     }
 
     // The key.
-    key() is SettingKey {
-        identity;
-    }
+    key() is SettingKey { identity; }
 
     // The values.
-    values() is Sequencing<string> {
-        origin;
-    }
+    values() is Sequencing<string> { origin; }
 
     // Where it came from.
-    source() is SettingSource {
-        provenance;
-    }
+    source() is SettingSource { provenance; }
 }
 
 // Something settings can be read from.
@@ -104,12 +90,8 @@ object Settings does SettingReading {
     Settings(entries is Sequencing<SettingEntry>) {
         let size = entries.size();
         confirm size >= 0 && size <= 4096 else throw SettingLimitExceeded.exceeded;
-        let snapshot is @SettingEntry = (0..size).map() -> index {
-            entries.item(index);
-        };
-        let keys is @SettingKey = snapshot.map() -> entry {
-            entry.key();
-        };
+        let snapshot is @SettingEntry = (0..size).map() -> index { entries.item(index); };
+        let keys is @SettingKey = snapshot.map() -> entry { entry.key(); };
         let checked = SettingKeyIndex(keys);
         checked.valid();
         origin = snapshot;
@@ -121,12 +103,8 @@ object Settings does SettingReading {
         let listed is @SettingEntry = entries...;
         let size = listed.size();
         confirm size >= 0 && size <= 4096 else throw SettingLimitExceeded.exceeded;
-        let snapshot is @SettingEntry = (0..size).map() -> index {
-            listed.item(index);
-        };
-        let keys is @SettingKey = snapshot.map() -> entry {
-            entry.key();
-        };
+        let snapshot is @SettingEntry = (0..size).map() -> index { listed.item(index); };
+        let keys is @SettingKey = snapshot.map() -> entry { entry.key(); };
         let checked = SettingKeyIndex(keys);
         checked.valid();
         origin = snapshot;
@@ -134,9 +112,7 @@ object Settings does SettingReading {
     }
 
     // Whether it has the key.
-    membership(key is SettingKey) is bool {
-        self.index(key) >= 0;
-    }
+    membership(key is SettingKey) is bool { self.index(key) >= 0; }
 
     // The entry of key; MissingSetting when there is none.
     entry(key is SettingKey) is SettingEntry {
@@ -146,41 +122,27 @@ object Settings does SettingReading {
     }
 
     // Every key, in order.
-    keys() is Sequencing<SettingKey> {
-        lookup.keys();
-    }
+    keys() is Sequencing<SettingKey> { lookup.keys(); }
 
-    hidden index(key is SettingKey) is int {
-        lookup.position(key);
-    }
+    hidden index(key is SettingKey) is int { lookup.position(key); }
 
     // Read by a dotted name, as cli's Invocation reads its options:
     // settings.int("server.port") else 8080. Absent is Maybe.none; a value
     // that is there but malformed throws MalformedSetting naming the key.
-    text(name is string) is Maybe<string> {
-        SettingByName(origin: self, name: name).text();
-    }
+    text(name is string) is Maybe<string> { SettingByName(origin: self, name: name).text(); }
 
     // The setting named `section.key` as an int, or none; MalformedSetting when
     // it is not one.
-    int(name is string) is Maybe<int> {
-        SettingByName(origin: self, name: name).int();
-    }
+    int(name is string) is Maybe<int> { SettingByName(origin: self, name: name).int(); }
 
     // The setting as a float, or none.
-    float(name is string) is Maybe<float> {
-        SettingByName(origin: self, name: name).float();
-    }
+    float(name is string) is Maybe<float> { SettingByName(origin: self, name: name).float(); }
 
     // The setting as true or false, or none.
-    bool(name is string) is Maybe<bool> {
-        SettingByName(origin: self, name: name).bool();
-    }
+    bool(name is string) is Maybe<bool> { SettingByName(origin: self, name: name).bool(); }
 
     // Every value of the setting; [] when absent.
-    texts(name is string) is @string {
-        SettingByName(origin: self, name: name).texts();
-    }
+    texts(name is string) is @string { SettingByName(origin: self, name: name).texts(); }
 
     // Where the setting came from, or none.
     source(name is string) is Maybe<SettingSource> {
@@ -199,17 +161,11 @@ hidden object SettingIndexSlot does Comparing<SettingIndexSlot> {
         self.position = position;
     }
 
-    identity() is SettingKey {
-        identity;
-    }
+    identity() is SettingKey { identity; }
 
-    position() is int {
-        position;
-    }
+    position() is int { position; }
 
-    order(other is SettingIndexSlot) is Order {
-        identity.order(other.identity());
-    }
+    order(other is SettingIndexSlot) is Order { identity.order(other.identity()); }
 }
 
 // Keys in a sorted index, for lookup; Settings uses it.
@@ -220,25 +176,18 @@ object SettingKeyIndex {
     // Indexes keys.
     SettingKeyIndex(keys is @SettingKey) {
         confirm keys.size() <= 4096 else throw SettingLimitExceeded.exceeded;
-        let slots is @SettingIndexSlot = (0..keys.size()).map() -> index {
-            SettingIndexSlot(identity: keys[index], position: index);
-        };
+        let slots is @SettingIndexSlot = (0..keys.size())
+            .map() -> index { SettingIndexSlot(identity: keys[index], position: index); };
         let sorted = slots.ordering();
-        let values is @SettingKey = sorted.map() -> slot {
-            slot.identity();
-        };
-        let indices is @int = sorted.map() -> slot {
-            slot.position();
-        };
+        let values is @SettingKey = sorted.map() -> slot { slot.identity(); };
+        let indices is @int = sorted.map() -> slot { slot.position(); };
         original = keys;
         ordered = values;
         positions = indices;
     }
 
     // The keys.
-    keys() is Sequencing<SettingKey> {
-        original;
-    }
+    keys() is Sequencing<SettingKey> { original; }
 
     // Throws DuplicateSetting for a repeated key.
     valid() is void {
@@ -281,9 +230,7 @@ object LayeredSettings does SettingReading {
             let keys = layer.keys();
             confirm keys.size() >= 0 && keys.size() <= 4096
                 else throw SettingLimitExceeded.exceeded;
-            keys.reduce(old) -> state, key {
-                state.replaced(layer.entry(key));
-            };
+            keys.reduce(old) -> state, key { state.replaced(layer.entry(key)); };
         };
         origin = Settings(merged.entries());
     }
@@ -298,55 +245,37 @@ object LayeredSettings does SettingReading {
             let keys = layer.keys();
             confirm keys.size() >= 0 && keys.size() <= 4096
                 else throw SettingLimitExceeded.exceeded;
-            keys.reduce(old) -> state, key {
-                state.replaced(layer.entry(key));
-            };
+            keys.reduce(old) -> state, key { state.replaced(layer.entry(key)); };
         };
         origin = Settings(merged.entries());
     }
 
     // Whether any layer has the key.
-    membership(key is SettingKey) is bool {
-        origin.membership(key);
-    }
+    membership(key is SettingKey) is bool { origin.membership(key); }
 
     // The entry of key; MissingSetting when there is none.
-    entry(key is SettingKey) is SettingEntry {
-        origin.entry(key);
-    }
+    entry(key is SettingKey) is SettingEntry { origin.entry(key); }
 
     // Every key, in order.
-    keys() is Sequencing<SettingKey> {
-        origin.keys();
-    }
+    keys() is Sequencing<SettingKey> { origin.keys(); }
 
     // Read by a dotted name, as cli's Invocation reads its options:
     // settings.int("server.port") else 8080. Absent is Maybe.none; a value
     // that is there but malformed throws MalformedSetting naming the key.
-    text(name is string) is Maybe<string> {
-        SettingByName(origin: self, name: name).text();
-    }
+    text(name is string) is Maybe<string> { SettingByName(origin: self, name: name).text(); }
 
     // The setting named `section.key` as an int, or none; MalformedSetting when
     // it is not one.
-    int(name is string) is Maybe<int> {
-        SettingByName(origin: self, name: name).int();
-    }
+    int(name is string) is Maybe<int> { SettingByName(origin: self, name: name).int(); }
 
     // The setting as a float, or none.
-    float(name is string) is Maybe<float> {
-        SettingByName(origin: self, name: name).float();
-    }
+    float(name is string) is Maybe<float> { SettingByName(origin: self, name: name).float(); }
 
     // The setting as true or false, or none.
-    bool(name is string) is Maybe<bool> {
-        SettingByName(origin: self, name: name).bool();
-    }
+    bool(name is string) is Maybe<bool> { SettingByName(origin: self, name: name).bool(); }
 
     // Every value of the setting; [] when absent.
-    texts(name is string) is @string {
-        SettingByName(origin: self, name: name).texts();
-    }
+    texts(name is string) is @string { SettingByName(origin: self, name: name).texts(); }
 
     // Where the setting came from, or none.
     source(name is string) is Maybe<SettingSource> {
@@ -373,24 +302,18 @@ object SettingOverlay does SettingReading {
             return empty;
         }
         let ordered = root[0].items().ordering();
-        let values is @SettingEntry = ordered.map() -> slot {
-            slot.entry();
-        };
+        let values is @SettingEntry = ordered.map() -> slot { slot.entry(); };
         values;
     }
 
     // Their keys.
     keys() is Sequencing<SettingKey> {
-        let keys is @SettingKey = self.entries().map() -> entry {
-            entry.key();
-        };
+        let keys is @SettingKey = self.entries().map() -> entry { entry.key(); };
         keys;
     }
 
     // Whether key is there.
-    membership(key is SettingKey) is bool {
-        root.size() > 0 && root[0].position(key) >= 0;
-    }
+    membership(key is SettingKey) is bool { root.size() > 0 && root[0].position(key) >= 0; }
 
     // The entry of key.
     entry(key is SettingKey) is SettingEntry {
@@ -433,21 +356,13 @@ hidden object SettingOverlaySlot does Comparing<SettingOverlaySlot> {
         self.position = position;
     }
 
-    entry() is SettingEntry {
-        entry;
-    }
+    entry() is SettingEntry { entry; }
 
-    identity() is SettingKey {
-        identity;
-    }
+    identity() is SettingKey { identity; }
 
-    position() is int {
-        position;
-    }
+    position() is int { position; }
 
-    order(other is SettingOverlaySlot) is Order {
-        position.order(other.position());
-    }
+    order(other is SettingOverlaySlot) is Order { position.order(other.position()); }
 }
 
 hidden object SettingOverlayNode {
@@ -483,21 +398,13 @@ hidden object SettingOverlayNode {
         };
     }
 
-    slot() is SettingOverlaySlot {
-        slot;
-    }
+    slot() is SettingOverlaySlot { slot; }
 
-    left() is @SettingOverlayNode {
-        left;
-    }
+    left() is @SettingOverlayNode { left; }
 
-    right() is @SettingOverlayNode {
-        right;
-    }
+    right() is @SettingOverlayNode { right; }
 
-    height() is int {
-        height;
-    }
+    height() is int { height; }
 
     position(key is SettingKey) is int {
         let order = key.order(slot.identity());
@@ -645,13 +552,9 @@ hidden object SettingOverlayUpdate {
         self.inserted = inserted;
     }
 
-    node() is SettingOverlayNode {
-        root;
-    }
+    node() is SettingOverlayNode { root; }
 
-    added() is bool {
-        inserted;
-    }
+    added() is bool { inserted; }
 }
 
 hidden object SettingOverlayBalance {
@@ -773,9 +676,7 @@ hidden object SettingByName {
 
     int() is Maybe<int> {
         match self.text() {
-            case Maybe.none {
-                Maybe<int>.none;
-            }
+            case Maybe.none { Maybe<int>.none; }
             case Maybe.some(text) {
                 try {
                     Maybe<int>.some(Number(text).int());
@@ -789,9 +690,7 @@ hidden object SettingByName {
 
     float() is Maybe<float> {
         match self.text() {
-            case Maybe.none {
-                Maybe<float>.none;
-            }
+            case Maybe.none { Maybe<float>.none; }
             case Maybe.some(text) {
                 try {
                     Maybe<float>.some(Number(text).float());
@@ -805,9 +704,7 @@ hidden object SettingByName {
 
     bool() is Maybe<bool> {
         match self.text() {
-            case Maybe.none {
-                Maybe<bool>.none;
-            }
+            case Maybe.none { Maybe<bool>.none; }
             case Maybe.some(text) {
                 try {
                     Maybe<bool>.some(Truth(text).bool());
@@ -824,9 +721,7 @@ hidden object SettingByName {
             let none_given is @string = [];
             return none_given;
         }
-        let values is @string = origin.entry(key).values().map() -> value {
-            value;
-        };
+        let values is @string = origin.entry(key).values().map() -> value { value; };
         values;
     }
 

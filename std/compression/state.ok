@@ -88,9 +88,7 @@ role Compressing {
             stored_closed.replace(true);
         }
 
-        closed() is bool {
-            stored_closed.value();
-        }
+        closed() is bool { stored_closed.value(); }
     }
 }
 
@@ -165,9 +163,7 @@ role Decompressing {
             stored_closed.replace(true);
         }
 
-        closed() is bool {
-            stored_closed.value();
-        }
+        closed() is bool { stored_closed.value(); }
 
         remainder() is @byte {
             confirm self.finished() else throw InvalidState.because("codec has not finished");
@@ -196,14 +192,10 @@ object CompressionOutput does Reading, Closing {
     }
 
     // Whether it is closed.
-    closed() is bool {
-        buffer.closing().closed();
-    }
+    closed() is bool { buffer.closing().closed(); }
 
     // Drops the batch.
-    close() is void {
-        buffer.closing().close();
-    }
+    close() is void { buffer.closing().close(); }
 
     destroy {
         self.close();
@@ -227,9 +219,7 @@ object DecompressionBudget {
     }
 
     // The bytes still allowed.
-    remaining() is int {
-        available;
-    }
+    remaining() is int { available; }
 
     // The budget after amount more bytes; CompressionLimitExceeded past it.
     spent(amount is int) is ^DecompressionBudget {

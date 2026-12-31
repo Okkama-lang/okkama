@@ -87,9 +87,7 @@ object RequestLog {
         }
     }
 
-    hidden address() is string {
-        context.endpoints().remote_endpoint().address().string();
-    }
+    hidden address() is string { context.endpoints().remote_endpoint().address().string(); }
 
     hidden line(status is string, prefix is string, quote is string) is string {
         let seconds = clock.monotonic_instant().minus(start)::Span::seconds;
@@ -120,13 +118,9 @@ object LoggedExchange does ExchangeWatching {
     }
 
     // The handler failed with cause; the line is written at error.
-    failed(cause is Error) is void {
-        causes.replace([cause]);
-    }
+    failed(cause is Error) is void { causes.replace([cause]); }
 
-    ended(end is ExchangeEnd) is void {
-        log.logged(logger, end, causes.value());
-    }
+    ended(end is ExchangeEnd) is void { log.logged(logger, end, causes.value()); }
 }
 
 // AccessLog's line (#1281), written when the server reports the end.
@@ -139,9 +133,7 @@ object WrittenExchange does ExchangeWatching {
         self.out = out;
     }
 
-    ended(end is ExchangeEnd) is void {
-        log.write(out, end);
-    }
+    ended(end is ExchangeEnd) is void { log.write(out, end); }
 }
 
 // What a line says of an exchange's end: the status that went out, or "-".
@@ -154,53 +146,29 @@ hidden object RequestLogEnd {
 
     status() is string {
         match end {
-            case ExchangeEnd.answered(status) {
-                StatusCode(status).number().string();
-            }
-            case ExchangeEnd.cut(status) {
-                StatusCode(status).number().string();
-            }
-            case ExchangeEnd.reset {
-                "-";
-            }
-            case ExchangeEnd.dropped {
-                "-";
-            }
-            case ExchangeEnd.shutdown {
-                "-";
-            }
+            case ExchangeEnd.answered(status) { StatusCode(status).number().string(); }
+            case ExchangeEnd.cut(status) { StatusCode(status).number().string(); }
+            case ExchangeEnd.reset { "-"; }
+            case ExchangeEnd.dropped { "-"; }
+            case ExchangeEnd.shutdown { "-"; }
         }
     }
 
     // Whether a whole response went out.
     whole() is bool {
         match end {
-            case ExchangeEnd.answered(_) {
-                true;
-            }
-            case _ {
-                false;
-            }
+            case ExchangeEnd.answered(_) { true; }
+            case _ { false; }
         }
     }
 
     name() is string {
         match end {
-            case ExchangeEnd.answered(_) {
-                "answered";
-            }
-            case ExchangeEnd.cut(_) {
-                "cut";
-            }
-            case ExchangeEnd.reset {
-                "reset";
-            }
-            case ExchangeEnd.dropped {
-                "dropped";
-            }
-            case ExchangeEnd.shutdown {
-                "shutdown";
-            }
+            case ExchangeEnd.answered(_) { "answered"; }
+            case ExchangeEnd.cut(_) { "cut"; }
+            case ExchangeEnd.reset { "reset"; }
+            case ExchangeEnd.dropped { "dropped"; }
+            case ExchangeEnd.shutdown { "shutdown"; }
         }
     }
 }
@@ -407,9 +375,7 @@ hidden enum RequestLogFailure is Error = (broken);
 hidden object RefusingWatcher does ExchangeWatching {
     RefusingWatcher();
 
-    ended(end is ExchangeEnd) is void {
-        throw RequestLogFailure.broken;
-    }
+    ended(end is ExchangeEnd) is void { throw RequestLogFailure.broken; }
 }
 
 // The lines written to it.
@@ -421,9 +387,7 @@ hidden object CollectedText does WritingText {
         kept = Atomic(empty);
     }
 
-    lines() is @string {
-        kept.value();
-    }
+    lines() is @string { kept.value(); }
 
     write(values is ...string) is void {
         let parts is @string = values...;
@@ -444,9 +408,7 @@ hidden object RefusingLogs does LogWriting {
         attempts = Atomic(0);
     }
 
-    tried() is int {
-        attempts.value();
-    }
+    tried() is int { attempts.value(); }
 
     async drain() is void {}
 
@@ -455,20 +417,14 @@ hidden object RefusingLogs does LogWriting {
         throw RequestLogFailure.broken;
     }
 
-    enabled(name is LogName, level is LogLevel) is bool {
-        true;
-    }
+    enabled(name is LogName, level is LogLevel) is bool { true; }
 }
 
 // A text output whose every write fails.
 hidden object RefusingText does WritingText {
     RefusingText();
 
-    write(values is ...string) is void {
-        throw RequestLogFailure.broken;
-    }
+    write(values is ...string) is void { throw RequestLogFailure.broken; }
 
-    writeln(values is ...string) is void {
-        throw RequestLogFailure.broken;
-    }
+    writeln(values is ...string) is void { throw RequestLogFailure.broken; }
 }

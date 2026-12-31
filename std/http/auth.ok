@@ -68,9 +68,7 @@ object BasicCredentials {
 
     // The username.
     cap Credentials {
-        username is string {
-            username;
-        }
+        username is string { username; }
     }
 }
 
@@ -91,9 +89,7 @@ object BasicAuthorization does HttpAuthorizing {
     }
 
     // `Authorization: Basic …`.
-    header() is Header {
-        credentials.authorization();
-    }
+    header() is Header { credentials.authorization(); }
 }
 
 // Bearer authorization with a token.
@@ -156,9 +152,7 @@ object BasicExchanging does Exchanging {
 
     // Adds the field to requests inside the scope; AuthenticationConflict when
     // one already has Authorization.
-    async response(request is Request) is ClientResponse {
-        await scoped.response(request);
-    }
+    async response(request is Request) is ClientResponse { await scoped.response(request); }
 }
 
 // A client that sends a bearer token inside a scope.
@@ -176,9 +170,7 @@ object BearerExchanging does Exchanging {
 
     // Adds the field to requests inside the scope; AuthenticationConflict when
     // one already has Authorization.
-    async response(request is Request) is ClientResponse {
-        await scoped.response(request);
-    }
+    async response(request is Request) is ClientResponse { await scoped.response(request); }
 }
 
 // Where credentials may go: an https URL and the paths under it.

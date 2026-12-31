@@ -30,14 +30,10 @@ object WebSocketMessageAssembly does Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        bytes.closing().closed();
-    }
+    closed() is bool { bytes.closing().closed(); }
 
     // Closes it.
-    close() is void {
-        bytes.closing().close();
-    }
+    close() is void { bytes.closing().close(); }
 
     // Takes a data frame; the message it completes, or none yet.
     // WebSocketFailure for a bad sequence or invalid UTF-8.
@@ -132,7 +128,8 @@ test "fragments assemble into one message; control frames pass by" {
     test.is(
         assembly.accept(
             WebSocketFrame(opcode: 1, final: false, payload: Utf8Encoded("hel").bytes())
-        ).size(),
+        )
+            .size(),
         0
     );
     test.is(assembly.accept(WebSocketFrame(opcode: 9, final: true, payload: [])).size(), 0);
@@ -157,7 +154,8 @@ test "a close frame carries a status code and a UTF-8 reason" {
         throw ParsedWebSocketClose(
             origin: [3.byte(), 232.byte(), 98.byte(), 121.byte(), 101.byte()],
             from_server: true
-        ).closure();
+        )
+            .closure();
     }
     catch WebSocketClosed.detailed(code, text) {
         code.string() + " " + text;

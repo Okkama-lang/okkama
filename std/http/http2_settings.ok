@@ -40,21 +40,13 @@ object Http2Settings {
 
     // The table size, initial window, frame size and stream count.
     cap Settings {
-        header_table is int {
-            header_table;
-        }
+        header_table is int { header_table; }
 
-        initial_window is int {
-            initial_window;
-        }
+        initial_window is int { initial_window; }
 
-        frame_size is int {
-            frame_size;
-        }
+        frame_size is int { frame_size; }
 
-        streams is int {
-            streams;
-        }
+        streams is int { streams; }
     }
 }
 
@@ -88,12 +80,8 @@ object Http2SettingsWire {
                 Http2Setting(identifier: 5, value: origin::Settings::frame_size)
             ];
         };
-        let chunks is @@byte = rows.map() -> row {
-            row.bytes();
-        };
-        (0..chunks.size() * 6).map() -> index {
-            chunks[(index / 6).int()][index % 6];
-        };
+        let chunks is @@byte = rows.map() -> row { row.bytes(); };
+        (0..chunks.size() * 6).map() -> index { chunks[(index / 6).int()][index % 6]; };
     }
 }
 
@@ -111,13 +99,15 @@ hidden object Http2Setting {
             size: 2,
             signedness: Signedness.unsigned,
             order: ByteOrder.big
-        ).bytes();
+        )
+            .bytes();
         let data = IntegerBytes(
             value: value,
             size: 4,
             signedness: Signedness.unsigned,
             order: ByteOrder.big
-        ).bytes();
+        )
+            .bytes();
         (0..6).map() -> index {
             if index < 2 {
                 key[index];

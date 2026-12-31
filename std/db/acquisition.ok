@@ -46,9 +46,7 @@ object DbAcquisition {
     }
 
     // The connection.
-    connection() is DbConnection {
-        connection;
-    }
+    connection() is DbConnection { connection; }
 
     // Its preparation; DbFailure (unsupported) when there is none.
     preparing() is DbPreparing {
@@ -85,7 +83,5 @@ object PortableDbAcquiring does DbAcquiring {
     }
 
     // A new connection, without preparation.
-    async acquisition() is DbAcquisition {
-        DbAcquisition(await origin.connection());
-    }
+    async acquisition() is DbAcquisition { DbAcquisition(await origin.connection()); }
 }

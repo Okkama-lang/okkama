@@ -140,9 +140,12 @@ hidden object TemplateLibraryPartials {
 
     partials() is TemplatePartials {
         let none_here is %string:string = [:];
-        TemplatePartials(library.names().reduce(none_here) -> sources, name {
-            sources + [name: library.template(name).source()];
-        });
+        TemplatePartials(
+            library.names()
+                .reduce(none_here) -> sources, name {
+                    sources + [name: library.template(name).source()];
+                }
+        );
     }
 }
 
@@ -155,15 +158,9 @@ hidden object SectionTemplateFailure {
 
     error() is Error {
         match failure {
-            case TemplateError.iterations(_) {
-                TemplateIterationLimitExceeded.exceeded;
-            }
-            case TemplateError.depth(_) {
-                TemplateSectionDepthExceeded.exceeded;
-            }
-            case TemplateError.partial_depth(_) {
-                TemplatePartialDepthExceeded.exceeded;
-            }
+            case TemplateError.iterations(_) { TemplateIterationLimitExceeded.exceeded; }
+            case TemplateError.depth(_) { TemplateSectionDepthExceeded.exceeded; }
+            case TemplateError.partial_depth(_) { TemplatePartialDepthExceeded.exceeded; }
             case TemplateError.partial(name) {
                 if partials {
                     MissingTemplate.name(name);
@@ -172,9 +169,7 @@ hidden object SectionTemplateFailure {
                     UnsupportedTemplatePartial.name(name);
                 }
             }
-            else {
-                failure;
-            }
+            else { failure; }
         }
     }
 }
@@ -196,9 +191,7 @@ object TemplateSectionOutput {
     }
 
     // Bytes left.
-    remaining() is int {
-        maximum - used.value();
-    }
+    remaining() is int { maximum - used.value(); }
 
     // Writes value; TemplateOutputLimitExceeded beyond the limit, before any
     // of it is written.
@@ -253,26 +246,27 @@ hidden object TemplateSectionWrites does WritingText {
         parts.replace(parts.value() + listed + ["\n"]);
     }
 
-    parts() is @string {
-        parts.value();
-    }
+    parts() is @string { parts.value(); }
 }
 
 test "section templates render what they always rendered (#178: goldens from the old engine)" {
     let data = ParsedJson(
         "{\"id\":17,\"items\":[{\"title\":\"Tea\",\"price\":\"4.50\"},{\"title\":\"Cake\",\"price\":3}],\"none\":[],\"user\":{\"name\":\"Ada\"},\"t\":true,\"z\":null,\"s\":\"\"}"
-    ).root();
+    )
+        .root();
     test.is(
         SectionTemplate(
             "Order {{id}}:\n{{#items}}  - {{title}} ({{price}})\n{{/items}}{{^items}}  (empty)\n{{/items}}"
-        ).string(data),
+        )
+            .string(data),
         "Order 17:\n  - Tea (4.50)\n  - Cake (3)\n"
     );
     test.is(SectionTemplate("{{#none}}x{{/none}}{{^none}}none{{/none}}").string(data), "none");
     test.is(
         SectionTemplate(
             "{{#user}}{{name}}{{/user}}{{#t}}T{{/t}}{{^z}}Z{{/z}}{{^s}}S{{/s}}{{#missing}}M{{/missing}}"
-        ).string(data),
+        )
+            .string(data),
         "AdaTZS"
     );
     test.is(
@@ -288,7 +282,8 @@ test "section templates render what they always rendered (#178: goldens from the
         SectionTemplate(
             source: "Order {{id}}:\n{{#items}}{{>item}}{{/items}}{{^items}}  (empty)\n{{/items}}",
             partials: item
-        ).string(data),
+        )
+            .string(data),
         "Order 17:\n  - Tea\n  - Cake\n"
     );
 }
@@ -301,7 +296,8 @@ test "section templates keep their errors: iterations, partials, depths, limits"
             maximum_iterations: 2,
             maximum_output: 100,
             maximum_members: 10
-        ).string(data);
+        )
+            .string(data);
     };
     test.is(
         SectionTemplate(
@@ -309,7 +305,8 @@ test "section templates keep their errors: iterations, partials, depths, limits"
             maximum_iterations: 3,
             maximum_output: 100,
             maximum_members: 10
-        ).string(data),
+        )
+            .string(data),
         "123"
     );
     test.is(
@@ -341,7 +338,8 @@ test "section templates keep their errors: iterations, partials, depths, limits"
             maximum_output: 100,
             maximum_members: 10,
             maximum_partial_depth: 3
-        ).string(data);
+        )
+            .string(data);
     };
     let deep = TemplateLibrary(["in": legacy.TextTemplate("{{#.}}{{>in}}{{/.}}")]);
     test.throws(TemplateSectionDepthExceeded) {
@@ -352,7 +350,8 @@ test "section templates keep their errors: iterations, partials, depths, limits"
             maximum_output: 100,
             maximum_members: 10,
             maximum_partial_depth: 100
-        ).string(Json(true));
+        )
+            .string(Json(true));
     };
     test.throws(TemplateOutputLimitExceeded) {
         SectionTemplate(
@@ -360,7 +359,8 @@ test "section templates keep their errors: iterations, partials, depths, limits"
             maximum_iterations: 10,
             maximum_output: 5,
             maximum_members: 10
-        ).string(data);
+        )
+            .string(data);
     };
     test.is(TemplatePartialDepthExceeded.exceeded.text(), "TemplatePartialDepthExceeded.exceeded");
     test.is(TemplateSectionDepthExceeded.exceeded.text(), "TemplateSectionDepthExceeded.exceeded");

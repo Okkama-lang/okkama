@@ -37,9 +37,7 @@ object Base85Encoded {
     }
 
     // The text.
-    string() is string {
-        base85_encode(origin, self.alphabet_name());
-    }
+    string() is string { base85_encode(origin, self.alphabet_name()); }
 
     hidden alphabet_name() is string {
         if alphabet == Base85Alphabet.ascii85 {
@@ -92,7 +90,8 @@ test "both base85 variants round-trip" {
         Base85Encoded(
             origin: [byte(0), byte(0), byte(0), byte(0)],
             alphabet: Base85Alphabet.ascii85
-        ).string(),
+        )
+            .string(),
         "z"
     );
     test.is(Base85Decoded(origin: "9jqo^BP@", alphabet: Base85Alphabet.ascii85).bytes(), man + hi);

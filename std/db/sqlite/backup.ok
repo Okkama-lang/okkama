@@ -52,9 +52,7 @@ object SqliteBackup {
     }
 
     // Runs it and says how much was copied.
-    async report() is BackupReport {
-        await origin.backup(target, pages, clock, timeout);
-    }
+    async report() is BackupReport { await origin.backup(target, pages, clock, timeout); }
 }
 
 // How much a backup copied.
@@ -70,14 +68,10 @@ object BackupReport {
     }
 
     // Pages copied.
-    copies() is int {
-        copies;
-    }
+    copies() is int { copies; }
 
     // Pages in the database.
-    total() is int {
-        total;
-    }
+    total() is int { total; }
 }
 
 // A backup that cannot be run as asked.
@@ -116,7 +110,8 @@ async test "a backup checks its step and timeout, then asks its source" {
         pages: 8,
         clock: SystemClock(),
         timeout: second
-    ).report();
+    )
+        .report();
     test.is(report.copies().string(), "8");
     test.throws(InvalidSqliteBackup) {
         SqliteBackup(

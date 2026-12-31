@@ -25,14 +25,10 @@ object NamedHtmlTemplate {
     }
 
     // The name.
-    name() is string {
-        key;
-    }
+    name() is string { key; }
 
     // The template.
-    template() is HtmlTemplate {
-        origin;
-    }
+    template() is HtmlTemplate { origin; }
 }
 
 // Immutable ordered library, empty by default. Sequence constructors snapshot
@@ -74,9 +70,8 @@ object HtmlTemplateLibrary {
     HtmlTemplateLibrary(templates is %string:HtmlTemplate) {
         let names = templates.keys();
         let values = templates.values();
-        let listed is @NamedHtmlTemplate = (0..names.size()).map() -> index {
-            NamedHtmlTemplate(name: names[index], value: values[index]);
-        };
+        let listed is @NamedHtmlTemplate = (0..names.size())
+            .map() -> index { NamedHtmlTemplate(name: names[index], value: values[index]); };
         origin = HtmlTemplateLibrarySnapshot(source: listed, maximum: 1024).items();
     }
 
@@ -86,9 +81,7 @@ object HtmlTemplateLibrary {
     }
 
     // Whether a template has the name.
-    membership(name is string) is bool {
-        self.positions().has(name);
-    }
+    membership(name is string) is bool { self.positions().has(name); }
 
     // The template of the name; MissingHtmlTemplate when none.
     template(name is string) is HtmlTemplate {
@@ -99,17 +92,14 @@ object HtmlTemplateLibrary {
 
     // Where each name is, for lookups by name (#178).
     hidden positions() is %string:int {
-        once let positions = HtmlTemplateLibraryIndex(origin.map() -> item {
-            item.name();
-        }).positions();
+        once let positions = HtmlTemplateLibraryIndex(origin.map() -> item { item.name(); })
+            .positions();
         positions;
     }
 
     // Every name, in order.
     names() is Sequencing<string> {
-        let names is @string = origin.map() -> item {
-            item.name();
-        };
+        let names is @string = origin.map() -> item { item.name(); };
         names;
     }
 }
@@ -124,9 +114,7 @@ hidden object HtmlTemplateLibrarySnapshot {
         let size = source.size();
         confirm size >= 0 else throw InvalidHtmlTemplateLibrarySize.invalid;
         confirm size <= maximum else throw HtmlTemplateLibraryLimitExceeded.exceeded;
-        let snapshot is @NamedHtmlTemplate = (0..size).map() -> index {
-            source.item(index);
-        };
+        let snapshot is @NamedHtmlTemplate = (0..size).map() -> index { source.item(index); };
         let seen is %string:bool = [:];
         snapshot.reduce(seen) -> names, item {
             confirm !names.has(item.name()) else throw DuplicateHtmlTemplate.name(item.name());
@@ -135,9 +123,7 @@ hidden object HtmlTemplateLibrarySnapshot {
         origin = snapshot;
     }
 
-    items() is @NamedHtmlTemplate {
-        origin;
-    }
+    items() is @NamedHtmlTemplate { origin; }
 }
 
 // Where each name is in a library.
@@ -150,9 +136,8 @@ hidden object HtmlTemplateLibraryIndex {
 
     positions() is %string:int {
         let none_here is %string:int = [:];
-        (0..names.size()).reduce(none_here) -> index, position {
-            index + [names[position]: position];
-        };
+        (0..names.size())
+            .reduce(none_here) -> index, position { index + [names[position]: position]; };
     }
 }
 

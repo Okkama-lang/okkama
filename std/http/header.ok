@@ -42,19 +42,13 @@ object HeaderName does Comparing<HeaderName> {
     }
 
     // The name as it was spelled.
-    string() is string {
-        spelling;
-    }
+    string() is string { spelling; }
 
     // The name in lowercase, as it is matched.
-    lowercase() is string {
-        canonical;
-    }
+    lowercase() is string { canonical; }
 
     // Orders by the lowercase name.
-    order(other is HeaderName) is Order {
-        self.lowercase().order(other.lowercase());
-    }
+    order(other is HeaderName) is Order { self.lowercase().order(other.lowercase()); }
 }
 
 // A logical field value uses one Unicode scalar per wire octet (Latin-1).
@@ -87,19 +81,13 @@ object Header does HeaderField {
     }
 
     // This field.
-    header() is Header {
-        self;
-    }
+    header() is Header { self; }
 
     // The name.
-    name() is HeaderName {
-        name;
-    }
+    name() is HeaderName { name; }
 
     // The value, without leading and trailing spaces and tabs.
-    value() is string {
-        value;
-    }
+    value() is string { value; }
 }
 
 // A field value is an octet string without controls other than HTAB, with
@@ -188,13 +176,9 @@ object HeaderLimits {
 
     // The number of fields and of bytes.
     cap Limits {
-        entries is int {
-            count;
-        }
+        entries is int { count; }
 
-        bytes is int {
-            budget;
-        }
+        bytes is int { budget; }
     }
 }
 
@@ -218,9 +202,7 @@ object Headers {
     // SetCookie(name: "sid", value: token)).
     Headers(fields is ...HeaderField) {
         let given is @HeaderField = fields...;
-        let listed is @Header = given.map() -> field {
-            field.header();
-        };
+        let listed is @Header = given.map() -> field { field.header(); };
         let bounds = HeaderLimits();
         let snapshot = HeaderSnapshot(entries: listed, limits: bounds);
         origin = snapshot.entries();
@@ -237,20 +219,14 @@ object Headers {
     }
 
     // The limits.
-    limits() is HeaderLimits {
-        limits;
-    }
+    limits() is HeaderLimits { limits; }
 
     // Every field, in order.
-    entries() is Sequencing<Header> {
-        origin;
-    }
+    entries() is Sequencing<Header> { origin; }
 
     // Whether a field has the name.
     membership(name is HeaderName) is bool {
-        origin.reduce(false) -> found, entry {
-            found || entry.name().order(name) == Order.equal;
-        };
+        origin.reduce(false) -> found, entry { found || entry.name().order(name) == Order.equal; };
     }
 
     // The value of the first field of the name; MissingHeader when there is
@@ -269,24 +245,18 @@ object Headers {
         let matching is @Header = origin.filter() -> entry {
             entry.name().order(name) == Order.equal;
         };
-        let values is @string = matching.map() -> entry {
-            entry.value();
-        };
+        let values is @string = matching.map() -> entry { entry.value(); };
         values;
     }
 
     // The value of a field by name, in the json reading style (#111):
     // headers.text("Content-Type"). With several fields of the name, the
     // first; MissingHeader when there is none.
-    text(name is string) is string {
-        self.first(HeaderName(name));
-    }
+    text(name is string) is string { self.first(HeaderName(name)); }
 
     // A field read as a decimal integer: headers.int("Content-Length").
     // InvalidHeader when the value is something else.
-    int(name is string) is int {
-        HeaderInteger(name: name, value: self.text(name)).int();
-    }
+    int(name is string) is int { HeaderInteger(name: name, value: self.text(name)).int(); }
 
     // The members of a list field over all its lines: "Accept: a, b" and a
     // second "Accept: c" give ["a", "b", "c"]. A comma inside a quoted string
@@ -294,9 +264,8 @@ object Headers {
     // An absent field gives [].
     list(name is string) is @string {
         let empty is @string = [];
-        self.values(HeaderName(name)).reduce(empty) -> members, value {
-            members + HeaderListMembers(value).members();
-        };
+        self.values(HeaderName(name))
+            .reduce(empty) -> members, value { members + HeaderListMembers(value).members(); };
     }
 
     // A field that may be absent: its readers give Maybe, so a fallback is
@@ -340,9 +309,7 @@ object HeadersWithout {
         confirm count >= 0 else throw InvalidArgument.because("negative header name sequence size");
         confirm count <= origin.limits()::Limits::entries
             else throw HeaderLimitExceeded.kind("entries");
-        let keys is @string = (0..count).map() -> index {
-            names.item(index).lowercase();
-        };
+        let keys is @string = (0..count).map() -> index { names.item(index).lowercase(); };
         selected = keys;
         self.origin = origin;
     }
@@ -437,19 +404,13 @@ object HeaderMaybeReader {
     }
 
     // The value, or none.
-    text() is Maybe<string> {
-        value;
-    }
+    text() is Maybe<string> { value; }
 
     // The value as a decimal integer, or none; InvalidHeader for another form.
     int() is Maybe<int> {
         match value {
-            case Maybe.some(text) {
-                Maybe.some(HeaderInteger(name: name, value: text).int());
-            }
-            else {
-                Maybe<int>.none;
-            }
+            case Maybe.some(text) { Maybe.some(HeaderInteger(name: name, value: text).int()); }
+            else { Maybe<int>.none; }
         };
     }
 }
@@ -519,19 +480,13 @@ hidden object HeaderListMembers {
                 open + [current + parts[0]] + parts.slice(1, parts.size());
             }
         };
-        let restored is @string = joined.map() -> member {
-            member.replace("\u{100}", "\\\"");
-        };
+        let restored is @string = joined.map() -> member { member.replace("\u{100}", "\\\""); };
         self.kept(restored);
     }
 
     hidden kept(members is @string) is @string {
-        let trimmed is @string = members.map() -> member {
-            HeaderMember(member).string();
-        };
-        trimmed.filter() -> member {
-            member != "";
-        };
+        let trimmed is @string = members.map() -> member { HeaderMember(member).string(); };
+        trimmed.filter() -> member { member != ""; };
     }
 }
 
@@ -559,9 +514,7 @@ object HttpAsciiLowercase {
         // ASCII text, as every field name is: the builtin lower() is exact
         // there, and text without capitals stays as it is (#503).
         let codes = origin.characters();
-        let wide = codes.reduce(false) -> found, character {
-            found || character.code() > 127;
-        };
+        let wide = codes.reduce(false) -> found, character { found || character.code() > 127; };
         if !wide {
             return origin.lower();
         }
@@ -586,9 +539,7 @@ hidden object HeaderSnapshot {
         let count = entries.size();
         confirm count >= 0 else throw InvalidArgument.because("negative header sequence size");
         confirm count <= limits::Limits::entries else throw HeaderLimitExceeded.kind("entries");
-        let values is @Header = (0..count).map() -> index {
-            entries.item(index);
-        };
+        let values is @Header = (0..count).map() -> index { entries.item(index); };
         let total = values.reduce(0) -> sum, entry {
             let bytes = entry.name().string().length() + entry.value().length() + 4;
             confirm bytes <= limits::Limits::bytes - sum
@@ -599,13 +550,9 @@ hidden object HeaderSnapshot {
         amount = total;
     }
 
-    entries() is @Header {
-        origin;
-    }
+    entries() is @Header { origin; }
 
-    used() is int {
-        amount;
-    }
+    used() is int { amount; }
 }
 
 test "HTTP fields retain duplicates and compare names without case" {
@@ -642,9 +589,8 @@ test "a field value is trimmed and checked in one pass" {
 test "adding a field checks only the new one against the limits" {
     let small = HeaderLimits(3, 40);
     let fields = Headers(entries: [Header(name: HeaderName("A"), value: "1")], limits: small);
-    let more = fields.addition(Header(name: HeaderName("B"), value: "22")).addition(
-        Header(name: HeaderName("C"), value: "333")
-    );
+    let more = fields.addition(Header(name: HeaderName("B"), value: "22"))
+        .addition(Header(name: HeaderName("C"), value: "333"));
     test.is(more.entries().size(), 3);
     test.is(more.entries().item(2).value(), "333");
     test.is(fields.entries().size(), 1);

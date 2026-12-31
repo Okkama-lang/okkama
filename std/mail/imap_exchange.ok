@@ -61,14 +61,10 @@ object ImapCommandChannel does Closing {
     }
 
     // Its limits.
-    limits() is ImapCommandLimits {
-        limits;
-    }
+    limits() is ImapCommandLimits { limits; }
 
     // Whether it was closed.
-    closed() is bool {
-        stopped.ready() || owner.closed();
-    }
+    closed() is bool { stopped.ready() || owner.closed(); }
 
     // Closes the connection.
     close() is void {
@@ -114,7 +110,8 @@ object ImapCommandChannel does Closing {
             prefix: state.prefix(),
             limits: limits,
             mode: ImapReplyMode(continuation, logout)
-        ).read();
+        )
+            .read();
         let following = ImapExchangeState(
             prefix: result.remainder(),
             serial: (state.serial() + 1)
@@ -154,9 +151,8 @@ object ImapCommandChannel does Closing {
         );
         let scope is FutureScope<int, ImapCommandRead> = FutureScope(action: action.run);
         let result = await scope.outcome();
-        await states.sending().send(
-            ImapExchangeState(prefix: result.remainder(), serial: (state.serial() + 1))
-        );
+        await states.sending()
+            .send(ImapExchangeState(prefix: result.remainder(), serial: (state.serial() + 1)));
         completed.set();
         [result];
     }
@@ -176,9 +172,7 @@ object ImapCommandExchange {
     }
 
     // The responses through completion; the same future on every call.
-    read() is Future<ImapCommandRead> {
-        pending;
-    }
+    read() is Future<ImapCommandRead> { pending; }
 }
 
 hidden object ImapExchangeState {
@@ -190,13 +184,9 @@ hidden object ImapExchangeState {
         self.serial = serial;
     }
 
-    prefix() is @byte {
-        prefix;
-    }
+    prefix() is @byte { prefix; }
 
-    serial() is int {
-        serial;
-    }
+    serial() is int { serial; }
 }
 
 hidden object ImapExchangeCleanup {
@@ -277,7 +267,8 @@ hidden object ImapIdleWireInput {
             prefix: prefix,
             limits: limits,
             mode: ImapReplyMode(continuation, false, observer)
-        ).read();
+        )
+            .read();
         if !sent.ready() {
             group.cancel();
         }

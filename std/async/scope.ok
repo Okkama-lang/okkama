@@ -78,19 +78,13 @@ object FutureGroup<T> does Supervising<T> {
     FutureGroup() {}
 
     // Starts origin in the group; FinishedFutureGroup after wait().
-    start(origin is Future<T>) is void {
-        throw FinishedFutureGroup.finished;
-    }
+    start(origin is Future<T>) is void { throw FinishedFutureGroup.finished; }
 
     // How many are still running.
-    active() is int {
-        panic "FutureGroup.active is a VM intrinsic";
-    }
+    active() is int { panic "FutureGroup.active is a VM intrinsic"; }
 
     // Closes the group and asks every child to stop; wait() afterwards.
-    cancel() is void {
-        panic "FutureGroup.cancel is a VM intrinsic";
-    }
+    cancel() is void { panic "FutureGroup.cancel is a VM intrinsic"; }
 
     // Closes the group and waits for every child; the first failure is thrown.
     async wait() is FutureGroup<T> {

@@ -24,9 +24,7 @@ role Entropy {
         has origin is int = 0;
 
         bytes(size is int) is @byte {
-            (0..size).map() -> index {
-                ((index * 167 + 13) % 256).byte();
-            };
+            (0..size).map() -> index { ((index * 167 + 13) % 256).byte(); };
         }
     }
 }
@@ -63,9 +61,7 @@ object RandomNonce {
     }
 
     // A new nonce.
-    bytes() is @byte {
-        entropy.bytes(size);
-    }
+    bytes() is @byte { entropy.bytes(size); }
 }
 
 // A nonce made of a prefix and a big-endian counter.
@@ -130,16 +126,15 @@ test "counter nonces are prefix and big-endian counter" {
         prefix: [9.byte(), 9.byte(), 9.byte(), 9.byte()],
         counter: 1,
         size: 12
-    ).bytes();
+    )
+        .bytes();
     test.is(twelve.size(), 12);
     test.is(
         twelve.slice(4, 12),
         [0.byte(), 0.byte(), 0.byte(), 0.byte(), 0.byte(), 0.byte(), 0.byte(), 1.byte()]
     );
     let wide = CounterNonce(prefix: [], counter: 258, size: 24).bytes();
-    test.is(wide.slice(0, 22), (0..22).map() -> index {
-        0.byte();
-    });
+    test.is(wide.slice(0, 22), (0..22).map() -> index { 0.byte(); });
     test.is(wide.slice(22, 24), [1.byte(), 2.byte()]);
     test.throws(InvalidCryptoInput) {
         CounterNonce(prefix: [], counter: -1, size: 12);

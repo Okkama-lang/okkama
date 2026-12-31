@@ -104,7 +104,8 @@ object CookieExchanging does Exchanging {
             let clean = HeadersWithout(
                 origin: request::Head::headers,
                 names: [HeaderName("Cookie")]
-            ).headers();
+            )
+                .headers();
             if selected == "" {
                 clean;
             }
@@ -184,9 +185,7 @@ hidden object CookieRequestPairs {
         text = pairs.join("; ");
     }
 
-    string() is string {
-        text;
-    }
+    string() is string { text; }
 }
 
 // The request already had a Cookie field.
@@ -201,10 +200,8 @@ test "first-party cookies use the current request site and method" {
         target: AbsoluteTarget(ParsedUrl("https://example.com/path").parts())
     );
     let context = FirstPartyCookies().context(request);
-    test.ok(
-        context::Context::top_level
-            && context::Context::method == Method.post
-            && context.site().string() == "https://example.com/path"
-    );
+    test.ok(context::Context::top_level
+        && context::Context::method == Method.post
+        && context.site().string() == "https://example.com/path");
     test.ok(CookieRequestPairs([]).string() == "");
 }

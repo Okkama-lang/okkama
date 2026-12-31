@@ -60,24 +60,16 @@ object PopSession does Closing {
     }
 
     // The server's capabilities.
-    capabilities() is PopCapabilities {
-        capabilities;
-    }
+    capabilities() is PopCapabilities { capabilities; }
 
     // The maildrop.
-    mailbox() is PopMailbox {
-        PopMailbox(self);
-    }
+    mailbox() is PopMailbox { PopMailbox(self); }
 
     // Whether it was closed.
-    closed() is bool {
-        wire.closed();
-    }
+    closed() is bool { wire.closed(); }
 
     // Closes the transport without QUIT; deletions are not applied.
-    close() is void {
-        wire.close();
-    }
+    close() is void { wire.close(); }
 
     // Closes the transport, ignoring errors.
     abort() is void {
@@ -170,14 +162,10 @@ object PopSession does Closing {
     }
 
     // QUIT: applies the deletions and ends the session.
-    async quit() is void {
-        await self.run(PopCommand(PopSimpleCommand.quit));
-    }
+    async quit() is void { await self.run(PopCommand(PopSimpleCommand.quit)); }
 
     // RSET: undoes the deletions.
-    async reset() is void {
-        await self.run(PopCommand(PopSimpleCommand.reset));
-    }
+    async reset() is void { await self.run(PopCommand(PopSimpleCommand.reset)); }
 
     destroy {
         self.abort();
@@ -194,14 +182,10 @@ object PopMailbox {
     }
 
     // STAT.
-    async state() is PopMailboxState {
-        await origin.state();
-    }
+    async state() is PopMailboxState { await origin.state(); }
 
     // LIST, and UIDL when the server has it.
-    async messages() is Sequencing<PopMessage> {
-        await origin.messages();
-    }
+    async messages() is Sequencing<PopMessage> { await origin.messages(); }
 
     // RETR: the message's bytes.
     async bytes(number is PopNumber) is @byte {
@@ -241,9 +225,7 @@ object PreviewedPopMail {
     }
 
     // The bytes.
-    bytes() is Future<@byte> {
-        pending;
-    }
+    bytes() is Future<@byte> { pending; }
 }
 
 // Undoes the deletions of a session.
@@ -256,9 +238,7 @@ object PopDeleteReset {
     }
 
     // Sends RSET.
-    async reset() is void {
-        await origin.reset();
-    }
+    async reset() is void { await origin.reset(); }
 }
 
 // Closed command family for trusted protocol infrastructure. Building one only
@@ -276,21 +256,11 @@ object PopCommand {
     // The command.
     PopCommand(operation is PopSimpleCommand) {
         let name = match operation {
-            case PopSimpleCommand.stat {
-                "STAT";
-            }
-            case PopSimpleCommand.list {
-                "LIST";
-            }
-            case PopSimpleCommand.uidl {
-                "UIDL";
-            }
-            case PopSimpleCommand.reset {
-                "RSET";
-            }
-            case PopSimpleCommand.quit {
-                "QUIT";
-            }
+            case PopSimpleCommand.stat { "STAT"; }
+            case PopSimpleCommand.list { "LIST"; }
+            case PopSimpleCommand.uidl { "UIDL"; }
+            case PopSimpleCommand.reset { "RSET"; }
+            case PopSimpleCommand.quit { "QUIT"; }
         };
         self.name = name;
         line = name + "\r\n";
@@ -323,14 +293,10 @@ object PopCommand {
     }
 
     // Its name, such as RETR.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // The command line with CRLF.
-    bytes() is @byte {
-        Utf8Encoded(line).bytes();
-    }
+    bytes() is @byte { Utf8Encoded(line).bytes(); }
 
     // Whether its reply is multiline.
     mode() is PopReplyMode {
@@ -370,9 +336,7 @@ hidden object PopWire does Closing {
         stopped = Event();
     }
 
-    closed() is bool {
-        stopped.ready() || owner.closed();
-    }
+    closed() is bool { stopped.ready() || owner.closed(); }
 
     close() is void {
         if !stopped.ready() {
@@ -390,7 +354,8 @@ hidden object PopWire does Closing {
             prefix: prefix.value(),
             limits: limits,
             chunk_bytes: 4096
-        ).read();
+        )
+            .read();
         confirm !self.closed() else throw PopSessionClosed.closed;
         prefix.replace(result.remainder());
         result.reply();

@@ -52,19 +52,13 @@ object ArchivePath {
     }
 
     // The name with `/` separators.
-    string() is string {
-        parts.join("/");
-    }
+    string() is string { parts.join("/"); }
 
     // Its parts.
-    segments() is Sequencing<string> {
-        parts;
-    }
+    segments() is Sequencing<string> { parts; }
 
     // The last part.
-    name() is string {
-        parts[parts.size() - 1];
-    }
+    name() is string { parts[parts.size() - 1]; }
 
     // The path without its last part; MissingArchiveParent at the top.
     parent() is ArchivePath {

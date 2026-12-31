@@ -66,9 +66,7 @@ role Membership<T> {
 hidden object EvenNumbers does Membership<int> {
     EvenNumbers();
 
-    membership(value is int) is bool {
-        value % 2 == 0;
-    }
+    membership(value is int) is bool { value % 2 == 0; }
 }
 
 test "in asks the Membership<T> on its right" {

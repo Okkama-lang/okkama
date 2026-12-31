@@ -34,9 +34,7 @@ hidden object CurrentLogProcess does LogProcessReading {
         pid = process_current_id();
     }
 
-    id() is int {
-        pid;
-    }
+    id() is int { pid; }
 }
 
 // Something that logs.
@@ -104,9 +102,7 @@ object NamedLogging does Logging {
     }
 
     // Drains the destination shared by this logger and its children.
-    async drain() is void {
-        await destination.drain();
-    }
+    async drain() is void { await destination.drain(); }
 
     // A level the destination would not write costs one question (#180): no
     // fields, clock, process id or record are made for it.
@@ -144,9 +140,7 @@ object NamedLogging does Logging {
     }
 
     // Its name.
-    name() is LogName {
-        name;
-    }
+    name() is LogName { name; }
 
     // Without fields of its own, the record's are taken as they are.
     hidden merged(added is LogFields) is LogFields {
@@ -229,9 +223,7 @@ hidden object CountedLogProcess does LogProcessReading {
         7;
     }
 
-    reads() is int {
-        reads.value();
-    }
+    reads() is int { reads.value(); }
 }
 
 test "a level the destination would not write builds nothing" {

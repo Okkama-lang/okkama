@@ -79,9 +79,7 @@ object WebRequest {
     // Fallback or its 404, and a request built without a table give
     // WebRoute.fallback. A table served under another http table knows only
     // its own patterns, without the outer prefix.
-    route() is WebRoute {
-        matched;
-    }
+    route() is WebRoute { matched; }
 
     // The path of a named route with its parameters filled in, percent-encoded
     // (#106): request.link("user", RouteParameter(name: "id", value: "7")) is
@@ -92,44 +90,30 @@ object WebRequest {
     }
 
     // The HTTP request underneath.
-    request() is Request {
-        origin;
-    }
+    request() is Request { origin; }
 
     // The connection it came on.
-    context() is HttpRequestContext {
-        details;
-    }
+    context() is HttpRequestContext { details; }
 
     // Its method.
-    method() is Method {
-        origin::Head::method;
-    }
+    method() is Method { origin::Head::method; }
 
     // Route parameters by name, read in the json style (#79):
     // request.path().int("id"). A malformed value is 400; a name the route's
     // pattern does not declare is a server bug, MissingRouteParameter. An int
     // has no fixed width, so "9223372036854775808" reads as that number: bound
     // it yourself before it reaches a store with 64-bit integers, such as SQLite.
-    path() is RequestValues {
-        PathValues(details.parameters());
-    }
+    path() is RequestValues { PathValues(details.parameters()); }
 
     // Query parameters: request.query().maybe("page").int() else 1.
-    query() is RequestValues {
-        QueryValues(self.parameters());
-    }
+    query() is RequestValues { QueryValues(self.parameters()); }
 
     // Header fields, by case-insensitive name:
     // request.header().maybe("X-Request-Id").text() else "".
-    header() is RequestValues {
-        HeaderValues(origin::Head::headers);
-    }
+    header() is RequestValues { HeaderValues(origin::Head::headers); }
 
     // Cookies (#206): request.cookies().text("sid").
-    cookies() is RequestValues {
-        CookieValues(RequestCookies(origin));
-    }
+    cookies() is RequestValues { CookieValues(RequestCookies(origin)); }
 
     // Query decoded the way browsers and URLSearchParams encode it
     // (application/x-www-form-urlencoded: "+" is a space). The raw RFC 3986
@@ -303,9 +287,7 @@ object RequestMaybeValue {
     }
 
     // The value, or none.
-    text() is Maybe<string> {
-        value;
-    }
+    text() is Maybe<string> { value; }
 
     // The value as an int, or none.
     int() is Maybe<int> {
@@ -313,9 +295,7 @@ object RequestMaybeValue {
             case Maybe.some(text) {
                 Maybe.some(RequestValueText(kind: kind, name: name, value: text).int());
             }
-            else {
-                Maybe<int>.none;
-            }
+            else { Maybe<int>.none; }
         };
     }
 
@@ -325,9 +305,7 @@ object RequestMaybeValue {
             case Maybe.some(text) {
                 Maybe.some(RequestValueText(kind: kind, name: name, value: text).boolean());
             }
-            else {
-                Maybe<bool>.none;
-            }
+            else { Maybe<bool>.none; }
         };
     }
 }
@@ -381,13 +359,9 @@ hidden object RequestValuesFound {
         values[0];
     }
 
-    int() is int {
-        RequestValueText(kind: kind, name: name, value: self.text()).int();
-    }
+    int() is int { RequestValueText(kind: kind, name: name, value: self.text()).int(); }
 
-    boolean() is bool {
-        RequestValueText(kind: kind, name: name, value: self.text()).boolean();
-    }
+    boolean() is bool { RequestValueText(kind: kind, name: name, value: self.text()).boolean(); }
 
     maybe() is RequestMaybeValue {
         let first = if values.size() > 0 {
@@ -442,25 +416,15 @@ hidden object QueryValues does RequestValues {
         self.parameters = parameters;
     }
 
-    text(name is string) is string {
-        self.found(name).text();
-    }
+    text(name is string) is string { self.found(name).text(); }
 
-    int(name is string) is int {
-        self.found(name).int();
-    }
+    int(name is string) is int { self.found(name).int(); }
 
-    boolean(name is string) is bool {
-        self.found(name).boolean();
-    }
+    boolean(name is string) is bool { self.found(name).boolean(); }
 
-    list(name is string) is @string {
-        parameters.list(name);
-    }
+    list(name is string) is @string { parameters.list(name); }
 
-    maybe(name is string) is RequestMaybeValue {
-        self.found(name).maybe();
-    }
+    maybe(name is string) is RequestMaybeValue { self.found(name).maybe(); }
 
     hidden found(name is string) is RequestValuesFound {
         RequestValuesFound(kind: "query parameter", name: name, values: self.list(name));
@@ -474,31 +438,19 @@ hidden object HeaderValues does RequestValues {
         self.headers = headers;
     }
 
-    text(name is string) is string {
-        self.found(name).text();
-    }
+    text(name is string) is string { self.found(name).text(); }
 
-    int(name is string) is int {
-        self.found(name).int();
-    }
+    int(name is string) is int { self.found(name).int(); }
 
-    boolean(name is string) is bool {
-        self.found(name).boolean();
-    }
+    boolean(name is string) is bool { self.found(name).boolean(); }
 
-    list(name is string) is @string {
-        headers.list(name);
-    }
+    list(name is string) is @string { headers.list(name); }
 
-    maybe(name is string) is RequestMaybeValue {
-        self.found(name).maybe();
-    }
+    maybe(name is string) is RequestMaybeValue { self.found(name).maybe(); }
 
     hidden found(name is string) is RequestValuesFound {
         let values = headers.values(HeaderName(name));
-        let listed is @string = (0..values.size()).map() -> index {
-            values.item(index);
-        };
+        let listed is @string = (0..values.size()).map() -> index { values.item(index); };
         RequestValuesFound(kind: "header field", name: name, values: listed);
     }
 }
@@ -510,25 +462,15 @@ hidden object CookieValues does RequestValues {
         self.cookies = cookies;
     }
 
-    text(name is string) is string {
-        self.found(name).text();
-    }
+    text(name is string) is string { self.found(name).text(); }
 
-    int(name is string) is int {
-        self.found(name).int();
-    }
+    int(name is string) is int { self.found(name).int(); }
 
-    boolean(name is string) is bool {
-        self.found(name).boolean();
-    }
+    boolean(name is string) is bool { self.found(name).boolean(); }
 
-    list(name is string) is @string {
-        cookies.list(name);
-    }
+    list(name is string) is @string { cookies.list(name); }
 
-    maybe(name is string) is RequestMaybeValue {
-        self.found(name).maybe();
-    }
+    maybe(name is string) is RequestMaybeValue { self.found(name).maybe(); }
 
     hidden found(name is string) is RequestValuesFound {
         RequestValuesFound(kind: "cookie", name: name, values: cookies.list(name));
@@ -566,13 +508,9 @@ object RouteParameter {
 
     // The name and value.
     cap Pair {
-        name is string {
-            name;
-        }
+        name is string { name; }
 
-        value is string {
-            value;
-        }
+        value is string { value; }
     }
 }
 
@@ -600,9 +538,8 @@ object WebLinks {
         let parts = RoutePattern(patterns[name]).parts();
         let declared is @string = parts.filter() -> part {
             part::Segment::kind != RouteSegmentKind.literal;
-        }.map() -> part {
-            part::Segment::text;
-        };
+        }
+            .map() -> part { part::Segment::text; };
         for parameters -> parameter {
             confirm declared.contains(parameter::Pair::name)
                 else throw InvalidWebLink.because(
@@ -630,10 +567,14 @@ object WebLinks {
                         kept;
                     }
                     else {
-                        let segments is @string = value.split("/").map() -> segment {
-                            PercentEncoded(origin: segment, component: UrlComponent.path_segment)
-                                .string();
-                        };
+                        let segments is @string = value.split("/")
+                            .map() -> segment {
+                                PercentEncoded(
+                                    origin: segment,
+                                    component: UrlComponent.path_segment
+                                )
+                                    .string();
+                            };
                         kept + segments;
                     }
                 }
@@ -674,19 +615,13 @@ object RequestJson {
     }
 
     // The value as Json.
-    root() is Json {
-        origin;
-    }
+    root() is Json { origin; }
 
     // Which JSON kind it is.
-    kind() is JsonKind {
-        origin.kind();
-    }
+    kind() is JsonKind { origin.kind(); }
 
     // Its RFC 6901 pointer, for errors.
-    pointer() is string {
-        origin.pointer();
-    }
+    pointer() is string { origin.pointer(); }
 
     // This string; a 422 reply when it is not one.
     text() is string {
@@ -776,9 +711,7 @@ object RequestJson {
         catch failure is JsonError {
             throw JsonProblem().failure(failure);
         };
-        let wrapped is @RequestJson = values.map() -> value {
-            RequestJson(value);
-        };
+        let wrapped is @RequestJson = values.map() -> value { RequestJson(value); };
         wrapped;
     }
 
@@ -814,34 +747,22 @@ object RequestJson {
     }
 
     // The member as a string.
-    text(name is string) is string {
-        self.get(name).text();
-    }
+    text(name is string) is string { self.get(name).text(); }
 
     // The member as a number.
-    number(name is string) is Decimal {
-        self.get(name).number();
-    }
+    number(name is string) is Decimal { self.get(name).number(); }
 
     // The member as an integer of any size.
-    integer(name is string) is int {
-        self.get(name).integer();
-    }
+    integer(name is string) is int { self.get(name).integer(); }
 
     // The member as an int.
-    int(name is string) is int {
-        self.get(name).int();
-    }
+    int(name is string) is int { self.get(name).int(); }
 
     // The member as true or false.
-    boolean(name is string) is bool {
-        self.get(name).boolean();
-    }
+    boolean(name is string) is bool { self.get(name).boolean(); }
 
     // The member's items.
-    list(name is string) is @RequestJson {
-        self.get(name).items();
-    }
+    list(name is string) is @RequestJson { self.get(name).items(); }
 }
 
 // A member that may be absent, read with a fallback.
@@ -854,14 +775,10 @@ object RequestJsonOptional {
     }
 
     // Whether the member is there and not null.
-    present() is bool {
-        origin.present();
-    }
+    present() is bool { origin.present(); }
 
     // Its pointer, for errors.
-    pointer() is string {
-        origin.pointer();
-    }
+    pointer() is string { origin.pointer(); }
 
     // The member as a node of any kind; absent or null is a 422.
     node() is RequestJson {
@@ -920,9 +837,7 @@ object RequestJsonOptional {
         catch failure is JsonError {
             throw JsonProblem().failure(failure);
         };
-        let wrapped is @RequestJson = values.map() -> value {
-            RequestJson(value);
-        };
+        let wrapped is @RequestJson = values.map() -> value { RequestJson(value); };
         wrapped;
     }
 }
@@ -939,23 +854,17 @@ hidden object JsonProblem {
             case JsonError.wrong_kind(pointer, expected, actual) {
                 Exception.status(422, self.kind(pointer, expected, actual));
             }
-            case JsonError.missing(location) {
-                Exception.status(422, self.missing(location));
-            }
+            case JsonError.missing(location) { Exception.status(422, self.missing(location)); }
             case JsonError.invalid_number(location, spelling, reason) {
                 Exception.status(422, self.number(location, spelling, reason));
             }
-            else {
-                origin;
-            }
+            else { origin; }
         }
     }
 
     kind(pointer is string, expected is JsonKind, actual is JsonKind) is string {
         "JSON value at " + JsonLocation(pointer).string() + " must be " +
-            JsonKindName(expected).string() + ", found " + JsonKindName(
-                actual
-            ).string();
+            JsonKindName(expected).string() + ", found " + JsonKindName(actual).string();
     }
 
     missing(location is string) is string {
@@ -1047,9 +956,7 @@ async test "a form over its field or byte limit is a client error, not a failure
         cancellation: Cancellation().cancelling()
     );
     let type = Headers(Header(name: "Content-Type", value: "application/x-www-form-urlencoded"));
-    let fields = (0..10001).map() -> i {
-        "f" + i.string() + "=1";
-    }.join("&");
+    let fields = (0..10001).map() -> i { "f" + i.string() + "=1"; }.join("&");
     let crowded = WebRequest(
         request: Request(
             target: OriginTarget(path: "/", query: Maybe<string>.none),
@@ -1067,9 +974,7 @@ async test "a form over its field or byte limit is a client error, not a failure
         code.string() + " " + detail;
     };
     test.is(answer, "400 form has more than 10000 fields");
-    let allowed = (0..10000).map() -> i {
-        "f" + i.string() + "=1";
-    }.join("&");
+    let allowed = (0..10000).map() -> i { "f" + i.string() + "=1"; }.join("&");
     let full = WebRequest(
         request: Request(
             target: OriginTarget(path: "/", query: Maybe<string>.none),

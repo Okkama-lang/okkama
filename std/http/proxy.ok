@@ -57,14 +57,10 @@ object Proxied does Exchanging, Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        client.closed();
-    }
+    closed() is bool { client.closed(); }
 
     // Closes every connection.
-    close() is void {
-        client.close();
-    }
+    close() is void { client.close(); }
 
     // Sends request through the proxy.
     async response(request is Request) is ClientResponse {
@@ -138,20 +134,12 @@ async test "a proxied exchange sends the absolute target and the proxy credentia
     let head = await ProxyWire(wire.input()).head();
     let lines = head.split("\r\n");
     test.is(lines[0], "GET http://example.test/page?q=1 HTTP/1.1");
-    test.is(
-        lines.filter() -> line {
-            line == "Proxy-Authorization: Basic YWRhOnB3";
-        }.size(),
-        1
-    );
-    test.is(
-        lines.filter() -> line {
-            line.lower() == "host: example.test";
-        }.size(),
-        1
-    );
-    await wire.output().write(
-        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").bytes()
-    );
+    test.is(lines.filter() -> line { line == "Proxy-Authorization: Basic YWRhOnB3"; }.size(), 1);
+    test.is(lines.filter() -> line { line.lower() == "host: example.test"; }.size(), 1);
+    await wire.output()
+        .write(
+            Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                .bytes()
+        );
     test.is(await (await answer).text(), "ok");
 }

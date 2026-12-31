@@ -59,9 +59,11 @@ object Indented {
     string() is string {
         // A "\r" before "\n" leaves an empty piece, which stays unprefixed.
         if source.contains("\r") {
-            return source.split("\n").map() -> piece {
-                IndentedLines(origin: piece.split("\r"), prefix: indentation).string("\r");
-            }.join("\n");
+            return source.split("\n")
+                .map() -> piece {
+                    IndentedLines(origin: piece.split("\r"), prefix: indentation).string("\r");
+                }
+                .join("\n");
         }
         IndentedLines(origin: source.split("\n"), prefix: indentation).string("\n");
     }
@@ -99,9 +101,7 @@ object Dedented {
     }
 
     // The dedented text.
-    string() is string {
-        dedent(source);
-    }
+    string() is string { dedent(source); }
 }
 
 // Text wrapped into lines of at most width characters, words kept whole.
@@ -118,9 +118,7 @@ object Wrapped {
     }
 
     // The wrapped text, lines joined with LF.
-    string() is string {
-        wrap(source, line_width);
-    }
+    string() is string { wrap(source, line_width); }
 }
 
 // Text cut to width characters at a word, ending in placeholder when cut.
@@ -141,9 +139,7 @@ object Shortened {
     }
 
     // The shortened text.
-    string() is string {
-        shorten(source, line_width, ending);
-    }
+    string() is string { shorten(source, line_width, ending); }
 }
 
 test "indent and dedent leave blank lines alone" {

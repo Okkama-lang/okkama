@@ -64,19 +64,13 @@ object HttpMediaParameter does Comparing<HttpMediaParameter> {
     }
 
     // Its name, lowercase.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // Its value; a charset is lowercase.
-    value() is string {
-        value;
-    }
+    value() is string { value; }
 
     // Orders by name.
-    order(other is HttpMediaParameter) is Order {
-        name.order(other.name());
-    }
+    order(other is HttpMediaParameter) is Order { name.order(other.name()); }
 
     // `name=value`, quoted when needed.
     string() is string {
@@ -118,14 +112,10 @@ object HttpMediaParameters {
     }
 
     // Every parameter.
-    entries() is Sequencing<HttpMediaParameter> {
-        origin;
-    }
+    entries() is Sequencing<HttpMediaParameter> { origin; }
 
     // Whether one has the name.
-    membership(name is string) is bool {
-        self.find(name).size() == 1;
-    }
+    membership(name is string) is bool { self.find(name).size() == 1; }
 
     // The first value of name; MissingHttpMediaParameter when there is none.
     first(name is string) is string {
@@ -138,9 +128,7 @@ object HttpMediaParameters {
 
     // `; name=value` for each.
     string() is string {
-        let parts is @string = origin.map() -> entry {
-            entry.string();
-        };
+        let parts is @string = origin.map() -> entry { entry.string(); };
         parts.join("; ");
     }
 
@@ -178,13 +166,9 @@ hidden object HttpMediaSnapshot {
         confirm count >= 0
             else throw InvalidArgument.because("negative HTTP parameter sequence size");
         confirm count <= maximum else throw HttpMediaLimitExceeded.kind("parameters");
-        let materialized is @HttpMediaParameter = (0..count).map() -> index {
-            values.item(index);
-        };
+        let materialized is @HttpMediaParameter = (0..count).map() -> index { values.item(index); };
         let sorted is Sorted<HttpMediaParameter> = Sorted(origin: materialized);
-        let snapshot is @HttpMediaParameter = (0..count).map() -> index {
-            sorted.item(index);
-        };
+        let snapshot is @HttpMediaParameter = (0..count).map() -> index { sorted.item(index); };
         for (0..count) -> index {
             if index > 0 {
                 confirm snapshot[index - 1].name() != snapshot[index].name()
@@ -194,9 +178,7 @@ hidden object HttpMediaSnapshot {
         origin = snapshot;
     }
 
-    values() is @HttpMediaParameter {
-        origin;
-    }
+    values() is @HttpMediaParameter { origin; }
 }
 
 // A concrete media type: type, subtype and parameters.
@@ -246,9 +228,7 @@ object HttpMediaType {
     }
 
     // Its parameters.
-    parameters() is HttpMediaParameters {
-        parameters;
-    }
+    parameters() is HttpMediaParameters { parameters; }
 
     // The type as a header writes it.
     string() is string {
@@ -262,13 +242,9 @@ object HttpMediaType {
 
     // The type and subtype, lowercase.
     cap Type {
-        type is string {
-            major;
-        }
+        type is string { major; }
 
-        subtype is string {
-            minor;
-        }
+        subtype is string { minor; }
     }
 }
 
@@ -292,13 +268,9 @@ object HttpMediaLimits {
 
     // The limits.
     cap Limits {
-        bytes is int {
-            bytes;
-        }
+        bytes is int { bytes; }
 
-        parameters is int {
-            parameters;
-        }
+        parameters is int { parameters; }
     }
 }
 
@@ -460,9 +432,7 @@ object HttpMediaFields {
         wire is @HttpMediaWireParameter,
         maximum is int
     ) {
-        let values is @HttpMediaParameter = wire.map() -> entry {
-            entry.parameter();
-        };
+        let values is @HttpMediaParameter = wire.map() -> entry { entry.parameter(); };
         major = type;
         minor = subtype;
         self.wire = wire;
@@ -470,24 +440,16 @@ object HttpMediaFields {
     }
 
     // The type, or `*`.
-    type() is string {
-        major;
-    }
+    type() is string { major; }
 
     // The subtype, or `*`.
-    subtype() is string {
-        minor;
-    }
+    subtype() is string { minor; }
 
     // The parameters.
-    parameters() is HttpMediaParameters {
-        parameters;
-    }
+    parameters() is HttpMediaParameters { parameters; }
 
     // The parameters with their quoting and offsets.
-    wire_parameters() is Sequencing<HttpMediaWireParameter> {
-        wire;
-    }
+    wire_parameters() is Sequencing<HttpMediaWireParameter> { wire; }
 }
 
 // A parameter as it was written: quoted or not, and where.
@@ -505,19 +467,13 @@ object HttpMediaWireParameter {
     }
 
     // The parameter.
-    parameter() is HttpMediaParameter {
-        parameter;
-    }
+    parameter() is HttpMediaParameter { parameter; }
 
     // Whether its value was quoted.
-    quoted() is bool {
-        quoted;
-    }
+    quoted() is bool { quoted; }
 
     // Where it started.
-    offset() is int {
-        offset;
-    }
+    offset() is int { offset; }
 }
 
 // Text scanned up to an end; used inside http/media_type.
@@ -533,14 +489,10 @@ object HttpMediaScanned {
     }
 
     // The text.
-    text() is string {
-        text;
-    }
+    text() is string { text; }
 
     // Where it ended.
-    end() is int {
-        end;
-    }
+    end() is int { end; }
 }
 
 // A position while scanning; used inside http/media_type.
@@ -556,14 +508,10 @@ object HttpMediaPosition {
     }
 
     // The index.
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 
     // How many parameters so far.
-    slots() is int {
-        slots;
-    }
+    slots() is int { slots; }
 
     // At index.
     following(index is int) is ^HttpMediaPosition {
@@ -594,12 +542,9 @@ object HttpMediaItems<T> {
 
     // The items.
     values() is @T {
-        let reverse is @T = reversed.map() -> item {
-            item;
-        };
-        let values is @T = (0..reverse.size()).map() -> index {
-            reverse[reverse.size() - index - 1];
-        };
+        let reverse is @T = reversed.map() -> item { item; };
+        let values is @T = (0..reverse.size())
+            .map() -> index { reverse[reverse.size() - index - 1]; };
         values;
     }
 }

@@ -98,13 +98,11 @@ object LikelyLocale {
                 // The result is assembled and parsed once.
                 let inferred = LikelyValue(found);
                 let extlangs = origin.extlangs();
-                let extended is @string = (0..extlangs.size()).map() -> index {
-                    "-" + extlangs.item(index);
-                };
+                let extended is @string = (0..extlangs.size())
+                    .map() -> index { "-" + extlangs.item(index); };
                 let variants = origin.variants();
-                let marked is @string = (0..variants.size()).map() -> index {
-                    "-" + variants.item(index);
-                };
+                let marked is @string = (0..variants.size())
+                    .map() -> index { "-" + variants.item(index); };
                 let retained = (if language == "und" {
                     inferred.language();
                 }
@@ -137,17 +135,11 @@ hidden object LikelyValue {
         self.origin = origin;
     }
 
-    language() is string {
-        self.field(0) else LocaleFromLanguageTag(origin).locale().language();
-    }
+    language() is string { self.field(0) else LocaleFromLanguageTag(origin).locale().language(); }
 
-    script() is string {
-        self.field(1) else LocaleFromLanguageTag(origin).locale().script();
-    }
+    script() is string { self.field(1) else LocaleFromLanguageTag(origin).locale().script(); }
 
-    region() is string {
-        self.field(2) else LocaleFromLanguageTag(origin).locale().region();
-    }
+    region() is string { self.field(2) else LocaleFromLanguageTag(origin).locale().region(); }
 
     hidden field(index is int) is Maybe<string> {
         let fields = origin.split("-");

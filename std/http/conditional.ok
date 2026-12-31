@@ -65,19 +65,13 @@ object EntityTag {
     }
 
     // Equal, strong or weak.
-    weak_matches(other is EntityTag) is bool {
-        opaque == other::Tag::opaque;
-    }
+    weak_matches(other is EntityTag) is bool { opaque == other::Tag::opaque; }
 
     // The value and whether it is weak.
     cap Tag {
-        opaque is string {
-            opaque;
-        }
+        opaque is string { opaque; }
 
-        weak is bool {
-            weak;
-        }
+        weak is bool { weak; }
     }
 }
 
@@ -101,13 +95,9 @@ object ConditionalLimits {
 
     // The limits.
     cap Limits {
-        bytes is int {
-            bytes;
-        }
+        bytes is int { bytes; }
 
-        entries is int {
-            entries;
-        }
+        entries is int { entries; }
     }
 }
 
@@ -136,14 +126,10 @@ object EntityTags {
     }
 
     // Whether it is `*`.
-    wildcard() is bool {
-        wildcard;
-    }
+    wildcard() is bool { wildcard; }
 
     // The tags; none for `*`.
-    values() is Sequencing<EntityTag> {
-        origin;
-    }
+    values() is Sequencing<EntityTag> { origin; }
 
     // `*`, or the tags joined with `, `.
     string() is string {
@@ -151,9 +137,7 @@ object EntityTags {
             "*";
         }
         else {
-            let parts is @string = origin.map() -> tag {
-                tag.string();
-            };
+            let parts is @string = origin.map() -> tag { tag.string(); };
             parts.join(", ");
         }
     }
@@ -163,9 +147,7 @@ object EntityTags {
         if wildcard {
             return true;
         }
-        origin.reduce(false) -> matched, tag {
-            matched || tag.strong_matches(other);
-        };
+        origin.reduce(false) -> matched, tag { matched || tag.strong_matches(other); };
     }
 
     // Whether `*`, or a tag weakly matches other.
@@ -173,9 +155,7 @@ object EntityTags {
         if wildcard {
             return true;
         }
-        origin.reduce(false) -> matched, tag {
-            matched || tag.weak_matches(other);
-        };
+        origin.reduce(false) -> matched, tag { matched || tag.weak_matches(other); };
     }
 }
 
@@ -299,9 +279,7 @@ hidden object EntityTagSnapshot {
         confirm count >= 0 else throw InvalidArgument.because("negative entity tag sequence size");
         confirm count <= limits::Limits::entries
             else throw ConditionalLimitExceeded.kind("entries");
-        let tags is @EntityTag = (0..count).map() -> index {
-            values.item(index);
-        };
+        let tags is @EntityTag = (0..count).map() -> index { values.item(index); };
         let used = tags.reduce(0) -> total, tag {
             let size = tag.string().length() + if total == 0 {
                 0;
@@ -316,9 +294,7 @@ hidden object EntityTagSnapshot {
         origin = tags;
     }
 
-    values() is @EntityTag {
-        origin;
-    }
+    values() is @EntityTag { origin; }
 }
 
 // Persistent list accumulation avoids rebuilding a complete array per member.
@@ -338,12 +314,9 @@ object ConditionalItems<T> {
 
     // The items.
     values() is @T {
-        let reverse is @T = reversed.map() -> item {
-            item;
-        };
-        let ordered is @T = (0..reverse.size()).map() -> index {
-            reverse[reverse.size() - index - 1];
-        };
+        let reverse is @T = reversed.map() -> item { item; };
+        let ordered is @T = (0..reverse.size())
+            .map() -> index { reverse[reverse.size() - index - 1]; };
         ordered;
     }
 }
@@ -358,13 +331,9 @@ hidden object ConditionalPosition {
         self.slots = slots;
     }
 
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 
-    slots() is int {
-        slots;
-    }
+    slots() is int { slots; }
 
     following(index is int) is ^ConditionalPosition {
         ^index = index;
@@ -390,24 +359,16 @@ object ByteRange {
     }
 
     // The first position.
-    start() is int {
-        start;
-    }
+    start() is int { start; }
 
     // The last position.
-    end() is int {
-        end;
-    }
+    end() is int { end; }
 
     // How many bytes.
-    size() is int {
-        ((end - start) + 1);
-    }
+    size() is int { ((end - start) + 1); }
 
     // `start-end`.
-    string() is string {
-        start.string() + "-" + end.string();
-    }
+    string() is string { start.string() + "-" + end.string(); }
 }
 
 // A Range value: `bytes=` and ranges, suffixes or open ends.
@@ -427,9 +388,7 @@ object ByteRanges {
 
     // The value as a field writes it.
     string() is string {
-        let parts is @string = origin.map() -> entry {
-            entry.string();
-        };
+        let parts is @string = origin.map() -> entry { entry.string(); };
         "bytes=" + parts.join(", ");
     }
 
@@ -437,9 +396,7 @@ object ByteRanges {
     satisfiable(size is int) is bool {
         confirm size.sign() >= 0
             else throw InvalidRange.because("negative or unknown representation size");
-        origin.reduce(false) -> matched, entry {
-            matched || entry.satisfiable(size);
-        };
+        origin.reduce(false) -> matched, entry { matched || entry.satisfiable(size); };
     }
 
     // The ranges within size bytes, sorted and merged.
@@ -572,19 +529,11 @@ hidden object ByteRangeParsing {
         let parts = fields[1].split(",");
         confirm parts.size() <= limits::Limits::entries
             else throw ConditionalLimitExceeded.kind("entries");
-        let texts is @string = parts.map() -> part {
-            ConditionalText(part).string();
-        };
-        let nonempty is @string = texts.filter() -> part {
-            part != "";
-        };
+        let texts is @string = parts.map() -> part { ConditionalText(part).string(); };
+        let nonempty is @string = texts.filter() -> part { part != ""; };
         confirm nonempty.size() > 0 else throw InvalidRange.because("range list requires a member");
-        let values is @ByteRangeSpec = nonempty.map() -> part {
-            ByteRangeSpec(part);
-        };
-        let canonical is @string = values.map() -> part {
-            part.string();
-        };
+        let values is @ByteRangeSpec = nonempty.map() -> part { ByteRangeSpec(part); };
+        let canonical is @string = values.map() -> part { part.string(); };
         confirm 6 + canonical.join(", ").length() <= limits::Limits::bytes
             else throw ConditionalLimitExceeded.kind("bytes");
         values;
@@ -674,12 +623,9 @@ hidden object CoalescedByteRanges {
     }
 
     values() is @ByteRange {
-        let reverse is @ByteRange = reversed.map() -> range {
-            range;
-        };
-        let ordered is @ByteRange = (0..reverse.size()).map() -> index {
-            reverse[reverse.size() - index - 1];
-        };
+        let reverse is @ByteRange = reversed.map() -> range { range; };
+        let ordered is @ByteRange = (0..reverse.size())
+            .map() -> index { reverse[reverse.size() - index - 1]; };
         ordered;
     }
 }

@@ -23,21 +23,11 @@ object LogLevelName {
     // `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`.
     string() is string {
         match origin {
-            case LogLevel.debug {
-                "DEBUG";
-            }
-            case LogLevel.info {
-                "INFO";
-            }
-            case LogLevel.warning {
-                "WARNING";
-            }
-            case LogLevel.error {
-                "ERROR";
-            }
-            case LogLevel.critical {
-                "CRITICAL";
-            }
+            case LogLevel.debug { "DEBUG"; }
+            case LogLevel.info { "INFO"; }
+            case LogLevel.warning { "WARNING"; }
+            case LogLevel.error { "ERROR"; }
+            case LogLevel.critical { "CRITICAL"; }
         }
     }
 }
@@ -68,24 +58,12 @@ object LogLevelFromName {
             }
         };
         match parts.join("") {
-            case "debug" {
-                LogLevel.debug;
-            }
-            case "info" {
-                LogLevel.info;
-            }
-            case "warning" {
-                LogLevel.warning;
-            }
-            case "error" {
-                LogLevel.error;
-            }
-            case "critical" {
-                LogLevel.critical;
-            }
-            else {
-                throw InvalidLogLevel.origin(origin);
-            }
+            case "debug" { LogLevel.debug; }
+            case "info" { LogLevel.info; }
+            case "warning" { LogLevel.warning; }
+            case "error" { LogLevel.error; }
+            case "critical" { LogLevel.critical; }
+            else { throw InvalidLogLevel.origin(origin); }
         }
     }
 }
@@ -101,9 +79,7 @@ object LogLevelOrder {
     }
 
     // less when left matters less than right.
-    order() is Order {
-        LogLevelRank(left).rank().order(LogLevelRank(right).rank());
-    }
+    order() is Order { LogLevelRank(left).rank().order(LogLevelRank(right).rank()); }
 }
 
 hidden object LogLevelRank {
@@ -115,21 +91,11 @@ hidden object LogLevelRank {
 
     rank() is int {
         match origin {
-            case LogLevel.debug {
-                0;
-            }
-            case LogLevel.info {
-                1;
-            }
-            case LogLevel.warning {
-                2;
-            }
-            case LogLevel.error {
-                3;
-            }
-            case LogLevel.critical {
-                4;
-            }
+            case LogLevel.debug { 0; }
+            case LogLevel.info { 1; }
+            case LogLevel.warning { 2; }
+            case LogLevel.error { 3; }
+            case LogLevel.critical { 4; }
         }
     }
 }

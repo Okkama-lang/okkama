@@ -113,19 +113,13 @@ object Http2DataScheduler {
     }
 
     // The connection window.
-    connection_remaining() is int {
-        connection.value().remaining();
-    }
+    connection_remaining() is int { connection.value().remaining(); }
 
     // The window of stream.
-    stream_remaining(stream is int) is int {
-        self.slot(stream).window().value().remaining();
-    }
+    stream_remaining(stream is int) is int { self.slot(stream).window().value().remaining(); }
 
     // Fires when credit changes.
-    signal() is Event {
-        changed.value();
-    }
+    signal() is Event { changed.value(); }
 
     // Fires signal.
     wake() is void {
@@ -213,9 +207,7 @@ object Http2DataScheduler {
     }
 
     // Fires when the output has room.
-    space() is Event {
-        output.space();
-    }
+    space() is Event { output.space(); }
 
     // Spends size bytes of slot's reservation.
     commit(slot is Http2SendingSlot, size is int) is void {
@@ -293,9 +285,7 @@ object Http2DataScheduler {
                 grant.cancel();
             }
         }
-        slots.replace(slots.value().filter() -> slot {
-            slot.stream() != stream;
-        });
+        slots.replace(slots.value().filter() -> slot { slot.stream() != stream; });
         self.wake();
     }
 
@@ -336,39 +326,25 @@ object Http2SendingSlot {
     }
 
     // The stream.
-    stream() is int {
-        stream;
-    }
+    stream() is int { stream; }
 
     // Its window.
-    window() is Atomic<Http2FlowWindow> {
-        window;
-    }
+    window() is Atomic<Http2FlowWindow> { window; }
 
     // The credit reserved for queued frames.
-    reserved() is Atomic<int> {
-        reserved;
-    }
+    reserved() is Atomic<int> { reserved; }
 
     // The current grant, if any.
-    grant() is Atomic<@Http2DataGrant> {
-        grant;
-    }
+    grant() is Atomic<@Http2DataGrant> { grant; }
 
     // Whether a send is running.
-    busy() is Atomic<bool> {
-        busy;
-    }
+    busy() is Atomic<bool> { busy; }
 
     // Whether it was closed.
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
     // Closes it.
-    close() is void {
-        stopped.set();
-    }
+    close() is void { stopped.set(); }
 }
 
 // Credit reserved for one queued DATA frame.
@@ -412,9 +388,7 @@ object Http2DataGrant does Http2OutputStarting {
     }
 
     // The bytes reserved.
-    size() is int {
-        amount;
-    }
+    size() is int { amount; }
 
     // The DATA frames of stream carrying bytes from offset under this
     // grant, the last one ending the stream when ending is true. A grant
@@ -458,9 +432,7 @@ object Http2DataGrant does Http2OutputStarting {
     }
 
     // Ties it to value.
-    attach(value is Http2OutputTicket) is void {
-        ticket.replace([value]);
-    }
+    attach(value is Http2OutputTicket) is void { ticket.replace([value]); }
 
     // Spends the credit as the frame starts.
     start() is void {
@@ -565,9 +537,7 @@ hidden object Http2ProducerRelease {
         self.slot = slot;
     }
 
-    close() is void {
-        slot.busy().replace(false);
-    }
+    close() is void { slot.busy().replace(false); }
 }
 
 // The stream was closed for sending.
@@ -582,18 +552,14 @@ hidden object Http2SendingTestSink does AsyncWriting {
         writes = Atomic(empty);
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         writes.replace(writes.value() + [bytes]);
         self;
     }
 
-    writes() is @@byte {
-        writes.value();
-    }
+    writes() is @@byte { writes.value(); }
 }
 
 // The DATA frames in bytes: their sizes and flags, "size/flags" each.
@@ -612,9 +578,7 @@ hidden object Http2SendingTestFrames {
             let at = found.value();
             last if at >= bytes.size();
             let length = (bytes[at].int() << 16) | (bytes[at + 1].int() << 8) | bytes[at + 2].int();
-            seen.replace(
-                seen.value() + [length.string() + "/" + bytes[at + 4].int().string()]
-            );
+            seen.replace(seen.value() + [length.string() + "/" + bytes[at + 4].int().string()]);
             found.replace(at + 9 + length);
         }
         seen.value();
@@ -629,9 +593,7 @@ async test "a grant sends up to four frames as one group in one write (#1305)" {
     let group is FutureGroup<bool> = FutureGroup();
     let writer = output.run();
     group.start(writer);
-    let body is @byte = (0..40000).map() -> i {
-        (i % 251).byte();
-    };
+    let body is @byte = (0..40000).map() -> i { (i % 251).byte(); };
     test.is(await scheduler.data(1, body, true), true);
     output.finish();
     test.is(await writer, true);

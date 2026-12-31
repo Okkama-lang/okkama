@@ -61,21 +61,13 @@ object ImapResponseLimits {
 
     // The limits.
     cap Limits {
-        line_bytes is int {
-            line_bytes;
-        }
+        line_bytes is int { line_bytes; }
 
-        literal_bytes is int {
-            literal_bytes;
-        }
+        literal_bytes is int { literal_bytes; }
 
-        wire_bytes is int {
-            wire_bytes;
-        }
+        wire_bytes is int { wire_bytes; }
 
-        literals is int {
-            literals;
-        }
+        literals is int { literals; }
     }
 }
 
@@ -91,14 +83,10 @@ object ImapResponsePart does ByteSource {
     }
 
     // Which kind.
-    kind() is ImapResponsePartKind {
-        kind;
-    }
+    kind() is ImapResponsePartKind { kind; }
 
     // Its bytes.
-    bytes() is @byte {
-        value;
-    }
+    bytes() is @byte { value; }
 }
 
 // One response.
@@ -122,29 +110,19 @@ object ImapResponse does ByteSource {
     }
 
     // Tagged, untagged or continuation.
-    kind() is ImapResponseKind {
-        header.kind();
-    }
+    kind() is ImapResponseKind { header.kind(); }
 
     // Its name, uppercase: OK, NO, BAD, BYE, FETCH, EXISTS…
-    name() is string {
-        header.name();
-    }
+    name() is string { header.name(); }
 
     // The tag; MissingImapTag for an untagged response.
-    tag() is string {
-        header.tag();
-    }
+    tag() is string { header.tag(); }
 
     // Its pieces, in order.
-    parts() is Sequencing<ImapResponsePart> {
-        parts;
-    }
+    parts() is Sequencing<ImapResponsePart> { parts; }
 
     // The response as it came.
-    bytes() is @byte {
-        wire;
-    }
+    bytes() is @byte { wire; }
 }
 
 // Exactly one response read from bytes.
@@ -220,9 +198,7 @@ object ImapResponseDecoder {
                 else {
                     available;
                 };
-                let fragment is @byte = (at..at + amount).map() -> index {
-                    chunk[index];
-                };
+                let fragment is @byte = (at..at + amount).map() -> index { chunk[index]; };
                 progress = progress.literal_fragment(fragment);
                 position = position.following(at + amount);
             }
@@ -231,22 +207,16 @@ object ImapResponseDecoder {
                 position = position.following(at + 1);
             }
         }
-        let rest is @byte = (position.index()..chunk.size()).map() -> index {
-            chunk[index];
-        };
+        let rest is @byte = (position.index()..chunk.size()).map() -> index { chunk[index]; };
         ^state = progress;
         ^tail = rest;
     }
 
     // Whether the response is complete.
-    complete() is bool {
-        state.complete();
-    }
+    complete() is bool { state.complete(); }
 
     // Bytes the response took.
-    consumed() is int {
-        state.consumed();
-    }
+    consumed() is int { state.consumed(); }
 
     // The response; InvalidImapResponse before it is complete.
     response() is ImapResponse {
@@ -307,29 +277,19 @@ object ImapResponseProgress {
     }
 
     // Whether it is complete.
-    complete() is bool {
-        done;
-    }
+    complete() is bool { done; }
 
     // Bytes taken.
-    consumed() is int {
-        used;
-    }
+    consumed() is int { used; }
 
     // Literal bytes still to come.
-    remaining() is int {
-        remaining;
-    }
+    remaining() is int { remaining; }
 
     // The first line.
-    first() is string {
-        first;
-    }
+    first() is string { first; }
 
     // The pieces so far.
-    parts() is @ImapResponsePart {
-        parts.entries();
-    }
+    parts() is @ImapResponsePart { parts.entries(); }
 
     // This state with more literal bytes.
     literal_fragment(fragment is @byte) is ^ImapResponseProgress {
@@ -387,12 +347,9 @@ object ImapResponseProgress {
         }
         if code == 10 {
             confirm cr else throw InvalidImapResponse.located(used, "bare LF");
-            let reversed is @byte = pending.map() -> octet {
-                octet;
-            };
-            let bytes is @byte = (0..reversed.size()).map() -> index {
-                reversed[reversed.size() - index - 1];
-            };
+            let reversed is @byte = pending.map() -> octet { octet; };
+            let bytes is @byte = (0..reversed.size())
+                .map() -> index { reversed[reversed.size() - index - 1]; };
             let text = AsciiDecoded(bytes).string();
             let line = text.slice(0, text.length() - 1);
             let initial = if first == "" {
@@ -408,12 +365,10 @@ object ImapResponseProgress {
                 offset: start,
                 structured: header.structured(),
                 limits: limits
-            ).marker();
+            )
+                .marker();
             let extended = parts.following(
-                ImapResponsePart(
-                    kind: ImapResponsePartKind.text,
-                    value: bytes + [10.byte()]
-                )
+                ImapResponsePart(kind: ImapResponsePartKind.text, value: bytes + [10.byte()])
             );
             if marker.present() {
                 confirm literals < limits::Limits::literals
@@ -473,9 +428,9 @@ object ImapResponseHeader {
             if first == "*" {
                 confirm fields[1] != ""
                     else throw InvalidImapResponse.located(2, "empty untagged response name");
-                let numeric = Utf8Encoded(fields[1]).bytes().reduce(true) -> all, octet {
-                    all && octet.int() >= 48 && octet.int() <= 57;
-                };
+                let numeric = Utf8Encoded(fields[1])
+                    .bytes()
+                    .reduce(true) -> all, octet { all && octet.int() >= 48 && octet.int() <= 57; };
                 let raw = if numeric {
                     confirm fields.size() >= 3 && fields[2] != ""
                         else throw InvalidImapResponse.located(2, "missing numeric response name");
@@ -568,14 +523,10 @@ object ImapResponseHeader {
     }
 
     // Its kind.
-    kind() is ImapResponseKind {
-        kind;
-    }
+    kind() is ImapResponseKind { kind; }
 
     // Its name.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // Its tag; MissingImapTag when untagged.
     tag() is string {
@@ -584,9 +535,7 @@ object ImapResponseHeader {
     }
 
     // Whether it may carry literals.
-    structured() is bool {
-        structured;
-    }
+    structured() is bool { structured; }
 }
 
 hidden object ImapResponseText {
@@ -713,9 +662,7 @@ object ImapResponseQuote {
     }
 
     // Whether it is inside.
-    quoted() is bool {
-        quoted;
-    }
+    quoted() is bool { quoted; }
 
     // This state after char at offset.
     accepted(char is string, offset is int) is ^ImapResponseQuote {
@@ -781,17 +728,11 @@ hidden object ImapLiteralMarker {
         self.binary = binary;
     }
 
-    present() is bool {
-        amount >= 0;
-    }
+    present() is bool { amount >= 0; }
 
-    size() is int {
-        amount;
-    }
+    size() is int { amount; }
 
-    binary() is bool {
-        binary;
-    }
+    binary() is bool { binary; }
 }
 
 test "IMAP status braces are text and following bytes remain unconsumed" {

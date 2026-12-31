@@ -70,9 +70,7 @@ object JsonTemplateStrings does TemplateStrings {
             case JsonKind.object_value {
                 throw NonScalarTemplateValue.detailed(path.string(), JsonKind.object_value);
             }
-            case JsonKind.null_value {
-                "";
-            }
+            case JsonKind.null_value { ""; }
             case JsonKind.boolean_value {
                 if found.boolean() {
                     "true";
@@ -81,12 +79,8 @@ object JsonTemplateStrings does TemplateStrings {
                     "false";
                 }
             }
-            case JsonKind.number_value {
-                found.string();
-            }
-            else {
-                found.text();
-            }
+            case JsonKind.number_value { found.string(); }
+            else { found.text(); }
         };
         confirm template_output_size(text, maximum_output) >= 0
             else throw TemplateOutputLimitExceeded.exceeded;
@@ -139,9 +133,8 @@ test "dotted paths read scalars of a Json" {
     );
     test.is(
         try {
-            JsonTemplateStrings(origin: data, maximum_members: 1, maximum_output: 100).string(
-                "name"
-            );
+            JsonTemplateStrings(origin: data, maximum_members: 1, maximum_output: 100)
+                .string("name");
             false;
         }
         catch e is TemplateJsonLimitExceeded {

@@ -41,9 +41,7 @@ hidden object SettingDocumentEntries {
         origin.replace(revised);
     }
 
-    settings() is Settings {
-        Settings(origin.value());
-    }
+    settings() is Settings { Settings(origin.value()); }
 }
 
 // A JSON object as settings: nested members extend the key path, an array
@@ -61,19 +59,13 @@ object JsonSettings does SettingReading {
     }
 
     // Whether the document has the key.
-    membership(key is SettingKey) is bool {
-        origin.membership(key);
-    }
+    membership(key is SettingKey) is bool { origin.membership(key); }
 
     // The entry of key; MissingSetting when there is none.
-    entry(key is SettingKey) is SettingEntry {
-        origin.entry(key);
-    }
+    entry(key is SettingKey) is SettingEntry { origin.entry(key); }
 
     // Every key, in order.
-    keys() is Sequencing<SettingKey> {
-        origin.keys();
-    }
+    keys() is Sequencing<SettingKey> { origin.keys(); }
 }
 
 hidden object JsonSettingTree {
@@ -102,17 +94,13 @@ hidden object JsonSettingTree {
                 for value.names() -> name {
                     let child is @string = path + [name];
                     JsonSettingTree(path: child, source: source, entries: entries, depth: depth - 1)
-                        .add(
-                            value.get(name)
-                        );
+                        .add(value.get(name));
                 }
             }
             case JsonKind.array_value {
                 let items = value.items();
                 confirm items.size() <= 1024 else throw SettingLimitExceeded.exceeded;
-                let texts is @string = items.map() -> item {
-                    JsonSettingText(item).text();
-                };
+                let texts is @string = items.map() -> item { JsonSettingText(item).text(); };
                 entries.append(SettingEntry(key: SettingKey(path), values: texts, source: source));
             }
             else {
@@ -138,9 +126,7 @@ hidden object JsonSettingText {
 
     text() is string {
         match origin.kind() {
-            case JsonKind.null_value {
-                "null";
-            }
+            case JsonKind.null_value { "null"; }
             case JsonKind.boolean_value {
                 if origin.boolean() {
                     "true";
@@ -149,18 +135,12 @@ hidden object JsonSettingText {
                     "false";
                 }
             }
-            case JsonKind.number_value {
-                origin.string();
-            }
-            case JsonKind.string_value {
-                origin.text();
-            }
+            case JsonKind.number_value { origin.string(); }
+            case JsonKind.string_value { origin.text(); }
             case JsonKind.array_value {
                 throw InvalidSettingDocument.because("nested arrays are not settings");
             }
-            else {
-                throw InvalidSettingDocument.because("object-valued arrays are not settings");
-            }
+            else { throw InvalidSettingDocument.because("object-valued arrays are not settings"); }
         }
     }
 }
@@ -179,19 +159,13 @@ object TomlSettings does SettingReading {
     }
 
     // Whether the document has the key.
-    membership(key is SettingKey) is bool {
-        origin.membership(key);
-    }
+    membership(key is SettingKey) is bool { origin.membership(key); }
 
     // The entry of key; MissingSetting when there is none.
-    entry(key is SettingKey) is SettingEntry {
-        origin.entry(key);
-    }
+    entry(key is SettingKey) is SettingEntry { origin.entry(key); }
 
     // Every key, in order.
-    keys() is Sequencing<SettingKey> {
-        origin.keys();
-    }
+    keys() is Sequencing<SettingKey> { origin.keys(); }
 }
 
 hidden object TomlSettingVisitor does TomlVisitor {
@@ -215,17 +189,11 @@ hidden object TomlSettingVisitor does TomlVisitor {
         emission = SettingEmission();
     }
 
-    text(value is string) is void {
-        self.scalar(value);
-    }
+    text(value is string) is void { self.scalar(value); }
 
-    integer(value is int) is void {
-        self.scalar(value.string());
-    }
+    integer(value is int) is void { self.scalar(value.string()); }
 
-    real(value is float) is void {
-        self.scalar(value.string());
-    }
+    real(value is float) is void { self.scalar(value.string()); }
 
     infinity(negative is bool) is void {
         self.scalar(if negative {
@@ -236,9 +204,7 @@ hidden object TomlSettingVisitor does TomlVisitor {
         });
     }
 
-    not_a_number() is void {
-        self.scalar("nan");
-    }
+    not_a_number() is void { self.scalar("nan"); }
 
     boolean(value is bool) is void {
         self.scalar(if value {
@@ -249,21 +215,13 @@ hidden object TomlSettingVisitor does TomlVisitor {
         });
     }
 
-    local_date(value is TomlLocalDate) is void {
-        self.scalar(value.string());
-    }
+    local_date(value is TomlLocalDate) is void { self.scalar(value.string()); }
 
-    local_time(value is TomlLocalTime) is void {
-        self.scalar(value.string());
-    }
+    local_time(value is TomlLocalTime) is void { self.scalar(value.string()); }
 
-    local_datetime(value is TomlLocalDateTime) is void {
-        self.scalar(value.string());
-    }
+    local_datetime(value is TomlLocalDateTime) is void { self.scalar(value.string()); }
 
-    offset_datetime(value is TomlOffsetDateTime) is void {
-        self.scalar(value.string());
-    }
+    offset_datetime(value is TomlOffsetDateTime) is void { self.scalar(value.string()); }
 
     elements(values is Sequencing<TomlValue>) is void {
         self.once();
@@ -307,13 +265,9 @@ hidden object TomlSettingVisitor does TomlVisitor {
         }
     }
 
-    valid() is void {
-        emission.valid();
-    }
+    valid() is void { emission.valid(); }
 
-    hidden once() is void {
-        emission.start();
-    }
+    hidden once() is void { emission.start(); }
 
     hidden scalar(text is string) is void {
         self.once();
@@ -341,17 +295,11 @@ hidden object TomlSettingScalar does TomlVisitor {
         origin.value();
     }
 
-    text(value is string) is void {
-        self.scalar(value);
-    }
+    text(value is string) is void { self.scalar(value); }
 
-    integer(value is int) is void {
-        self.scalar(value.string());
-    }
+    integer(value is int) is void { self.scalar(value.string()); }
 
-    real(value is float) is void {
-        self.scalar(value.string());
-    }
+    real(value is float) is void { self.scalar(value.string()); }
 
     infinity(negative is bool) is void {
         self.scalar(if negative {
@@ -362,9 +310,7 @@ hidden object TomlSettingScalar does TomlVisitor {
         });
     }
 
-    not_a_number() is void {
-        self.scalar("nan");
-    }
+    not_a_number() is void { self.scalar("nan"); }
 
     boolean(value is bool) is void {
         self.scalar(if value {
@@ -375,21 +321,13 @@ hidden object TomlSettingScalar does TomlVisitor {
         });
     }
 
-    local_date(value is TomlLocalDate) is void {
-        self.scalar(value.string());
-    }
+    local_date(value is TomlLocalDate) is void { self.scalar(value.string()); }
 
-    local_time(value is TomlLocalTime) is void {
-        self.scalar(value.string());
-    }
+    local_time(value is TomlLocalTime) is void { self.scalar(value.string()); }
 
-    local_datetime(value is TomlLocalDateTime) is void {
-        self.scalar(value.string());
-    }
+    local_datetime(value is TomlLocalDateTime) is void { self.scalar(value.string()); }
 
-    offset_datetime(value is TomlOffsetDateTime) is void {
-        self.scalar(value.string());
-    }
+    offset_datetime(value is TomlOffsetDateTime) is void { self.scalar(value.string()); }
 
     elements(values is Sequencing<TomlValue>) is void {
         emission.poison();
@@ -429,19 +367,13 @@ object IniSettings does SettingReading {
     }
 
     // Whether the document has the key.
-    membership(key is SettingKey) is bool {
-        origin.membership(key);
-    }
+    membership(key is SettingKey) is bool { origin.membership(key); }
 
     // The entry of key; MissingSetting when there is none.
-    entry(key is SettingKey) is SettingEntry {
-        origin.entry(key);
-    }
+    entry(key is SettingKey) is SettingEntry { origin.entry(key); }
 
     // Every key, in order.
-    keys() is Sequencing<SettingKey> {
-        origin.keys();
-    }
+    keys() is Sequencing<SettingKey> { origin.keys(); }
 }
 
 // A document that cannot be read as settings; reason says why.
@@ -466,9 +398,7 @@ hidden object SettingEmission {
         called.replace(true);
     }
 
-    poison() is void {
-        failed.replace(true);
-    }
+    poison() is void { failed.replace(true); }
 
     valid() is void {
         confirm called.value() && !failed.value()
@@ -481,7 +411,8 @@ test "a JSON document becomes settings: nested members extend the key, arrays ar
     let settings = JsonSettings(
         document: ParsedJson(
             "{\"db\":{\"host\":\"h\",\"port\":5432},\"tags\":[\"a\",\"b\"],\"on\":true}"
-        ).root(),
+        )
+            .root(),
         source: SettingSource(kind: SettingSourceKind.document, name: "test.json")
     );
     test.is(settings.entry(SettingKey("db", "host")).values().item(0), "h");

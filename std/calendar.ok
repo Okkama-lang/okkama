@@ -50,13 +50,9 @@ object YearMonth does Comparing<YearMonth> {
 
     // The month as given.
     cap Calendar {
-        year is int {
-            year_value;
-        }
+        year is int { year_value; }
 
-        month is int {
-            month_value;
-        }
+        month is int { month_value; }
     }
 
     // Earlier months come first.
@@ -79,9 +75,7 @@ object MonthDates does Sequencing<Date>, Iterating<Date>, Sizing {
     MonthDates(:origin);
 
     // Walks the dates.
-    cursor() is Cursor<Date> {
-        MonthDateCursor(origin: self, position: 0);
-    }
+    cursor() is Cursor<Date> { MonthDateCursor(origin: self, position: 0); }
 
     // How many days the month has.
     size() is int {
@@ -94,12 +88,8 @@ object MonthDates does Sequencing<Date>, Iterating<Date>, Sizing {
                     28;
                 }
             }
-            case 4, 6, 9, 11 {
-                30;
-            }
-            else {
-                31;
-            }
+            case 4, 6, 9, 11 { 30; }
+            else { 31; }
         }
     }
 
@@ -115,14 +105,10 @@ object MonthDates does Sequencing<Date>, Iterating<Date>, Sizing {
     }
 
     // The first of the month.
-    first() is Date {
-        self.item(0);
-    }
+    first() is Date { self.item(0); }
 
     // The last day of the month.
-    last() is Date {
-        self.item(self.size() - 1);
-    }
+    last() is Date { self.item(self.size() - 1); }
 }
 
 hidden object MonthDateCursor does Cursor<Date> {
@@ -136,9 +122,7 @@ hidden object MonthDateCursor does Cursor<Date> {
         self.position = position;
     }
 
-    available() is bool {
-        position < origin.size();
-    }
+    available() is bool { position < origin.size(); }
 
     item() is Date {
         confirm self.available() else throw IterationEnded.ended;
@@ -161,14 +145,10 @@ object CalendarWeek does Sequencing<Date>, Iterating<Date>, Sizing {
     }
 
     // Walks the seven dates.
-    cursor() is Cursor<Date> {
-        CalendarWeekCursor(origin: self, position: 0);
-    }
+    cursor() is Cursor<Date> { CalendarWeekCursor(origin: self, position: 0); }
 
     // Always 7.
-    size() is int {
-        7;
-    }
+    size() is int { 7; }
 
     // The date at index, 0 to 6.
     item(index is int) is Date {
@@ -183,14 +163,10 @@ object CalendarWeek does Sequencing<Date>, Iterating<Date>, Sizing {
     }
 
     // The first day.
-    first() is Date {
-        first_date;
-    }
+    first() is Date { first_date; }
 
     // The seventh day.
-    last() is Date {
-        self.item(6);
-    }
+    last() is Date { self.item(6); }
 }
 
 hidden object CalendarWeekCursor does Cursor<Date> {
@@ -204,9 +180,7 @@ hidden object CalendarWeekCursor does Cursor<Date> {
         self.position = position;
     }
 
-    available() is bool {
-        position < 7;
-    }
+    available() is bool { position < 7; }
 
     item() is Date {
         confirm self.available() else throw IterationEnded.ended;
@@ -232,9 +206,7 @@ object CalendarMonth does Sequencing<Sequencing<Date>>, Iterating<Sequencing<Dat
     }
 
     // Walks the weeks.
-    cursor() is Cursor<Sequencing<Date>> {
-        CalendarMonthCursor(origin: self, position: 0);
-    }
+    cursor() is Cursor<Sequencing<Date>> { CalendarMonthCursor(origin: self, position: 0); }
 
     // How many weeks: 4 to 6.
     size() is int {
@@ -260,14 +232,10 @@ object CalendarMonth does Sequencing<Sequencing<Date>>, Iterating<Sequencing<Dat
     }
 
     // The week holding the first of the month.
-    first() is Sequencing<Date> {
-        self.item(0);
-    }
+    first() is Sequencing<Date> { self.item(0); }
 
     // The week holding the last day of the month.
-    last() is Sequencing<Date> {
-        self.item(self.size() - 1);
-    }
+    last() is Sequencing<Date> { self.item(self.size() - 1); }
 }
 
 hidden object CalendarMonthCursor does Cursor<Sequencing<Date>> {
@@ -281,9 +249,7 @@ hidden object CalendarMonthCursor does Cursor<Sequencing<Date>> {
         self.position = position;
     }
 
-    available() is bool {
-        position < origin.size();
-    }
+    available() is bool { position < origin.size(); }
 
     item() is Sequencing<Date> {
         confirm self.available() else throw IterationEnded.ended;
@@ -352,9 +318,7 @@ object IsoWeek does Comparing<IsoWeek> {
             else throw InvalidIsoWeek.because("ISO week is outside its week-year");
         let first_ordinal is int = before + 4 - (january_index + 3) % 7 + (week - 1) * 7;
         confirm first_ordinal >= 1 && first_ordinal + 6 <= 3652059
-            else throw InvalidIsoWeek.because(
-                "ISO week leaves the supported date range"
-            );
+            else throw InvalidIsoWeek.because("ISO week leaves the supported date range");
         year_value = year;
         week_value = week;
         start = first_ordinal;
@@ -362,24 +326,16 @@ object IsoWeek does Comparing<IsoWeek> {
 
     // The week as given: its week-year and its number in it.
     cap Calendar {
-        year is int {
-            year_value;
-        }
+        year is int { year_value; }
 
-        week is int {
-            week_value;
-        }
+        week is int { week_value; }
     }
 
     // Its Monday.
-    first() is Date {
-        GregorianDay(start).date();
-    }
+    first() is Date { GregorianDay(start).date(); }
 
     // Its Sunday.
-    last() is Date {
-        GregorianDay(start + 6).date();
-    }
+    last() is Date { GregorianDay(start + 6).date(); }
 
     // Earlier weeks come first.
     order(other is IsoWeek) is Order {
@@ -404,9 +360,7 @@ object Year {
     }
 
     // Whether February has 29 days.
-    leap() is bool {
-        origin % 4 == 0 && (origin % 100 != 0 || origin % 400 == 0);
-    }
+    leap() is bool { origin % 4 == 0 && (origin % 100 != 0 || origin % 400 == 0); }
 }
 
 hidden object WeekdayIndex {
@@ -416,27 +370,13 @@ hidden object WeekdayIndex {
 
     index() is int {
         match origin {
-            case Weekday.monday {
-                0;
-            }
-            case Weekday.tuesday {
-                1;
-            }
-            case Weekday.wednesday {
-                2;
-            }
-            case Weekday.thursday {
-                3;
-            }
-            case Weekday.friday {
-                4;
-            }
-            case Weekday.saturday {
-                5;
-            }
-            else {
-                6;
-            }
+            case Weekday.monday { 0; }
+            case Weekday.tuesday { 1; }
+            case Weekday.wednesday { 2; }
+            case Weekday.thursday { 3; }
+            case Weekday.friday { 4; }
+            case Weekday.saturday { 5; }
+            else { 6; }
         }
     }
 }
@@ -474,9 +414,7 @@ test "a month lists its own dates and compares by year, then month" {
     test.is(august.first()::Calendar::day, 1);
     test.is(august.last()::Calendar::day, 31);
     test.is(august.item(9)::Calendar::day, 10);
-    let days is @int = august.map() -> date {
-        date::Calendar::day;
-    };
+    let days is @int = august.map() -> date { date::Calendar::day; };
     test.is(days.size(), 31);
     test.ok(YearMonth(year: 2026, month: 12).order(YearMonth(year: 2027, month: 1)) == Order.less);
     test.ok(
@@ -504,9 +442,7 @@ test "a calendar month is whole weeks from the chosen first weekday" {
     );
     test.is(IsoDate(origin: sundays.first().first()).string(), "2026-07-26");
     test.is(sundays.size(), 6);
-    let rows is @int = grid.map() -> week {
-        week.size();
-    };
+    let rows is @int = grid.map() -> week { week.size(); };
     test.is(rows, [7, 7, 7, 7, 7, 7]);
     test.is(
         CalendarMonth(origin: YearMonth(year: 2026, month: 2), first_weekday: Weekday.sunday)

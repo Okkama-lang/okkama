@@ -83,14 +83,10 @@ object Channel<T> {
     Channel(capacity is int) {}
 
     // The side that sends.
-    sending() is Sending<T> {
-        Sending();
-    }
+    sending() is Sending<T> { Sending(); }
 
     // The side that receives.
-    receiving() is Receiving<T> {
-        Receiving();
-    }
+    receiving() is Receiving<T> { Receiving(); }
 }
 
 // The sending side of a channel.
@@ -106,9 +102,7 @@ object Sending<T> {
     }
 
     // Ends the stream: the receiver gets what is queued, then none.
-    close() is void {
-        panic "Sending.close is a VM intrinsic";
-    }
+    close() is void { panic "Sending.close is a VM intrinsic"; }
 }
 
 // The receiving side of a channel: `for await channel.receiving() -> value`.
@@ -117,9 +111,7 @@ object Receiving<T> {
     Receiving() {}
 
     // The next value, waiting for it; ChannelClosed when closed and empty.
-    async item() is T {
-        panic "Receiving.item is a VM intrinsic";
-    }
+    async item() is T { panic "Receiving.item is a VM intrinsic"; }
 
     // The next value, or none once the channel is closed and drained, so a
     // receiver is walked with for await (#199):
@@ -137,9 +129,7 @@ object Receiving<T> {
     }
 
     // Stops receiving; senders then get ChannelClosed.
-    close() is void {
-        panic "Receiving.close is a VM intrinsic";
-    }
+    close() is void { panic "Receiving.close is a VM intrinsic"; }
 }
 
 // The channel was closed.
@@ -171,9 +161,7 @@ object SelectedReceiving<T> {
 
     // Exactly one message and its input index. ConcurrentChannelSelection if
     // another request is pending on this selector.
-    async item() is SelectedItem<T> {
-        panic "SelectedReceiving.item is a VM intrinsic";
-    }
+    async item() is SelectedItem<T> { panic "SelectedReceiving.item is a VM intrinsic"; }
 }
 
 // A selected message, retaining the winning value and its zero-based source.
@@ -190,14 +178,10 @@ object SelectedItem<T> {
     }
 
     // The receiver's zero-based position in the selector's input array.
-    source() is int {
-        index;
-    }
+    source() is int { index; }
 
     // The message whose receive committed.
-    value() is T {
-        payload;
-    }
+    value() is T { payload; }
 }
 
 // No alternatives were supplied to the selector constructor.
@@ -273,12 +257,8 @@ async test "a receiver is walked with for await until closed and drained" {
     test.is(seen.value(), "0,10,20,30,40,");
     // A drained, closed receiver answers none at once, and keeps answering it.
     let after = match await channel.receiving().next() {
-        case Maybe.some(value) {
-            value;
-        }
-        else {
-            -1;
-        }
+        case Maybe.some(value) { value; }
+        else { -1; }
     };
     test.is(after, -1);
     let empty is Channel<string> = Channel(capacity: 0);
@@ -385,7 +365,8 @@ async test "selection cancellation withdraws every alternative without losing me
                 origin: selected.item(),
                 limit: Duration(seconds: rat(1, 1000)),
                 clock: SystemClock()
-            ).outcome();
+            )
+                .outcome();
             false;
         }
         catch error is TimedOut {
@@ -523,7 +504,8 @@ async test "Within and Before withdraw all selection registrations" {
                 origin: selected.item(),
                 limit: Duration(seconds: rat(1, 1000)),
                 clock: clock
-            ).outcome();
+            )
+                .outcome();
             false;
         }
         catch error is TimedOut {
@@ -537,7 +519,8 @@ async test "Within and Before withdraw all selection registrations" {
                 origin: selected.item(),
                 deadline: clock.monotonic_instant() + Duration(seconds: rat(1, 1000)),
                 clock: clock
-            ).outcome();
+            )
+                .outcome();
             false;
         }
         catch error is TimedOut {
@@ -598,17 +581,11 @@ hidden object SelectionSendingClock does Timing {
 
     SelectionSendingClock(:output);
 
-    instant() is Instant {
-        SystemClock().instant();
-    }
+    instant() is Instant { SystemClock().instant(); }
 
-    monotonic_instant() is MonotonicInstant {
-        SystemClock().monotonic_instant();
-    }
+    monotonic_instant() is MonotonicInstant { SystemClock().monotonic_instant(); }
 
-    async wait(duration is Duration) is void {
-        await output.send(47);
-    }
+    async wait(duration is Duration) is void { await output.send(47); }
 }
 
 async test "a committed selection wins over a timer settled before publication" {
@@ -622,14 +599,16 @@ async test "a committed selection wins over a timer settled before publication" 
         origin: selected.item(),
         limit: Duration(seconds: 1.rat()),
         clock: clock
-    ).outcome();
+    )
+        .outcome();
     test.is(within.source(), 1);
     test.is(within.value(), 47);
     let before = await Before(
         origin: selected.item(),
         deadline: clock.monotonic_instant() + Duration(seconds: 1.rat()),
         clock: clock
-    ).outcome();
+    )
+        .outcome();
     test.is(before.value(), 47);
 }
 
@@ -643,9 +622,7 @@ hidden object CancelledReceiver {
 
     CancelledReceiver(:channel, :got);
 
-    async received() is void {
-        got.replace(await channel.receiving().item());
-    }
+    async received() is void { got.replace(await channel.receiving().item()); }
 
     async selected() is void {
         let selection is SelectedReceiving<int> = SelectedReceiving(
@@ -769,14 +746,17 @@ hidden object NextAwaitReceiver {
                 origin: channel.receiving().item(),
                 deadline: clock.monotonic_instant() + limit,
                 clock: clock
-            ).outcome();
+            )
+                .outcome();
         }
         else {
             (await Before(
                 origin: selection.item(),
                 deadline: clock.monotonic_instant() + limit,
                 clock: clock
-            ).outcome()).value();
+            )
+                .outcome())
+                .value();
         };
         got.replace(value);
         let spare is Channel<int> = Channel(capacity: 1);
@@ -853,11 +833,8 @@ async test "a committed plain receive wins over a timer settled before publicati
     let a is Channel<int> = Channel(capacity: 0);
     let clock = SelectionSendingClock(output: a.sending());
     test.is(
-        await Within(
-            origin: a.receiving().item(),
-            limit: Duration(seconds: 1.rat()),
-            clock: clock
-        ).outcome(),
+        await Within(origin: a.receiving().item(), limit: Duration(seconds: 1.rat()), clock: clock)
+            .outcome(),
         47
     );
     test.is(
@@ -865,7 +842,8 @@ async test "a committed plain receive wins over a timer settled before publicati
             origin: a.receiving().item(),
             deadline: clock.monotonic_instant() + Duration(seconds: 1.rat()),
             clock: clock
-        ).outcome(),
+        )
+            .outcome(),
         47
     );
 }

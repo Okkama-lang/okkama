@@ -74,7 +74,8 @@ object HttpProxyTunnel {
                 prefix: [],
                 limits: limits,
                 chunk_bytes: 1
-            ).head();
+            )
+                .head();
             let received = await pending;
             let status = received.head()::Head::status;
             let class = StatusCode(status).class();
@@ -100,18 +101,14 @@ hidden object TunnelTestOutput does AsyncWriting {
         buffer = ByteBuffer();
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         buffer.writing().write(bytes);
         self;
     }
 
-    text() is string {
-        Latin1Decoded(buffer.content().bytes()).string();
-    }
+    text() is string { Latin1Decoded(buffer.content().bytes()).string(); }
 }
 
 hidden object TunnelTesting {
@@ -121,9 +118,7 @@ hidden object TunnelTesting {
         [Header(name: HeaderName("Proxy-Authorization"), value: "Basic dGVzdA==")];
     }
 
-    target() is UrlParts {
-        ParsedUrl("https://example.test:8443/").parts();
-    }
+    target() is UrlParts { ParsedUrl("https://example.test:8443/").parts(); }
 }
 
 async test "a tunnel sends CONNECT with the proxy's fields and is ready after a 2xx, skipping a 1xx" {
@@ -155,6 +150,7 @@ async test "a tunnel the proxy refuses is a ProxyConnectRejected" {
             output: TunnelTestOutput(),
             target: testing.target(),
             fields: []
-        ).ready();
+        )
+            .ready();
     };
 }

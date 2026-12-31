@@ -31,24 +31,16 @@ object HpackField {
     }
 
     // The name.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // The value.
-    value() is string {
-        value;
-    }
+    value() is string { value; }
 
     // Whether it must not be indexed.
-    sensitive() is bool {
-        sensitive;
-    }
+    sensitive() is bool { sensitive; }
 
     // Its table size: name and value lengths plus 32.
-    size() is int {
-        name.length() + value.length() + 32;
-    }
+    size() is int { name.length() + value.length() + 32; }
 }
 
 hidden object HpackOctetText {
@@ -76,9 +68,7 @@ hidden object HpackOctetText {
         self.origin = origin;
     }
 
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // The static table.
@@ -95,9 +85,7 @@ object HpackStaticTable {
     }
 
     // 61.
-    size() is int {
-        61;
-    }
+    size() is int { 61; }
 
     // The field at index, from 1.
     field(index is int) is HpackField {
@@ -147,19 +135,13 @@ object HpackDynamicTable {
     }
 
     // How many fields it holds.
-    size() is int {
-        entries.size();
-    }
+    size() is int { entries.size(); }
 
     // Its capacity in bytes.
-    capacity() is int {
-        capacity;
-    }
+    capacity() is int { capacity; }
 
     // The bytes its fields take.
-    used() is int {
-        used;
-    }
+    used() is int { used; }
 
     // The field at index, from 1 for the newest.
     field(index is int) is HpackField {
@@ -227,13 +209,9 @@ hidden object HpackKept {
         used = size.value();
     }
 
-    entries() is @HpackField {
-        entries;
-    }
+    entries() is @HpackField { entries; }
 
-    used() is int {
-        used;
-    }
+    used() is int { used; }
 }
 
 // A field by its HPACK index across both tables.
@@ -253,9 +231,7 @@ object HpackLookup {
     }
 
     // The field; Http2Fault for an index past both.
-    field() is HpackField {
-        field;
-    }
+    field() is HpackField { field; }
 }
 
 test "static lookups, dynamic insertion with eviction, and combined indexes" {

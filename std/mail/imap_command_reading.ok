@@ -40,9 +40,7 @@ object ImapNoObservation does ImapResponseObserving {
     ImapNoObservation();
 
     // 0.
-    async observed(response is ImapResponse) is int {
-        0;
-    }
+    async observed(response is ImapResponse) is int { 0; }
 }
 
 // How a command's responses are read: continuations, LOGOUT and observation.
@@ -77,19 +75,13 @@ object ImapReplyMode {
     }
 
     // What answers continuations.
-    continuation() is ImapContinuationWriting {
-        continuing;
-    }
+    continuation() is ImapContinuationWriting { continuing; }
 
     // Whether BYE is expected.
-    logout() is bool {
-        logout;
-    }
+    logout() is bool { logout; }
 
     // The observer.
-    observer() is ImapResponseObserving {
-        observing;
-    }
+    observer() is ImapResponseObserving { observing; }
 }
 
 // Refuses continuation requests.
@@ -98,9 +90,7 @@ object ImapNoContinuation does ImapContinuationWriting {
     ImapNoContinuation();
 
     // UnexpectedImapContinuation.
-    async write() is int {
-        throw UnexpectedImapContinuation.unexpected;
-    }
+    async write() is int { throw UnexpectedImapContinuation.unexpected; }
 }
 
 // One serialized command's output, including unsolicited responses. No command
@@ -121,9 +111,7 @@ object ImapTag {
     }
 
     // The tag.
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 }
 
 // How much one command may read.
@@ -155,23 +143,15 @@ object ImapCommandLimits {
     }
 
     // The limits of one response.
-    response() is ImapResponseLimits {
-        response;
-    }
+    response() is ImapResponseLimits { response; }
 
     // Responses, bytes and bytes per read.
     cap Limits {
-        responses is int {
-            responses;
-        }
+        responses is int { responses; }
 
-        wire_bytes is int {
-            wire_bytes;
-        }
+        wire_bytes is int { wire_bytes; }
 
-        chunk_bytes is int {
-            chunk_bytes;
-        }
+        chunk_bytes is int { chunk_bytes; }
     }
 }
 
@@ -184,7 +164,8 @@ hidden object ImapCommandReading {
             tag: tag,
             prefix: [],
             limits: ImapCommandLimits()
-        ).read();
+        )
+            .read();
     }
 
     ImapCommandReading(
@@ -196,9 +177,7 @@ hidden object ImapCommandReading {
         pending = ImapCommandInput(origin: origin, tag: tag, prefix: prefix, limits: limits).read();
     }
 
-    read() is Future<ImapCommandRead> {
-        pending;
-    }
+    read() is Future<ImapCommandRead> { pending; }
 }
 
 // The responses of a command and its completion.
@@ -225,29 +204,19 @@ object ImapCommandRead {
     }
 
     // The untagged responses, in order.
-    responses() is Sequencing<ImapResponse> {
-        responses;
-    }
+    responses() is Sequencing<ImapResponse> { responses; }
 
     // The tagged completion.
-    completion() is ImapResponse {
-        completion;
-    }
+    completion() is ImapResponse { completion; }
 
     // Bytes read past it.
-    remainder() is @byte {
-        tail;
-    }
+    remainder() is @byte { tail; }
 
     // Bytes it took.
-    consumed() is int {
-        count;
-    }
+    consumed() is int { count; }
 
     // Whether it completed OK.
-    successful() is bool {
-        completion.name() == "OK";
-    }
+    successful() is bool { completion.name() == "OK"; }
 
     // This read; ImapCommandRejected unless OK.
     require_success() is ImapCommandRead {
@@ -332,7 +301,8 @@ object ImapCommandInput {
                 prefix: split.head(),
                 limits: bounded,
                 chunk_bytes: limits::Limits::chunk_bytes
-            ).read();
+            )
+                .read();
             let response = read.response();
             used = used.following(used.index() + read.consumed());
             count = count.following(count.index() + 1);
@@ -369,9 +339,7 @@ hidden object ImapCommandTail {
         value = origin;
     }
 
-    bytes() is @byte {
-        value;
-    }
+    bytes() is @byte { value; }
 
     following(origin is @byte) is ^ImapCommandTail {
         ^value = origin;
@@ -388,23 +356,15 @@ hidden object ImapCommandPrefix {
         else {
             maximum;
         };
-        let first is @byte = (0..size).map() -> index {
-            origin[index];
-        };
-        let rest is @byte = (size..origin.size()).map() -> index {
-            origin[index];
-        };
+        let first is @byte = (0..size).map() -> index { origin[index]; };
+        let rest is @byte = (size..origin.size()).map() -> index { origin[index]; };
         head = first;
         tail = rest;
     }
 
-    head() is @byte {
-        head;
-    }
+    head() is @byte { head; }
 
-    tail() is @byte {
-        tail;
-    }
+    tail() is @byte { tail; }
 }
 
 hidden object ImapCommandPrefixJoin {

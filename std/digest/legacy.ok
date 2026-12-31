@@ -52,14 +52,10 @@ object Md5 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        origin.bytes();
-    }
+    bytes() is @byte { origin.bytes(); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        HexEncoded(self.bytes()).string();
-    }
+    hex() is string { HexEncoded(self.bytes()).string(); }
 
     // The digest of everything fed so far and then origin; this one stays as it
     // is.
@@ -103,14 +99,10 @@ object Sha1 does Digesting {
     }
 
     // The digest.
-    bytes() is @byte {
-        origin.bytes();
-    }
+    bytes() is @byte { origin.bytes(); }
 
     // The digest as lowercase hex.
-    hex() is string {
-        HexEncoded(self.bytes()).string();
-    }
+    hex() is string { HexEncoded(self.bytes()).string(); }
 
     // The digest of everything fed so far and then origin; this one stays as it
     // is.
@@ -138,11 +130,10 @@ hidden object Md5Compression does DigestCompression64 {
 
     block(origin is @byte) is ^Md5Compression {
         confirm origin.size() == 64 else throw InvalidDigestBlock.invalid;
-        let words = (0..16).map() -> i {
-            (0..4).reduce(0) -> value, j {
-                value | (origin[i * 4 + j].int() << (j * 8));
+        let words = (0..16)
+            .map() -> i {
+                (0..4).reduce(0) -> value, j { value | (origin[i * 4 + j].int() << (j * 8)); };
             };
-        };
         let constants = [
             0xD76AA478,
             0xE8C7B756,
@@ -248,16 +239,10 @@ hidden object Md5Compression does DigestCompression64 {
             let rotated = ((sum << shift) | (sum >> (32 - shift))) & 0xFFFFFFFF;
             [d, (b + rotated) & 0xFFFFFFFF, b, c];
         };
-        ^hash = (0..4).map() -> i {
-            (hash[i] + result[i]) & 0xFFFFFFFF;
-        };
+        ^hash = (0..4).map() -> i { (hash[i] + result[i]) & 0xFFFFFFFF; };
     }
 
-    bytes() is @byte {
-        (0..16).map() -> i {
-            byte((hash[(i / 4).int()] >> ((i % 4) * 8)) & 255);
-        };
-    }
+    bytes() is @byte { (0..16).map() -> i { byte((hash[(i / 4).int()] >> ((i % 4) * 8)) & 255); }; }
 }
 
 // Internal SHA-1 chaining state. An immutable 16-word rolling schedule avoids
@@ -276,9 +261,7 @@ hidden object Sha1Compression does DigestCompression64 {
                 hash[i];
             }
             else {
-                (0..4).reduce(0) -> value, j {
-                    (value << 8) | origin[(i - 5) * 4 + j].int();
-                };
+                (0..4).reduce(0) -> value, j { (value << 8) | origin[(i - 5) * 4 + j].int(); };
             }
         };
         let result = (0..80).reduce(start) -> current, i {
@@ -350,114 +333,98 @@ hidden object Sha1Compression does DigestCompression64 {
                 }
             };
         };
-        ^hash = (0..5).map() -> i {
-            (hash[i] + result[i]) & 0xFFFFFFFF;
-        };
+        ^hash = (0..5).map() -> i { (hash[i] + result[i]) & 0xFFFFFFFF; };
     }
 
     bytes() is @byte {
-        (0..20).map() -> i {
-            byte((hash[(i / 4).int()] >> ((3 - i % 4) * 8)) & 255);
-        };
+        (0..20).map() -> i { byte((hash[(i / 4).int()] >> ((3 - i % 4) * 8)) & 255); };
     }
 }
 
 test "MD5 official empty and abc raw vectors" {
-    test.is(
-        Md5([]).bytes(),
-        [
-            byte(212),
-            byte(29),
-            byte(140),
-            byte(217),
-            byte(143),
-            byte(0),
-            byte(178),
-            byte(4),
-            byte(233),
-            byte(128),
-            byte(9),
-            byte(152),
-            byte(236),
-            byte(248),
-            byte(66),
-            byte(126)
-        ]
-    );
-    test.is(
-        Md5([byte(97), byte(98), byte(99)]).bytes(),
-        [
-            byte(144),
-            byte(1),
-            byte(80),
-            byte(152),
-            byte(60),
-            byte(210),
-            byte(79),
-            byte(176),
-            byte(214),
-            byte(150),
-            byte(63),
-            byte(125),
-            byte(40),
-            byte(225),
-            byte(127),
-            byte(114)
-        ]
-    );
+    test.is(Md5([]).bytes(), [
+        byte(212),
+        byte(29),
+        byte(140),
+        byte(217),
+        byte(143),
+        byte(0),
+        byte(178),
+        byte(4),
+        byte(233),
+        byte(128),
+        byte(9),
+        byte(152),
+        byte(236),
+        byte(248),
+        byte(66),
+        byte(126)
+    ]);
+    test.is(Md5([byte(97), byte(98), byte(99)]).bytes(), [
+        byte(144),
+        byte(1),
+        byte(80),
+        byte(152),
+        byte(60),
+        byte(210),
+        byte(79),
+        byte(176),
+        byte(214),
+        byte(150),
+        byte(63),
+        byte(125),
+        byte(40),
+        byte(225),
+        byte(127),
+        byte(114)
+    ]);
 }
 
 test "SHA-1 official empty and abc raw vectors" {
-    test.is(
-        Sha1([]).bytes(),
-        [
-            byte(218),
-            byte(57),
-            byte(163),
-            byte(238),
-            byte(94),
-            byte(107),
-            byte(75),
-            byte(13),
-            byte(50),
-            byte(85),
-            byte(191),
-            byte(239),
-            byte(149),
-            byte(96),
-            byte(24),
-            byte(144),
-            byte(175),
-            byte(216),
-            byte(7),
-            byte(9)
-        ]
-    );
-    test.is(
-        Sha1([byte(97), byte(98), byte(99)]).bytes(),
-        [
-            byte(169),
-            byte(153),
-            byte(62),
-            byte(54),
-            byte(71),
-            byte(6),
-            byte(129),
-            byte(106),
-            byte(186),
-            byte(62),
-            byte(37),
-            byte(113),
-            byte(120),
-            byte(80),
-            byte(194),
-            byte(108),
-            byte(156),
-            byte(208),
-            byte(216),
-            byte(157)
-        ]
-    );
+    test.is(Sha1([]).bytes(), [
+        byte(218),
+        byte(57),
+        byte(163),
+        byte(238),
+        byte(94),
+        byte(107),
+        byte(75),
+        byte(13),
+        byte(50),
+        byte(85),
+        byte(191),
+        byte(239),
+        byte(149),
+        byte(96),
+        byte(24),
+        byte(144),
+        byte(175),
+        byte(216),
+        byte(7),
+        byte(9)
+    ]);
+    test.is(Sha1([byte(97), byte(98), byte(99)]).bytes(), [
+        byte(169),
+        byte(153),
+        byte(62),
+        byte(54),
+        byte(71),
+        byte(6),
+        byte(129),
+        byte(106),
+        byte(186),
+        byte(62),
+        byte(37),
+        byte(113),
+        byte(120),
+        byte(80),
+        byte(194),
+        byte(108),
+        byte(156),
+        byte(208),
+        byte(216),
+        byte(157)
+    ]);
 }
 
 test "legacy digest observation does not finalize the original state" {

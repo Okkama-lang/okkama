@@ -52,24 +52,16 @@ object ServerTimeouts {
     }
 
     // For a request head to arrive.
-    headers_timeout() is Duration {
-        headers;
-    }
+    headers_timeout() is Duration { headers; }
 
     // For each pause while a body is read.
-    body_idle_timeout() is Duration {
-        body_idle;
-    }
+    body_idle_timeout() is Duration { body_idle; }
 
     // For the next request on an idle connection.
-    keep_alive_timeout() is Duration {
-        keep_alive;
-    }
+    keep_alive_timeout() is Duration { keep_alive; }
 
     // For a handler to answer.
-    handling_timeout() is Duration {
-        handling;
-    }
+    handling_timeout() is Duration { handling; }
 }
 
 // Everything a server needs besides a listener and a handler.
@@ -107,9 +99,7 @@ object ServerPolicy {
             && ranges <= 128
             else throw InvalidServerPolicy.because("protocol or resource budget");
         let selected is @HttpVersion = [HttpVersion.http_1_1, HttpVersion.http_2]
-            .filter() -> value {
-                protocols.membership(value);
-            };
+            .filter() -> value { protocols.membership(value); };
         confirm selected.size() == count
             else throw InvalidServerPolicy.because("unsupported protocol identity");
         let snapshot is Set<HttpVersion> = OrderedSet(selected);
@@ -121,29 +111,19 @@ object ServerPolicy {
     }
 
     // The versions it speaks.
-    protocols() is Set<HttpVersion> {
-        protocols;
-    }
+    protocols() is Set<HttpVersion> { protocols; }
 
     // The limits of a request.
-    limits() is HttpLimits {
-        limits;
-    }
+    limits() is HttpLimits { limits; }
 
     // The timeouts.
-    timeouts() is ServerTimeouts {
-        timeouts;
-    }
+    timeouts() is ServerTimeouts { timeouts; }
 
     // How many connections it serves at once.
-    connections() is int {
-        connections;
-    }
+    connections() is int { connections; }
 
     // How many ranges one request may ask for.
-    ranges() is int {
-        ranges;
-    }
+    ranges() is int { ranges; }
 }
 
 // A policy that cannot be used; reason says why.

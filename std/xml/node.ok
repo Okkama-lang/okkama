@@ -35,9 +35,7 @@ object XmlText does XmlNode {
     }
 
     // The text.
-    text() is string {
-        origin;
-    }
+    text() is string { origin; }
 
     // The node as XML text.
     xml() is string {
@@ -46,19 +44,13 @@ object XmlText does XmlNode {
     }
 
     // How deep the node goes: 1 for a leaf.
-    depth() is int {
-        0;
-    }
+    depth() is int { 0; }
 
     // The node as an element, or none for any other node.
-    element() is Maybe<XmlElement> {
-        Maybe<XmlElement>.none;
-    }
+    element() is Maybe<XmlElement> { Maybe<XmlElement>.none; }
 
     // The character data the node holds: its text, or "" for markup.
-    characters() is string {
-        origin;
-    }
+    characters() is string { origin; }
 }
 
 // A comment.
@@ -76,29 +68,19 @@ object XmlComment does XmlNode {
     }
 
     // The comment's text.
-    text() is string {
-        origin;
-    }
+    text() is string { origin; }
 
     // The node as XML text.
-    xml() is string {
-        "<!--" + origin + "-->";
-    }
+    xml() is string { "<!--" + origin + "-->"; }
 
     // How deep the node goes: 1 for a leaf.
-    depth() is int {
-        0;
-    }
+    depth() is int { 0; }
 
     // The node as an element, or none for any other node.
-    element() is Maybe<XmlElement> {
-        Maybe<XmlElement>.none;
-    }
+    element() is Maybe<XmlElement> { Maybe<XmlElement>.none; }
 
     // The character data the node holds: its text, or "" for markup.
-    characters() is string {
-        "";
-    }
+    characters() is string { ""; }
 }
 
 // A processing instruction `<?target data?>`.
@@ -118,14 +100,10 @@ object XmlProcessingInstruction does XmlNode {
     }
 
     // Its target.
-    target() is string {
-        target;
-    }
+    target() is string { target; }
 
     // Its data.
-    data() is string {
-        data;
-    }
+    data() is string { data; }
 
     // The node as XML text.
     xml() is string {
@@ -138,19 +116,13 @@ object XmlProcessingInstruction does XmlNode {
     }
 
     // How deep the node goes: 1 for a leaf.
-    depth() is int {
-        0;
-    }
+    depth() is int { 0; }
 
     // The node as an element, or none for any other node.
-    element() is Maybe<XmlElement> {
-        Maybe<XmlElement>.none;
-    }
+    element() is Maybe<XmlElement> { Maybe<XmlElement>.none; }
 
     // The character data the node holds: its text, or "" for markup.
-    characters() is string {
-        "";
-    }
+    characters() is string { ""; }
 }
 
 // An attribute: a name and a value.
@@ -169,14 +141,10 @@ object XmlAttribute {
     }
 
     // Its name.
-    name() is XmlName {
-        name;
-    }
+    name() is XmlName { name; }
 
     // Its value.
-    value() is string {
-        value;
-    }
+    value() is string { value; }
 
     // `name="value"`, escaped.
     xml() is string {
@@ -213,19 +181,13 @@ object XmlElement does XmlNode {
     }
 
     // Its name.
-    name() is XmlName {
-        name;
-    }
+    name() is XmlName { name; }
 
     // Its attributes.
-    attributes() is Sequencing<XmlAttribute> {
-        attributes;
-    }
+    attributes() is Sequencing<XmlAttribute> { attributes; }
 
     // Its child nodes.
-    children() is Sequencing<XmlNode> {
-        children;
-    }
+    children() is Sequencing<XmlNode> { children; }
 
     // The element as XML text.
     xml() is string {
@@ -242,14 +204,10 @@ object XmlElement does XmlNode {
     }
 
     // This element.
-    element() is Maybe<XmlElement> {
-        Maybe.some(self);
-    }
+    element() is Maybe<XmlElement> { Maybe.some(self); }
 
     // "": an element is markup.
-    characters() is string {
-        "";
-    }
+    characters() is string { ""; }
 
     // Read like json values (#144): feed.root().attribute("version"),
     // for feed.root().children("item") -> item { item.text("title"); }.
@@ -278,9 +236,7 @@ object XmlElement does XmlNode {
                         kept;
                     }
                 }
-                else {
-                    kept;
-                }
+                else { kept; }
             }
         };
         found;
@@ -295,11 +251,7 @@ object XmlElement does XmlNode {
     }
 
     // The element's own text: its text nodes, not its children's.
-    text() is string {
-        children.reduce("") -> text, node {
-            text + node.characters();
-        };
-    }
+    text() is string { children.reduce("") -> text, node { text + node.characters(); }; }
 }
 
 // An attribute an element does not have.
@@ -315,15 +267,11 @@ hidden object XmlChildren {
         let size = source.size();
         confirm size >= 0 && size <= 8192
             else throw InvalidXml.located(0, "XML child count exceeds 8192");
-        let snapshot is @XmlNode = (0..size).map() -> index {
-            source.item(index);
-        };
+        let snapshot is @XmlNode = (0..size).map() -> index { source.item(index); };
         values = snapshot;
     }
 
-    values() is @XmlNode {
-        values;
-    }
+    values() is @XmlNode { values; }
 }
 
 hidden object XmlAttributes {
@@ -333,12 +281,8 @@ hidden object XmlAttributes {
         let size = source.size();
         confirm size >= 0 && size <= 256
             else throw InvalidXml.located(0, "XML attribute count exceeds 256");
-        let snapshot is @XmlAttribute = (0..size).map() -> index {
-            source.item(index);
-        };
-        let total = snapshot.reduce(0) -> length, attribute {
-            length + attribute.xml().length();
-        };
+        let snapshot is @XmlAttribute = (0..size).map() -> index { source.item(index); };
+        let total = snapshot.reduce(0) -> length, attribute { length + attribute.xml().length(); };
         confirm total <= 33554432
             else throw InvalidXml.located(0, "aggregate XML attributes exceed 32 Mi scalars");
         for (0..size) -> index {
@@ -361,9 +305,7 @@ hidden object XmlAttributes {
         values = snapshot;
     }
 
-    values() is @XmlAttribute {
-        values;
-    }
+    values() is @XmlAttribute { values; }
 }
 
 hidden object XmlElementContent {
@@ -406,13 +348,15 @@ hidden object XmlElementContent {
             " xmlns:" + name.prefix() + "=\"" + EscapedXml(
                 origin: name.namespace(),
                 attribute: true
-            ).string() + "\"";
+            )
+                .string() + "\"";
         });
         let declarations is @string = (0..attributes.size()).map() -> index {
             let current = attributes[index].name();
-            let previous = (0..index).reduce(false) -> seen, prior {
-                seen || attributes[prior].name().prefix() == current.prefix();
-            };
+            let previous = (0..index)
+                .reduce(false) -> seen, prior {
+                    seen || attributes[prior].name().prefix() == current.prefix();
+                };
             if current.prefix() == ""
                 || current.prefix() == "xml"
                 || current.prefix() == name.prefix()
@@ -423,27 +367,22 @@ hidden object XmlElementContent {
                 " xmlns:" + current.prefix() + "=\"" + EscapedXml(
                     origin: current.namespace(),
                     attribute: true
-                ).string() + "\"";
+                )
+                    .string() + "\"";
             }
         };
-        let pairs is @string = attributes.map() -> attribute {
-            " " + attribute.xml();
-        };
+        let pairs is @string = attributes.map() -> attribute { " " + attribute.xml(); };
         let parts is @string = children.map() -> child {
             let text = child.xml();
             confirm text.length() <= 33554432
                 else throw InvalidXml.located(0, "XML child output limit");
             text;
         };
-        let content_length = parts.reduce(0) -> length, text {
-            length + text.length();
-        };
+        let content_length = parts.reduce(0) -> length, text { length + text.length(); };
         let declarations_length = declarations.reduce(0) -> length, text {
             length + text.length();
         };
-        let attributes_length = pairs.reduce(0) -> length, text {
-            length + text.length();
-        };
+        let attributes_length = pairs.reduce(0) -> length, text { length + text.length(); };
         let total = content_length + namespace.length() + declarations_length + attributes_length +
             name.lexical().length() * 2 + 5;
         confirm total <= 33554432
@@ -468,9 +407,7 @@ object XmlDocument {
     }
 
     // The root element.
-    root() is XmlElement {
-        root;
-    }
+    root() is XmlElement { root; }
 
     // The document as XML text.
     xml() is string {

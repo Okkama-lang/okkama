@@ -42,9 +42,7 @@ object HttpToken {
     }
 
     // The token.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // Text that is not a token.

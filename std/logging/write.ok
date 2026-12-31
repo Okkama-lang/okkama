@@ -39,9 +39,7 @@ object DiscardingLogs does LogWriting {
     write(origin is LogRecord) is void {}
 
     // false.
-    enabled(name is LogName, level is LogLevel) is bool {
-        false;
-    }
+    enabled(name is LogName, level is LogLevel) is bool { false; }
 }
 
 // Records kept in memory, for tests.
@@ -76,19 +74,13 @@ object CollectedLogs does LogWriting {
     }
 
     // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
-        true;
-    }
+    enabled(name is LogName, level is LogLevel) is bool { true; }
 
     // How many.
-    size() is int {
-        origin.value().size();
-    }
+    size() is int { origin.value().size(); }
 
     // The records, in order.
-    records() is Sequencing<LogRecord> {
-        origin.value();
-    }
+    records() is Sequencing<LogRecord> { origin.value(); }
 }
 
 // Writes each record to several destinations.
@@ -99,9 +91,7 @@ object BroadcastLogs does LogWriting {
     BroadcastLogs(destinations is Sequencing<LogWriting>) {
         let size = destinations.size();
         confirm size >= 0 && size <= 128 else throw InvalidLogDestinations.invalid;
-        let snapshot is @LogWriting = (0..size).map() -> index {
-            destinations.item(index);
-        };
+        let snapshot is @LogWriting = (0..size).map() -> index { destinations.item(index); };
         self.destinations = snapshot;
     }
 
@@ -110,9 +100,7 @@ object BroadcastLogs does LogWriting {
         let listed is @LogWriting = destinations...;
         let size = listed.size();
         confirm size >= 0 && size <= 128 else throw InvalidLogDestinations.invalid;
-        let snapshot is @LogWriting = (0..size).map() -> index {
-            listed.item(index);
-        };
+        let snapshot is @LogWriting = (0..size).map() -> index { listed.item(index); };
         self.destinations = snapshot;
     }
 
@@ -156,9 +144,7 @@ object BroadcastLogs does LogWriting {
 
     // Any destination that would write it.
     enabled(name is LogName, level is LogLevel) is bool {
-        destinations.reduce(false) -> any, destination {
-            any || destination.enabled(name, level);
-        };
+        destinations.reduce(false) -> any, destination { any || destination.enabled(name, level); };
     }
 }
 
@@ -173,9 +159,7 @@ object FallbackLogs does LogWriting {
     }
 
     // Both may have accepted records; drains both even if the primary fails.
-    async drain() is void {
-        await BroadcastLogs(primary, fallback).drain();
-    }
+    async drain() is void { await BroadcastLogs(primary, fallback).drain(); }
 
     // Writes origin to primary, or to fallback when primary throws.
     write(origin is LogRecord) is void {
@@ -193,9 +177,7 @@ object FallbackLogs does LogWriting {
     }
 
     // The fallback writes only what the primary failed to write.
-    enabled(name is LogName, level is LogLevel) is bool {
-        primary.enabled(name, level);
-    }
+    enabled(name is LogName, level is LogLevel) is bool { primary.enabled(name, level); }
 }
 
 // Writes and swallows failures, counting them.
@@ -230,14 +212,10 @@ object BestEffortLogs does LogWriting {
     }
 
     // Whether a record of name at level would be written.
-    enabled(name is LogName, level is LogLevel) is bool {
-        origin.enabled(name, level);
-    }
+    enabled(name is LogName, level is LogLevel) is bool { origin.enabled(name, level); }
 
     // How many writes or drains failed.
-    failures() is int {
-        count.value();
-    }
+    failures() is int { count.value(); }
 }
 
 // Some destinations failed: how many, and the first error.
@@ -286,16 +264,12 @@ test "writers say which records they would write" {
     test.ok(BroadcastLogs(DiscardingLogs(), CollectedLogs()).enabled(app, LogLevel.info));
     test.ok(!BroadcastLogs(DiscardingLogs(), DiscardingLogs()).enabled(app, LogLevel.info));
     test.ok(
-        !FallbackLogs(primary: DiscardingLogs(), fallback: CollectedLogs()).enabled(
-            app,
-            LogLevel.info
-        )
+        !FallbackLogs(primary: DiscardingLogs(), fallback: CollectedLogs())
+            .enabled(app, LogLevel.info)
     );
     test.ok(
-        FallbackLogs(primary: CollectedLogs(), fallback: DiscardingLogs()).enabled(
-            app,
-            LogLevel.info
-        )
+        FallbackLogs(primary: CollectedLogs(), fallback: DiscardingLogs())
+            .enabled(app, LogLevel.info)
     );
     test.ok(!BestEffortLogs(DiscardingLogs()).enabled(app, LogLevel.error));
 }
@@ -328,9 +302,7 @@ hidden object DrainProbe does LogWriting {
 
     write(record is LogRecord) is void {}
 
-    enabled(name is LogName, level is LogLevel) is bool {
-        true;
-    }
+    enabled(name is LogName, level is LogLevel) is bool { true; }
 
     async drain() is void {
         count.replace(count.value() + 1);

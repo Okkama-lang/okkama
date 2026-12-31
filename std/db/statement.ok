@@ -43,17 +43,11 @@ object DbLimits {
 
     // Values, bytes of values and bytes of SQL.
     cap Limits {
-        values is int {
-            values;
-        }
+        values is int { values; }
 
-        bytes is int {
-            bytes;
-        }
+        bytes is int { bytes; }
 
-        sql_bytes is int {
-            sql_bytes;
-        }
+        sql_bytes is int { sql_bytes; }
     }
 }
 
@@ -76,23 +70,15 @@ object DbValueSnapshot {
             used.replace(used.value() + width);
             value;
         };
-        origin = snapshot.map() -> value {
-            value.cell();
-        };
-        cells = snapshot.map() -> value {
-            value.state();
-        };
+        origin = snapshot.map() -> value { value.cell(); };
+        cells = snapshot.map() -> value { value.state(); };
     }
 
     // The values.
-    values() is @DbValue {
-        origin;
-    }
+    values() is @DbValue { origin; }
 
     // Their native cells.
-    cells() is @native_db.DbCellState {
-        cells;
-    }
+    cells() is @native_db.DbCellState { cells; }
 }
 
 // SQL text and the values bound to its placeholders.
@@ -126,19 +112,13 @@ object Statement {
     }
 
     // The SQL.
-    text() is string {
-        text;
-    }
+    text() is string { text; }
 
     // The values.
-    values() is Sequencing<DbValue> {
-        values;
-    }
+    values() is Sequencing<DbValue> { values; }
 
     // Their native cells.
-    cells() is @native_db.DbCellState {
-        cells;
-    }
+    cells() is @native_db.DbCellState { cells; }
 }
 
 hidden object DbSqlText {
@@ -157,9 +137,7 @@ hidden object DbSqlText {
         self.origin = origin;
     }
 
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // What a statement did.
@@ -178,9 +156,7 @@ object Execution {
     }
 
     // The rows affected, or none when the database does not say.
-    affected() is Maybe<int> {
-        count;
-    }
+    affected() is Maybe<int> { count; }
 
     // Compatibility observations; new callers can use affected() with else/match.
     affected_known() is bool {
@@ -191,9 +167,7 @@ object Execution {
     }
 
     // The count; AffectedRowsUnknown when it is not known.
-    affected_rows() is int {
-        count else throw AffectedRowsUnknown.unknown;
-    }
+    affected_rows() is int { count else throw AffectedRowsUnknown.unknown; }
 }
 
 // A statement over a limit; kind says which.

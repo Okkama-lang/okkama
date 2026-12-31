@@ -70,9 +70,7 @@ object OpenedSqliteBlob {
     }
 
     // Opens it.
-    async blob() is SqliteBlob {
-        await origin.opened_blob(database, table, column, row, writable);
-    }
+    async blob() is SqliteBlob { await origin.opened_blob(database, table, column, row, writable); }
 }
 
 // A BLOB that cannot be opened as asked.

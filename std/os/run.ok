@@ -45,9 +45,7 @@ object Run {
     }
 
     // The completed command whatever its exit code: done.exit().success().
-    async completion() is CompletedCommand {
-        await capture.completion();
-    }
+    async completion() is CompletedCommand { await capture.completion(); }
 
     hidden async succeeded() is CompletedCommand {
         let done = await capture.completion();

@@ -67,9 +67,7 @@ hidden object StaleOnce does Exchanging {
         throw RetryProbe.second_attempt;
     }
 
-    calls() is int {
-        calls.value();
-    }
+    calls() is int { calls.value(); }
 }
 
 // Thrown by the test double of http/retry on its second attempt.

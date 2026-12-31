@@ -93,17 +93,11 @@ hidden object WebSocketOriginCoordinates {
         port = number;
     }
 
-    scheme() is string {
-        scheme;
-    }
+    scheme() is string { scheme; }
 
-    host() is string {
-        host;
-    }
+    host() is string { host; }
 
-    port() is int {
-        port;
-    }
+    port() is int { port; }
 }
 
 test "a WebSocket upgrade is allowed only from the same origin" {

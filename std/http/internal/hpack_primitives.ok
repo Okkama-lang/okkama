@@ -77,14 +77,10 @@ object ParsedHpackInteger {
     }
 
     // Its value; Http2Fault past 2³²−1 or the end of origin.
-    int() is int {
-        number;
-    }
+    int() is int { number; }
 
     // The offset after it.
-    following() is int {
-        following;
-    }
+    following() is int { following; }
 }
 
 hidden object HpackNumber {
@@ -95,13 +91,9 @@ hidden object HpackNumber {
         self.following = following;
     }
 
-    int() is int {
-        value;
-    }
+    int() is int { value; }
 
-    following() is int {
-        following;
-    }
+    following() is int { following; }
 }
 
 hidden object HpackIntegerInput {
@@ -216,14 +208,10 @@ object ParsedHpackString {
     }
 
     // Its bytes, Huffman-decoded when flagged.
-    bytes() is @byte {
-        data;
-    }
+    bytes() is @byte { data; }
 
     // The offset after it.
-    following() is int {
-        following;
-    }
+    following() is int { following; }
 }
 
 // Huffman-coded bytes (RFC 7541 Appendix B), decoded.

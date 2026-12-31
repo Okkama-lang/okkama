@@ -47,19 +47,13 @@ object HpackBudget {
     }
 
     // Bytes of the encoded block.
-    encoded() is int {
-        encoded;
-    }
+    encoded() is int { encoded; }
 
     // Bytes of the decoded fields.
-    decoded() is int {
-        decoded;
-    }
+    decoded() is int { decoded; }
 
     // How many fields.
-    fields() is int {
-        fields;
-    }
+    fields() is int { fields; }
 }
 
 // The decoding side of one connection: tables and size limits.
@@ -113,24 +107,16 @@ object HpackDecoder {
     }
 
     // The dynamic table.
-    table() is HpackDynamicTable {
-        table;
-    }
+    table() is HpackDynamicTable { table; }
 
     // The static table.
-    fixed() is HpackStaticTable {
-        fixed;
-    }
+    fixed() is HpackStaticTable { fixed; }
 
     // The largest table size the peer may set.
-    allowed_limit() is int {
-        limit;
-    }
+    allowed_limit() is int { limit; }
 
     // The size update the next block must carry, or -1.
-    required_limit() is int {
-        required;
-    }
+    required_limit() is int { required; }
 
     // Call only when our SETTINGS reduction becomes effective at peer ACK.
     allowed(maximum is int) is ^HpackDecoder {
@@ -160,14 +146,10 @@ object HpackDecodedBlock {
     }
 
     // The fields, in order.
-    fields() is @HpackField {
-        fields;
-    }
+    fields() is @HpackField { fields; }
 
     // The decoder to use for the next block.
-    context() is HpackDecoder {
-        context;
-    }
+    context() is HpackDecoder { context; }
 }
 
 hidden object HpackBlockInput {
@@ -280,9 +262,7 @@ hidden object HpackReadOffset {
         self.value = value;
     }
 
-    offset() is int {
-        value;
-    }
+    offset() is int { value; }
 
     following(value is int) is ^HpackReadOffset {
         ^value = value;
@@ -298,13 +278,9 @@ hidden object HpackDecodedProgress {
         used = 0;
     }
 
-    count() is int {
-        fields.size();
-    }
+    count() is int { fields.size(); }
 
-    fields() is @HpackField {
-        fields;
-    }
+    fields() is @HpackField { fields; }
 
     added(field is HpackField, budget is HpackBudget) is ^HpackDecodedProgress {
         confirm fields.size() < budget.fields() && field.size() <= budget.decoded() - used
@@ -363,17 +339,11 @@ hidden object HpackLiteral {
         following = value.following();
     }
 
-    field() is HpackField {
-        field;
-    }
+    field() is HpackField { field; }
 
-    following() is int {
-        following;
-    }
+    following() is int { following; }
 
-    incremental() is bool {
-        incremental;
-    }
+    incremental() is bool { incremental; }
 }
 
 // Valid conservative encoder: static references and raw literals, no outgoing
@@ -476,9 +446,7 @@ hidden object HpackOutput {
         buffer.writing().write(bytes);
     }
 
-    bytes() is @byte {
-        buffer.content().bytes();
-    }
+    bytes() is @byte { buffer.content().bytes(); }
 }
 
 test "stateless encoder preserves never-indexed metadata" {

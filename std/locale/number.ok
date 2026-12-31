@@ -69,21 +69,13 @@ object NumberPrecision {
 
     // The minimum integer digits, the fraction range and the rounding.
     cap Digits {
-        minimum_integer is int {
-            minimum_integer;
-        }
+        minimum_integer is int { minimum_integer; }
 
-        minimum_fraction is int {
-            minimum_fraction;
-        }
+        minimum_fraction is int { minimum_fraction; }
 
-        maximum_fraction is int {
-            maximum_fraction;
-        }
+        maximum_fraction is int { maximum_fraction; }
 
-        rounding is Rounding {
-            rounding;
-        }
+        rounding is Rounding { rounding; }
     }
 }
 
@@ -108,23 +100,15 @@ object NumberFormat {
     }
 
     // The precision.
-    precision() is NumberPrecision {
-        precision;
-    }
+    precision() is NumberPrecision { precision; }
 
     // The notation, grouping and sign.
     cap Style {
-        notation is NumberNotation {
-            notation;
-        }
+        notation is NumberNotation { notation; }
 
-        grouping is NumberGrouping {
-            grouping;
-        }
+        grouping is NumberGrouping { grouping; }
 
-        sign is NumberSign {
-            sign;
-        }
+        sign is NumberSign { sign; }
     }
 }
 
@@ -153,28 +137,16 @@ hidden object NumberDataRow {
         };
     }
 
-    available() is bool {
-        values.size() == 7;
-    }
+    available() is bool { values.size() == 7; }
 
-    default_system() is string {
-        values[0];
-    }
+    default_system() is string { values[0]; }
 
     special_system(name is string) is string {
         let index = match name {
-            case "native" {
-                1;
-            }
-            case "traditio" {
-                2;
-            }
-            case "finance" {
-                3;
-            }
-            else {
-                0;
-            }
+            case "native" { 1; }
+            case "traditio" { 2; }
+            case "finance" { 3; }
+            else { 0; }
         };
         if values[index] == "" {
             values[0];
@@ -184,9 +156,7 @@ hidden object NumberDataRow {
         }
     }
 
-    minimum_grouping() is int {
-        Number(values[4]).int();
-    }
+    minimum_grouping() is int { Number(values[4]).int(); }
 
     id(system is string) is int {
         for (0..names.size()) -> index {
@@ -230,24 +200,16 @@ object NumberPattern {
     }
 
     // The primary group size.
-    primary() is int {
-        Number(values[4]).int();
-    }
+    primary() is int { Number(values[4]).int(); }
 
     // The secondary group size.
-    secondary() is int {
-        Number(values[5]).int();
-    }
+    secondary() is int { Number(values[5]).int(); }
 
     // The minimum exponent digits.
-    exponent_digits() is int {
-        Number(values[6]).int();
-    }
+    exponent_digits() is int { Number(values[6]).int(); }
 
     // The zeros of a compact pattern.
-    zeros() is int {
-        Number(values[7]).int();
-    }
+    zeros() is int { Number(values[7]).int(); }
 }
 
 // Bind one selected numeric system and the closest CLDR pattern profile.
@@ -268,17 +230,11 @@ hidden object NumberCompacts does NumberCompactData {
         self.origin = origin;
     }
 
-    keys() is @string {
-        origin.keys();
-    }
+    keys() is @string { origin.keys(); }
 
-    has(key is string) is bool {
-        origin.has(key);
-    }
+    has(key is string) is bool { origin.has(key); }
 
-    value(key is string) is string {
-        origin[key];
-    }
+    value(key is string) is string { origin[key]; }
 }
 
 // The number data a locale renders with.
@@ -314,12 +270,9 @@ object NumberLocaleData does NumberRenderingData {
     NumberLocaleData(locale is Locale) {
         let table = CldrNumbers();
         let chain = LocaleFallbacks(locale);
-        let candidates is @NumberDataRow = (0..chain.size()).map() -> index {
-            NumberDataRow(table.row(chain.item(index).string()));
-        };
-        let rows is @NumberDataRow = candidates.filter() -> row {
-            row.available();
-        };
+        let candidates is @NumberDataRow = (0..chain.size())
+            .map() -> index { NumberDataRow(table.row(chain.item(index).string())); };
+        let rows is @NumberDataRow = candidates.filter() -> row { row.available(); };
         confirm rows.size() > 0
             else throw InvalidLocalizedNumber.because("missing pinned root data");
         let first = rows[0];
@@ -374,40 +327,28 @@ object NumberLocaleData does NumberRenderingData {
     }
 
     // The numbering system, such as `latn` or `arab`.
-    system() is string {
-        system;
-    }
+    system() is string { system; }
 
     // The number symbol of index: decimal separator, group separator, minus and
     // so on.
-    symbol(index is int) is string {
-        symbols[index];
-    }
+    symbol(index is int) is string { symbols[index]; }
 
     // The ten digits of the numbering system.
-    digits() is string {
-        digits;
-    }
+    digits() is string { digits; }
 
     // How many integer digits it takes before grouping starts.
-    minimum_grouping() is int {
-        minimum_grouping;
-    }
+    minimum_grouping() is int { minimum_grouping; }
 
     // The pattern of a kind: decimal, percent, currency, accounting or
     // scientific.
     pattern(kind is int) is NumberPattern {
         let start = 9 + kind * 8;
-        let values is @string = (start..start + 8).map() -> index {
-            patterns[index];
-        };
+        let values is @string = (start..start + 8).map() -> index { patterns[index]; };
         NumberPattern(values);
     }
 
     // The compact forms, long or short.
-    compact(long is bool) is NumberCompactData {
-        NumberCompacts(table.compact(profile, long));
-    }
+    compact(long is bool) is NumberCompactData { NumberCompacts(table.compact(profile, long)); }
 
     // origin fitted into the percent or per-mille pattern, positive or
     // negative.
@@ -469,19 +410,13 @@ object NumberMagnitude {
     }
 
     // The coefficient.
-    coefficient() is int {
-        coefficient;
-    }
+    coefficient() is int { coefficient; }
 
     // The exponent.
-    exponent() is rat {
-        exponent;
-    }
+    exponent() is rat { exponent; }
 
     // Whether it is negative (−0 too).
-    negative() is bool {
-        negative;
-    }
+    negative() is bool { negative; }
 
     // Its value.
     magnitude() is rat {
@@ -520,9 +455,7 @@ object DecimalNumberMagnitude {
     }
 
     // The magnitude.
-    magnitude() is NumberMagnitude {
-        value;
-    }
+    magnitude() is NumberMagnitude { value; }
 }
 
 // Scaled integer arithmetic avoids float intermediates and huge-exponent powers.
@@ -569,7 +502,8 @@ object NumberQuantized {
                         divisor: divisor,
                         negative: origin.negative(),
                         direction: precision::Digits::rounding
-                    ).increment();
+                    )
+                        .increment();
                     if increment {
                         (quotient + 1);
                     }
@@ -587,19 +521,13 @@ object NumberQuantized {
     }
 
     // The rounded coefficient.
-    coefficient() is int {
-        coefficient;
-    }
+    coefficient() is int { coefficient; }
 
     // Whether it is negative.
-    negative() is bool {
-        negative;
-    }
+    negative() is bool { negative; }
 
     // Whether it rounded to zero.
-    zero() is bool {
-        coefficient.sign() == 0;
-    }
+    zero() is bool { coefficient.sign() == 0; }
 
     // The integer digits.
     whole() is string {
@@ -650,7 +578,8 @@ object NumberQuantized {
             origin: Decimal(coefficient.string() + "e" + (-scale).string()),
             shift: 0,
             negative_zero: negative
-        ).magnitude();
+        )
+            .magnitude();
     }
 }
 
@@ -667,9 +596,7 @@ object NumberZeroes {
 
     // The zeros.
     string() is string {
-        let zeros is @string = (0..count).map() -> index {
-            "0";
-        };
+        let zeros is @string = (0..count).map() -> index { "0"; };
         zeros.join("");
     }
 }
@@ -698,18 +625,10 @@ hidden object NumberRounding {
             return false;
         }
         match direction {
-            case Rounding.toward_zero {
-                false;
-            }
-            case Rounding.away_from_zero {
-                true;
-            }
-            case Rounding.floor {
-                negative;
-            }
-            case Rounding.ceiling {
-                !negative;
-            }
+            case Rounding.toward_zero { false; }
+            case Rounding.away_from_zero { true; }
+            case Rounding.floor { negative; }
+            case Rounding.ceiling { !negative; }
             else {
                 let twice = (remainder * 2).order(divisor);
                 if twice == Order.greater {
@@ -831,14 +750,10 @@ object NumberRendered {
     }
 
     // The text.
-    text() is string {
-        text;
-    }
+    text() is string { text; }
 
     // The number.
-    number() is NumberQuantized {
-        number;
-    }
+    number() is NumberQuantized { number; }
 
     // Its pattern, or fallback.
     frame(fallback is NumberPattern) is NumberPattern {
@@ -927,9 +842,7 @@ object NumberPrinting {
     }
 
     // The text.
-    string() is string {
-        self.rendering().text();
-    }
+    string() is string { self.rendering().text(); }
 
     // The text with its number and pattern.
     rendering() is NumberRendered {
@@ -948,18 +861,10 @@ object NumberPrinting {
             }
         });
         let rendered = match notation {
-            case NumberNotation.standard {
-                self.standard(origin, fallback);
-            }
-            case NumberNotation.scientific {
-                self.exponential(false);
-            }
-            case NumberNotation.engineering {
-                self.exponential(true);
-            }
-            else {
-                self.compacted(notation == NumberNotation.compact_long);
-            }
+            case NumberNotation.standard { self.standard(origin, fallback); }
+            case NumberNotation.scientific { self.exponential(false); }
+            case NumberNotation.engineering { self.exponential(true); }
+            else { self.compacted(notation == NumberNotation.compact_long); }
         };
         let pattern = rendered.frame(fallback);
         let value = rendered.number();
@@ -985,11 +890,7 @@ object NumberPrinting {
             pattern.prefix(negative_frame),
             plus,
             per_mille
-        ) + rendered.text() + data.template(
-            pattern.suffix(negative_frame),
-            plus,
-            per_mille
-        );
+        ) + rendered.text() + data.template(pattern.suffix(negative_frame), plus, per_mille);
         confirm text.length() <= 8192
             else throw InvalidLocalizedNumber.because("output exceeds 8192 scalars");
         NumberRendered(text: text, number: value);
@@ -1004,7 +905,8 @@ object NumberPrinting {
                 format: format,
                 pattern: pattern,
                 grouped: true
-            ).string(),
+            )
+                .string(),
             number: rounded
         );
     }
@@ -1057,11 +959,8 @@ object NumberPrinting {
             format: format,
             pattern: pattern,
             grouped: false
-        ).string() + NumberExponent(
-            origin: exponent,
-            data: data,
-            minimum: minimum
-        ).string();
+        )
+            .string() + NumberExponent(origin: exponent, data: data, minimum: minimum).string();
         let text = if percent {
             data.template(pattern.prefix(false), false, per_mille) + body + data.template(
                 pattern.suffix(false),
@@ -1140,25 +1039,14 @@ object NumberPrinting {
                 origin: PluralNumber(spelling),
                 locale: locale,
                 kind: PluralKind.cardinal
-            ).category() {
-                case PluralCategory.zero {
-                    "zero";
-                }
-                case PluralCategory.one {
-                    "one";
-                }
-                case PluralCategory.two {
-                    "two";
-                }
-                case PluralCategory.few {
-                    "few";
-                }
-                case PluralCategory.many {
-                    "many";
-                }
-                else {
-                    "other";
-                }
+            )
+                .category() {
+                case PluralCategory.zero { "zero"; }
+                case PluralCategory.one { "one"; }
+                case PluralCategory.two { "two"; }
+                case PluralCategory.few { "few"; }
+                case PluralCategory.many { "many"; }
+                else { "other"; }
             }
         };
         let chosen = bucket.string() + ":" + category;
@@ -1182,16 +1070,13 @@ object NumberPrinting {
                 format: format,
                 pattern: data.pattern(0),
                 grouped: true
-            ).string();
+            )
+                .string();
         };
         if percent {
             NumberRendered(
                 text: data.template(selected_pattern.prefix(false), false, per_mille) + numeric +
-                    data.template(
-                        selected_pattern.suffix(false),
-                        false,
-                        per_mille
-                    ),
+                    data.template(selected_pattern.suffix(false), false, per_mille),
                 number: number
             );
         }
@@ -1236,7 +1121,8 @@ object LocalizedDecimal {
             format: format,
             percent: false,
             per_mille: false
-        ).string();
+        )
+            .string();
     }
 }
 
@@ -1302,12 +1188,14 @@ object LocalizedFloat {
                 origin: source.decimal(),
                 shift: 0,
                 negative_zero: source.negative() && origin == 0.0
-            ).magnitude(),
+            )
+                .magnitude(),
             locale: locale,
             format: format,
             percent: false,
             per_mille: false
-        ).string();
+        )
+            .string();
     }
 }
 
@@ -1396,13 +1284,9 @@ hidden object NumberSignedText {
         self.negative = negative;
     }
 
-    text() is string {
-        text;
-    }
+    text() is string { text; }
 
-    negative() is bool {
-        negative;
-    }
+    negative() is bool { negative; }
 }
 
 hidden object NumberAffixReading {
@@ -1517,9 +1401,7 @@ hidden object NumberIntegerReading {
         let groups is @string = parts.map() -> part {
             NumberDigitReading(origin: part, data: data).string();
         };
-        let count = groups.reduce(0) -> count, part {
-            count + part.length();
-        };
+        let count = groups.reduce(0) -> count, part { count + part.length(); };
         confirm count <= 1024 else throw InvalidLocalizedNumber.because("integer digit count");
         if groups.size() > 1 {
             let pattern = data.pattern(0);
@@ -1630,7 +1512,8 @@ hidden object NumberReading {
                 data: data,
                 pattern: NumberPattern(["", "", "{minus}", "", "0", "0", "0", "0"]),
                 sign: NumberSign.automatic
-            ).text();
+            )
+                .text();
             let digits = NumberDigitReading(origin: frame.text(), data: data).string();
             let exponent = Number(((if frame.negative() {
                 "-";
@@ -1730,7 +1613,8 @@ test "exact decimal number rounds before its text is localized" {
                 sign: NumberSign.automatic,
                 precision: NumberPrecision(1, 2, 2, Rounding.half_even)
             )
-        ).string(),
+        )
+            .string(),
         "1,234.57"
     );
 }
@@ -1746,17 +1630,20 @@ test "digits follow the locale's numbering system both ways" {
         origin: Decimal("1234567.5"),
         locale: Locale("ar-EG"),
         format: format
-    ).string();
+    )
+        .string();
     let devanagari = LocalizedDecimal(
         origin: Decimal("1234567.5"),
         locale: Locale("hi-IN-u-nu-deva"),
         format: format
-    ).string();
+    )
+        .string();
     let german = LocalizedDecimal(
         origin: Decimal("1234567.5"),
         locale: Locale("de"),
         format: format
-    ).string();
+    )
+        .string();
     test.is(german, "1.234.567,50");
     test.is(arabic, "١٬٢٣٤٬٥٦٧٫٥٠");
     test.is(devanagari, "१२,३४,५६७.५०");
@@ -1771,7 +1658,9 @@ test "digits follow the locale's numbering system both ways" {
             origin: "١٢٣",
             locale: Locale("ar-EG"),
             grouping: NumberGrouping.automatic
-        ).integer().string(),
+        )
+            .integer()
+            .string(),
         "123"
     );
 }
@@ -1819,7 +1708,8 @@ test "511 locale int quantization preserves quotient remainder and negative roun
             origin: "123456789012345678901234567890",
             locale: Locale("en"),
             grouping: NumberGrouping.never
-        ).integer(),
+        )
+            .integer(),
         123456789012345678901234567890
     );
 }

@@ -49,9 +49,7 @@ object Directory does DirectoryLocating {
     }
 
     // Its path.
-    path() is Path {
-        origin;
-    }
+    path() is Path { origin; }
 
     // Whether a directory is there.
     existence() is bool {
@@ -107,9 +105,7 @@ object Directory does DirectoryLocating {
 
     // Refuses a destination that already exists unless overwrite is true; an
     // overwriting move replaces an empty directory there.
-    move(destination is Path) is void {
-        self.move(destination: destination, overwrite: false);
-    }
+    move(destination is Path) is void { self.move(destination: destination, overwrite: false); }
 
     // Moves the directory, replacing an existing destination when overwrite is
     // true.
@@ -144,14 +140,10 @@ object DirectoryEntry {
     }
 
     // The full path of the entry.
-    path() is Path {
-        origin;
-    }
+    path() is Path { origin; }
 
     // What the entry is; a link is symbolic_link and is never followed.
-    kind() is FileKind {
-        self.stat()::Shape::kind;
-    }
+    kind() is FileKind { self.stat()::Shape::kind; }
 
     // Its metadata, without following a link.
     stat() is FileStat {
@@ -198,9 +190,7 @@ hidden object DirectoryEntryCursor does Cursor<DirectoryEntry> {
 
     DirectoryEntryCursor(:parent, :names, :position);
 
-    available() is bool {
-        position < names.size();
-    }
+    available() is bool { position < names.size(); }
 
     item() is DirectoryEntry {
         confirm self.available() else throw IterationEnded.ended;
@@ -243,13 +233,9 @@ hidden object DescendantCursor does Cursor<DirectoryEntry> {
 
     DescendantCursor(:current, :following);
 
-    available() is bool {
-        true;
-    }
+    available() is bool { true; }
 
-    item() is DirectoryEntry {
-        current.item();
-    }
+    item() is DirectoryEntry { current.item(); }
 
     successor() is Cursor<DirectoryEntry> {
         let entry is DirectoryEntry = current.item();
@@ -298,17 +284,11 @@ hidden object DescendantCursorFrom {
 hidden object ExhaustedDescendantCursor does Cursor<DirectoryEntry> {
     ExhaustedDescendantCursor();
 
-    available() is bool {
-        false;
-    }
+    available() is bool { false; }
 
-    item() is DirectoryEntry {
-        throw IterationEnded.ended;
-    }
+    item() is DirectoryEntry { throw IterationEnded.ended; }
 
-    successor() is Cursor<DirectoryEntry> {
-        throw IterationEnded.ended;
-    }
+    successor() is Cursor<DirectoryEntry> { throw IterationEnded.ended; }
 }
 
 // A directory with everything in it, for removing it whole.
@@ -419,27 +399,21 @@ test "entries come sorted by name, one level only; a file is not a directory" {
     Directory(path: root.child("c").child("d")).create();
     let file = temporary_file_create(path_encode(root.string()), "f-");
     let file_path = Path(path_decode(temporary_file_path(file)));
-    let listed is @string = DirectoryEntries(origin: Directory(path: root)).map() -> entry {
-        entry.path().string();
-    };
-    test.is(
-        listed,
-        [
-            root.child("a").string(),
-            root.child("b").string(),
-            root.child("c").string(),
-            file_path.string()
-        ]
-    );
-    let kinds is @FileKind = DirectoryEntries(origin: Directory(path: root)).map() -> entry {
-        entry.kind();
-    };
+    let listed is @string = DirectoryEntries(origin: Directory(path: root))
+        .map() -> entry { entry.path().string(); };
+    test.is(listed, [
+        root.child("a").string(),
+        root.child("b").string(),
+        root.child("c").string(),
+        file_path.string()
+    ]);
+    let kinds is @FileKind = DirectoryEntries(origin: Directory(path: root))
+        .map() -> entry { entry.kind(); };
     test.is(kinds, [FileKind.directory, FileKind.directory, FileKind.directory, FileKind.file]);
     test.ok(!Directory(path: file_path).existence());
     test.is(DirectoryEntry(path: file_path).stat()::Shape::size, 0);
-    let empty is @Path = DirectoryEntries(origin: Directory(path: root.child("a"))).map() -> entry {
-        entry.path();
-    };
+    let empty is @Path = DirectoryEntries(origin: Directory(path: root.child("a")))
+        .map() -> entry { entry.path(); };
     test.is(empty, []);
     test.ok(try {
         DirectoryEntries(origin: Directory(path: root.child("absent"))).cursor();
@@ -456,14 +430,11 @@ test "descendants come in preorder, children sorted; a tree is removed bottom-up
     let scratch = temporary_directory_create(path_encode("."), "fs-directory-test-");
     let root = Path(path_decode(temporary_directory_path(scratch)));
     for [["b"], ["a"], ["a", "y"], ["a", "x"], ["a", "x", "deep"], ["c"]] -> parts {
-        let path is Path = parts.reduce(root) -> at, part {
-            at.child(part);
-        };
+        let path is Path = parts.reduce(root) -> at, part { at.child(part); };
         Directory(path: path).create();
     }
-    let walked is @Path = Descendants(origin: Directory(path: root)).map() -> entry {
-        entry.path();
-    };
+    let walked is @Path = Descendants(origin: Directory(path: root))
+        .map() -> entry { entry.path(); };
     test.is(walked, [
         root.child("a"),
         root.child("a").child("x"),
@@ -472,9 +443,8 @@ test "descendants come in preorder, children sorted; a tree is removed bottom-up
         root.child("b"),
         root.child("c"),
     ]);
-    let none_below is @Path = Descendants(origin: Directory(path: root.child("c"))).map() -> entry {
-        entry.path();
-    };
+    let none_below is @Path = Descendants(origin: Directory(path: root.child("c")))
+        .map() -> entry { entry.path(); };
     test.is(none_below, []);
     DirectoryTree(origin: Directory(path: root.child("a"))).remove();
     test.ok(!Directory(path: root.child("a")).existence());
@@ -498,13 +468,11 @@ test "a directory symlink is a leaf: listed, never entered, removed without its 
     let tree = root.child("tree");
     Directory(path: tree).create();
     symlink(path_encode(target.string()), path_encode(tree.child("link").string()));
-    let walked is @Path = Descendants(origin: Directory(path: tree)).map() -> entry {
-        entry.path();
-    };
+    let walked is @Path = Descendants(origin: Directory(path: tree))
+        .map() -> entry { entry.path(); };
     test.is(walked, [tree.child("link")]);
-    let kinds is @FileKind = Descendants(origin: Directory(path: tree)).map() -> entry {
-        entry.kind();
-    };
+    let kinds is @FileKind = Descendants(origin: Directory(path: tree))
+        .map() -> entry { entry.kind(); };
     test.is(kinds, [FileKind.symbolic_link]);
     test.ok(!Directory(path: tree.child("link")).existence());
     DirectoryTree(origin: Directory(path: tree)).remove();
@@ -518,9 +486,7 @@ hidden object FixedLocation does DirectoryLocating {
 
     FixedLocation(:where);
 
-    path() is Path {
-        where;
-    }
+    path() is Path { where; }
 }
 
 test "anything that knows its path is a DirectoryLocating" {

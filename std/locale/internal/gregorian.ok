@@ -24,19 +24,13 @@ object CldrGregorian {
 
     // Month, weekday, era and day-period names, date and time programs, and
     // date-time combinations.
-    fields(id is int) is @string {
-        cldr_fields("dates.fields", id.string());
-    }
+    fields(id is int) is @string { cldr_fields("dates.fields", id.string()); }
 
     // One of those fields (#943: a format reads a few of the 179).
-    field(id is int, index is int) is string {
-        cldr_field("dates.fields", id.string(), index);
-    }
+    field(id is int, index is int) is string { cldr_field("dates.fields", id.string(), index); }
 
     // How many fields the profile has.
-    size(id is int) is int {
-        cldr_size("dates.fields", id.string());
-    }
+    size(id is int) is int { cldr_size("dates.fields", id.string()); }
 
     // A compiled date or time pattern; empty for an unknown id.
     program(id is int) is string {

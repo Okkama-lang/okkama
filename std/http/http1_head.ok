@@ -55,21 +55,13 @@ object Http1Limits {
 
     // The head, line, field and body limits.
     cap Limits {
-        head_bytes is int {
-            head_bytes;
-        }
+        head_bytes is int { head_bytes; }
 
-        line_bytes is int {
-            line_bytes;
-        }
+        line_bytes is int { line_bytes; }
 
-        fields is int {
-            fields;
-        }
+        fields is int { fields; }
 
-        body_bytes is int {
-            body_bytes;
-        }
+        body_bytes is int { body_bytes; }
     }
 }
 
@@ -234,9 +226,7 @@ hidden object Http1HeadLines {
         );
     }
 
-    start_line() is string {
-        lines[0];
-    }
+    start_line() is string { lines[0]; }
 }
 
 // The head of an HTTP/1 request: method, target, fields and version.
@@ -289,14 +279,10 @@ object Http1RequestHead {
     }
 
     // The target.
-    target() is RequestTarget {
-        target;
-    }
+    target() is RequestTarget { target; }
 
     // The fields.
-    headers() is Headers {
-        headers;
-    }
+    headers() is Headers { headers; }
 
     // The Host field as the authority-only parts of ParsedUrl("//" + host).
     host() is UrlParts {
@@ -311,13 +297,9 @@ object Http1RequestHead {
 
     // The method and the version.
     cap Head {
-        method is Method {
-            method;
-        }
+        method is Method { method; }
 
-        version is HttpVersion {
-            version;
-        }
+        version is HttpVersion { version; }
     }
 }
 
@@ -337,9 +319,7 @@ object Http1ResponseHead {
     }
 
     // The fields.
-    headers() is Headers {
-        headers;
-    }
+    headers() is Headers { headers; }
 
     // The response with body.
     response(body is BodyOpening) is Response {
@@ -348,13 +328,9 @@ object Http1ResponseHead {
 
     // The status and the version.
     cap Head {
-        status is Status {
-            status;
-        }
+        status is Status { status; }
 
-        version is HttpVersion {
-            version;
-        }
+        version is HttpVersion { version; }
     }
 }
 
@@ -417,10 +393,8 @@ hidden object Http1HostAuthority {
 
 test "strict HTTP1 head preserves extension status and duplicate fields" {
     let head = ParsedHttp1ResponseHead("HTTP/1.1 299 phrase\r\nX: 1\r\nX: 2\r\n\r\n").head();
-    test.ok(
-        head::Head::status == Status.other(299)
-            && head.headers().values(HeaderName("X")).size() == 2
-    );
+    test.ok(head::Head::status == Status.other(299)
+        && head.headers().values(HeaderName("X")).size() == 2);
     test.ok(try {
         ParsedHttp1RequestHead("GET / HTTP/1.1\r\n\r\n").head();
         false;
@@ -487,7 +461,8 @@ test "an HTTP/1 request head is HTTP/1.0 or HTTP/1.1 only (#1270)" {
     test.ok(preface);
     let offer = ParsedHttp1RequestHead(
         "GET / HTTP/1.1\r\nHost: example.com\r\nConnection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMAAABkAAQAAP__\r\n\r\n"
-    ).head();
+    )
+        .head();
     test.ok(offer::Head::version == HttpVersion.http_1_1);
     test.ok(offer.request(EmptyBody())::Head::version == HttpVersion.http_1_1);
 }

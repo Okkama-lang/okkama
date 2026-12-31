@@ -25,7 +25,8 @@ object ProcessArguments does Sequencing<@byte>, Iterating<@byte> {
             arguments: process_arguments(),
             maximum_arguments: 4096,
             maximum_bytes: 1048576
-        ).items();
+        )
+            .items();
     }
 
     // These arguments, for tests.
@@ -34,7 +35,8 @@ object ProcessArguments does Sequencing<@byte>, Iterating<@byte> {
             arguments: arguments,
             maximum_arguments: 4096,
             maximum_bytes: 1048576
-        ).items();
+        )
+            .items();
     }
 
     // These arguments within the limits; ArgumentLimitExceeded beyond.
@@ -47,18 +49,15 @@ object ProcessArguments does Sequencing<@byte>, Iterating<@byte> {
             arguments: arguments,
             maximum_arguments: maximum_arguments,
             maximum_bytes: maximum_bytes
-        ).items();
+        )
+            .items();
     }
 
     // Walks the arguments.
-    cursor() is Cursor<@byte> {
-        origin.cursor();
-    }
+    cursor() is Cursor<@byte> { origin.cursor(); }
 
     // How many.
-    size() is int {
-        origin.size();
-    }
+    size() is int { origin.size(); }
 
     // The argument at index.
     item(index is int) is @byte {
@@ -104,15 +103,14 @@ hidden object ArgumentSnapshot {
             else throw ArgumentLimitExceeded.exceeded;
         let size = arguments.size();
         confirm size >= 0 && size <= maximum_arguments else throw ArgumentLimitExceeded.exceeded;
-        let result = (0..size).reduce(ArgumentParts(maximum_bytes)) -> old, index {
-            old.added(arguments.item(index));
-        };
+        let result = (0..size)
+            .reduce(ArgumentParts(maximum_bytes)) -> old, index {
+                old.added(arguments.item(index));
+            };
         origin = result.items();
     }
 
-    items() is @@byte {
-        origin;
-    }
+    items() is @@byte { origin; }
 }
 
 hidden object ArgumentParts {
@@ -131,9 +129,7 @@ hidden object ArgumentParts {
         ^remaining = remaining - argument.size();
     }
 
-    items() is @@byte {
-        origin;
-    }
+    items() is @@byte { origin; }
 }
 
 // An argument that is not UTF-8; index and offset say where.

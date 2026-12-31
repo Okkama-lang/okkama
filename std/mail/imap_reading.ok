@@ -27,7 +27,8 @@ object ImapResponseReading {
             prefix: [],
             limits: ImapResponseLimits(),
             chunk_bytes: 4096
-        ).read();
+        )
+            .read();
     }
 
     // Reads prefix first, then origin.
@@ -37,7 +38,8 @@ object ImapResponseReading {
             prefix: prefix,
             limits: ImapResponseLimits(),
             chunk_bytes: 4096
-        ).read();
+        )
+            .read();
     }
 
     // The same within limits, chunk_bytes at a time.
@@ -52,13 +54,12 @@ object ImapResponseReading {
             prefix: prefix,
             limits: limits,
             chunk_bytes: chunk_bytes
-        ).read();
+        )
+            .read();
     }
 
     // The response and what came after it; the same future on every call.
-    read() is Future<ImapResponseRead> {
-        pending;
-    }
+    read() is Future<ImapResponseRead> { pending; }
 }
 
 // A response read from a stream, and the bytes after it.
@@ -75,19 +76,13 @@ object ImapResponseRead {
     }
 
     // The response.
-    response() is ImapResponse {
-        value;
-    }
+    response() is ImapResponse { value; }
 
     // The bytes read past it.
-    remainder() is @byte {
-        tail;
-    }
+    remainder() is @byte { tail; }
 
     // How many bytes the response took.
-    consumed() is int {
-        count;
-    }
+    consumed() is int { count; }
 }
 
 hidden object ImapResponseInput {

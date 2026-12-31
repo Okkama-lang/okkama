@@ -81,7 +81,8 @@ object RequestHead {
         self.target = RequestCoordinates(
             method: method,
             target: AbsoluteTarget(ParsedUrl(url).parts())
-        ).target();
+        )
+            .target();
         self.method = method;
         self.headers = headers;
         self.version = version;
@@ -103,21 +104,13 @@ object RequestHead {
 
     // The method, target, fields and version.
     cap Head {
-        method is Method {
-            method;
-        }
+        method is Method { method; }
 
-        target is RequestTarget {
-            target;
-        }
+        target is RequestTarget { target; }
 
-        headers is Headers {
-            headers;
-        }
+        headers is Headers { headers; }
 
-        version is HttpVersion {
-            version;
-        }
+        version is HttpVersion { version; }
     }
 }
 
@@ -168,7 +161,8 @@ object Request {
                 origin: head::Head::headers,
                 media_type: content.media_type(),
                 body: opening
-            ).headers(),
+            )
+                .headers(),
             version: head::Head::version
         );
         body = opening;
@@ -187,11 +181,8 @@ object Request {
         head = RequestHead(
             url: url,
             method: method,
-            headers: ContentFields(
-                origin: headers,
-                media_type: content.media_type(),
-                body: opening
-            ).headers(),
+            headers: ContentFields(origin: headers, media_type: content.media_type(), body: opening)
+                .headers(),
             version: version
         );
         body = opening;
@@ -199,27 +190,17 @@ object Request {
 
     // The method, target, fields and version.
     cap Head {
-        method is Method {
-            head::Head::method;
-        }
+        method is Method { head::Head::method; }
 
-        target is RequestTarget {
-            head::Head::target;
-        }
+        target is RequestTarget { head::Head::target; }
 
-        headers is Headers {
-            head::Head::headers;
-        }
+        headers is Headers { head::Head::headers; }
 
-        version is HttpVersion {
-            head::Head::version;
-        }
+        version is HttpVersion { head::Head::version; }
     }
 
     // The body opening.
-    body() is BodyOpening {
-        body;
-    }
+    body() is BodyOpening { body; }
 
     // The whole body, at most limit bytes: await request.bytes(limit: 65536).
     // A longer body throws BodyLimitExceeded, without being read when it
@@ -241,9 +222,7 @@ object Request {
                 confirm whole.size() <= limit else throw BodyLimitExceeded.limit(limit);
                 whole;
             }
-            else {
-                await self.streamed(body.reading(), limit);
-            }
+            else { await self.streamed(body.reading(), limit); }
         }
     }
 
@@ -258,9 +237,7 @@ object Request {
     }
 
     // The whole body as UTF-8 text, at most limit bytes.
-    async text(limit is int) is string {
-        Utf8Decoded(await self.bytes(limit)).string();
-    }
+    async text(limit is int) is string { Utf8Decoded(await self.bytes(limit)).string(); }
 }
 
 // A body reading seen as an AsyncReading, for io/transfer.
@@ -271,9 +248,7 @@ hidden object MessageBodyBytes does AsyncReading {
         self.input = input;
     }
 
-    async bytes(limit is int) is @byte {
-        await input.bytes(limit);
-    }
+    async bytes(limit is int) is @byte { await input.bytes(limit); }
 }
 
 // What an endpoint answers: a Response, or a reply that builds one with its
@@ -303,26 +278,16 @@ object ResponseHead {
 
     // The status, its code and class, the fields and the version.
     cap Head {
-        status is Status {
-            status;
-        }
+        status is Status { status; }
 
         // The status as a number: 200, 404, or the code of Status.other.
-        code is int {
-            StatusCode(status).number();
-        }
+        code is int { StatusCode(status).number(); }
 
-        class is StatusClass {
-            StatusCode(status).class();
-        }
+        class is StatusClass { StatusCode(status).class(); }
 
-        headers is Headers {
-            headers;
-        }
+        headers is Headers { headers; }
 
-        version is HttpVersion {
-            version;
-        }
+        version is HttpVersion { version; }
     }
 }
 
@@ -369,7 +334,8 @@ object Response does Responding {
                 origin: head::Head::headers,
                 media_type: content.media_type(),
                 body: opening
-            ).headers(),
+            )
+                .headers(),
             version: head::Head::version
         );
         body = opening;
@@ -387,11 +353,8 @@ object Response does Responding {
         let opening = content.opening();
         head = ResponseHead(
             status: status,
-            headers: ContentFields(
-                origin: headers,
-                media_type: content.media_type(),
-                body: opening
-            ).headers(),
+            headers: ContentFields(origin: headers, media_type: content.media_type(), body: opening)
+                .headers(),
             version: version
         );
         body = opening;
@@ -399,37 +362,23 @@ object Response does Responding {
 
     // The status, its code and class, the fields and the version.
     cap Head {
-        status is Status {
-            head::Head::status;
-        }
+        status is Status { head::Head::status; }
 
         // The status as a number: 200, 404, or the code of Status.other.
-        code is int {
-            head::Head::code;
-        }
+        code is int { head::Head::code; }
 
-        class is StatusClass {
-            head::Head::class;
-        }
+        class is StatusClass { head::Head::class; }
 
-        headers is Headers {
-            head::Head::headers;
-        }
+        headers is Headers { head::Head::headers; }
 
-        version is HttpVersion {
-            head::Head::version;
-        }
+        version is HttpVersion { head::Head::version; }
     }
 
     // The body opening.
-    body() is BodyOpening {
-        body;
-    }
+    body() is BodyOpening { body; }
 
     // This response.
-    response() is Response {
-        self;
-    }
+    response() is Response { self; }
 }
 
 // A method and a target checked to fit together.
@@ -447,9 +396,7 @@ object RequestCoordinates {
     }
 
     // The target; InvalidRequestTarget when the method does not allow its form.
-    target() is RequestTarget {
-        target;
-    }
+    target() is RequestTarget { target; }
 }
 
 // The fields of a message that carries content: its media type as
@@ -523,7 +470,9 @@ hidden object ContentTypeMatch {
         let same = given::Type::type == wanted::Type::type
             && given::Type::subtype == wanted::Type::subtype;
         same
-            && wanted.parameters().entries().reduce(true) -> carried, parameter {
+            && wanted.parameters()
+            .entries()
+            .reduce(true) -> carried, parameter {
                 carried
                     && given.parameters().membership(parameter.name())
                     && given.parameters().first(parameter.name()) == parameter.value();
@@ -543,10 +492,8 @@ enum BodyLimitExceeded is Error = (limit(limit is int));
 
 test "message metadata does not open its empty body" {
     let response = Response(status: StatusCode(299).status());
-    test.ok(
-        response::Head::status == Status.other(299)
-            && response::Head::version == HttpVersion.http_1_1
-    );
+    test.ok(response::Head::status == Status.other(299)
+        && response::Head::version == HttpVersion.http_1_1);
     test.ok(response.body().replayable() && response.body().length().string() == "0");
 }
 
@@ -597,21 +544,13 @@ async test "a request reads its whole body within a limit" {
 hidden object DeclaredBody does BodyOpening {
     DeclaredBody();
 
-    length() is int {
-        1000000;
-    }
+    length() is int { 1000000; }
 
-    replayable() is bool {
-        false;
-    }
+    replayable() is bool { false; }
 
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
-    reading() is BodyReading {
-        throw InvalidHttpMessage.because("the body was read");
-    }
+    reading() is BodyReading { throw InvalidHttpMessage.because("the body was read"); }
 }
 
 async test "a declared length over the limit is refused before reading" {
@@ -647,9 +586,7 @@ hidden object StreamedContent does Content {
         self.text = text;
     }
 
-    media_type() is string {
-        "text/plain; charset=utf-8";
-    }
+    media_type() is string { "text/plain; charset=utf-8"; }
 
     opening() is BodyOpening {
         let input = ByteBodyInput(Utf8Encoded(text).bytes());

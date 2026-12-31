@@ -74,26 +74,18 @@ object FileEvent {
     }
 
     // The path that changed.
-    path() is Path {
-        origin;
-    }
+    path() is Path { origin; }
 
     // What happened to the path.
     cap Change {
-        kind is FileEventKind {
-            change;
-        }
+        kind is FileEventKind { change; }
     }
 
     // The old path of a rename; MissingPreviousPath for other changes.
     previous_path() is Path {
         match previous {
-            case Maybe.some(path) {
-                path;
-            }
-            else {
-                throw MissingPreviousPath.path(origin.string());
-            }
+            case Maybe.some(path) { path; }
+            else { throw MissingPreviousPath.path(origin.string()); }
         }
     }
 }
@@ -122,18 +114,10 @@ object FileWatch does Closing {
         };
         let name is string = details["kind"];
         let kind is FileEventKind = match name {
-            case "created" {
-                FileEventKind.created;
-            }
-            case "modified" {
-                FileEventKind.modified;
-            }
-            case "removed" {
-                FileEventKind.removed;
-            }
-            case "renamed" {
-                FileEventKind.renamed;
-            }
+            case "created" { FileEventKind.created; }
+            case "modified" { FileEventKind.modified; }
+            case "removed" { FileEventKind.removed; }
+            case "renamed" { FileEventKind.renamed; }
             else {
                 throw FileError.failed(
                     "invalid_data",

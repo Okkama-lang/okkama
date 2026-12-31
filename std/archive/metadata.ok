@@ -39,24 +39,16 @@ object ArchiveOwnership {
     }
 
     // The user name.
-    user() is string {
-        user_name;
-    }
+    user() is string { user_name; }
 
     // The group name.
-    group() is string {
-        group_name;
-    }
+    group() is string { group_name; }
 
     // The user id.
-    user_identity() is int {
-        user_id;
-    }
+    user_identity() is int { user_id; }
 
     // The group id.
-    group_identity() is int {
-        group_id;
-    }
+    group_identity() is int { group_id; }
 }
 
 // Immutable archive metadata snapshot. The supplied calendar, comment, mode
@@ -123,14 +115,10 @@ object ArchiveMetadata {
     }
 
     // When the member was last changed.
-    modification() is LocalDateTime {
-        modified;
-    }
+    modification() is LocalDateTime { modified; }
 
     // The comment, "" when none.
-    comment() is string {
-        note;
-    }
+    comment() is string { note; }
 }
 
 // Exact epoch seconds represented as UTC calendar fields for archive metadata.

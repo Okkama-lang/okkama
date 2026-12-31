@@ -34,18 +34,15 @@ object TemplatePath does Comparing<TemplatePath> {
             source: segments,
             maximum_segments: maximum_segments,
             maximum_length: maximum_length
-        ).items();
+        )
+            .items();
     }
 
     // The parts.
-    segments() is Sequencing<string> {
-        origin;
-    }
+    segments() is Sequencing<string> { origin; }
 
     // The parts joined with `.`.
-    string() is string {
-        origin.join(".");
-    }
+    string() is string { origin.join("."); }
 
     // Orders part by part.
     order(other is TemplatePath) is Order {
@@ -124,15 +121,14 @@ hidden object TemplatePathSnapshot {
         confirm size >= 0 else throw InvalidTemplatePathSize.invalid;
         confirm size > 0 else throw InvalidTemplatePath.because("empty template path");
         confirm size <= maximum_segments else throw TemplatePathLimitExceeded.exceeded;
-        let parts = (0..size).reduce(TemplatePathParts(maximum_length)) -> previous, index {
-            previous.following(source.item(index));
-        };
+        let parts = (0..size)
+            .reduce(TemplatePathParts(maximum_length)) -> previous, index {
+                previous.following(source.item(index));
+            };
         origin = parts.items();
     }
 
-    items() is @string {
-        origin;
-    }
+    items() is @string { origin; }
 }
 
 hidden object TemplatePathParts {
@@ -162,12 +158,8 @@ hidden object TemplatePathParts {
     }
 
     items() is @string {
-        let reversed is @string = origin.map() -> segment {
-            segment;
-        };
-        (0..reversed.size()).map() -> index {
-            reversed[reversed.size() - 1 - index];
-        };
+        let reversed is @string = origin.map() -> segment { segment; };
+        (0..reversed.size()).map() -> index { reversed[reversed.size() - 1 - index]; };
     }
 }
 

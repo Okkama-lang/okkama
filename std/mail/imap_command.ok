@@ -51,27 +51,13 @@ object ImapCommand {
     // CAPABILITY, NOOP, LOGOUT, CHECK, CLOSE, UNSELECT or IDLE.
     ImapCommand(simple is ImapSimpleCommand) {
         let name = match simple {
-            case ImapSimpleCommand.capability {
-                "CAPABILITY";
-            }
-            case ImapSimpleCommand.noop {
-                "NOOP";
-            }
-            case ImapSimpleCommand.logout {
-                "LOGOUT";
-            }
-            case ImapSimpleCommand.check {
-                "CHECK";
-            }
-            case ImapSimpleCommand.close {
-                "CLOSE";
-            }
-            case ImapSimpleCommand.unselect {
-                "UNSELECT";
-            }
-            case ImapSimpleCommand.idle {
-                "IDLE";
-            }
+            case ImapSimpleCommand.capability { "CAPABILITY"; }
+            case ImapSimpleCommand.noop { "NOOP"; }
+            case ImapSimpleCommand.logout { "LOGOUT"; }
+            case ImapSimpleCommand.check { "CHECK"; }
+            case ImapSimpleCommand.close { "CLOSE"; }
+            case ImapSimpleCommand.unselect { "UNSELECT"; }
+            case ImapSimpleCommand.idle { "IDLE"; }
         };
         text = ImapCommandText(name);
         payload = [];
@@ -81,27 +67,13 @@ object ImapCommand {
     // mailbox.
     ImapCommand(operation is ImapMailboxCommand, mailbox is ImapMailboxName) {
         let name = match operation {
-            case ImapMailboxCommand.select {
-                "SELECT";
-            }
-            case ImapMailboxCommand.examine {
-                "EXAMINE";
-            }
-            case ImapMailboxCommand.create {
-                "CREATE";
-            }
-            case ImapMailboxCommand.delete {
-                "DELETE";
-            }
-            case ImapMailboxCommand.subscribe {
-                "SUBSCRIBE";
-            }
-            case ImapMailboxCommand.unsubscribe {
-                "UNSUBSCRIBE";
-            }
-            case ImapMailboxCommand.status {
-                "STATUS";
-            }
+            case ImapMailboxCommand.select { "SELECT"; }
+            case ImapMailboxCommand.examine { "EXAMINE"; }
+            case ImapMailboxCommand.create { "CREATE"; }
+            case ImapMailboxCommand.delete { "DELETE"; }
+            case ImapMailboxCommand.subscribe { "SUBSCRIBE"; }
+            case ImapMailboxCommand.unsubscribe { "UNSUBSCRIBE"; }
+            case ImapMailboxCommand.status { "STATUS"; }
         };
         let suffix = if operation == ImapMailboxCommand.status {
             " (MESSAGES RECENT UNSEEN UIDNEXT UIDVALIDITY)";
@@ -149,15 +121,9 @@ object ImapCommand {
     // UID STORE of flags on uids, as change says.
     ImapCommand(uids is ImapUidSet, flags is MailFlags, change is FlagChange) {
         let action = match change {
-            case FlagChange.replace {
-                "FLAGS";
-            }
-            case FlagChange.add {
-                "+FLAGS";
-            }
-            case FlagChange.remove {
-                "-FLAGS";
-            }
+            case FlagChange.replace { "FLAGS"; }
+            case FlagChange.add { "+FLAGS"; }
+            case FlagChange.remove { "-FLAGS"; }
         };
         text = ImapCommandText(
             "UID STORE " + uids.argument() + " " + action + " " + ImapWritableFlags(flags).string()
@@ -205,9 +171,7 @@ object ImapCommand {
     }
 
     // Whether it sends a literal.
-    literal() is bool {
-        payload.size() > 0;
-    }
+    literal() is bool { payload.size() > 0; }
 
     // The literal, to send after the continuation.
     literal_bytes() is @byte {
@@ -220,9 +184,7 @@ object ImapCommand {
     }
 
     // Its first word, such as UID or SELECT.
-    name() is string {
-        text.string().split(" ")[0];
-    }
+    name() is string { text.string().split(" ")[0]; }
 
     // The word after UID; InvalidState for a command that is not a UID command.
     uid_operation() is string {
@@ -244,9 +206,7 @@ hidden object ImapCommandText {
         value = origin;
     }
 
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 }
 
 hidden object ImapFetchData {
@@ -262,21 +222,11 @@ hidden object ImapFetchData {
         names = names.following("UID");
         for (0..size) -> index {
             let name = match origin.item(index) {
-                case ImapDatum.uid {
-                    "UID";
-                }
-                case ImapDatum.flags {
-                    "FLAGS";
-                }
-                case ImapDatum.headers {
-                    "BODY.PEEK[HEADER]";
-                }
-                case ImapDatum.body {
-                    "BODY.PEEK[TEXT]";
-                }
-                case ImapDatum.message {
-                    "BODY.PEEK[]";
-                }
+                case ImapDatum.uid { "UID"; }
+                case ImapDatum.flags { "FLAGS"; }
+                case ImapDatum.headers { "BODY.PEEK[HEADER]"; }
+                case ImapDatum.body { "BODY.PEEK[TEXT]"; }
+                case ImapDatum.message { "BODY.PEEK[]"; }
             };
             let present = names.entries().contains(name);
             if !present {
@@ -286,9 +236,7 @@ hidden object ImapFetchData {
         value = names.entries().join(" ");
     }
 
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 }
 
 hidden object ImapWritableFlags {
@@ -306,9 +254,7 @@ hidden object ImapWritableFlags {
         value = "(" + flags.join(" ") + ")";
     }
 
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 }
 
 test "mailbox command uses a quoted canonical name" {

@@ -31,19 +31,13 @@ object FileLogOptions {
     }
 
     // The permissions of a new file.
-    permissions() is PermissionMode {
-        mode;
-    }
+    permissions() is PermissionMode { mode; }
 
     // Whether each write is flushed and synced.
     cap Writes {
-        flush_each is bool {
-            flushing;
-        }
+        flush_each is bool { flushing; }
 
-        sync_each is bool {
-            syncing;
-        }
+        sync_each is bool { syncing; }
     }
 }
 
@@ -93,9 +87,7 @@ object LogFileState does Writing, Closing {
     }
 
     // Appends source's bytes.
-    write(source is ByteSource) is void {
-        self.write(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write(source.bytes()); }
 
     // Appends bytes.
     write(bytes is @byte) is void {
@@ -161,9 +153,7 @@ object LogFileState does Writing, Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        finished.value();
-    }
+    closed() is bool { finished.value(); }
 
     // Closes it.
     close() is void {
@@ -189,9 +179,8 @@ object LogFileState does Writing, Closing {
         confirm !self.closed() else throw ClosedLogFile.closed;
         let mode = options.permissions();
         let bits = LogPermissionBits(mode.owner()).bits() * 64 +
-            LogPermissionBits(mode.group()).bits() * 8 + LogPermissionBits(
-                mode.others()
-            ).bits() + mode.special() * 512;
+            LogPermissionBits(mode.group()).bits() * 8 + LogPermissionBits(mode.others())
+            .bits() + mode.special() * 512;
         try {
             fs.open(fs.path_encode(path.string()), 22, bits);
         }
@@ -211,34 +200,22 @@ object LogFile does Writing, Closing {
     }
 
     // Appends source's bytes.
-    write(source is ByteSource) is void {
-        state.write(source);
-    }
+    write(source is ByteSource) is void { state.write(source); }
 
     // Appends bytes.
-    write(bytes is @byte) is void {
-        state.write(bytes);
-    }
+    write(bytes is @byte) is void { state.write(bytes); }
 
     // Sends what is buffered to the file.
-    flush() is void {
-        state.flush();
-    }
+    flush() is void { state.flush(); }
 
     // Closes and opens the path again, as after an outside rotation.
-    reopen() is void {
-        state.reopen();
-    }
+    reopen() is void { state.reopen(); }
 
     // Whether it was closed.
-    closed() is bool {
-        state.closed();
-    }
+    closed() is bool { state.closed(); }
 
     // Closes it.
-    close() is void {
-        state.close();
-    }
+    close() is void { state.close(); }
 
     destroy {
         self.close();

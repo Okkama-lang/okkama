@@ -77,10 +77,11 @@ object FormattedDate {
         // A reading checks the pattern first itself, with the same offset
         // for any pattern text() refuses.
         let date = self.date();
-        TimePattern(pattern).text(
-            false,
-            [date::Calendar::year, date::Calendar::month, date::Calendar::day, 0, 0, 0, 0]
-        );
+        TimePattern(pattern)
+            .text(
+                false,
+                [date::Calendar::year, date::Calendar::month, date::Calendar::day, 0, 0, 0, 0]
+            );
     }
 }
 
@@ -173,9 +174,7 @@ hidden object TimePattern {
     }
 
     // The field index of a directive (Y m d H M S f), or -1.
-    hidden field(directive is string) is int {
-        "YmdHMSf".find(directive) else -1;
-    }
+    hidden field(directive is string) is int { "YmdHMSf".find(directive) else -1; }
 
     // The width of field index.
     hidden width(field is int) is int {
@@ -461,9 +460,8 @@ hidden object TimePattern {
 
     // Whether every field the pattern holds was read as digits.
     hidden complete(values is @int, places is @int) is bool {
-        (0..7).reduce(true) -> good, field {
-            good && (places[field + 1] < 0 || values[field] >= 0);
-        };
+        (0..7)
+            .reduce(true) -> good, field { good && (places[field + 1] < 0 || values[field] >= 0); };
     }
 
     hidden reading(
