@@ -2,7 +2,7 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 46 files, 31128 lines
+## front — 46 files, 31160 lines
 
 - `okkama-compiler/src/analysis/flow.rs` 1179 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 123 — Семантический анализ: всё, что можно проверить до исполнения.
@@ -18,7 +18,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/analysis/check/consts.rs` 438 — `const NAME = value;` модуля (#153): значение вычисляет компилятор.
 - `okkama-compiler/src/analysis/check/delegation.rs` 168 — Explicit delegation signature checks and ordinary call expansion (#1586).
 - `okkama-compiler/src/analysis/check/expected.rs` 47 — What a position expects of an expression's type (#1553).
-- `okkama-compiler/src/analysis/check/expr.rs` 2434 — Выражения: литералы, имена, операторы, условные и составные формы.
+- `okkama-compiler/src/analysis/check/expr.rs` 2439 — Выражения: литералы, имена, операторы, условные и составные формы.
 - `okkama-compiler/src/analysis/check/frame.rs` 265 — Local non-escaping Cell actions (#957). One lexical walk per body, with
 - `okkama-compiler/src/analysis/check/generics.rs` 425 — Вывод аргументов generic-объекта на месте конструирования (§6.5).
 - `okkama-compiler/src/analysis/check/membership.rs` 215 — `value in collection` (#1568): whether an array, a range, a map or an object that does `Membership<T>` holds a
@@ -26,7 +26,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/analysis/check/regex.rs` 499 — Regex literals (#1546): `text =~ m/…/`, `text !~ m/…/`, `text =~ s/…/…/` and `qr/…/`.
 - `okkama-compiler/src/analysis/check/selection.rs` 180 — Checked array selections and receiver-relative `#` (#1599).
 - `okkama-compiler/src/analysis/check/stmt.rs` 837 — Операторы: `let`, связывание полей и rebind, `return`, `confirm`,
-- `okkama-compiler/src/analysis/check/variants.rs` 1645 — Nominal variant construction, pattern bindings, and optional fallback.
+- `okkama-compiler/src/analysis/check/variants.rs` 1672 — Nominal variant construction, pattern bindings, and optional fallback.
 - `okkama-compiler/src/analysis/check/regex/habits.rs` 151 — Regex habits of other languages (#1546): `text.split(qr/,/)`, `text == qr/…/`, `regex.test(text)`, a match whe
 - `okkama-compiler/src/syntax/format.rs` 1892 — Форматтер исходников Okkama (`okkama fmt`, форматирование в редакторе).
 - `okkama-compiler/src/syntax/limits.rs` 372 — Бюджет синтаксического дерева (H-03): глубина и число узлов.
@@ -95,7 +95,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/codegen/sparrow/mod.rs` 748 — Проверенный IR → программа Sparrow (SPB).
 - `okkama-compiler/src/codegen/sparrow/registers.rs` 279 — Регистры Sparrow: значения IR, которые никогда не живут одновременно,
 
-## compiler — 23 files, 8252 lines
+## compiler — 23 files, 8313 lines
 
 - `okkama-compiler/src/commands.rs` 522 — What the read-only commands report, as values (#1078): `okkama check`, `fmt`, `tokens`, `ast`, `ir` and
 - `okkama-compiler/src/host.rs` 125 — What the compiler asks of the machine it runs on besides the sources and the loader its caller hands it
@@ -110,8 +110,8 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/doc/mod.rs` 610 — The documentation model (#512): what a module says about itself in its
 - `okkama-compiler/src/doc/publish.rs` 222 — Publishing from the canonical public doc model (#515): man(7), standalone
 - `okkama-compiler/src/doc/render.rs` 674 — Reference pages from the documentation model (#512): terminal text and
-- `okkama-compiler/src/ide/complete.rs` 1138 — Дополнение и подсказка сигнатуры.
-- `okkama-compiler/src/ide/index.rs` 1256 — Индекс корневого файла: обход THIR (локальные, поля, вызовы,
+- `okkama-compiler/src/ide/complete.rs` 1171 — Дополнение и подсказка сигнатуры.
+- `okkama-compiler/src/ide/index.rs` 1284 — Индекс корневого файла: обход THIR (локальные, поля, вызовы,
 - `okkama-compiler/src/ide/lint.rs` 993 — Линтер (`okkama lint`, предупреждения в редакторе): корректный код, который,
 - `okkama-compiler/src/ide/mod.rs` 302 — Сведения о программе для редактора (сервер языка, `okkama lsp`).
 - `okkama-compiler/src/ide/module_files.rs` 209 — The other files of an open file's module, for the editor (#1399).
@@ -121,7 +121,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/jit/mod.rs` 0 — Just-in-time compilation is not part of the compiler.
 - `okkama-compiler/src/source/mod.rs` 219 — Source text, byte spans and human-facing positions.
 
-## spb — 9 files, 5609 lines
+## spb — 9 files, 5618 lines
 
 - `okkama-sparrow/src/asm.rs` 848 — Текстовая форма Sparrow (ассемблер): [`disassemble`] печатает программу,
 - `okkama-sparrow/src/codec.rs` 665 — SPB (версия формата — [`VERSION`]): магия `SPRW`, версия u16 big-endian, затем таблицы и функции.
@@ -129,7 +129,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-sparrow/src/lib.rs` 521 — Программа Sparrow — регистровый байткод Okkama (SPB, [`VERSION`]), независимый от
 - `okkama-sparrow/src/liveness.rs` 523 — Registers live before each instruction of a function.
 - `okkama-sparrow/src/operand.rs` 518 — Операнды инструкций: двоичная и текстовая форма и обход для проверки.
-- `okkama-sparrow/src/session.rs` 312 — #588 phase B: the program of a REPL session, append-only.
+- `okkama-sparrow/src/session.rs` 321 — #588 phase B: the program of a REPL session, append-only.
 - `okkama-sparrow/src/typing.rs` 1373 — Instruction operand and result types for bytecode lowered from OIR-2
 - `okkama-sparrow/src/verify.rs` 819 — Проверка программы до исполнения: ссылки таблиц, регистры, переходы и
 
