@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## Taking mail begins in TLS (#1820, 2027-01-01)
+
+POP3 (and IMAP after it) connects to the port of implicit TLS by default, as RFC 8314 asks; SMTP stays on 587 with STARTTLS. Explicit
+plaintext lets a password go for taking mail, not for sending. Part of the std revision: details in docs/std-revision-log.md.
+
 ## A mailbox on disk is what other mail programs made of it (#1819, 2027-01-01)
 
 A Maildir and an mbox are read as other programs write them, and what is not understood stays in the file. No limits, no lock files of our

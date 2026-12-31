@@ -21371,6 +21371,42 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.MAIL.INTERNAL.TESTING",
+   "discrepancies": [],
+   "family": "Standard library: mail",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/mail/internal/testing.ok"
+   ],
+   "status": "mandatory",
+   "title": "std mail/internal/testing public contract (MailTestServer)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.MAIL.LOGIN",
    "discrepancies": [],
    "family": "Standard library: mail",
@@ -21523,115 +21559,7 @@
     "std/mail/pop3.ok"
    ],
    "status": "mandatory",
-   "title": "std mail/pop3 public contract (InvalidPopData, MissingPopIdentifier, PopCapabilities, PopFeature, PopIdentifier, PopListing, PopListingLimitExceeded, PopListingLimits, PopMailboxState, PopMessage, PopNumber)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.POP3_READING",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/pop3_reading.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/pop3_reading public contract (PopReplyRead, PopReplyReading)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.POP3_REPLY",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/pop3_reply.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/pop3_reply public contract (InvalidPopReply, ParsedPopReply, PopReply, PopReplyDecoder, PopReplyLimitExceeded, PopReplyLimits, PopReplyMode)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.POP3_SESSION",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/pop3_session.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/pop3_session public contract (PopCommand, PopCommandRejected, PopDeleteReset, PopMailbox, PopMessageCommand, PopSession, PopSessionClosed, PopSimpleCommand, PreviewedPopMail)"
+   "title": "std mail/pop3 public contract (PopCapabilities, PopConnecting, PopError, PopMessage, PopSession, PopState, PopStep)"
   },
   {
    "aspects": {
@@ -33384,6 +33312,9 @@
    "STD.MAIL.INTERNAL.SMTP_LINES [normal]",
    "STD.MAIL.INTERNAL.SMTP_LINES [boundary]",
    "STD.MAIL.INTERNAL.SMTP_LINES [invalid]",
+   "STD.MAIL.INTERNAL.TESTING [normal]",
+   "STD.MAIL.INTERNAL.TESTING [boundary]",
+   "STD.MAIL.INTERNAL.TESTING [invalid]",
    "STD.MAIL.LOGIN [normal]",
    "STD.MAIL.LOGIN [boundary]",
    "STD.MAIL.LOGIN [invalid]",
@@ -33399,15 +33330,6 @@
    "STD.MAIL.POP3 [normal]",
    "STD.MAIL.POP3 [boundary]",
    "STD.MAIL.POP3 [invalid]",
-   "STD.MAIL.POP3_READING [normal]",
-   "STD.MAIL.POP3_READING [boundary]",
-   "STD.MAIL.POP3_READING [invalid]",
-   "STD.MAIL.POP3_REPLY [normal]",
-   "STD.MAIL.POP3_REPLY [boundary]",
-   "STD.MAIL.POP3_REPLY [invalid]",
-   "STD.MAIL.POP3_SESSION [normal]",
-   "STD.MAIL.POP3_SESSION [boundary]",
-   "STD.MAIL.POP3_SESSION [invalid]",
    "STD.MAIL.SMTP [normal]",
    "STD.MAIL.SMTP [boundary]",
    "STD.MAIL.SMTP [invalid]",
@@ -33869,14 +33791,12 @@
    "STD.MAIL.INTERNAL.GATHERING",
    "STD.MAIL.INTERNAL.LINK",
    "STD.MAIL.INTERNAL.SMTP_LINES",
+   "STD.MAIL.INTERNAL.TESTING",
    "STD.MAIL.LOGIN",
    "STD.MAIL.MAILBOX",
    "STD.MAIL.MBOX",
    "STD.MAIL.MESSAGE",
    "STD.MAIL.POP3",
-   "STD.MAIL.POP3_READING",
-   "STD.MAIL.POP3_REPLY",
-   "STD.MAIL.POP3_SESSION",
    "STD.MAIL.SMTP",
    "STD.MAIL.SMTP_DATA",
    "STD.MAIL.SMTP_REPLY",
@@ -33968,5 +33888,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "2cd9f37141cb99fbcc34cd2f2ccdfdcc7f4d70793120770ee9540b0c6946c267"
+ "suite_tree_sha256": "b0794b18c6b39ebb256b59906330bc2de24710970030cd84da58d905f4e95fa8"
 }

@@ -3367,60 +3367,6 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "pop3-size": {
-    "path": "std/pop3-size.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/pop3",
-      "mail/pop3_reply",
-      "encoding/utf"
-    ],
-    "actions": [
-      "mail/pop3:PopMailboxState.size",
-      "mail/pop3:PopMailboxState.new",
-      "mail/pop3:PopListingLimits.new",
-      "mail/pop3_reply:ParsedPopReply.new",
-      "mail/pop3_reply:ParsedPopReply.reply",
-      "encoding/utf:Utf8Encoded.new",
-      "encoding/utf:Utf8Encoded.bytes"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "pop3-reply": {
-    "path": "std/pop3-reply.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/pop3_reply",
-      "encoding/utf"
-    ],
-    "actions": [
-      "mail/pop3_reply:ParsedPopReply.reply",
-      "mail/pop3_reply:ParsedPopReply.new",
-      "encoding/utf:Utf8Encoded.new",
-      "encoding/utf:Utf8Encoded.bytes"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "pop3-session-bytes": {
-    "path": "std/pop3-session-bytes.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/pop3_session",
-      "mail/pop3"
-    ],
-    "actions": [
-      "mail/pop3_session:PopCommand.bytes",
-      "mail/pop3_session:PopCommand.new",
-      "mail/pop3:PopNumber.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
   "smtp-maximum-size": {
     "path": "std/smtp-maximum-size.ok",
     "unit": "iteration",
@@ -3861,27 +3807,6 @@
       "mail/imap_reading:ImapResponseReading.read",
       "mail/imap_reading:ImapResponseReading.new",
       "mail/imap_reading:ImapResponseRead.consumed",
-      "http:ByteBodyInput.close",
-      "http:ByteBodyInput.new",
-      "encoding/utf:Utf8Encoded.new",
-      "encoding/utf:Utf8Encoded.bytes"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "pop3-reading-read": {
-    "path": "std/pop3-reading-read.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/pop3_reading",
-      "http",
-      "encoding/utf"
-    ],
-    "actions": [
-      "mail/pop3_reading:PopReplyReading.read",
-      "mail/pop3_reading:PopReplyReading.new",
-      "mail/pop3_reading:PopReplyRead.consumed",
       "http:ByteBodyInput.close",
       "http:ByteBodyInput.new",
       "encoding/utf:Utf8Encoded.new",
@@ -6211,25 +6136,6 @@
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
-  "pop3-reply-decoder": {
-    "path": "std/pop3-reply-decoder.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/pop3_reply"
-    ],
-    "actions": [
-      "mail/pop3_reply:PopReply.new",
-      "mail/pop3_reply:PopReplyDecoder.fed",
-      "mail/pop3_reply:PopReplyDecoder.finish",
-      "mail/pop3_reply:PopReplyDecoder.new",
-      "mail/pop3_reply:PopReplyDecoder.remainder",
-      "mail/pop3_reply:PopReplyDecoder.reply",
-      "mail/pop3_reply:PopReplyLimits.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
   "mail-reply-snapshots": {
     "path": "std/mail-reply-snapshots.ok",
     "unit": "iteration",
@@ -6237,12 +6143,10 @@
     "allocation_sensitive": true,
     "targets": [
       "mail/imap_reading",
-      "mail/pop3_reading",
       "mail/smtp_reply"
     ],
     "actions": [
       "mail/imap_reading:ImapResponseRead.new",
-      "mail/pop3_reading:PopReplyRead.new",
       "mail/smtp_reply:SmtpReply.bytes"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
@@ -6270,11 +6174,8 @@
       "mail/pop3"
     ],
     "actions": [
-      "mail/pop3:PopCapabilities.new",
-      "mail/pop3:PopIdentifier.new",
-      "mail/pop3:PopListing.new",
-      "mail/pop3:PopMessage.identifier",
-      "mail/pop3:PopMessage.new"
+      "mail/pop3:PopCapabilities.has",
+      "mail/pop3:PopSession.messages"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6746,20 +6647,15 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "mail/pop3_session"
+      "mail/pop3"
     ],
     "actions": [
-      "mail/pop3_session:PopCommand.mode",
-      "mail/pop3_session:PopDeleteReset.reset",
-      "mail/pop3_session:PopMailbox.messages",
-      "mail/pop3_session:PopMailbox.state",
-      "mail/pop3_session:PopSession.abort",
-      "mail/pop3_session:PopSession.messages",
-      "mail/pop3_session:PopSession.new",
-      "mail/pop3_session:PopSession.quit",
-      "mail/pop3_session:PopSession.reset",
-      "mail/pop3_session:PopSession.run",
-      "mail/pop3_session:PopSession.state"
+      "mail/pop3:PopCapabilities.new",
+      "mail/pop3:PopSession.messages",
+      "mail/pop3:PopSession.quit",
+      "mail/pop3:PopSession.reset",
+      "mail/pop3:PopSession.state",
+      "mail/pop3:PopState.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6769,14 +6665,15 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "mail/pop3_session"
+      "mail/pop3"
     ],
     "actions": [
-      "mail/pop3_session:PopMailbox.bytes",
-      "mail/pop3_session:PopMailbox.delete",
-      "mail/pop3_session:PopMailbox.message",
-      "mail/pop3_session:PopMailbox.preview",
-      "mail/pop3_session:PreviewedPopMail.new"
+      "mail/pop3:PopMessage.new",
+      "mail/pop3:PopSession.bytes",
+      "mail/pop3:PopSession.message",
+      "mail/pop3:PopSession.new",
+      "mail/pop3:PopSession.preview",
+      "mail/pop3:PopSession.remove"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

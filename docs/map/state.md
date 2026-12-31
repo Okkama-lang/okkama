@@ -1,10 +1,16 @@
 # State (update at the end of every task)
 
+## #1820 — std `mail`, part 4: POP3 (2027-01-01)
+
+- `mail/pop3` is the whole client over `mail/internal/link`; `mail/pop3_session`, `mail/pop3_reply` and `mail/pop3_reading` are gone.
+- `mail/internal/testing` (`MailTestServer`) answers by a script in the tests of SMTP and POP3; IMAP is to use it.
+- The API, numbers and decisions are in `docs/std-revision-log.md`. Next: IMAP, and then `mail/internal/gathering` goes away.
+
 ## #1819 — std `mail`, part 3: mailboxes on disk (2027-01-01)
 
 - `mail/flags` is for all of `mail`, IMAP too; `Maildir` (`mail/mailbox`) and `Mbox` (`mail/mbox`) do `MailKeeping` and give `KeptMail`.
   `mail/mbox_store` is gone. The same leniency to foreign mailboxes in 0.12: #1818 (v0.12.7).
-- The API, numbers and decisions are in `docs/std-revision-log.md`. Next: POP3, then IMAP.
+- The API, numbers and decisions are in `docs/std-revision-log.md`.
 
 ## #1816 — std `mail`, part 2: SMTP (2026-12-31)
 

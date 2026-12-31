@@ -1,360 +1,921 @@
-module mail/pop3 v1.0.0;
+module mail/pop3 v2.0.0;
 
-import "strings/parse" take Number;
-// POP3 values (RFC 1939, RFC 2449): message numbers, unique ids, listings and
-// capabilities.
+// Taking mail from a server (POP3: RFC 1939, RFC 2449).
 //
-//     let listing = await session.messages();
-//     for listing -> message {
-//         message.number().number();
-//         message.size();
-//         if message.identified() { message.identifier().string(); }     // UIDL
+//     let box = await PopConnecting(host: "pop.example.test", login: MailLogin("ada", "secret")).session();
+//     defer box.close();
+//     for (await box.messages()) -> listed {
+//         inbox.add(await box.message(listed));
+//         await box.remove(listed);
 //     }
+//     await box.quit();                    // the messages are removed now
 //
-// A number is a position in this session; a UIDL id is stable in the maildrop.
-// Neither is a Message-ID. Listings are bounded: 4096 messages by default.
+// To take only what is new and leave everything on the server, keep the identifiers of what was taken:
+//
+//     let fresh = (await box.messages()).filter() -> listed { !known.has(listed::Listed::identifier else ""); };
+//
+// The connection is in TLS from the first byte, on port 995; `security: MailSecurity.start_tls` begins on 110 and goes on in TLS
+// (STLS). Over plaintext, when it is asked for, the password goes as it is. The certificate is checked against trust and the name
+// of the host: a failure is a TlsFailure or a CertificateError.
+//
+// PopError.rejected leaves the session open. Any other failure closes it, and then nothing is removed. Every step has the same
+// timeout, five minutes unless it is given.
 
-import "mail/pop3_reply" take PopReply;
-import "collections/sequence" take Sequencing;
-import "collections/set" take Set, OrderedSet;
-import "encoding/utf" take Utf8Encoded;
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/lock" take Lock;
+import "crypto/x509" take SystemTrustStore, TrustStore, TrustedCertificates;
+import "encoding/base64" take Base64Encoded;
 import "encoding/charset" take Latin1Decoded;
-import "mail/internal/gathering" take MimeItems;
+import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidArgument;
+import "io/stream" take AsyncReading, AsyncWriting, Closing;
+import "mail/internal/link" take LinkError, MailLink, MailServer;
+import "mail/internal/testing" take MAIL_TEST_CA, MailTestServer;
+import "mail/login" take MailAuthenticating, MailLogin, MailSecurity, MailToken;
+import "mail/message" take MailMessage, ParsedMail;
+import "net/dns" take Resolving, SystemResolution;
+import "net/tcp" take TcpListening;
+import "strings/parse" take Number;
+import "time/clock" take SystemClock, Timing;
+import "time/duration" take Duration;
 
-// The CAPA features std uses: UIDL and TOP.
-enum PopFeature = (uidl, top);
+// The steps of a session, as errors name them.
+enum PopStep = (
+    connecting,
+    tls,
+    greeting,
+    capabilities,
+    start_tls,
+    authentication,
+    state,
+    list,
+    message,
+    preview,
+    remove,
+    reset,
+    quit
+);
 
-// A message number in the current session: 1 to 2³¹−1.
-object PopNumber {
-    has origin is int;
+// What goes wrong with a server:
+// - rejected: it refused a step. code is the word in brackets that some servers begin with, "IN-USE" or "AUTH", or empty;
+// - malformed: what it said is not POP3;
+// - disconnected: it went away; timed_out: it was too slow;
+// - missing: it does not offer what the connection or the login needs, such as "STLS";
+// - closed: the session is over.
+enum PopError is Error = (
+    rejected(step is PopStep, code is string, text is string),
+    malformed(step is PopStep, reason is string),
+    disconnected(step is PopStep),
+    timed_out(step is PopStep),
+    missing(capability is string),
+    closed
+);
 
-    // Checks origin; InvalidPopData outside the range.
-    PopNumber(origin is int) {
-        confirm origin > 0 && origin <= 2147483647
-            else throw InvalidPopData.because("message number outside supported 1..2147483647");
-        self.origin = origin;
+// Servers and mailboxes are as large as they are; these only stop a server that never ends.
+hidden const LARGEST_BLOCK = 268435456;
+
+hidden const LONGEST_LINE = 4096;
+
+// A server to connect to.
+object PopConnecting {
+    has server is MailServer;
+    has login is MailAuthenticating;
+
+    // On the port of the security: 995 for TLS, 110 for STLS and for plaintext. login is a MailLogin or a MailToken.
+    PopConnecting(
+        host is string,
+        login is MailAuthenticating,
+        security is MailSecurity = MailSecurity.implicit_tls,
+        trust is TrustStore = SystemTrustStore(),
+        resolver is Resolving = SystemResolution(),
+        timeout is Duration = Duration(seconds: 300.rat()),
+        clock is Timing = SystemClock()
+    ) {
+        let port = if security == MailSecurity.implicit_tls: 995 else: 110;
+        server = MailServer(host, port, security, trust, resolver, timeout, clock);
+        self.login = login;
     }
 
-    // The number.
-    number() is int { origin; }
+    // On another port.
+    PopConnecting(
+        host is string,
+        port is int,
+        login is MailAuthenticating,
+        security is MailSecurity = MailSecurity.implicit_tls,
+        trust is TrustStore = SystemTrustStore(),
+        resolver is Resolving = SystemResolution(),
+        timeout is Duration = Duration(seconds: 300.rat()),
+        clock is Timing = SystemClock()
+    ) {
+        server = MailServer(host, port, security, trust, resolver, timeout, clock);
+        self.login = login;
+    }
 
-    // Its decimal text.
-    string() is string { origin.string(); }
+    // Connects and signs in. The mailbox is this session's until it ends: many servers refuse a second one (IN-USE).
+    async session() is PopSession { await PopOpening(server, login).session(); }
 }
 
-// A UIDL id: 1 to 70 printable ASCII characters.
-object PopIdentifier {
-    has origin is string;
+// An open mailbox. Commands that are started together wait for each other.
+object PopSession does Closing {
+    has wire is PopWire;
+    has offered is PopCapabilities;
+    has lock is Lock;
 
-    // Checks origin; InvalidPopData otherwise.
-    PopIdentifier(origin is string) {
-        let bytes = Utf8Encoded(origin).bytes();
-        confirm bytes.size() > 0 && bytes.size() <= 70
-            else throw InvalidPopData.because("UIDL length outside 1..70");
-        for bytes -> octet {
-            confirm octet.int() >= 33 && octet.int() <= 126
-                else throw InvalidPopData.because("invalid UIDL octet");
-        }
-        self.origin = origin;
+    // Over a connection that PopConnecting made, or over these streams of a server that has been greeted and has signed the
+    // client in. close() closes owner.
+    PopSession(
+        input is AsyncReading,
+        output is AsyncWriting,
+        owner is Closing,
+        capabilities is PopCapabilities = PopCapabilities(),
+        timeout is Duration = Duration(seconds: 300.rat()),
+        clock is Timing = SystemClock()
+    ) {
+        wire = PopWire(MailLink(input, output, owner, timeout, clock));
+        offered = capabilities;
+        lock = Lock();
     }
 
-    // The id.
-    string() is string { origin; }
-}
-
-// How large a listing may be.
-object PopListingLimits {
-    has entries, digits is int;
-
-    // 4096 messages, sizes of at most 40 digits.
-    PopListingLimits() {
-        entries = 4096;
-        digits = 40;
+    // Made by PopConnecting.session().
+    PopSession(link is MailLink, capabilities is PopCapabilities) {
+        wire = PopWire(link);
+        offered = capabilities;
+        lock = Lock();
     }
 
-    // The limits as given.
-    PopListingLimits(entries is int, decimal_digits is int) {
-        confirm entries >= 0 && decimal_digits > 0
-            else throw InvalidArgument.because("invalid POP3 listing limits");
-        self.entries = entries;
-        digits = decimal_digits;
+    // What the server said it can.
+    capabilities() is PopCapabilities { offered; }
+
+    // How many messages there are, and their bytes together (STAT).
+    async state() is PopState {
+        let answer = (await self.asked(PopStep.state, ["STAT"], false))[0];
+        confirm answer.text() =~ m/^\s*(?<count>\d{1,18})\s+(?<size>\d{1,18})/a
+            else throw self.broken(
+                PopStep.state,
+                "`" + answer.text() + "` is not a count and a size"
+            );
+        PopState(Number(count).int(), Number(size).int());
     }
 
-    // Messages and digits per number.
-    shows Limits {
-        entries is int { entries; }
-
-        decimal_digits is int { digits; }
-    }
-}
-
-// One message of a listing: number, size and UIDL id if known.
-object PopMessage {
-    has number is PopNumber;
-    has size is int;
-    has identifiers is @PopIdentifier;
-
-    // As given; at most one id.
-    PopMessage(number is PopNumber, size is int, identifiers is @PopIdentifier) {
-        confirm size.sign() >= 0 && identifiers.size() <= 1
-            else throw InvalidPopData.because("inconsistent message observation");
-        self.number = number;
-        self.size = size;
-        self.identifiers = identifiers;
-    }
-
-    // Its number.
-    number() is PopNumber { number; }
-
-    // Its size in bytes, as the server counts it.
-    size() is int { size; }
-
-    // Whether the UIDL id is known.
-    identified() is bool { identifiers.size() == 1; }
-
-    // The UIDL id; MissingPopIdentifier when it is not known.
-    identifier() is PopIdentifier {
-        confirm self.identified() else throw MissingPopIdentifier.missing;
-        identifiers[0];
-    }
-}
-
-// What a CAPA reply advertises.
-object PopCapabilities {
-    has names is @string;
-    has features is Set<PopFeature>;
-    has available is bool;
-
-    // Reads reply; a negative reply means the server has no CAPA.
-    PopCapabilities(reply is PopReply) {
-        let recognized is MimeItems<PopFeature> = MimeItems();
-        let advertised is MimeItems<string> = MimeItems();
-        if reply::Reply::successful {
-            let lines = PopDataLines(reply: reply, limits: PopListingLimits(256, 40)).entries();
-            for lines -> line {
-                confirm line.length() > 0 && line.length() <= 510
-                    else throw InvalidPopData.because("invalid CAPA line length");
-                for Utf8Encoded(line).bytes() -> octet {
-                    confirm octet.int() >= 32 && octet.int() <= 126
-                        else throw InvalidPopData.because("invalid CAPA octet");
-                }
-                let parts = line.split(" ");
-                confirm parts[0] != "" else throw InvalidPopData.because("empty capability name");
-                let upper is @byte = Utf8Encoded(parts[0]).bytes().map() -> octet {
-                    let code = octet.int();
-                    if code >= 97 && code <= 122 {
-                        (code - 32).byte();
-                    }
-                    else {
-                        octet;
-                    }
-                };
-                let name = Latin1Decoded(upper).string();
-                advertised = advertised.following(name);
-                if name == "TOP" || name == "UIDL" {
-                    confirm parts.size() == 1
-                        else throw InvalidPopData.because("TOP/UIDL takes no CAPA parameters");
-                    let feature = if name == "TOP" {
-                        PopFeature.top;
-                    }
-                    else {
-                        PopFeature.uidl;
-                    };
-                    recognized = recognized.following(feature);
-                }
-            }
-        }
-        self.names = advertised.entries();
-        features = OrderedSet(recognized.entries());
-        available = reply::Reply::successful;
-    }
-
-    // Whether CAPA succeeded.
-    available() is bool { available; }
-
-    // Every capability line.
-    names() is Sequencing<string> { names; }
-
-    // The features std knows.
-    features() is Set<PopFeature> { features; }
-}
-
-// Strict unsigned decimal parsing with separate digit and machine-number bounds.
-// Message sizes are int; no float conversion can lose their low bits.
-hidden object PopDecimal {
-    has origin is string;
-
-    PopDecimal(origin is string, limits is PopListingLimits) {
-        confirm origin.length() > 0 else throw InvalidPopData.because("empty decimal");
-        confirm origin.length() <= limits::Limits::decimal_digits
-            else throw PopListingLimitExceeded.kind("decimal_digits");
-        for Utf8Encoded(origin).bytes() -> octet {
-            confirm octet.int() >= 48 && octet.int() <= 57
-                else throw InvalidPopData.because("unsigned decimal required");
-        }
-        self.origin = origin;
-    }
-
-    integer() is int { Number(origin).int(); }
-
-    number() is int {
-        Utf8Encoded(origin).bytes().reduce(0) -> value, octet {
-            let digit = octet.int() - 48;
-            confirm value.rat() <= (2147483647 - digit) / 10
-                else throw InvalidPopData.because("number exceeds supported 31 bits");
-            value * 10 + digit;
-        };
-    }
-}
-
-hidden object PopDataLines {
-    has entries is @string;
-
-    PopDataLines(reply is PopReply, limits is PopListingLimits) {
-        confirm reply::Reply::successful && reply::Reply::multiline
-            else throw InvalidPopData.because("successful multiline reply required");
-        confirm reply::Reply::lines <= limits::Limits::entries
-            else throw PopListingLimitExceeded.kind("entries");
-        let body = Latin1Decoded(reply::Reply::body).string();
-        if body == "" {
-            entries = [];
+    // The messages of the mailbox (LIST), with their identifiers when the server gives them (UIDL).
+    async messages() is @PopMessage {
+        let commands = if offered.names().size() == 0
+            || offered.has("UIDL"): ["LIST", "UIDL"] else: ["LIST"];
+        let answers = await self.answered(PopStep.list, commands, true);
+        let listing = answers[0].confirmed(PopStep.list).lines();
+        let empty is %string:string = [:];
+        let names = if answers.size() < 2 || !answers[1].good() {
+            empty;
         }
         else {
-            let lines = body.split("\r\n");
-            confirm lines[lines.size() - 1] == "" && lines.size() - 1 == reply::Reply::lines
-                else throw InvalidPopData.because("inconsistent listing framing");
-            entries = (0..lines.size() - 1).map() -> index { lines[index]; };
-        }
-    }
-
-    entries() is @string { entries; }
-}
-
-// What STAT says: how many messages and how many bytes.
-object PopMailboxState {
-    has count is int;
-    has size is int;
-
-    // Reads a STAT reply within limits.
-    PopMailboxState(reply is PopReply, limits is PopListingLimits) {
-        confirm reply::Reply::successful && !reply::Reply::multiline
-            else throw InvalidPopData.because("STAT requires positive single reply");
-        let parts = reply::Reply::text.split(" ");
-        confirm parts.size() >= 2 else throw InvalidPopData.because("STAT requires count and size");
-        let amount = PopDecimal(origin: parts[0], limits: limits).number();
-        confirm amount <= limits::Limits::entries
-            else throw PopListingLimitExceeded.kind("entries");
-        let total = PopDecimal(origin: parts[1], limits: limits).integer();
-        confirm amount > 0 || total.sign() == 0
-            else throw InvalidPopData.because("empty maildrop reports nonzero size");
-        count = amount;
-        size = total;
-    }
-
-    // Bytes in all.
-    size() is int { size; }
-
-    // The number of messages.
-    shows Mailbox {
-        count is int { count; }
-    }
-}
-
-// The messages of LIST and, when given, UIDL.
-object PopListing {
-    has entries is @PopMessage;
-
-    // Joins the LIST reply with the UIDL replies, within limits.
-    PopListing(reply is PopReply, identifiers is @PopReply, limits is PopListingLimits) {
-        confirm identifiers.size() <= 1
-            else throw InvalidPopData.because("one optional UIDL reply required");
-        let rows = PopDataLines(reply: reply, limits: limits).entries();
-        let seen = PopNumbers();
-        let values is @PopMessage = rows.map() -> row {
-            let parts = row.split(" ");
-            confirm parts.size() >= 2
-                else throw InvalidPopData.because("LIST requires number and size");
-            let number = PopNumber(PopDecimal(origin: parts[0], limits: limits).number());
+            answers[1].lines().reduce(empty) -> all, line {
+                if line =~ m/^\s*0*(?<number>\d+)\s+(?<name>\S+)/a: all + [number: name] else: all;
+            };
+        };
+        listing.map() -> line {
+            confirm line =~ m/^\s*0*(?<number>\d{1,18})\s+(?<size>\d{1,18})/a
+                else throw self.broken(PopStep.list, "`" + line + "` is not a number and a size");
             PopMessage(
-                number: number,
-                size: PopDecimal(parts[1], limits).integer(),
-                identifiers: []
+                Number(number).int(),
+                Number(size).int(),
+                if names.has(number): Maybe.some(names[number]) else: Maybe<string>.none
             );
         };
-        for values -> message {
-            confirm !seen.membership(message.number().number())
-                else throw InvalidPopData.because("duplicate LIST number");
-            seen = seen.following(message.number().number());
+    }
+
+    // The message (RETR). It stays in the mailbox.
+    async message(listed is PopMessage) is MailMessage {
+        ParsedMail(await self.bytes(listed)).message();
+    }
+
+    // Its bytes.
+    async bytes(listed is PopMessage) is @byte {
+        (await self.asked(PopStep.message, ["RETR " + listed::Listed::number.string()], true))[0]
+            .block();
+    }
+
+    // Its header and the first lines of its body (TOP), to look at a message before it is taken. A server may lack it.
+    async preview(listed is PopMessage, lines is int = 0) is MailMessage {
+        confirm lines >= 0 else throw InvalidArgument.because("lines is not negative");
+        let command = "TOP " + listed::Listed::number.string() + " " + lines.string();
+        ParsedMail((await self.asked(PopStep.preview, [command], true))[0].block()).message();
+    }
+
+    // Marks the messages as removed (DELE): the server removes them at quit(). When it refuses some, the others are marked and
+    // the error is that of the first.
+    async remove(messages is ...PopMessage) is void {
+        let given is @PopMessage = messages...;
+        await self.asked(
+            PopStep.remove,
+            given.map() -> listed { "DELE " + listed::Listed::number.string(); },
+            false
+        );
+    }
+
+    // Takes the marks of remove() back (RSET).
+    async reset() is void { await self.asked(PopStep.reset, ["RSET"], false); }
+
+    // Says QUIT, which removes what remove() marked, and closes; nothing for a closed session. After PopError.rejected some of the
+    // messages may still be there.
+    async quit() is void {
+        if self.closed() {
+            return;
         }
-        if identifiers.size() == 0 {
-            entries = values;
-        }
-        else {
-            let uid_rows = PopDataLines(reply: identifiers[0], limits: limits).entries();
-            let numbers = PopNumbers();
-            let identified is @PopMessage = uid_rows.map() -> row {
-                let parts = row.split(" ");
-                confirm parts.size() == 2
-                    else throw InvalidPopData.because("UIDL requires number and identifier");
-                let number = PopNumber(PopDecimal(origin: parts[0], limits: limits).number());
-                PopMessage(number: number, size: 0, identifiers: [PopIdentifier(parts[1])]);
-            };
-            for identified -> message {
-                let number = message.number().number();
-                confirm seen.membership(number) && !numbers.membership(number)
-                    else throw InvalidPopData.because("UIDL number mismatch or duplicate");
-                numbers = numbers.following(number);
+        defer self.close();
+        await self.asked(PopStep.quit, ["QUIT"], false);
+    }
+
+    // Whether it is closed.
+    closed() is bool { wire.closed(); }
+
+    // Closes the connection without QUIT, so nothing is removed; closing again does nothing.
+    close() is void { wire.close(); }
+
+    destroy {
+        wire.close();
+    }
+
+    // The answers when all are good; the error of the first that is not.
+    hidden async asked(step is PopStep, commands is @string, block is bool) is @PopAnswer {
+        (await self.answered(step, commands, block)).map() -> answer { answer.confirmed(step); };
+    }
+
+    // Sends the commands, together when the server takes them so, and reads an answer to each.
+    hidden async answered(step is PopStep, commands is @string, block is bool) is @PopAnswer {
+        confirm !self.closed() else throw PopError.closed;
+        let guard = await lock.guard();
+        defer guard.close();
+        confirm !self.closed() else throw PopError.closed;
+        // Only what ends in order keeps the session; a cancellation closes it too.
+        let settled = Event();
+        let closing = PopUnsettled(wire, settled);
+        defer closing.close();
+        let answers is Atomic<@PopAnswer> = Atomic([]);
+        let group = if offered.has("PIPELINING"): 100 else: 1;
+        for 0..((commands.size() + group - 1) / group).int() -> turn {
+            let part = commands.drop(turn * group).take(group);
+            await wire.send(step, Utf8Encoded(part.join("\r\n") + "\r\n").bytes());
+            for part -> _command {
+                answers.replace(answers.value() + [await wire.answer(step, block)]);
             }
-            confirm uid_rows.size() == values.size()
-                else throw InvalidPopData.because("LIST/UIDL number sets differ");
-            let joined is @PopMessage = values.map() -> message {
-                let matching is @PopMessage = identified.filter() -> entry {
-                    entry.number().number() == message.number().number();
-                };
-                PopMessage(
-                    number: message.number(),
-                    size: message.size(),
-                    identifiers: [matching[0].identifier()]
-                );
-            };
-            entries = joined;
+        }
+        settled.set();
+        answers.value();
+    }
+
+    // The error of an answer that cannot be read. What comes next cannot be trusted either.
+    hidden broken(step is PopStep, reason is string) is PopError {
+        self.close();
+        PopError.malformed(step, reason);
+    }
+}
+
+// How full a mailbox is.
+object PopState {
+    has count, size is int;
+
+    // count messages of size bytes together.
+    PopState(count is int, size is int) {
+        self.count = count;
+        self.size = size;
+    }
+
+    // What STAT says.
+    shows Mailbox {
+        // How many messages.
+        count is int { count; }
+
+        // How many bytes they have together.
+        size is int { size; }
+    }
+}
+
+// A message in the list of a mailbox.
+object PopMessage {
+    has number, size is int;
+    has identifier is Maybe<string>;
+
+    // Its number, its bytes and its identifier. InvalidArgument for a number below 1.
+    PopMessage(number is int, size is int = 0, identifier is Maybe<string> = Maybe<string>.none) {
+        confirm number > 0 else throw InvalidArgument.because("messages are numbered from 1");
+        self.number = number;
+        self.size = size;
+        self.identifier = identifier;
+    }
+
+    // What the list says of it.
+    shows Listed {
+        // Its number, in this session only.
+        number is int { number; }
+
+        // Its bytes, as the server counts them.
+        size is int { size; }
+
+        // Its name in the mailbox, the same in every session; none when the server does not give one.
+        identifier is Maybe<string> { identifier; }
+    }
+}
+
+// What a server said to CAPA that it can (RFC 2449): `capabilities.has("TOP")`. A server without CAPA has none.
+object PopCapabilities {
+    has offered is @PopCapability;
+
+    // Read from its lines: "TOP", "SASL PLAIN LOGIN".
+    PopCapabilities(lines is ...string) {
+        let given is @string = lines...;
+        offered = given.map() -> line { PopCapability(line); }.filter($.name() != "");
+    }
+
+    // The names of the capabilities, in capitals.
+    names() is @string { offered.map($.name()); }
+
+    // Whether it offers the capability, whatever the case of its letters.
+    has(name is string) is bool { self.names().contains(name.upper()); }
+
+    // The words after the name of a capability; none when it has none, or is not offered.
+    parameters(name is string) is @string {
+        let wanted = name.upper();
+        let found = offered.filter() -> capability { capability.name() == wanted; };
+        if found.size() == 0: [] else: found[0].parameters();
+    }
+
+    // How it lets a client sign in with SASL: ["PLAIN", "LOGIN"].
+    mechanisms() is @string { self.parameters("SASL").map($.upper()); }
+}
+
+// A line of the answer to CAPA.
+hidden object PopCapability {
+    has words is @string;
+
+    PopCapability(line is string) {
+        words = line.split(" ").filter() -> word { word != ""; };
+    }
+
+    name() is string {
+        if words.size() == 0: "" else: words[0].upper();
+    }
+
+    parameters() is @string { words.drop(1); }
+}
+
+// One answer: whether it is +OK, the text of its line and the block after it.
+hidden object PopAnswer {
+    has good is bool;
+    has text is string;
+    has block is @byte;
+
+    PopAnswer(good is bool, text is string, block is @byte) {
+        self.good = good;
+        self.text = text;
+        self.block = block;
+    }
+
+    good() is bool { good; }
+
+    text() is string { text; }
+
+    block() is @byte { block; }
+
+    lines() is @string {
+        Latin1Decoded(block).string().split("\r\n").filter() -> line { line != ""; };
+    }
+
+    confirmed(step is PopStep) is PopAnswer {
+        confirm good
+            else throw PopError.rejected(
+                step,
+                (text =~ m/^\[([^\]]*)\]/ else "").upper(),
+                text =~ s/^\[[^\]]*\] *//
+            );
+        self;
+    }
+}
+
+// Commands and answers over a link.
+hidden object PopWire does Closing {
+    has link is MailLink;
+
+    PopWire(link is MailLink) {
+        self.link = link;
+    }
+
+    closed() is bool { link.closed(); }
+
+    close() is void { link.close(); }
+
+    async send(step is PopStep, bytes is @byte) is void {
+        confirm !self.closed() else throw PopError.closed;
+        try {
+            await link.send(bytes);
+        }
+        catch failure is LinkError {
+            throw PopLost(step, failure).error();
         }
     }
 
-    // The messages; InvalidPopData when the replies disagree.
-    messages() is Sequencing<PopMessage> { entries; }
-}
-
-// A POP3 value that is not valid; reason says why.
-enum InvalidPopData is Error = (because(reason is string));
-
-// A listing over a limit; kind says which.
-enum PopListingLimitExceeded is Error = (kind(kind is string));
-
-// The message has no UIDL id.
-enum MissingPopIdentifier is Error = (missing);
-
-test "POP3 number and opaque identifier have different identities" {
-    test.is(PopNumber(7).number(), 7);
-    test.is(PopIdentifier("7").string(), "7");
-    let absent = PopMessage(number: PopNumber(7), size: 0, identifiers: []);
-    test.is(absent.identified(), false);
-}
-
-// Persistent seen-number set used by bounded listing validation.
-hidden object PopNumbers {
-    has origin is OrderedSet<int>;
-
-    PopNumbers() {
-        let empty is @int = [];
-        origin = OrderedSet(empty);
+    // An answer; the block comes only after +OK.
+    async answer(step is PopStep, block is bool) is PopAnswer {
+        let line = await self.line(step);
+        confirm line =~ m/^(?<sign>\+OK|-ERR) ?(?<text>.*)$/i
+            else throw PopError.malformed(step, "`" + line + "` is neither +OK nor -ERR");
+        let good = sign.starts_with("+");
+        if !good || !block {
+            return PopAnswer(good, text, []);
+        }
+        try {
+            PopAnswer(true, text, await link.block(LARGEST_BLOCK));
+        }
+        catch failure is LinkError {
+            throw PopLost(step, failure).error();
+        }
     }
 
-    membership(number is int) is bool { origin.membership(number); }
-
-    following(number is int) is ^PopNumbers {
-        let extended = origin + number;
-        ^origin = extended;
+    async line(step is PopStep) is string {
+        confirm !self.closed() else throw PopError.closed;
+        try {
+            let first is (string) is bool = (_line is string) is bool {
+                true;
+            };
+            (await link.lines(1, LONGEST_LINE, first))[0];
+        }
+        catch failure is LinkError {
+            throw PopLost(step, failure).error();
+        }
     }
+}
+
+// The error of a step that a failure of the link ended.
+hidden object PopLost {
+    has step is PopStep;
+    has failure is LinkError;
+
+    PopLost(step is PopStep, failure is LinkError) {
+        self.step = step;
+        self.failure = failure;
+    }
+
+    error() is PopError {
+        match failure {
+            case LinkError.disconnected: PopError.disconnected(step);
+            case LinkError.timed_out: PopError.timed_out(step);
+            case LinkError.handshake_timed_out: PopError.timed_out(PopStep.tls);
+            case LinkError.too_long: PopError.malformed(step, "the answer is too long");
+            case LinkError.malformed(reason): PopError.malformed(step, reason);
+        }
+    }
+}
+
+// Closes the connection when what was begun did not end in order.
+hidden object PopUnsettled {
+    has wire is PopWire;
+    has settled is Event;
+
+    PopUnsettled(wire is PopWire, settled is Event) {
+        self.wire = wire;
+        self.settled = settled;
+    }
+
+    close() is void {
+        if !settled.ready() {
+            wire.close();
+        }
+    }
+}
+
+// From nothing to a session that is signed in.
+hidden object PopOpening {
+    has server is MailServer;
+    has login is MailAuthenticating;
+
+    PopOpening(server is MailServer, login is MailAuthenticating) {
+        self.server = server;
+        self.login = login;
+    }
+
+    async session() is PopSession {
+        let first = await self.linked();
+        let ready = Event();
+        let plain = PopWire(first);
+        let closing = PopUnsettled(plain, ready);
+        defer closing.close();
+        (await plain.answer(PopStep.greeting, false)).confirmed(PopStep.greeting);
+        let offered = await self.capabilities(plain);
+        if server.security() != MailSecurity.start_tls {
+            await self.signed(plain, offered);
+            let session = PopSession(first, offered);
+            ready.set();
+            return session;
+        }
+        confirm offered.has("STLS") else throw PopError.missing("STLS");
+        await plain.send(PopStep.start_tls, Utf8Encoded("STLS\r\n").bytes());
+        (await plain.answer(PopStep.start_tls, false)).confirmed(PopStep.start_tls);
+        let second = await self.secured(first);
+        ready.set();
+        let signed = Event();
+        let secure = PopWire(second);
+        let ending = PopUnsettled(secure, signed);
+        defer ending.close();
+        // What was said in plain text is forgotten.
+        let anew = await self.capabilities(secure);
+        await self.signed(secure, anew);
+        let session = PopSession(second, anew);
+        signed.set();
+        session;
+    }
+
+    hidden async linked() is MailLink {
+        try {
+            await server.link();
+        }
+        catch failure is LinkError {
+            throw PopLost(PopStep.connecting, failure).error();
+        }
+    }
+
+    hidden async secured(link is MailLink) is MailLink {
+        try {
+            await server.secured(link);
+        }
+        catch failure is LinkError {
+            throw PopLost(PopStep.start_tls, failure).error();
+        }
+    }
+
+    hidden async capabilities(wire is PopWire) is PopCapabilities {
+        await wire.send(PopStep.capabilities, Utf8Encoded("CAPA\r\n").bytes());
+        PopCapabilities((await wire.answer(PopStep.capabilities, true)).lines()...);
+    }
+
+    // Signs in with the first mechanism of the login that the server has, or with USER and PASS when it has none of them.
+    hidden async signed(wire is PopWire, offered is PopCapabilities) is void {
+        let step = PopStep.authentication;
+        let wanted = login.mechanisms();
+        if wanted.size() == 0 {
+            return;
+        }
+        let common = wanted.filter() -> name { offered.mechanisms().contains(name); };
+        if common.size() == 0 {
+            confirm wanted.contains("LOGIN")
+                else throw PopError.missing("SASL " + wanted.join(" or "));
+            let answers = login.answers("LOGIN");
+            for ["USER ", "PASS "] -> command {
+                let word = answers[if command == "USER ": 0 else: 1].bytes();
+                await wire.send(step, Utf8Encoded(command).bytes() + word + [13.byte(), 10.byte()]);
+                (await wire.answer(step, false)).confirmed(step);
+            }
+            return;
+        }
+        let answers = login.answers(common[0])
+            .map() -> answer { Utf8Encoded(Base64Encoded(answer.bytes()).string()).bytes(); };
+        await wire.send(step, Utf8Encoded("AUTH " + common[0] + "\r\n").bytes());
+        // After the last answer another `+` brings the reason of a refusal (XOAUTH2), and an empty line asks for the refusal.
+        for 0..answers.size() + 2 -> index {
+            let line = await wire.line(step);
+            if line !~ m/^\+(?: |$)/ {
+                confirm line =~ m/^(?<sign>\+OK|-ERR) ?(?<text>.*)$/i
+                    else throw PopError.malformed(step, "the answer is neither +OK nor -ERR");
+                PopAnswer(sign.starts_with("+"), text, []).confirmed(step);
+                return;
+            }
+            let answer is @byte = if index < answers.size(): answers[index] else: [];
+            await wire.send(step, answer + [13.byte(), 10.byte()]);
+        }
+        throw PopError.malformed(step, "the server asks without end");
+    }
+}
+
+hidden const POP_TEST_MAILBOX = [
+    "<greeting>": "+OK POP3 ready\r\n",
+    "CAPA": "+OK\r\nTOP\r\nUIDL\r\nPIPELINING\r\nSASL LOGIN PLAIN\r\n.\r\n",
+    "AUTH PLAIN": "+ \r\n",
+    "AGFkYQBzZWNyZXQ=": "+OK welcome\r\n",
+    "STAT": "+OK 3 2048 and more\r\n",
+    "LIST": "+OK 3 messages\r\n1 100\r\n2 200 x\r\n04 1748\r\n.\r\n",
+    "UIDL": "+OK\r\n1 whqtswO00WBw418f9t5JxYwZ\r\n2  b~ \r\n4 last\r\n.\r\n",
+    "RETR 1": "+OK 100 octets\r\nSubject: one\r\n\r\n..dot\r\n.\r\n",
+    "RETR 2": "-ERR no such message\r\n",
+    "TOP 1 0": "+OK\r\nSubject: one\r\n\r\n.\r\n",
+    "DELE 1": "+OK\r\n",
+    "DELE 2": "-ERR [SYS/TEMP] not now\r\n",
+    "DELE 4": "+OK\r\n",
+    "RSET": "+OK\r\n",
+    "QUIT": "+OK bye\r\n"
+];
+
+// One session with a server of script: what is done with it, and what the server heard.
+hidden object PopTestTrial {
+    has script is %string:string;
+    has security is MailSecurity;
+    has login is MailAuthenticating;
+
+    PopTestTrial(
+        script is %string:string,
+        security is MailSecurity = MailSecurity.plaintext,
+        login is MailAuthenticating = MailLogin("ada", "secret")
+    ) {
+        self.script = script;
+        self.security = security;
+        self.login = login;
+    }
+
+    async told(work is async (PopSession) is string) is string {
+        let listener = await TcpListening(port: 0).listener();
+        defer listener.close();
+        let serve is async () is string = MailTestServer(
+            listener,
+            script,
+            implicit: security == MailSecurity.implicit_tls,
+            upgrade: "STLS"
+        ).served;
+        let serving = spawn serve();
+        let outcome = try {
+            let session = await PopConnecting(
+                host: "127.0.0.1",
+                port: listener::Local::port,
+                login: login,
+                security: security,
+                trust: TrustedCertificates(MAIL_TEST_CA),
+                timeout: Duration(seconds: rat(1, 2))
+            )
+                .session();
+            defer session.close();
+            let said = try {
+                await work(session);
+            }
+            catch failure is Error {
+                failure.text();
+            };
+            said + (if session.closed(): " | closed | " else: " | open | ");
+        }
+        catch failure is Error {
+            failure.text() + " | no session | ";
+        };
+        outcome + (await serving).replace("\n", " / ");
+    }
+
+    // The same with nothing done.
+    async opened() is string {
+        await self.told(async (_session is PopSession) is string {
+            "in";
+        });
+    }
+}
+
+// What a server says other than it should, and what comes of it.
+hidden object PopTestCase {
+    has change is %string:string;
+    has wanted is string;
+
+    PopTestCase(change is %string:string, wanted is string) {
+        self.change = change;
+        self.wanted = wanted;
+    }
+
+    change() is %string:string { change; }
+
+    wanted() is string { wanted; }
+}
+
+async test "a mailbox is listed, its messages are taken and removed" {
+    let told = await PopTestTrial(POP_TEST_MAILBOX).told(async (session is PopSession) is string {
+        let state = await session.state();
+        let all = await session.messages();
+        let rows = all.map() -> listed {
+            let (:number, :size, :identifier) = listed::Listed;
+            number.string() + " " + size.string() + " " + (identifier else "none");
+        };
+        let message = await session.message(all[0]);
+        let head = await session.preview(all[0]);
+        await session.remove(all[0], all[2]);
+        await session.reset();
+        await session.quit();
+        await session.quit();
+        let (:count, :size) = state::Mailbox;
+        count.string() + " " + size.string() + ": " + rows.join(", ") + "; " + message.subject() +
+            (message.text() else "") + head.bytes().size().string();
+    });
+    test.is(
+        told,
+        "3 2048: 1 100 whqtswO00WBw418f9t5JxYwZ, 2 200 b~, 4 1748 last; one.dot\n16 | closed | " +
+            "CAPA / AUTH PLAIN / AGFkYQBzZWNyZXQ= / STAT / LIST / +UIDL / RETR 1 / TOP 1 0 / DELE 1 / +DELE 4 / RSET / QUIT"
+    );
+}
+
+async test "a refusal keeps the mailbox open and has the word of the server" {
+    let told = await PopTestTrial(POP_TEST_MAILBOX).told(async (session is PopSession) is string {
+        let refused = try {
+            await session.message(PopMessage(2));
+            "";
+        }
+        catch failure is PopError {
+            failure.text();
+        };
+        let kept = try {
+            await session.remove(PopMessage(1), PopMessage(2), PopMessage(4));
+            "";
+        }
+        catch failure is PopError {
+            failure.text();
+        };
+        refused + "; " + kept + "; " + (await session.state())::Mailbox::count.string();
+    });
+    test.is(told, "PopError.rejected(PopStep.message, \"\", \"no such message\"); " +
+        "PopError.rejected(PopStep.remove, \"SYS/TEMP\", \"not now\"); 3 | open | " +
+        "CAPA / AUTH PLAIN / AGFkYQBzZWNyZXQ= / RETR 2 / DELE 1 / +DELE 2 / +DELE 4 / STAT");
+}
+
+async test "a server without CAPA takes USER and PASS, and may have no identifiers" {
+    let old = [
+        "<greeting>": "+OK\r\n",
+        "CAPA": "-ERR what\r\n",
+        "USER ada": "+OK\r\n",
+        "PASS secret": "+OK\r\n",
+        "LIST": "+OK\r\n1 5\r\n.\r\n",
+        "UIDL": "-ERR what\r\n"
+    ];
+    let told = await PopTestTrial(old).told(async (session is PopSession) is string {
+        let all = await session.messages();
+        all.size().string() + (all[0]::Listed::identifier else " without a name");
+    });
+    test.is(told, "1 without a name | open | CAPA / USER ada / PASS secret / LIST / UIDL");
+    let empty = old + ["CAPA": "+OK\r\nTOP\r\nUSER\r\n.\r\n", "LIST": "+OK\r\n.\r\n"];
+    test.is(
+        await PopTestTrial(empty).told(async (session is PopSession) is string {
+            (await session.messages()).size().string();
+        }),
+        "0 | open | CAPA / USER ada / PASS secret / LIST"
+    );
+}
+
+async test "TLS comes first, by STLS or from the first byte" {
+    let inside = [
+        "tls:CAPA": POP_TEST_MAILBOX["CAPA"] else "",
+        "tls:AUTH PLAIN": "+ \r\n",
+        "tls:AGFkYQBzZWNyZXQ=": "+OK\r\n",
+        "<greeting>": "+OK\r\n"
+    ];
+    let begun = inside + ["CAPA": "+OK\r\nSTLS\r\n.\r\n", "STLS": "+OK go\r\n"];
+    test.is(
+        await PopTestTrial(begun, MailSecurity.start_tls).opened(),
+        "in | open | CAPA / STLS / CAPA / AUTH PLAIN / AGFkYQBzZWNyZXQ="
+    );
+    test.is(
+        await PopTestTrial(inside, MailSecurity.implicit_tls).opened(),
+        "in | open | CAPA / AUTH PLAIN / AGFkYQBzZWNyZXQ="
+    );
+    test.is(
+        await PopTestTrial(POP_TEST_MAILBOX, MailSecurity.start_tls).opened(),
+        "PopError.missing(\"STLS\") | no session | CAPA"
+    );
+    test.is(
+        await PopTestTrial(begun + ["STLS": "+OK go\r\n+OK more\r\n"], MailSecurity.start_tls)
+            .opened(),
+        "PopError.malformed(PopStep.start_tls, \"data after the STARTTLS reply\") | no session | CAPA / STLS / <failed>"
+    );
+    test.is(
+        await PopTestTrial(begun + ["STLS": "-ERR no\r\n"], MailSecurity.start_tls).opened(),
+        "PopError.rejected(PopStep.start_tls, \"\", \"no\") | no session | CAPA / STLS"
+    );
+}
+
+async test "a refused login has no secret, and a token asks for the refusal" {
+    let refused = await PopTestTrial(POP_TEST_MAILBOX + ["AGFkYQBzZWNyZXQ=": "-ERR [AUTH] no\r\n"])
+        .opened();
+    test.ok(
+        refused.starts_with(
+            "PopError.rejected(PopStep.authentication, \"AUTH\", \"no\") | no session | "
+        )
+    );
+    let token = MailToken("ada", "t");
+    test.is(
+        await PopTestTrial(POP_TEST_MAILBOX, login: token).opened(),
+        "PopError.missing(\"SASL XOAUTH2\") | no session | CAPA"
+    );
+    let script = [
+        "<greeting>": "+OK\r\n",
+        "CAPA": "+OK\r\nsasl xoauth2\r\n.\r\n",
+        "AUTH XOAUTH2": "+\r\n",
+        "dXNlcj1hZGEBYXV0aD1CZWFyZXIgdAEB": "+ eyJzdGF0dXMiOiI0MDAifQ==\r\n",
+        "": "-ERR [AUTH] expired\r\n"
+    ];
+    test.ok(
+        (await PopTestTrial(script, login: token).opened())
+            .starts_with(
+                "PopError.rejected(PopStep.authentication, \"AUTH\", \"expired\") | no session | "
+            )
+    );
+    test.ok(
+        (await PopTestTrial(script + ["": "+ \r\n"], login: token).opened())
+            .starts_with(
+                "PopError.malformed(PopStep.authentication, \"the server asks without end\")"
+            )
+    );
+}
+
+async test "what is not POP3 closes the session" {
+    let work is async (PopSession) is string = async (session is PopSession) is string {
+        await session.messages();
+        (await session.state())::Mailbox::count.string();
+    };
+    let cases = [
+        PopTestCase(
+            ["<greeting>": "-ERR [IN-USE] locked\r\n"],
+            "PopError.rejected(PopStep.greeting, \"IN-USE\", \"locked\") | no session"
+        ),
+        PopTestCase(
+            ["<greeting>": "220 smtp\r\n"],
+            "PopError.malformed(PopStep.greeting, \"`220 smtp` is neither +OK nor -ERR\") | no session"
+        ),
+        PopTestCase(
+            ["LIST": "+OK\r\none 1\r\n.\r\n"],
+            "PopError.malformed(PopStep.list, \"`one 1` is not a number and a size\") | closed"
+        ),
+        PopTestCase(["LIST": "<close>"], "PopError.disconnected(PopStep.list) | closed"),
+        PopTestCase(
+            ["LIST": "+OK\r\n1 1\r\n", "UIDL": "<hang>"],
+            "PopError.timed_out(PopStep.list) | closed"
+        ),
+        PopTestCase(
+            ["STAT": "+OK none\r\n"],
+            "PopError.malformed(PopStep.state, \"`none` is not a count and a size\") | closed"
+        ),
+        PopTestCase(
+            ["STAT": "+OK привет\r\n"],
+            "PopError.malformed(PopStep.state, \"`привет` is not a count and a size\") | closed"
+        )
+    ];
+    for cases -> each {
+        let told = await PopTestTrial(POP_TEST_MAILBOX + each.change()).told(work);
+        test.is(told.split(" | ").take(2).join(" | "), each.wanted());
+    }
+    let late = await PopTestTrial(POP_TEST_MAILBOX).told(async (session is PopSession) is string {
+        session.close();
+        (await session.messages()).size().string();
+    });
+    test.ok(late.starts_with("PopError.closed | closed | "));
+}
+
+async test "many messages are removed in groups" {
+    let many = (1..251).map() -> number { PopMessage(number); };
+    let script = many.reduce(POP_TEST_MAILBOX) -> all, listed {
+        all + ["DELE " + listed::Listed::number.string(): "+OK\r\n"];
+    };
+    let told = await PopTestTrial(script).told(async (session is PopSession) is string {
+        await session.remove(many...);
+        await session.remove();
+        "done";
+    });
+    test.ok(told.starts_with("done | open | "));
+    test.is(told.split("DELE ").size(), 251);
+}
+
+test "the capabilities are read as servers write them" {
+    let read = PopCapabilities("Top", "SASL  plain LOGIN", "", "EXPIRE 60");
+    test.is(read.names(), ["TOP", "SASL", "EXPIRE"]);
+    test.ok(read.has("top") && !read.has("STLS"));
+    test.is(read.parameters("expire"), ["60"]);
+    test.is(read.parameters("UIDL"), []);
+    test.is(read.mechanisms(), ["PLAIN", "LOGIN"]);
+    test.is(PopCapabilities().names(), []);
+    test.is(PopState(2, 10)::Mailbox::size, 10);
+    test.throws(InvalidArgument) {
+        PopMessage(0);
+    };
+}
+
+test "a server has a name and a port" {
+    test.throws(InvalidArgument) {
+        PopConnecting(host: "", login: MailLogin("ada", "secret"));
+    };
+    test.throws(InvalidArgument) {
+        PopConnecting(host: "pop.example.test", port: 0, login: MailLogin("ada", "secret"));
+    };
+}
+
+async test "commands that are started together do not mix; a cancelled one closes the session" {
+    let told = await PopTestTrial(POP_TEST_MAILBOX).told(async (session is PopSession) is string {
+        let state is async () is PopState = session.state;
+        let taking is async (PopMessage) is MailMessage = session.message;
+        let first = spawn state();
+        let second = spawn taking(PopMessage(1));
+        (await second).subject() + (await first)::Mailbox::count.string();
+    });
+    test.ok(told.starts_with("one3 | open | "));
+    let stopped = await PopTestTrial(POP_TEST_MAILBOX + ["STAT": "<hang>"]).told(
+        async (session is PopSession) is string {
+            let state is async () is PopState = session.state;
+            let slow = spawn state();
+            await SystemClock().wait(Duration(seconds: rat(1, 20)));
+            slow.cancel();
+            try {
+                await slow;
+                "answered";
+            }
+            catch _stopped is Cancelled {
+                "cancelled";
+            }
+        }
+    );
+    test.ok(stopped.starts_with("cancelled | closed | "));
 }

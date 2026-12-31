@@ -5750,8 +5750,11 @@ Multipart("mixed", MimePart("See the menu."), Attachment("menu.pdf", bytes))`
 `SinceMail(date)`, `AndMail` и `OrMail`. Выбранный ящик отвечает
 `await box.copied(uids, to:)`, `moved` и `expunged`, сессия — `created`,
 `renamed`, `deleted` и `appended`, а `MailboxEvents` следит за изменениями.
-`PopSession().mailbox()` скачивает письма. В `examples/mail/` письмо
-составляется, кладётся в Maildir и отправляется.
+`await PopConnecting(host:, login: MailLogin("ada", "secret")).session()`
+открывает ящик POP3 по TLS: `await box.messages()` даёт список,
+`message(listed)` берёт письмо, `remove(listed)` помечает его, а `quit()`
+удаляет помеченные. В `examples/mail/` письмо составляется, кладётся в Maildir,
+отправляется и забирается с сервера.
 
 `strings/parse` читает текст как тип, который у него просят: `Number("42").int()`,
 `Number("ff").int(16)`, `Number("6/8").rat()`, `Number("3.0").float()`,

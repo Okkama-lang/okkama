@@ -1,0 +1,15 @@
+lunch-1: 34 bytes
+lunch-2: 37 bytes
+kept: Lunch?
+kept: Re: Lunch?
+the server heard:
+  CAPA
+  AUTH PLAIN
+  (the password)
+  LIST
+  UIDL
+  RETR 1
+  DELE 1
+  RETR 2
+  DELE 2
+  QUIT

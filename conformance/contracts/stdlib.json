@@ -3638,58 +3638,10 @@
     },
     {
       "id": "STD.MAIL.POP3",
-      "title": "std mail/pop3 public contract (InvalidPopData, MissingPopIdentifier, PopCapabilities, PopFeature, PopIdentifier, PopListing, PopListingLimitExceeded, PopListingLimits, PopMailboxState, PopMessage, PopNumber)",
+      "title": "std mail/pop3 public contract (PopCapabilities, PopConnecting, PopError, PopMessage, PopSession, PopState, PopStep)",
       "family": "Standard library: mail",
       "spec_refs": [
         "std/mail/pop3.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.MAIL.POP3_READING",
-      "title": "std mail/pop3_reading public contract (PopReplyRead, PopReplyReading)",
-      "family": "Standard library: mail",
-      "spec_refs": [
-        "std/mail/pop3_reading.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.MAIL.POP3_REPLY",
-      "title": "std mail/pop3_reply public contract (InvalidPopReply, ParsedPopReply, PopReply, PopReplyDecoder, PopReplyLimitExceeded, PopReplyLimits, PopReplyMode)",
-      "family": "Standard library: mail",
-      "spec_refs": [
-        "std/mail/pop3_reply.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.MAIL.POP3_SESSION",
-      "title": "std mail/pop3_session public contract (PopCommand, PopCommandRejected, PopDeleteReset, PopMailbox, PopMessageCommand, PopSession, PopSessionClosed, PopSimpleCommand, PreviewedPopMail)",
-      "family": "Standard library: mail",
-      "spec_refs": [
-        "std/mail/pop3_session.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -3786,6 +3738,22 @@
       "family": "Standard library: mail",
       "spec_refs": [
         "std/mail/internal/smtp_lines.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.MAIL.INTERNAL.TESTING",
+      "title": "std mail/internal/testing public contract (MailTestServer)",
+      "family": "Standard library: mail",
+      "spec_refs": [
+        "std/mail/internal/testing.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

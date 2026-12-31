@@ -1,0 +1,139 @@
+module mail/internal/testing v1.0.0;
+
+// A mail server that answers by a script: for the tests of the mail modules only.
+
+import "async/atomic" take Atomic;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "io" take ByteInput;
+import "io/stream" take AsyncReading, AsyncWriting;
+import "net/tcp" take TcpConnecting, TcpListener, TcpListening;
+import "net/tls" take TlsIdentity, TlsServerHandshake, TlsServerPolicy;
+
+// A local CA and a server certificate for 127.0.0.1 and localhost (P-256, until
+// 2048), as in net/tls; openssl made them.
+const MAIL_TEST_CA = "-----BEGIN CERTIFICATE-----\nMIIBdjCCARygAwIBAgIUZys025uW0l2NKLRJhlj/e/NZtfIwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAZMRcwFQYDVQQDDA5Pa2thbWEgVGVzdCBDQTBZMBMGByqGSM49\nAgEGCCqGSM49AwEHA0IABBFw/aXocscUbo6jObHs1PCN29BcRR+2K50QaEkwFdOx\nkiif5hQH5S72ksR2gL1PtbmPVLJv9kGhSjylkFnWMFujQjBAMA8GA1UdEwEB/wQF\nMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBR73vV9mqv7stVB91GaNnLI\n3GuydzAKBggqhkjOPQQDAgNIADBFAiAufmQhdmE0TO2RfIcZRNt/ucAEPVLBW03q\nIRbruIX6KgIhAJsOnAIaGBgywbvntzwVyjTtIurUqVEB8oy03JNCKmNx\n-----END CERTIFICATE-----\n";
+
+const MAIL_TEST_CERTIFICATE = "-----BEGIN CERTIFICATE-----\nMIIBwzCCAWigAwIBAgIUG8NUjoqvvLFxqO/t7iv/3Auy2PgwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggq\nhkjOPQMBBwNCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKEgNpBpZ4p9lZl/U7IZOja\nGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTLo4GSMIGPMBoGA1UdEQQTMBGCCWxv\nY2FsaG9zdIcEfwAAATAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIHgDATBgNV\nHSUEDDAKBggrBgEFBQcDATAdBgNVHQ4EFgQU/R0ad9cojv2dRtb8rSPoG2ncsPsw\nHwYDVR0jBBgwFoAUe971fZqr+7LVQfdRmjZyyNxrsncwCgYIKoZIzj0EAwIDSQAw\nRgIhANTVp7yf3QQovicpuurIeJL4z3SWS68504anbBieM2edAiEA7ypMFNH5e/jc\nmX+bVt3dCMxTaQwVY8/loOQTp0PWQLg=\n-----END CERTIFICATE-----\n";
+
+const MAIL_TEST_KEY = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgooq/y5Wqru57uZ/f\nLtDqQBGy63m5uDllm9k87Q2FqQuhRANCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKE\ngNpBpZ4p9lZl/U7IZOjaGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTL\n-----END PRIVATE KEY-----\n";
+
+// A server for one connection that says what its script has for a command: "<close>" goes away, "<hang>" says nothing, and a
+// command that is not there gets 500. "<greeting>" is the greeting, "." the answer to the message, and commands in TLS begin
+// with "tls:". served() is what it heard, a `+` before a command that came together with the one before.
+object MailTestServer {
+    has listener is TcpListener;
+    has script is %string:string;
+    has implicit is bool;
+    has upgrade is string;
+    has heard is Atomic<@string>;
+
+    MailTestServer(
+        listener is TcpListener,
+        script is %string:string,
+        implicit is bool = false,
+        upgrade is string = "STARTTLS"
+    ) {
+        self.listener = listener;
+        self.script = script;
+        self.implicit = implicit;
+        self.upgrade = upgrade;
+        heard = Atomic([]);
+    }
+
+    async served() is string {
+        try {
+            let tcp = await listener.connection();
+            defer tcp.close();
+            if !implicit {
+                await self.say(tcp.output(), script["<greeting>"] else "220 ready\r\n");
+            }
+            if implicit || await self.talk(tcp.input(), tcp.output(), "") {
+                let secure = await TlsServerHandshake(
+                    origin: tcp,
+                    policy: TlsServerPolicy(
+                        identity: TlsIdentity(
+                            certificates: MAIL_TEST_CERTIFICATE,
+                            key: MAIL_TEST_KEY
+                        )
+                    ),
+                    protocols: MailTestNames().all()
+                )
+                    .connection();
+                defer secure.close();
+                if implicit {
+                    await self.say(secure.output(), script["<greeting>"] else "220 ready\r\n");
+                }
+                await self.talk(secure.input(), secure.output(), "tls:");
+            }
+        }
+        catch _failure is Error {
+            heard.replace(heard.value() + ["<failed>"]);
+        }
+        heard.value().join("\n");
+    }
+
+    // Until the client goes away or TLS begins, and then it is true.
+    hidden async talk(source is AsyncReading, output is AsyncWriting, mark is string) is bool {
+        let input = ByteInput(source);
+        loop {
+            let together = if input.available() > 0: "+" else: "";
+            let line = await self.upto(input, "\r\n") else "<eof>";
+            last false if line == "<eof>";
+            heard.replace(heard.value() + [together + line]);
+            let answer = script[mark + line] else "500 what\r\n";
+            last false if answer == "<close>";
+            if answer != "<hang>" {
+                await self.say(output, answer);
+            }
+            last true if line == upgrade && answer =~ m/^(?:220|\+OK)/;
+            if line == "DATA" && answer.starts_with("354") {
+                let data = await self.upto(input, "\r\n.\r\n") else "<eof>";
+                heard.replace(heard.value() + ["<data>" + data + "</data>"]);
+                let after = script["."] else "250 queued\r\n";
+                last false if after == "<close>";
+                if after != "<hang>" {
+                    await self.say(output, after);
+                }
+            }
+        }
+    }
+
+    hidden async say(output is AsyncWriting, text is string) is void {
+        await output.write(Utf8Encoded(text).bytes());
+    }
+
+    hidden async upto(input is ByteInput, end is string) is Maybe<string> {
+        try {
+            match await input.line(Utf8Encoded(end).bytes(), 1000000) {
+                case Maybe.some(bytes): Maybe.some(Utf8Decoded(bytes).string());
+                case Maybe.none: Maybe<string>.none;
+            }
+        }
+        catch _gone is Error {
+            Maybe<string>.none;
+        }
+    }
+}
+
+hidden object MailTestNames {
+    MailTestNames();
+
+    all() is @string { []; }
+}
+
+async test "the server says what the script has and keeps what it heard" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let serve is async () is string = MailTestServer(
+        listener,
+        ["A": "one\r\n", "B": "<close>"]
+    ).served;
+    let serving = spawn serve();
+    let tcp = await TcpConnecting(host: "127.0.0.1", port: listener::Local::port).connection();
+    defer tcp.close();
+    await tcp.output().write(Utf8Encoded("A\r\nB\r\n").bytes());
+    let input = ByteInput(tcp.input());
+    let greeting = await input.line([10.byte()], 100) else panic "no greeting";
+    test.is(Utf8Decoded(greeting).string(), "220 ready\r");
+    test.is(await serving, "A\n+B");
+}

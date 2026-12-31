@@ -8,12 +8,13 @@ import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/timeout" take TimedOut, Within;
 import "crypto/x509" take CertificateIdentity, TrustedCertificates, TrustStore;
+import "encoding/binary" take ByteSearch;
 import "encoding/charset" take Latin1Decoded, Latin1Encoded;
 import "encoding/error" take EncodingError;
-import "encoding/utf" take Utf8Decoded;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "error" take InvalidArgument;
 import "http" take ByteBodyInput;
-import "io" take ByteInput;
+import "io" take ByteBuffer, ByteInput;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, IoError;
 import "mail/login" take MailSecurity;
 import "net/dns" take Resolving, SystemResolution;
@@ -235,6 +236,44 @@ object MailLink does Closing {
         }
     }
 
+    // The bytes up to a line that is only a dot, which ends them, without the dots that were added (RFC 1939, 3): at most size.
+    async block(size is int) is @byte {
+        try {
+            await Within(origin: self.dotted(size), limit: timeout, clock: clock).outcome();
+        }
+        catch _late is TimedOut {
+            throw LinkError.timed_out;
+        }
+        catch _gone is NetworkFailure, NetworkClosed, TlsFailure {
+            throw LinkError.disconnected;
+        }
+    }
+
+    hidden async dotted(size is int) is @byte {
+        let end = Utf8Encoded("\r\n.\r\n").bytes();
+        confirm await input.ensure(3) else throw LinkError.disconnected;
+        if input.range(0, 3).bytes() == end.drop(2) {
+            input.skip(3);
+            return [];
+        }
+        let read = ByteBuffer();
+        defer read.close();
+        loop {
+            // The end may come in two parts, so the last four bytes stay for the next turn.
+            confirm await input.ensure(5) else throw LinkError.disconnected;
+            let here = input.range(0, input.available()).bytes();
+            let found = ByteSearch(here, end).from(0);
+            read.write(input.take(if found >= 0: found + 2 else: here.size() - 4));
+            confirm read.size() <= size else throw LinkError.too_long;
+            if found >= 0 {
+                input.skip(3);
+                let text = Latin1Decoded(read.content()).string();
+                let rest = if text.starts_with("."): text.replace_first(".", "") else: text;
+                return Latin1Encoded(rest.replace("\r\n.", "\r\n")).bytes();
+            }
+        }
+    }
+
     hidden async gathered(count is int, size is int, last_line is (string) is bool) is @string {
         let read is Atomic<@string> = Atomic([]);
         loop {
@@ -370,4 +409,44 @@ test "a server has a name and a port" {
             );
         };
     }
+}
+
+// Gives a text in parts of so many bytes.
+hidden object LinkTestParts does AsyncReading {
+    has input is ByteBodyInput;
+    has size is int;
+
+    LinkTestParts(text is string, size is int) {
+        input = ByteBodyInput(Latin1Encoded(text).bytes());
+        self.size = size;
+    }
+
+    async bytes(limit is int) is @byte {
+        await input.bytes(if limit < size: limit else: size);
+    }
+}
+
+async test "a block ends with a line of one dot, however it comes" {
+    for [1, 2, 3, 4, 5, 6, 7, 100] -> size {
+        let sink = LinkTestSink();
+        let link = MailLink(
+            LinkTestParts(".\r\n..a\r\n...\r\nb.\r\n\r\n.\r\nrest\r\n.x\r\n.\r\n", size),
+            sink,
+            sink,
+            Duration(seconds: 5.rat()),
+            SystemClock()
+        );
+        test.is(await link.block(0), []);
+        test.is(Latin1Decoded(await link.block(100)).string(), ".a\r\n..\r\nb.\r\n\r\n");
+        test.is(Latin1Decoded(await link.block(10)).string(), "rest\r\nx\r\n");
+        test.throws(LinkError) {
+            await link.block(10);
+        };
+    }
+    test.throws(LinkError) {
+        await LinkTest().link("four\r\n.\r\n").block(5);
+    };
+    test.throws(LinkError) {
+        await LinkTest().link("four\r\n.").block(100);
+    };
 }

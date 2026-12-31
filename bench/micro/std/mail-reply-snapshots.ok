@@ -4,8 +4,6 @@ import "../support/harness" take Measurement;
 import "encoding/utf" take Utf8Encoded;
 import "mail/imap_reading" take ImapResponseRead;
 import "mail/imap_response" take ImapResponseDecoder;
-import "mail/pop3_reading" take PopReplyRead;
-import "mail/pop3_reply" take PopReplyDecoder, PopReplyMode;
 import "mail/smtp_reply" take SmtpReply;
 
 object Bench {
@@ -15,9 +13,8 @@ object Bench {
         let v = i % 251 + 1;
         let x = v.string();
         let imap = ImapResponseRead(ImapResponseDecoder().fed(Utf8Encoded("A"+x+" OK done\r\n").bytes()));
-        let pop = PopReplyRead(PopReplyDecoder(PopReplyMode.single).fed(Utf8Encoded("+OK "+x+"\r\n").bytes()));
         let smtp = SmtpReply(Utf8Encoded("250 "+x+"\r\n").bytes());
-        let contribution = imap.consumed()+pop.consumed()+smtp.bytes().size();
+        let contribution = imap.consumed()+smtp.bytes().size();
         self.run(i + 1, n, acc + contribution);
     }
 }

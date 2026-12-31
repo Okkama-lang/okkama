@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-296 of 357 non-runtime module files have an explicitly declared measured action.
+293 of 355 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -84,14 +84,14 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `encoding/hex` | hex-encode, hex-decode |
 | `encoding/pem` | pem-encode, pem-parse, encoding-pem-cursor |
 | `encoding/quoted_printable` | qp-encode, qp-decode |
-| `encoding/utf` | utf8-encode, utf16-encode, form-parse, plist-parse, imap-response, pop3-size, pop3-reply, smtp-reply-fed, imap-reading-read, pop3-reading-read, imap-message-uid, imap-state-messages, smtp-data-bytes, imap-exchange-perform, csv-input, encoding-byte-text, encoding-utf-work |
+| `encoding/utf` | utf8-encode, utf16-encode, form-parse, plist-parse, imap-response, smtp-reply-fed, imap-reading-read, imap-message-uid, imap-state-messages, smtp-data-bytes, imap-exchange-perform, csv-input, encoding-byte-text, encoding-utf-work |
 | `error` | — |
 | `fs` | fs-temporary-tree, fs-stat-values, fs-file-bytes, fs-file-text, fs-entries, fs-files, fs-tree-links, fs-temp-file, fs-temp-finish, fs-root-stat, archive-metadata-work |
 | `fs/path` | unix-address, fs-path, fs-path-forms |
 | `fs/root` | fs-temporary-tree, fs-root-stat |
 | `fs/watch` | — |
 | `html` | html-escape, html-unescape, html-events, html-tag, html-page |
-| `http` | http-media-type, http-status-phrase, http-method-semantics, http-request-target, http-body-opening, http-cache-control-seconds, http-client-request, http-header-int, http1-head, http-message-new, http-token-valid, http-version, websocket-origin-allowed, web-reply-response, web-internal-reply-response, web-exception-response, http-cookie-client-context, http-trailers-check, websocket-reading-frame, websocket-upgrade-bytes, imap-reading-read, pop3-reading-read, http-form-parameters, http-body-coding-contained, http-cookie-jar-store, http1-body-writing-output, http-conversation-response, http-redirect-response, http-cache-response, imap-exchange-perform, web-request-bodies, http-body-stream, http-body-content, http-header-queries, http-header-transforms, http-media-parameters, http-media-includes, http-target-forms, http-target-kind-errors, http1-response-head, http1-session-memory, http-exchange-body, http-form-read, websocket-server-memory, web-routing-dispatch, http1-exchange-body |
+| `http` | http-media-type, http-status-phrase, http-method-semantics, http-request-target, http-body-opening, http-cache-control-seconds, http-client-request, http-header-int, http1-head, http-message-new, http-token-valid, http-version, websocket-origin-allowed, web-reply-response, web-internal-reply-response, web-exception-response, http-cookie-client-context, http-trailers-check, websocket-reading-frame, websocket-upgrade-bytes, imap-reading-read, http-form-parameters, http-body-coding-contained, http-cookie-jar-store, http1-body-writing-output, http-conversation-response, http-redirect-response, http-cache-response, imap-exchange-perform, web-request-bodies, http-body-stream, http-body-content, http-header-queries, http-header-transforms, http-media-parameters, http-media-includes, http-target-forms, http-target-kind-errors, http1-response-head, http1-session-memory, http-exchange-body, http-form-read, websocket-server-memory, web-routing-dispatch, http1-exchange-body |
 | `http/auth` | http-auth-authorization, http-auth-challenge-values, http-auth-challenge-fields, http-auth-scoped |
 | `http/cache` | http-cache-response, http-cache-entry, http-cache-storage, http-cache-revalidate, http-cache-hit, http-cache-full |
 | `http/cache_control` | http-cache-control-seconds, http-cache-directives |
@@ -227,14 +227,12 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `mail/internal/gathering` | — |
 | `mail/internal/link` | — |
 | `mail/internal/smtp_lines` | — |
+| `mail/internal/testing` | — |
 | `mail/login` | smtp-session-response |
 | `mail/mailbox` | mail-flags-stored, mail-maildir-files |
 | `mail/mbox` | mbox-string, mail-mbox-file, mail-mbox-roundtrip |
 | `mail/message` | mail-message-string, smtp-data-bytes, mail-message-roundtrip, mail-message-values |
-| `mail/pop3` | pop3-size, pop3-session-bytes, pop3-listing |
-| `mail/pop3_reading` | pop3-reading-read, mail-reply-snapshots |
-| `mail/pop3_reply` | pop3-size, pop3-reply, pop3-reply-decoder |
-| `mail/pop3_session` | pop3-session-bytes, pop3-session-list, pop3-session-mail |
+| `mail/pop3` | pop3-listing, pop3-session-list, pop3-session-mail |
 | `mail/smtp` | smtp-maximum-size, smtp-session-submit, smtp-client-settings |
 | `mail/smtp_data` | smtp-data-bytes |
 | `mail/smtp_reply` | smtp-maximum-size, smtp-reply-fed, mail-reply-snapshots |

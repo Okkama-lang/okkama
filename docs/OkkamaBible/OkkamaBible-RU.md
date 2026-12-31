@@ -30385,10 +30385,7 @@ is a role`, раздел 4.7).
 | `mail/mailbox` | Mailboxes on disk. |
 | `mail/mbox` | Many messages in one file, each after a line that begins with `From ` (RFC 4155). |
 | `mail/message` | E-mail messages (RFC 5322 with MIME): written and read. |
-| `mail/pop3` | POP3 values (RFC 1939, RFC 2449): message numbers, unique ids, listings and capabilities. |
-| `mail/pop3_reading` | Reading one POP3 reply from a stream, keeping the bytes read past it. |
-| `mail/pop3_reply` | POP3 replies: `+OK` or `-ERR`, and for some commands a multiline body ended by a lone dot. |
-| `mail/pop3_session` | A POP3 session in the TRANSACTION state: listing, fetching and deleting messages. |
+| `mail/pop3` | Taking mail from a server (POP3: RFC 1939, RFC 2449). |
 | `mail/smtp` | Sending e-mail through a server (SMTP submission: RFC 5321, RFC 6409). |
 | `mail/smtp_data` | A message as SMTP sends it after DATA (RFC 5321, 4.5.2). |
 | `mail/smtp_reply` | What an SMTP server answers (RFC 5321, 4.2): a code and lines of text. |

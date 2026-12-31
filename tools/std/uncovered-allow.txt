@@ -142,17 +142,6 @@ mail/imap_uid/ImapSequence
 mail/imap_uid/ImapUidSetLimits
 mail/imap_uid/ImapUidValidity
 mail/imap_uid/MailboxUids
-mail/pop3/PopCapabilities
-mail/pop3/PopListing
-mail/pop3/PopListingLimits
-mail/pop3/PopMailboxState
-mail/pop3_reading/PopReplyReading
-mail/pop3_reply/PopReply
-mail/pop3_reply/PopReplyLimits
-mail/pop3_session/PopDeleteReset
-mail/pop3_session/PopMailbox
-mail/pop3_session/PopSession
-mail/pop3_session/PreviewedPopMail
 operators/Adding
 operators/Dividing
 operators/Multiplying

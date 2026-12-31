@@ -99,8 +99,8 @@ HTTP244_PROGRAMS = frozenset({
     'imap-command-reading-string', 'imap-data-tokens', 'imap-exchange-perform', 'imap-message-uid',
     'imap-metadata-uids', 'imap-name', 'imap-name-wire-name', 'imap-reading-read', 'imap-response',
     'imap-search-key', 'imap-session-expire', 'imap-state-messages', 'imap-uid-argument',
-    'mail-mailbox-membership', 'mail-message-string', 'mbox-string', 'pop3-reading-read', 'pop3-reply',
-    'pop3-session-bytes', 'pop3-size', 'smtp-data-bytes', 'smtp-maximum-size',
+    'mail-mailbox-membership', 'mail-message-string', 'mbox-string',
+    'smtp-data-bytes', 'smtp-maximum-size',
     'smtp-reply-fed', 'smtp-session-response', 'web-around-routes', 'web-exception-response',
     'web-internal-reply-response', 'web-reply-response', 'web-request-link', 'web-routing-routes',
     'web-session-text', 'web-testing-get', 'websocket-client-limits', 'websocket-frame-bytes',
@@ -712,12 +712,6 @@ def http244_contribution(name, i):
     if name == 'mbox-string': return len("From user"+x+"@example.test Sat Jan  1 00:00:00 2022\na: b\n\n\n")
     # Валидация RFC 5322 Message-ID
     if name == 'mail-message-string': return len("<id"+x+"@example.test>")
-    # Разбор POP3 STAT
-    if name == 'pop3-size': return v
-    # POP3 multiline и dot-unstuffing
-    if name == 'pop3-reply': return len(".line"+x+"\r\n")
-    # Рендеринг POP3 TOP
-    if name == 'pop3-session-bytes': return sum(("TOP "+x+" 3\r\n").encode())
     # Парсинг SMTP SIZE extension
     if name == 'smtp-maximum-size': return v
     # Парсинг SMTP multiline reply
@@ -759,8 +753,6 @@ def http244_contribution(name, i):
     # Асинхронный ImapResponseReading на памяти
     if name == 'imap-reading-read': return len("A"+x+" OK done\r\n")
     # Асинхронный SmtpReplyReading на памяти
-    # Асинхронный PopReplyReading на памяти
-    if name == 'pop3-reading-read': return len("+OK value"+x+"\r\n")
     # URL-encoded form parser на памяти
     if name == 'http-form-parameters': return v
     # Сборка binary WebSocket message
@@ -879,10 +871,9 @@ WORK244_ORACLES = {
     'imap-command-input': lambda i, v, x: 12+2*len(x),
     'imap-capabilities-construct': lambda i, v, x: len("* CAPABILITY IMAP4rev1 X-"+x+"\r\n")+4,
     'imap-status-metadata': lambda i, v, x: 2*v+15+len(x),
-    'pop3-reply-decoder': lambda i, v, x: 10+2*len(x),
-    'mail-reply-snapshots': lambda i, v, x: 23+3*len(x),
+    'mail-reply-snapshots': lambda i, v, x: 17+2*len(x),
     'imap-name-decoded': lambda i, v, x: 4+len(x),
-    'pop3-listing': lambda i, v, x: v+4+len(x),
+    'pop3-listing': lambda i, v, x: 5050*v+sum(2+len(str(k)) for k in range(1,101)),
     'imap-fetch-fields': lambda i, v, x: v+len(x)+5,
     'http1-framing-fields': lambda i, v, x: 2*v+2,
     'http1-response-head': lambda i, v, x: 200+v,
@@ -903,8 +894,8 @@ WORK244_ORACLES = {
     'http-sse-body': lambda i, v, x: 211+len(x),
     'http-xmlrpc-containers': lambda i, v, x: 2*v+2024,
     'http-xmlrpc-exchange': lambda i, v, x: v,
-    'pop3-session-list': lambda i, v, x: 4*v+5,
-    'pop3-session-mail': lambda i, v, x: 3*19+4*len(x),
+    'pop3-session-list': lambda i, v, x: 2*v+2+len(x),
+    'pop3-session-mail': lambda i, v, x: 2*len("Subject: "+x+"\r\n\r\n.body\r\n")+len(x),
     'smtp-session-submit': lambda i, v, x: v,
     'smtp-client-settings': lambda i, v, x: v+len(x),
     'imap-session-select': lambda i, v, x: 3*v+4097,

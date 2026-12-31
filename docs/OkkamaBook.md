@@ -5541,9 +5541,12 @@ names. `ImapSession` selects mailboxes and
 searches with `UnseenMail()`, `SinceMail(date)`, `AndMail` and `OrMail`. A
 selected mailbox answers `await box.copied(uids, to:)`, `moved` and
 `expunged`, the session answers `created`, `renamed`, `deleted` and
-`appended`, and `MailboxEvents` follows changes. `PopSession().mailbox()`
-downloads. `examples/mail/` composes a message, keeps it in a Maildir and
-sends one.
+`appended`, and `MailboxEvents` follows changes. `await PopConnecting(host:,
+login: MailLogin("ada", "secret")).session()` opens a POP3 mailbox in TLS:
+`await box.messages()` lists it, `message(listed)` takes one,
+`remove(listed)` marks it and `quit()` removes what is marked.
+`examples/mail/` composes a message, keeps it in a Maildir, sends one and
+fetches others.
 
 `strings/parse` reads text as the type asked for: `Number("42").int()`,
 `Number("ff").int(16)`, `Number("6/8").rat()`, `Number("3.0").float()`,

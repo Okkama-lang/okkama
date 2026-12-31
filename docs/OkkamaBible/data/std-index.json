@@ -688,19 +688,7 @@
    ],
    [
     "mail/pop3",
-    "POP3 values (RFC 1939, RFC 2449): message numbers, unique ids, listings and capabilities."
-   ],
-   [
-    "mail/pop3_reading",
-    "Reading one POP3 reply from a stream, keeping the bytes read past it."
-   ],
-   [
-    "mail/pop3_reply",
-    "POP3 replies: `+OK` or `-ERR`, and for some commands a multiline body ended by a lone dot."
-   ],
-   [
-    "mail/pop3_session",
-    "A POP3 session in the TRANSACTION state: listing, fetching and deleting messages."
+    "Taking mail from a server (POP3: RFC 1939, RFC 2449)."
    ],
    [
     "mail/smtp",

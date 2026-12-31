@@ -61,6 +61,25 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **POP3 connects, signs in and gives messages (#1820).** `mail/pop3` is the whole client. It speaks TLS on 995 unless another
+  `security` is given, signs in with a `MailLogin` or a `MailToken`, and has no limit on the size of a mailbox.
+
+  | Before | Now |
+  |---|---|
+  | A program opened TCP and TLS and sent CAPA, STLS, USER and PASS itself | `await PopConnecting(host:, login: MailLogin("ada", "secret")).session()` |
+  | `PopSession(input, output, owner, capabilities, [], PopReplyLimits(), PopListingLimits())` | `PopSession(input, output, owner, capabilities)` |
+  | `await session.mailbox().messages()`, `session.messages()` | `await session.messages()` |
+  | `entry.number().number()`, `entry.size()`, `entry.identified()`, `entry.identifier().string()` | `listed::Listed::number`, `::size`, `::identifier` (a `Maybe<string>`) |
+  | `await mailbox.message(number)`, `.bytes(number)` | `await session.message(listed)`, `.bytes(listed)`; `PopMessage(3)` stands for a number |
+  | `await mailbox.preview(number, lines)`, bytes; `PreviewedPopMail` | `await session.preview(listed, lines)`, a `MailMessage` |
+  | `await mailbox.delete(number)` | `await session.remove(listed, other)` |
+  | `PopDeleteReset(session).reset()` | `await session.reset()` |
+  | `state.size()`, `state::Mailbox::count` | `state::Mailbox::size`, `state::Mailbox::count` of `PopState` |
+  | `capabilities.features().membership(PopFeature.top)` | `capabilities.has("TOP")`, `parameters("EXPIRE")`, `mechanisms()` |
+  | `PopCommandRejected`, `PopSessionClosed`, `InvalidPopReply`, `InvalidPopData` and three more | `PopError`: `rejected(step, code, text)`, `malformed`, `disconnected`, `timed_out`, `missing`, `closed` |
+
+  `mail/pop3_session`, `mail/pop3_reply` and `mail/pop3_reading` are gone.
+
 - **Mailboxes on disk are lists of messages with flags, those of other programs too (#1819).** `Maildir` and `Mbox` take a path,
   do the same things (the role `MailKeeping`) and have no limits. A message is read from the disk when it is asked for.
 

@@ -8,7 +8,45 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
-## `mail`, part 3, mailboxes on disk: #1819. In work, 2027-01-01
+## `mail`, part 4, POP3: #1820. In work, 2027-01-01
+
+**What was wrong.** Nothing connected or signed in: the program did it, and gave the session seven arguments. A number of a message was an
+object in an object, an identifier could throw. Four modules, seven error enums, two objects of limits; more than 4096 messages were an
+error. A reply was read byte by byte.
+
+**API.** The table is in the changelog. New: `PopConnecting`, `PopState`, `PopStep`, `PopError`. The names that are gone: the three
+modules, `PopNumber`, `PopIdentifier`, `PopFeature`, `PopListing`, `PopListingLimits`, `PopMailboxState`, `PopMailbox`, `PreviewedPopMail`,
+`PopDeleteReset`, `PopCommand`, `PopSimpleCommand`, `PopMessageCommand`, `PopReply`, `PopReplyMode`, `PopReplyLimits`, `PopReplyDecoder`,
+`ParsedPopReply`, `PopReplyReading`, `PopReplyRead`, and the enums. Internal: `MailLink.block()` reads up to a line of one dot;
+`mail/internal/testing` has the server by a script for the tests of SMTP, POP3 and IMAP.
+
+**Behaves differently.**
+- UIDL is asked for when the server offers it or has no CAPA. A list without identifiers, or with some, is no error.
+- TOP is sent whether or not the server offers it; its refusal is `PopError.rejected`.
+- With PIPELINING, LIST and UIDL go together, and so do up to 100 DELE.
+- A status line may have bytes beyond ASCII, and 4096 of them.
+- An answer that is not POP3, a lost connection, a timeout and a cancellation close the session; a refusal does not.
+
+**Speed.** In memory, µs, best of 5:
+
+| | Before | After | Python |
+|---|---|---|---|
+| A letter of 40 KB taken | 4233 | 71 | 153 |
+| One of 4 MB | 419035 | 3730 | 15484 |
+| 1000 messages listed with identifiers | 9728 | 887 | 893 |
+
+Python's figure is `poplib` without reading the message, which ours does.
+
+**Decided.**
+- TLS from the first byte is the default (RFC 8314); SMTP begins on 587 as its providers do.
+- The password goes over plaintext when `MailSecurity.plaintext` is given: a mailbox has no use without a login.
+- The answers of SASL go one by one, never in the AUTH command: Microsoft 365 takes a token only so.
+- An action takes the `PopMessage` of the list. A program that has only a number writes `PopMessage(3)`.
+- One block has at most 256 MiB. This is not a parameter: it only stops a server that never ends.
+
+**Left for later.** APOP is not there: MD5, and the servers have TLS. `LANG` and `UTF8` (RFC 6856).
+
+## `mail`, part 3, mailboxes on disk: #1819. Done 2027-01-01
 
 **What was wrong.** Mailboxes of other programs were refused: the letters P and a–z, a repeated letter, a file in cur/ without `:2,`; an
 mbox with CRLF, without the last empty line, with UTF-8 in its `From ` line (#1818 has the same for 0.12). A flag took two objects, a change

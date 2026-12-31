@@ -15,7 +15,7 @@ import "error" take InvalidArgument;
 // How a connection is protected:
 // - start_tls: it begins in plain text and goes on in TLS before anything else is said. A server without STARTTLS is refused;
 // - implicit_tls: in TLS from the first byte;
-// - plaintext: never in TLS, for a trusted network or a test. Nobody can sign in over it.
+// - plaintext: never in TLS, for a trusted network or a test. Sending signs nobody in over it; taking mail does, as it has no other use.
 enum MailSecurity = (start_tls, implicit_tls, plaintext);
 
 // Signing in with the mechanisms of SASL (RFC 4422).
