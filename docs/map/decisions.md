@@ -336,6 +336,17 @@ native parser on 2026-12-25; the 1.5× rule of #13 stands for the other formats.
 - `Coded { codec, phase }` answers `invalid_state` after `finish` or a failure, for every format; std only translates it.
 - `Stage::Between` (gzip) and `between` (zstd) wait for a next stream; bytes too few to tell are held and go to the
   remainder at the end.
+## What a peer sends is read, what we send is strict (#1774, #1817, #1818, #1822; 0.12.7)
+
+- A 1xx, 204 or 304 response ends with its head whatever its fields say, and the writer still refuses to send a framing field
+  on 1xx and 204 (`Http1OutgoingFraming`).
+- SMTP, IMAP, Maildir and mbox: what other programs write is read; what Okkama writes did not change. Letters that Okkama does not
+  know stay where they are.
+
+## A log goes on after a failure (#1786, #1787; 0.12.7)
+
+A failed write is an error of that write. `RotatingLogFile` keeps no failure; `LogQueueState` counts the record as dropped and
+keeps the first failure for the next `drain()`, which throws it once. Only a cancelled worker closes the queue.
 
 ## A computed operand has an owner until the instruction that takes it (#1753, 2026-12-27; 0.12.6)
 
