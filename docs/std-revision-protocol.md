@@ -87,7 +87,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `math` | 4 | 807 | #1791 | done 2026-12-27 |
 | `message` | 1 | 379 | #1792 | done 2026-12-27 |
 | `mime` | 6 | 4303 | #1793 | done 2026-12-27 |
-| `net` | 14 | 5728 | #1825 (addresses), #1826 (dns) | in progress |
+| `net` | 14 | 5728 | #1825 (addresses), #1826 (dns), #1827 (connections) | done 2027-01-01 |
 | `numbers` | 3 | 723 |  |  |
 | `operators` | 1 | 80 |  |  |
 | `os` | 12 | 4613 |  |  |

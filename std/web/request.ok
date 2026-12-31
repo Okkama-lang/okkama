@@ -35,7 +35,6 @@ import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "web/exception" take Exception;
 import "async/atomic" take Atomic;
 import "http/exchange" take ExchangeDetails;
-import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
 
@@ -884,12 +883,12 @@ test "request JSON reading failures are 422 exceptions at the pointer" {
 }
 
 test "the query is decoded once and read many times" {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint("127.0.0.1:80"),
-        remote: IpEndpoint("127.0.0.1:50000")
-    );
     let context = HttpRequestContext(
-        details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+        details: ExchangeDetails(
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("127.0.0.1:50000"),
+            version: HttpVersion.http_1_1
+        ),
         cancellation: Cancellation().cancelling()
     );
     let request = WebRequest(
@@ -918,12 +917,12 @@ test "the query is decoded once and read many times" {
 }
 
 async test "a form over its field or byte limit is a client error, not a failure (#1651)" {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint("127.0.0.1:80"),
-        remote: IpEndpoint("127.0.0.1:50000")
-    );
     let context = HttpRequestContext(
-        details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+        details: ExchangeDetails(
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("127.0.0.1:50000"),
+            version: HttpVersion.http_1_1
+        ),
         cancellation: Cancellation().cancelling()
     );
     let type = Headers(Header(name: "Content-Type", value: "application/x-www-form-urlencoded"));
@@ -976,12 +975,12 @@ async test "a form over its field or byte limit is a client error, not a failure
 }
 
 test "values a client sent are read by name, and a bad one is 400" {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint("127.0.0.1:80"),
-        remote: IpEndpoint("127.0.0.1:50000")
-    );
     let context = HttpRequestContext(
-        details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+        details: ExchangeDetails(
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("127.0.0.1:50000"),
+            version: HttpVersion.http_1_1
+        ),
         cancellation: Cancellation().cancelling(),
         parameters: ["id": "7", "name": "tea"]
     );
@@ -1070,12 +1069,12 @@ test "values a client sent are read by name, and a bad one is 400" {
 }
 
 test "a request built without a table has the fallback route" {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint("127.0.0.1:80"),
-        remote: IpEndpoint("127.0.0.1:50000")
-    );
     let context = HttpRequestContext(
-        details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+        details: ExchangeDetails(
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("127.0.0.1:50000"),
+            version: HttpVersion.http_1_1
+        ),
         cancellation: Cancellation().cancelling(),
         parameters: ["id": "7"]
     );
@@ -1122,12 +1121,12 @@ test "links fill the parameters of named routes" {
 }
 
 test "the roles of request values: found by name, absent as none, JSON present or not" {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint("127.0.0.1:80"),
-        remote: IpEndpoint("127.0.0.1:50000")
-    );
     let context = HttpRequestContext(
-        details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+        details: ExchangeDetails(
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("127.0.0.1:50000"),
+            version: HttpVersion.http_1_1
+        ),
         cancellation: Cancellation().cancelling(),
         parameters: ["id": "7"]
     );

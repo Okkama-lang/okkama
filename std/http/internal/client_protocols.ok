@@ -7,7 +7,6 @@ import "error" take InvalidArgument;
 import "http" take HttpError, HttpVersion;
 import "http/client_policy" take HttpProtocols;
 import "net/tls" take TlsClientPolicy, TlsVersion;
-import "collections/set" take OrderedSet;
 
 // What a policy and TLS agree on. The list offered in ALPN selects nothing.
 object HttpClientProtocols {
@@ -66,7 +65,7 @@ test "the client agrees protocols with TLS and maps ALPN to a version" {
         HttpProtocols.both,
         TlsClientPolicy(
             trust: trust,
-            versions: OrderedSet([TlsVersion.tls1_3]),
+            minimum: TlsVersion.tls1_3,
             protocols: ["h2", "http/1.1"]
         )
     );
@@ -82,7 +81,7 @@ test "the client agrees protocols with TLS and maps ALPN to a version" {
             HttpProtocols.http_1_1,
             TlsClientPolicy(
                 trust: trust,
-                versions: OrderedSet([TlsVersion.tls1_3]),
+                minimum: TlsVersion.tls1_3,
                 protocols: ["h2"]
             )
         );

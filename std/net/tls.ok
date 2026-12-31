@@ -1,270 +1,226 @@
 module net/tls v1.0.0;
 
-// TLS 1.2 and 1.3 over a TCP connection, client and server.
+// TLS 1.2 and 1.3, client and server.
 //
-//     let plain = await TcpConnecting(address: address, port: 443).connection();
-//     let secure = await TlsClientHandshake(
-//         origin: plain,
-//         server: CertificateIdentity("example.org"),
-//         policy: TlsClientPolicy(trust: SystemTrustStore()),
-//     ).connection();
+//     let secure = await TlsConnecting(host: "example.org", port: 443).connection();
 //     defer secure.close();
-//     await secure.output().write(request);
+//     await secure.write("GET / HTTP/1.0\r\n\r\n");
+//     let reply = await secure.bytes(4096);
 //
-// A server takes a TlsIdentity (PEM certificates and key) in a TlsServerPolicy.
-// ALPN protocols are offered in the policy; details() tells what was agreed.
-
-import "crypto/x509" take Certificate, CertificateChain, CertificateError, CertificateRefusal,
-    CertificateIdentity, CertificateIdentityKind, TrustStore, TrustedCertificates;
-import "collections/set" take Set, OrderedSet;
-import "collections/sequence" take Sequencing;
-import "encoding/error" take EncodingError;
-import "encoding/charset" take Latin1Encoded;
-import "encoding/pem" take PemBlock, PemBlocks;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "runtime/tls_transport" as tls;
-import "io" take ByteSnapshot;
-import "net/tcp" take TcpConnection;
-import "net/stream" take TlsTcpOrigin, ConnectionEndpoints, StreamWriteCleanup;
-import "net/endpoint" take IpEndpoint;
-import "time/clock" take Timing, SystemClock, Instant;
-import "async/event" take Event;
-import "async/atomic" take Atomic;
-import "async/lock" take Lock, LockGuard;
-import "async/scope" take FutureGroup;
-import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
-import "error" take InvalidArgument, InvalidState;
-import "crypto" take SecretBytes;
-import "net/tcp" as tcp take TcpListening, TcpConnecting, TcpListener;
-import "net/ip" take IpAddress;
-import "testing/time" take ManualClock;
-import "time/duration" take Duration;
-
-// TLS 1.2 or 1.3.
-enum TlsVersion = (tls1_2, tls1_3);
-
-// Reusable immutable inputs, without a server identity, clock, filesystem
-// acquisition or handshake effect. Empty explicit roots remain empty.
-object TlsClientPolicy {
-    has roots is TrustedCertificates;
-    has enabled is Set<TlsVersion>;
-    has advertised is @string;
-
-    // Trusts trust; TLS 1.2 and 1.3, no ALPN.
-    TlsClientPolicy(trust is TrustStore) {
-        roots = TrustedCertificates(trust.certificates());
-        let defaults is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_2, TlsVersion.tls1_3]);
-        enabled = defaults;
-        advertised = [];
-    }
-
-    // Trusts trust with these versions and ALPN protocols.
-    TlsClientPolicy(
-        trust is TrustStore,
-        versions is Set<TlsVersion>,
-        protocols is Sequencing<string>
-    ) {
-        let count = versions.size();
-        confirm count >= 1 && count <= 2 else throw InvalidTlsPolicy.because("enabled versions");
-        let selected is @TlsVersion = [TlsVersion.tls1_2, TlsVersion.tls1_3]
-            .filter() -> version { versions.membership(version); };
-        confirm selected.size() == count
-            else throw InvalidTlsPolicy.because("inconsistent version set");
-        let snapshot is Set<TlsVersion> = OrderedSet(selected);
-        enabled = snapshot;
-        let names = protocols.size();
-        confirm names >= 0 && names <= 16 else throw InvalidTlsPolicy.because("protocol count");
-        let values is @string = (0..names).map() -> index {
-            let value = protocols.item(index);
-            confirm value.length() >= 1 && value.length() <= 255
-                else throw InvalidTlsPolicy.because("protocol width");
-            try {
-                Latin1Encoded(value).bytes();
-            }
-            catch e is EncodingError {
-                throw InvalidTlsPolicy.because("protocol octets");
-            }
-            value;
-        };
-        let distinct is Set<string> = OrderedSet(values);
-        confirm distinct.size() == values.size()
-            else throw InvalidTlsPolicy.because("duplicate protocol");
-        roots = TrustedCertificates(trust.certificates());
-        advertised = values;
-    }
-
-    // The trusted roots.
-    trust() is TrustStore { roots; }
-
-    // The versions offered.
-    versions() is Set<TlsVersion> { enabled; }
-
-    // The ALPN protocols offered, such as `http/1.1`.
-    protocols() is Sequencing<string> { advertised; }
-}
-
-// A policy with no versions or a bad protocol name.
-enum InvalidTlsPolicy is Error = (because(reason is string));
-
-// A server's certificate chain and private key, from PEM text (#209):
+// The certificate of the server is checked against the authorities of the
+// system and against the name of the host; a refusal is a CertificateError of
+// crypto/x509. TlsClientPolicy names other authorities, versions and the
+// protocols to offer (ALPN).
+//
+// Over a connection that is open already, as after STARTTLS:
+//
+//     let secure = await TlsClientHandshake(origin: plain, server: "mail.example.org").connection();
+//
+// A server has a certificate and its key:
 //
 //     let identity = TlsIdentity(
-//         certificates: File(path: Path("cert.pem")).text().content(),
-//         key: File(path: Path("key.pem")).text().content(),
+//         certificates: File("cert.pem").text(),
+//         key: File("key.pem").text()
 //     );
+//     let secure = await TlsServerHandshake(origin: accepted, policy: TlsServerPolicy(identity))
+//         .connection();
 //
-// certificates holds one or more CERTIFICATE blocks, the server's own first;
-// key holds one PRIVATE KEY block (PKCS #8, as openssl genpkey writes it).
-// Anything else is InvalidTlsIdentity; an "EC PRIVATE KEY" or "RSA PRIVATE
-// KEY" converts with openssl pkcs8 -topk8 -nocrypt.
-object TlsIdentity {
-    has certificates is string;
-    has key is string;
+// A network that fails under TLS is a NetworkError, as without it.
 
-    // A certificate chain and its private key, both PEM.
-    TlsIdentity(certificates is string, key is string) {
-        TlsIdentityText(certificates: certificates, key: key).check();
-        self.certificates = certificates;
-        self.key = key;
-    }
+import "async/lock" take Lock;
+import "crypto" take SecretBytes;
+import "crypto/x509" take Certificate, CertificateChain, CertificateError, CertificateIdentity,
+    CertificateIdentityKind, CertificateRefusal, SystemTrustStore, TrustStore, TrustedCertificates;
+import "encoding/charset" take Latin1Encoded;
+import "encoding/error" take EncodingError;
+import "encoding/pem" take PemBlock, PemBlocks;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
+import "net/dns" take FixedResolution, Resolving, SystemResolution;
+import "net/endpoint" take IpEndpoint;
+import "net/failure" take NetworkError;
+import "net/internal/failure" take SocketFailure;
+import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening;
+import "operators" take Membership;
+import "runtime/tls_transport" as tls;
+import "testing/time" take ManualClock;
+import "time/clock" take Instant, SystemClock, Timing;
+import "time/duration" take Duration;
 
-    // The certificates as DER, the server's own first.
-    chain() is @@byte { TlsIdentityText(certificates: certificates, key: key).chain(); }
+// The versions of the protocol.
+enum TlsVersion = (tls1_2, tls1_3);
 
-    // The private key as PKCS #8 DER.
-    secret() is SecretBytes {
-        SecretBytes(TlsIdentityText(certificates: certificates, key: key).key());
-    }
-}
+// What goes wrong with TLS itself.
+enum TlsError is Error = (
+    // The two sides did not agree, or the other one does not speak TLS.
+    handshake(message is string),
+    // What came is not what the other side sent in TLS.
+    record(message is string),
+    // The other side stopped without saying that it had finished: what was
+    // read may be only a part.
+    truncated,
+    // The certificates or the key of a TlsIdentity cannot be used.
+    identity(message is string)
+);
 
-// What a TLS server offers (#209): its identity and the versions it accepts,
-// TLS 1.2 and 1.3 unless told. No client certificate is asked for.
-object TlsServerPolicy {
-    has own is TlsIdentity;
-    has enabled is Set<TlsVersion>;
-
-    // Serves identity with versions, TLS 1.2 and 1.3 unless told.
-    TlsServerPolicy(
-        identity is TlsIdentity,
-        versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_2, TlsVersion.tls1_3])
-    ) {
-        let count = versions.size();
-        confirm count >= 1 && count <= 2 else throw InvalidTlsPolicy.because("enabled versions");
-        own = identity;
-        enabled = versions;
-    }
-
-    // The identity.
-    identity() is TlsIdentity { own; }
-
-    // The versions accepted.
-    versions() is Set<TlsVersion> { enabled; }
-}
-
-// The server side of a handshake over an accepted connection: protocols are
-// the ALPN names it offers, most preferred first (h2, http/1.1 for a server of
-// both).
-object TlsServerHandshake {
-    has origin is TlsTcpOrigin;
-    has ends is ConnectionEndpoints<IpEndpoint>;
-    has policy is TlsServerPolicy;
+// How a client speaks TLS: whose word it takes for a certificate, which
+// versions it knows and which protocols it offers, the best first.
+object TlsClientPolicy does Membership<TlsVersion> {
+    has trust is TrustStore;
+    has versions is TlsVersions;
     has protocols is @string;
 
-    // A server handshake on origin, choosing among protocols.
-    TlsServerHandshake(
-        origin is TcpConnection,
-        policy is TlsServerPolicy,
-        protocols is Sequencing<string>
+    // The authorities of the system, TLS 1.2 and 1.3 and no protocol unless
+    // others are given: `TlsClientPolicy(protocols: ["h2", "http/1.1"])`.
+    TlsClientPolicy(
+        trust is TrustStore = SystemTrustStore(),
+        minimum is TlsVersion = TlsVersion.tls1_2,
+        maximum is TlsVersion = TlsVersion.tls1_3,
+        protocols is @string = []
     ) {
-        self.origin = TlsTcpOrigin(origin.input());
-        ends = origin.endpoints();
-        self.policy = policy;
-        let names is @string = (0..protocols.size()).map() -> index { protocols.item(index); };
-        self.protocols = names;
+        self.trust = trust;
+        versions = TlsVersions(minimum: minimum, maximum: maximum);
+        self.protocols = TlsProtocols(protocols).names();
     }
 
-    // Completes the handshake; TlsFailure when it fails.
-    async connection() is TlsConnection {
-        let mask = if policy.versions().membership(TlsVersion.tls1_2) {
-            1;
-        }
-        else {
-            0;
-        } + if policy.versions().membership(TlsVersion.tls1_3) {
-            2;
-        }
-        else {
-            0;
-        };
-        let identity = policy.identity();
-        let state = try {
-            origin.server(mask, protocols, identity.chain(), identity.secret().bytes());
-        }
-        catch e is NativeFailure {
-            throw TlsFailure.detailed(TlsPhase.handshaking, e.code());
-        };
-        let published = Event();
-        let anchor = TlsUnpublished(state: state, published: published);
-        defer anchor.close();
-        try {
-            let pending = tls.handshake(state);
-            await pending;
-        }
-        catch e is NativeFailure {
-            throw TlsFailure.detailed(TlsPhase.handshaking, e.code());
-        }
-        let connection = TlsConnection(state: state, ends: ends);
-        published.set();
-        connection;
+    // Whose word it takes.
+    trust() is TrustStore { trust; }
+
+    // The protocols it offers.
+    protocols() is @string { protocols; }
+
+    // Whether it speaks version.
+    membership(version is TlsVersion) is bool by versions;
+
+    // The versions as the runtime takes them.
+    versions() is int { versions.mask(); }
+}
+
+// How a server speaks TLS: who it is and which versions it takes. It asks for
+// no certificate of the client.
+object TlsServerPolicy does Membership<TlsVersion> {
+    has identity is TlsIdentity;
+    has versions is TlsVersions;
+
+    // TLS 1.2 and 1.3 unless told otherwise.
+    TlsServerPolicy(
+        identity is TlsIdentity,
+        minimum is TlsVersion = TlsVersion.tls1_2,
+        maximum is TlsVersion = TlsVersion.tls1_3
+    ) {
+        self.identity = identity;
+        versions = TlsVersions(minimum: minimum, maximum: maximum);
+    }
+
+    // Who it is.
+    identity() is TlsIdentity { identity; }
+
+    // Whether it speaks version.
+    membership(version is TlsVersion) is bool by versions;
+
+    // The versions as the runtime takes them.
+    versions() is int { versions.mask(); }
+}
+
+hidden object TlsVersions does Membership<TlsVersion> {
+    has old, new is bool;
+
+    TlsVersions(minimum is TlsVersion, maximum is TlsVersion) {
+        confirm minimum == TlsVersion.tls1_2 || maximum == TlsVersion.tls1_3
+            else throw InvalidArgument.because("the lowest TLS version is above the highest");
+        old = minimum == TlsVersion.tls1_2;
+        new = maximum == TlsVersion.tls1_3;
+    }
+
+    membership(version is TlsVersion) is bool {
+        if version == TlsVersion.tls1_2: old else: new;
+    }
+
+    mask() is int {
+        (if old: 1 else: 0) + (if new: 2 else: 0);
     }
 }
 
-// Certificates or a key that cannot be read.
-enum InvalidTlsIdentity is Error = (because(reason is string));
+// Names of protocols for ALPN.
+hidden object TlsProtocols {
+    has names is @string;
 
-// The DER inside the PEM text of an identity.
-hidden object TlsIdentityText {
-    has certificates is string;
-    has key is string;
-
-    TlsIdentityText(certificates is string, key is string) {
-        self.certificates = certificates;
-        self.key = key;
-    }
-
-    check() is void {
-        self.chain();
-        self.key();
-    }
-
-    chain() is @@byte {
-        let blocks = try {
-            let found is @PemBlock = PemBlocks(certificates).map() -> block { block; };
-            found;
+    TlsProtocols(names is @string) {
+        confirm names.size() <= 16
+            else throw InvalidArgument.because("TLS offers at most 16 protocols");
+        for names -> name {
+            confirm name.length() >= 1 && name.length() <= 255
+                else throw InvalidArgument.because(
+                    "no TLS protocol can be called \"" + name + "\""
+                );
+            confirm names.filter($ == name).size() == 1
+                else throw InvalidArgument.because("the TLS protocol " + name + " is given twice");
+            try {
+                Latin1Encoded(name).bytes();
+            }
+            catch _failure is EncodingError {
+                throw InvalidArgument.because("no TLS protocol can be called \"" + name + "\"");
+            }
         }
-        catch failure is EncodingError {
-            throw InvalidTlsIdentity.because("the certificates are not PEM");
+        self.names = names;
+    }
+
+    names() is @string { names; }
+}
+
+// The certificate of a server and its private key.
+object TlsIdentity {
+    has chain is @@byte;
+    has secret is SecretBytes;
+
+    // From PEM texts: the certificates with that of the server itself first,
+    // and the key as PKCS #8 (BEGIN PRIVATE KEY). openssl pkcs8 -topk8 -nocrypt
+    // makes one of an EC PRIVATE KEY or an RSA PRIVATE KEY.
+    TlsIdentity(certificates is string, key is string) {
+        chain = TlsPem(certificates).certificates();
+        secret = SecretBytes(TlsPem(key).key());
+    }
+
+    // The certificates in DER, that of the server first.
+    chain() is @@byte { chain; }
+
+    // The private key as PKCS #8 in DER.
+    secret() is SecretBytes { secret; }
+}
+
+hidden object TlsPem {
+    has text is string;
+
+    TlsPem(text is string) {
+        self.text = text;
+    }
+
+    certificates() is @@byte {
+        let blocks = try {
+            PemBlocks(text).map() -> block { block; };
+        }
+        catch _failure is EncodingError {
+            throw TlsError.identity("the certificates are not PEM");
         };
         confirm blocks.size() > 0 && blocks.size() <= 16
-            else throw InvalidTlsIdentity.because("one to sixteen certificates are needed");
+            else throw TlsError.identity("one to sixteen certificates are needed");
         blocks.map() -> block {
             confirm block.kind() == "CERTIFICATE"
-                else throw InvalidTlsIdentity.because(
-                    "a " + block.kind() + " block is not a certificate"
-                );
+                else throw TlsError.identity("a " + block.kind() + " block is not a certificate");
             block.bytes();
         };
     }
 
     key() is @byte {
         let block = try {
-            PemBlock(key);
+            PemBlock(text);
         }
-        catch failure is EncodingError {
-            throw InvalidTlsIdentity.because("the key is not one PEM block");
+        catch _failure is EncodingError {
+            throw TlsError.identity("the key is not one PEM block");
         };
         confirm block.kind() == "PRIVATE KEY"
-            else throw InvalidTlsIdentity.because(
+            else throw TlsError.identity(
                 "the key must be PKCS #8 (BEGIN PRIVATE KEY), not " + block.kind() +
                     "; openssl pkcs8 -topk8 -nocrypt converts it"
             );
@@ -272,366 +228,320 @@ hidden object TlsIdentityText {
     }
 }
 
-// Where a TLS failure happened.
-enum TlsPhase = (handshaking, verifying, reading, writing, closing);
+// What the two sides of a TLS connection have agreed.
+object TlsDetails {
+    has version is TlsVersion;
+    has cipher, protocol is string;
+    has peer is Maybe<CertificateChain>;
 
-// The handshake or a record failed; phase and reason say where and why.
-enum TlsFailure is Error = (detailed(phase is TlsPhase, reason is string));
-
-// A client handshake to be made.
-object TlsClientHandshake {
-    has origin is TlsTcpOrigin;
-    has ends is ConnectionEndpoints<IpEndpoint>;
-    has server is CertificateIdentity;
-    has policy is TlsClientPolicy;
-    has clock is Timing;
-
-    // A handshake on origin that checks the server is server, and the
-    // certificate dates on clock (the system's unless given).
-    TlsClientHandshake(
-        origin is TcpConnection,
-        server is CertificateIdentity,
-        policy is TlsClientPolicy,
-        clock is Timing = SystemClock()
+    // As given.
+    TlsDetails(
+        version is TlsVersion,
+        cipher is string,
+        protocol is string = "",
+        peer is Maybe<CertificateChain> = Maybe<CertificateChain>.none
     ) {
-        self.origin = TlsTcpOrigin(origin.input());
-        ends = origin.endpoints();
-        self.server = server;
-        self.policy = policy;
-        self.clock = clock;
+        self.version = version;
+        self.cipher = cipher;
+        self.protocol = protocol;
+        self.peer = peer;
     }
 
-    // Completes the handshake; TlsFailure when it or the certificate check
-    // fails.
-    async connection() is TlsConnection {
-        let mask = if policy.versions().membership(TlsVersion.tls1_2) {
-            1;
-        }
-        else {
-            0;
-        } + if policy.versions().membership(TlsVersion.tls1_3) {
-            2;
-        }
-        else {
-            0;
-        };
-        let protocols is @string = policy.protocols().map() -> value { value; };
-        let kind = if server.kind() == CertificateIdentityKind.dns {
-            "DNS";
-        }
-        else {
-            "IP";
-        };
-        let identity = server.string();
-        let unrooted = if identity.length() > 0
-            && identity.ends_with(".") {
-            identity.slice(0, identity.length() - 1);
-        }
-        else {
-            identity;
-        };
-        let sni = if kind == "DNS" {
-            unrooted;
-        }
-        else {
-            "";
-        };
-        let state = try {
-            origin.client(mask, protocols, sni);
-        }
-        catch e is NativeFailure {
-            throw TlsFailure.detailed(TlsPhase.handshaking, e.code());
-        };
-        let published = Event();
-        let anchor = TlsUnpublished(state: state, published: published);
-        defer anchor.close();
-        try {
-            let pending = tls.handshake(state);
-            await pending;
-        }
-        catch e is NativeFailure {
-            throw TlsFailure.detailed(TlsPhase.handshaking, e.code());
-        }
-        let roots is @@byte = policy.trust()
-            .certificates()
-            .map() -> certificate { certificate.bytes(); };
-        try {
-            tls.authorize(
-                state,
-                roots,
-                kind,
-                identity,
-                clock.instant().unix_duration()::Span::seconds.string()
-            );
-        }
-        catch e is NativeFailure {
-            if e.domain() == "core.x509.verify" && e.code() == "permission_denied" {
-                throw CertificateRefusal(e).error();
+    // The version they speak.
+    version() is TlsVersion { version; }
+
+    // How it is encrypted: `TLS_AES_128_GCM_SHA256`.
+    cipher() is string { cipher; }
+
+    // The protocol inside that both know, such as `h2`; "" when none was
+    // agreed.
+    protocol() is string { protocol; }
+
+    // The certificates of the other side. A client shows none to a server.
+    peer() is Maybe<CertificateChain> { peer; }
+}
+
+// An open TLS connection. It is closed when nobody holds it any more.
+object TlsConnection does AsyncReading, AsyncWriting, Closing {
+    has state is tls.TlsState;
+    has local, remote is IpEndpoint;
+    has details is TlsDetails;
+    has turn is Lock;
+
+    // Made by TlsConnecting and by the handshakes.
+    TlsConnection(state is tls.TlsState, local is IpEndpoint, remote is IpEndpoint) {
+        let certificates = tls.peer(state).map(Certificate($));
+        details = TlsDetails(
+            version: if tls.version(state) == "TLSv1_3": TlsVersion.tls1_3 else: TlsVersion.tls1_2,
+            cipher: tls.cipher(state),
+            protocol: tls.protocol(state),
+            peer: if certificates.size() > 0 {
+                Maybe.some(CertificateChain(certificates));
             }
-            throw TlsFailure.detailed(TlsPhase.verifying, e.code());
-        }
-        let connection = TlsConnection(state: state, ends: ends);
-        published.set();
-        connection;
-    }
-}
-
-hidden object TlsUnpublished {
-    has state is tls.TlsState;
-    has published is Event;
-
-    TlsUnpublished(state is tls.TlsState, published is Event) {
+            else {
+                Maybe<CertificateChain>.none;
+            }
+        );
         self.state = state;
-        self.published = published;
+        self.local = local;
+        self.remote = remote;
+        turn = Lock();
     }
 
-    close() is void {
-        if !published.ready() {
-            tls.close(state);
+    // This end.
+    local() is IpEndpoint { local; }
+
+    // The other end.
+    remote() is IpEndpoint { remote; }
+
+    // What was agreed.
+    details() is TlsDetails { details; }
+
+    // At most limit bytes once they come; [] when the other side has finished.
+    // One read at a time.
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        try {
+            await tls.read(state, limit);
+        }
+        catch failure is NativeFailure {
+            throw TlsProblem(failure, remote).record();
         }
     }
-}
 
-// An open TLS connection.
-object TlsConnection does Closing {
-    has state is tls.TlsState;
-    has info is TlsDetails;
-    has busy is Atomic<bool>;
-    has lock is Lock;
-
-    // Made by the handshakes; not constructed directly.
-    TlsConnection(state is tls.TlsState, ends is ConnectionEndpoints<IpEndpoint>) {
-        self.state = state;
-        busy = Atomic(false);
-        lock = Lock();
-        let certificates is @Certificate = tls.peer(state).map() -> source { Certificate(source); };
-        let version = if tls.version(state) == "TLSv1_3" {
-            TlsVersion.tls1_3;
+    // Writes all the bytes. Writes that are begun together go one after
+    // another. One that is cancelled half-way closes the connection.
+    async write(bytes is @byte) is AsyncWriting {
+        let mine = await turn.guard();
+        defer mine.close();
+        try {
+            await tls.write(state, bytes);
         }
-        else {
-            TlsVersion.tls1_2;
-        };
-        // A server that asks for no client certificate has no peer chain.
-        info = if certificates.size() == 0 {
-            TlsDetails(
-                ends: ends,
-                version: version,
-                cipher: tls.cipher(state),
-                protocol: tls.protocol(state)
-            );
+        catch failure is NativeFailure {
+            throw TlsProblem(failure, remote).record();
         }
-        else {
-            TlsDetails(
-                ends: ends,
-                peer: CertificateChain(certificates),
-                version: version,
-                cipher: tls.cipher(state),
-                protocol: tls.protocol(state)
-            );
-        };
+        self;
     }
 
-    // The reading side.
-    input() is TlsReading { TlsReading(self); }
+    // Writes all the bytes of source.
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
-    // The writing side.
-    output() is TlsWriting { TlsWriting(self); }
+    // Writes the texts one after another, in UTF-8.
+    async write(values is ...string) is AsyncWriting {
+        let texts is @string = values...;
+        await self.write(Utf8Encoded(texts.join("")).bytes());
+    }
 
-    // What was agreed: version, cipher, protocol and the peer's chain.
-    details() is TlsDetails { info; }
+    // Tells the other side that nothing more comes, waits until it says the
+    // same, and closes the connection.
+    async finish() is void {
+        let mine = await turn.guard();
+        defer mine.close();
+        try {
+            await tls.shutdown(state);
+        }
+        catch failure is NativeFailure {
+            throw TlsProblem(failure, remote).record();
+        }
+    }
 
-    // Whether the connection is closed.
+    // Whether this program has closed it.
     closed() is bool { tls.closed(state); }
 
-    // Closes the connection; closing again does nothing.
+    // Closes it at once; whoever waits for it gets NetworkError.closed.
     close() is void { tls.close(state); }
 
     destroy {
         tls.close(state);
     }
+}
 
-    // Sends close_notify and closes the writing side.
-    async shutdown() is void {
-        try {
-            let pending = tls.shutdown(state);
-            await pending;
-        }
-        catch e is NativeFailure {
-            throw TlsFailure.detailed(TlsPhase.closing, e.code());
-        }
-    }
+// A connection to be made: TCP, and TLS on it.
+object TlsConnecting {
+    has tcp is TcpConnecting;
+    has server is CertificateIdentity;
+    has policy is TlsClientPolicy;
+    has clock is Timing;
 
-    // Used by input() and output(); programs read and write through those.
-    async read_bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
-        confirm busy.compare_and_replace(false, true)
-            else throw InvalidState.because("TLS already has a pending read");
-        let ticket = TlsReadTicket(busy);
-        defer ticket.close();
-        try {
-            let pending = tls.read(state, limit);
-            await pending;
-        }
-        catch e is NativeFailure {
-            throw TlsFailure.detailed(TlsPhase.reading, e.code());
-        }
-    }
-
-    // Used by input() and output(); programs read and write through those.
-    async write_bytes(source is ByteSource) is bool {
-        let guards is FutureGroup<LockGuard> = FutureGroup();
-        let writing is FutureGroup<bool> = FutureGroup();
-        let empty is @Future<LockGuard> = [];
-        let pending_guard = Atomic(empty);
-        let taken = Event();
-        let cleanup = StreamWriteCleanup(
-            guards: guards,
-            writing: writing,
-            pending: pending_guard,
-            taken: taken
+    // To a host by its name or its address, which its certificate must name.
+    // The other arguments are those of TcpConnecting.
+    TlsConnecting(
+        host is string,
+        port is int,
+        policy is TlsClientPolicy = TlsClientPolicy(),
+        keep_alive is bool = false,
+        no_delay is bool = true,
+        resolver is Resolving = SystemResolution(),
+        clock is Timing = SystemClock()
+    ) {
+        tcp = TcpConnecting(
+            host: host,
+            port: port,
+            keep_alive: keep_alive,
+            no_delay: no_delay,
+            resolver: resolver,
+            clock: clock
         );
-        defer await cleanup.close();
-        let waiting = lock.guard();
-        pending_guard.replace([waiting]);
-        guards.start(waiting);
-        let guard = await waiting;
-        taken.set();
-        defer guard.close();
-        confirm !self.closed() else throw TlsFailure.detailed(TlsPhase.writing, "already_closed");
-        let bytes = source.bytes();
+        server = CertificateIdentity(host);
+        self.policy = policy;
+        self.clock = clock;
+    }
+
+    // Connects.
+    async connection() is TlsConnection {
+        let plain = await tcp.connection();
+        await TlsClientHandshake(origin: plain, server: server, policy: policy, clock: clock)
+            .connection();
+    }
+}
+
+// TLS to be begun by a client over an open connection, which belongs to it from
+// then on.
+object TlsClientHandshake {
+    has origin is TcpConnection;
+    has server is CertificateIdentity;
+    has policy is TlsClientPolicy;
+    has clock is Timing;
+
+    // With a server whose certificate must name the host. The clock tells
+    // whether the certificate is valid now.
+    TlsClientHandshake(
+        origin is TcpConnection,
+        server is string,
+        policy is TlsClientPolicy = TlsClientPolicy(),
+        clock is Timing = SystemClock()
+    ) {
+        self.origin = origin;
+        self.server = CertificateIdentity(server);
+        self.policy = policy;
+        self.clock = clock;
+    }
+
+    // With a server whose certificate must name it.
+    TlsClientHandshake(
+        origin is TcpConnection,
+        server is CertificateIdentity,
+        policy is TlsClientPolicy = TlsClientPolicy(),
+        clock is Timing = SystemClock()
+    ) {
+        self.origin = origin;
+        self.server = server;
+        self.policy = policy;
+        self.clock = clock;
+    }
+
+    // Agrees with the server and checks its certificate.
+    async connection() is TlsConnection {
+        let named = server.kind() == CertificateIdentityKind.dns;
+        let state = try {
+            tls.client(
+                origin.socket(),
+                policy.versions(),
+                policy.protocols(),
+                if named: server.string() =~ s/\.$// else: ""
+            );
+        }
+        catch failure is NativeFailure {
+            throw TlsProblem(failure, origin.remote()).handshake();
+        };
         try {
-            let pending = tls.write(state, bytes);
-            writing.start(pending);
-            await pending;
-            true;
+            await tls.handshake(state);
+            tls.authorize(
+                state,
+                policy.trust().certificates().map($.bytes()),
+                if named: "DNS" else: "IP",
+                server.string(),
+                clock.instant().unix_duration()::Span::seconds.string()
+            );
         }
-        catch e is NativeFailure {
-            throw TlsFailure.detailed(TlsPhase.writing, e.code());
+        catch failure is NativeFailure {
+            throw TlsProblem(failure, origin.remote()).handshake();
         }
+        TlsConnection(state: state, local: origin.local(), remote: origin.remote());
     }
 }
 
-// What a TLS handshake agreed.
-object TlsDetails {
-    has ends is ConnectionEndpoints<IpEndpoint>;
-    has certificates is @CertificateChain;
-    has version is TlsVersion;
-    has cipher, protocol is string;
+// TLS to be begun by a server over an accepted connection, which belongs to it
+// from then on.
+object TlsServerHandshake {
+    has origin is TcpConnection;
+    has policy is TlsServerPolicy;
+    has protocols is @string;
 
-    // Details as given.
-    TlsDetails(
-        ends is ConnectionEndpoints<IpEndpoint>,
-        peer is CertificateChain,
-        version is TlsVersion,
-        cipher is string,
-        protocol is string
+    // The first of protocols that the client knows too is agreed on.
+    TlsServerHandshake(
+        origin is TcpConnection,
+        policy is TlsServerPolicy,
+        protocols is @string = []
     ) {
-        self.ends = ends;
-        certificates = [peer];
-        self.version = version;
-        self.cipher = cipher;
-        self.protocol = protocol;
+        self.origin = origin;
+        self.policy = policy;
+        self.protocols = TlsProtocols(protocols).names();
     }
 
-    // A server's side of a connection whose client presented no certificate.
-    TlsDetails(
-        ends is ConnectionEndpoints<IpEndpoint>,
-        version is TlsVersion,
-        cipher is string,
-        protocol is string
-    ) {
-        self.ends = ends;
-        let none_presented is @CertificateChain = [];
-        certificates = none_presented;
-        self.version = version;
-        self.cipher = cipher;
-        self.protocol = protocol;
-    }
-
-    // The connection's two ends.
-    endpoints() is ConnectionEndpoints<IpEndpoint> { ends; }
-
-    // The chain the peer presented; CertificateError when it presented none,
-    // as a client of a server that asks for none.
-    peer() is CertificateChain {
-        confirm certificates.size() == 1
-            else throw CertificateError.invalid("the peer presented no certificate");
-        certificates[0];
-    }
-
-    // What the handshake agreed on.
-    shows Session {
-        version is TlsVersion { version; }
-
-        cipher is string { cipher; }
-
-        protocol is string { protocol; }
+    // Agrees with the client.
+    async connection() is TlsConnection {
+        let identity = policy.identity();
+        let state = try {
+            tls.server(
+                origin.socket(),
+                policy.versions(),
+                protocols,
+                identity.chain(),
+                identity.secret().bytes()
+            );
+        }
+        catch failure is NativeFailure {
+            confirm failure.code() != "invalid_input"
+                else throw TlsError.identity(failure.message());
+            throw TlsProblem(failure, origin.remote()).handshake();
+        };
+        try {
+            await tls.handshake(state);
+        }
+        catch failure is NativeFailure {
+            throw TlsProblem(failure, origin.remote()).handshake();
+        }
+        TlsConnection(state: state, local: origin.local(), remote: origin.remote());
     }
 }
 
-// The reading side of a TLS connection.
-object TlsReading does AsyncReading, Closing {
-    has owner is TlsConnection;
+// A failure of the runtime's TLS as an error of this module, or of the network.
+hidden object TlsProblem {
+    has failure is NativeFailure;
+    has remote is IpEndpoint;
 
-    // Made by input(); not constructed directly.
-    TlsReading(owner is TlsConnection) {
-        self.owner = owner;
+    TlsProblem(failure is NativeFailure, remote is IpEndpoint) {
+        self.failure = failure;
+        self.remote = remote;
     }
 
-    // Whether the reading side is closed.
-    closed() is bool { owner.closed(); }
-
-    // Closes the reading side; closing again does nothing.
-    close() is void { owner.close(); }
-
-    // At most limit decrypted bytes; [] at the end.
-    async bytes(limit is int) is @byte { await owner.read_bytes(limit); }
-}
-
-hidden object TlsReadTicket {
-    has busy is Atomic<bool>;
-
-    TlsReadTicket(busy is Atomic<bool>) {
-        self.busy = busy;
+    // As an error of the handshake.
+    handshake() is Error {
+        if failure.domain() == "core.x509.verify" && failure.code() == "permission_denied" {
+            return CertificateRefusal(failure).error();
+        }
+        self.error(TlsError.handshake(self.message()));
     }
 
-    close() is void { busy.replace(false); }
-}
-
-// The writing side of a TLS connection.
-object TlsWriting does AsyncWriting, Closing {
-    has owner is TlsConnection;
-
-    // Made by output(); not constructed directly.
-    TlsWriting(owner is TlsConnection) {
-        self.owner = owner;
+    // As an error of what goes over the connection.
+    record() is Error {
+        if failure.code() == "truncated" {
+            return TlsError.truncated;
+        }
+        self.error(TlsError.record(self.message()));
     }
 
-    // Whether the writing side is closed.
-    closed() is bool { owner.closed(); }
-
-    // Closes the writing side; closing again does nothing.
-    close() is void { owner.close(); }
-
-    // Encrypts and writes the bytes of source.
-    async write(source is ByteSource) is AsyncWriting {
-        await owner.write_bytes(source);
-        self;
+    hidden error(own is TlsError) is Error {
+        if failure.domain() == "core.net"
+            || failure.code() == "already_closed"
+            || failure.code() == "busy" {
+            return SocketFailure(failure: failure, place: remote.string()).error();
+        }
+        own;
     }
 
-    // Encrypts and writes the bytes.
-    async write(bytes is @byte) is AsyncWriting {
-        await owner.write_bytes(ByteSnapshot(bytes));
-        self;
-    }
-}
-
-test "client defaults retain only modern versions and explicit empty trust" {
-    let policy = TlsClientPolicy(TrustedCertificates());
-    test.is(policy.trust().certificates().size(), 0);
-    test.ok(policy.versions().membership(TlsVersion.tls1_2)
-        && policy.versions().membership(TlsVersion.tls1_3));
-    test.is(policy.protocols().size(), 0);
+    hidden message() is string { remote.string() + ": " + failure.message(); }
 }
 
 // A local CA and a server certificate for 127.0.0.1 and localhost (P-256, until
@@ -642,155 +552,202 @@ hidden const TLS_TEST_CERTIFICATE = "-----BEGIN CERTIFICATE-----\nMIIBwzCCAWigAw
 
 hidden const TLS_TEST_KEY = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgooq/y5Wqru57uZ/f\nLtDqQBGy63m5uDllm9k87Q2FqQuhRANCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKE\ngNpBpZ4p9lZl/U7IZOjaGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTL\n-----END PRIVATE KEY-----\n";
 
-// Accepts one connection, reads what the client says and answers pong.
+// Takes one connection, reads what the client says and answers pong.
 hidden object TlsTestServer {
-    has listener is tcp.TcpListener;
+    has listener is TcpListener;
     has policy is TlsServerPolicy;
 
-    TlsTestServer(listener is tcp.TcpListener, policy is TlsServerPolicy) {
+    TlsTestServer(listener is TcpListener, policy is TlsServerPolicy) {
         self.listener = listener;
         self.policy = policy;
     }
 
     async serve() is string {
-        let accepted = await listener.connection();
         let secure = await TlsServerHandshake(
-            origin: accepted,
+            origin: await listener.connection(),
             policy: policy,
             protocols: ["h2", "http/1.1"]
         )
             .connection();
         defer secure.close();
-        let heard = Utf8Decoded(await secure.read_bytes(1024)).string();
-        await secure.write_bytes(ByteSnapshot(Utf8Encoded("pong").bytes()));
-        heard + " " + secure.details()::Session::protocol;
+        let heard = Utf8Decoded(await secure.bytes(1024)).string();
+        await secure.write("po", "ng");
+        await secure.finish();
+        heard + " " + secure.details().protocol();
     }
 }
 
-async test "a TLS server answers a client that trusts its CA" {
-    let identity = TlsIdentity(certificates: TLS_TEST_CERTIFICATE, key: TLS_TEST_KEY);
-    let listener = await tcp.TcpListening(port: 0).listener();
+async test "a client that trusts the authority talks to a server" {
+    let listener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let server = TlsTestServer(listener: listener, policy: TlsServerPolicy(identity: identity));
-    let serve is async () is string = server.serve;
-    let serving = spawn serve();
-    let plain = await tcp.TcpConnecting(address: IpAddress("127.0.0.1"), port: listener.port())
-        .connection();
-    let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_2, TlsVersion.tls1_3]);
-    let client = await TlsClientHandshake(
-        origin: plain,
-        server: CertificateIdentity(IpAddress("127.0.0.1")),
+    let identity = TlsIdentity(certificates: TLS_TEST_CERTIFICATE, key: TLS_TEST_KEY);
+    let serving = spawn TlsTestServer(listener, TlsServerPolicy(identity)).serve();
+    let client = await TlsConnecting(
+        host: "localhost",
+        port: listener.port(),
         policy: TlsClientPolicy(
             trust: TrustedCertificates(TLS_TEST_CA),
-            versions: versions,
+            minimum: TlsVersion.tls1_3,
             protocols: ["http/1.1"]
-        )
+        ),
+        resolver: FixedResolution(["localhost": ["127.0.0.1"]])
     )
         .connection();
     defer client.close();
-    await client.write_bytes(ByteSnapshot(Utf8Encoded("ping").bytes()));
-    test.is(Utf8Decoded(await client.read_bytes(1024)).string(), "pong");
-    test.is(client.details()::Session::protocol, "http/1.1");
+    test.is(client.remote(), listener.local());
+    await client.write("ping");
+    test.is(Utf8Decoded(await client.bytes(1024)).string(), "pong");
+    test.is(await client.bytes(1024), []);
+    test.is(client.details().protocol(), "http/1.1");
+    test.is(client.details().version(), TlsVersion.tls1_3);
+    let chain = client.details().peer() else panic "a server shows its certificate";
+    test.is(chain.certificates().size(), 1);
+    client.close();
     test.is(await serving, "ping http/1.1");
+    test.throws(NetworkError) {
+        await client.write("late");
+    };
 }
 
-// #1460: the client checks the certificate's dates on the clock it is given.
-// The test certificate is valid until 2048; on a clock at 2100 it has expired.
-async test "a TLS client checks the certificate's dates on the clock it is given" {
-    let identity = TlsIdentity(certificates: TLS_TEST_CERTIFICATE, key: TLS_TEST_KEY);
-    let listener = await tcp.TcpListening(port: 0).listener();
+// How a client ends that is to refuse the certificate of the tests.
+hidden object TlsTestRefusal {
+    has trust is TrustStore;
+    has at is rat;
+
+    TlsTestRefusal(trust is TrustStore, at is rat) {
+        self.trust = trust;
+        self.at = at;
+    }
+
+    async reason() is string {
+        let listener = await TcpListening(port: 0).listener();
+        defer listener.close();
+        let identity = TlsIdentity(certificates: TLS_TEST_CERTIFICATE, key: TLS_TEST_KEY);
+        let serving = spawn TlsTestServer(listener, TlsServerPolicy(identity)).serve();
+        let plain = await TcpConnecting(listener.local()).connection();
+        let reason = try {
+            await TlsClientHandshake(
+                origin: plain,
+                server: "127.0.0.1",
+                policy: TlsClientPolicy(trust: trust),
+                clock: ManualClock(Instant(Duration(seconds: at)))
+            )
+                .connection();
+            "accepted";
+        }
+        catch CertificateError.expired {
+            "expired";
+        }
+        catch _failure is CertificateError {
+            "refused";
+        };
+        test.ok(plain.closed());
+        // The server may have finished its part before the client refuses.
+        try {
+            await serving;
+        }
+        catch _failure is TlsError, NetworkError {}
+        reason;
+    }
+}
+
+// The certificate of the tests is valid until 2048.
+async test "a certificate is refused after its time and without its authority" {
+    let trust = TrustedCertificates(TLS_TEST_CA);
+    test.is(await TlsTestRefusal(trust, 1900000000.rat()).reason(), "accepted");
+    test.is(await TlsTestRefusal(trust, 4102444800.rat()).reason(), "expired");
+    test.is(await TlsTestRefusal(TrustedCertificates(), 1900000000.rat()).reason(), "refused");
+}
+
+async test "a server that speaks no TLS fails the handshake" {
+    let listener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let server = TlsTestServer(listener: listener, policy: TlsServerPolicy(identity: identity));
-    let serve is async () is string = server.serve;
-    let serving = spawn serve();
-    let plain = await tcp.TcpConnecting(address: IpAddress("127.0.0.1"), port: listener.port())
-        .connection();
-    let outcome = try {
-        let client = await TlsClientHandshake(
+    let plain = await TcpConnecting(listener.local()).connection();
+    let server = await listener.connection();
+    await server.write("HTTP/1.1 400 Bad Request\r\n\r\n");
+    let said = try {
+        await TlsClientHandshake(
             origin: plain,
-            server: CertificateIdentity(IpAddress("127.0.0.1")),
-            policy: TlsClientPolicy(trust: TrustedCertificates(TLS_TEST_CA)),
-            clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
+            server: "127.0.0.1",
+            policy: TlsClientPolicy(trust: TrustedCertificates())
         )
             .connection();
-        client.close();
-        "accepted";
+        "";
     }
-    catch failure is CertificateError {
-        match failure {
-            case CertificateError.expired: "expired";
-            else { "refused"; }
-        }
+    catch TlsError.handshake(message) {
+        message;
     };
-    test.is(outcome, "expired");
-    plain.close();
-    let served = try {
-        await serving;
-    }
-    catch failure is Error {
-        "the server's handshake failed";
-    }
-    catch failure is NativeFailure {
-        "the server's handshake failed";
-    };
-    // Under TLS 1.3 the server may finish its handshake before the client refuses.
-    test.ok(served != "");
+    test.ok(said.starts_with(listener.local().string() + ": TLS handshake failed: "));
+    server.close();
 }
 
-test "a TLS identity takes PEM certificates and a PKCS #8 key" {
-    let identity = TlsIdentity(certificates: TLS_TEST_CERTIFICATE + TLS_TEST_CA, key: TLS_TEST_KEY);
-    test.is(identity.chain().size(), 2);
-    test.throws(InvalidTlsIdentity) {
-        TlsIdentity(certificates: TLS_TEST_KEY, key: TLS_TEST_KEY);
-    };
-    test.throws(InvalidTlsIdentity) {
-        TlsIdentity(certificates: TLS_TEST_CERTIFICATE, key: TLS_TEST_CERTIFICATE);
-    };
-    test.throws(InvalidTlsIdentity) {
-        TlsIdentity(certificates: "", key: TLS_TEST_KEY);
-    };
-}
-
-async test "a handshake gives a connection whose reading, writing and details can be taken apart" {
-    let identity = TlsIdentity(certificates: TLS_TEST_CERTIFICATE, key: TLS_TEST_KEY);
-    let listener = await tcp.TcpListening(port: 0).listener();
+async test "a side that leaves without a goodbye truncates what it was to say" {
+    let listener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let accept is async () is TcpConnection = listener.connection;
-    let accepted = spawn accept();
-    let plain = await tcp.TcpConnecting(address: IpAddress("127.0.0.1"), port: listener.port())
-        .connection();
-    let handshake is TlsServerHandshake = TlsServerHandshake(
-        origin: await accepted,
-        policy: TlsServerPolicy(identity: identity),
-        protocols: ["http/1.1"]
-    );
-    let shake is async () is TlsConnection = handshake.connection;
-    let serving = spawn shake();
-    let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_3]);
-    let client is TlsConnection = await TlsClientHandshake(
-        origin: plain,
-        server: CertificateIdentity(IpAddress("127.0.0.1")),
-        policy: TlsClientPolicy(
-            trust: TrustedCertificates(TLS_TEST_CA),
-            versions: versions,
-            protocols: ["http/1.1"]
+    let plain = await TcpConnecting(listener.local()).connection();
+    let shaking = spawn TlsServerHandshake(
+        origin: await listener.connection(),
+        policy: TlsServerPolicy(
+            TlsIdentity(certificates: TLS_TEST_CERTIFICATE, key: TLS_TEST_KEY),
+            maximum: TlsVersion.tls1_2
         )
     )
         .connection();
-    let server = await serving;
-    let writing is TlsWriting = client.output();
-    await writing.write([byte(1), byte(2)]);
-    let reading is TlsReading = server.input();
-    test.is(await reading.bytes(8), [byte(1), byte(2)]);
-    let details is TlsDetails = client.details();
-    test.ok(details::Session::version == TlsVersion.tls1_3);
-    test.is(details::Session::protocol, "http/1.1");
-    test.ok(details.endpoints().remote_endpoint().port() > 0);
-    test.throws(CertificateError) {
-        server.details().peer();
-    };
-    test.ok(!client.closed());
+    let client is TlsConnection = await TlsClientHandshake(
+        origin: plain,
+        server: "localhost",
+        policy: TlsClientPolicy(trust: TrustedCertificates(TLS_TEST_CA))
+    )
+        .connection();
+    let server = await shaking;
+    let details is TlsDetails = server.details();
+    test.is(details.version(), TlsVersion.tls1_2);
+    test.is(details.protocol(), "");
+    test.ok(details.peer() == Maybe<CertificateChain>.none);
+    await client.write("half a sen");
+    test.is((await server.bytes(64)).size(), 10);
     client.close();
-    test.ok(client.closed());
+    let end = try {
+        (await server.bytes(64)).size().string();
+    }
+    catch TlsError.truncated {
+        "truncated";
+    };
+    test.is(end, "truncated");
     server.close();
+}
+
+test "a policy says which versions it speaks" {
+    let policy = TlsClientPolicy(trust: TrustedCertificates());
+    test.ok(TlsVersion.tls1_2 in policy);
+    test.ok(TlsVersion.tls1_3 in policy);
+    let old = TlsClientPolicy(trust: TrustedCertificates(), maximum: TlsVersion.tls1_2);
+    test.ok(TlsVersion.tls1_2 in old);
+    test.ok(!(TlsVersion.tls1_3 in old));
+    test.throws(InvalidArgument) {
+        TlsClientPolicy(minimum: TlsVersion.tls1_3, maximum: TlsVersion.tls1_2);
+    };
+    for ["", "a".repeat(256), "€"] -> name {
+        test.throws(InvalidArgument) {
+            TlsClientPolicy(protocols: [name]);
+        };
+    }
+    test.throws(InvalidArgument) {
+        TlsClientPolicy(protocols: ["h2", "h2"]);
+    };
+}
+
+test "an identity takes PEM certificates and a PKCS #8 key" {
+    let identity = TlsIdentity(certificates: TLS_TEST_CERTIFICATE + TLS_TEST_CA, key: TLS_TEST_KEY);
+    test.is(identity.chain().size(), 2);
+    test.ok(TlsVersion.tls1_2 in TlsServerPolicy(identity));
+    test.throws(TlsError) {
+        TlsIdentity(certificates: TLS_TEST_KEY, key: TLS_TEST_KEY);
+    };
+    test.throws(TlsError) {
+        TlsIdentity(certificates: TLS_TEST_CERTIFICATE, key: TLS_TEST_CERTIFICATE);
+    };
+    test.throws(TlsError) {
+        TlsIdentity(certificates: "", key: TLS_TEST_KEY);
+    };
 }

@@ -5,7 +5,6 @@ import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
 import "http" take Header, Headers, HttpVersion, Request, Response, Status, TextBody;
 import "http/exchange" take ExchangeDetails, ClientResponse;
-import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "http/exchange" take Exchanging;
 import "http/internal/unclaimed_response" take UnclaimedResponse;
@@ -25,8 +24,7 @@ object Bench {
             let clock = FixedClock();
             let now = clock.monotonic_instant();
             let endpoint = IpEndpoint("127.0.0.1:80");
-            let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(endpoint,endpoint);
-            let details = ExchangeDetails(ends,HttpVersion.http_1_1);
+            let details = ExchangeDetails(local: endpoint, remote: endpoint, version: HttpVersion.http_1_1);
             let request = Request(url:"http://example.test/"+x);
             let fields = Headers(Header("Cache-Control","max-age=600"),Header("ETag", "\""+x+"\""));
             let response = ClientResponse(request,Response(status:Status.ok,headers:fields),details);

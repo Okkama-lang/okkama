@@ -6,9 +6,7 @@ module http/internal/selected_connection v1.0.0;
 
 import "async/atomic" take Atomic;
 import "async/event" take Event;
-import "async/scope" take FutureGroup;
 import "async/timeout" take TimedOut;
-import "collections/set" take OrderedSet, Set;
 import "crypto/x509" take CertificateError, CertificateIdentity, TrustedCertificates;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "error" take InvalidArgument;
@@ -16,11 +14,10 @@ import "http" take Header, Headers, HttpVersion, Method, Request, TextBody;
 import "http/client_policy" take ClientPolicy, HttpLimits, HttpProtocols;
 import "http/endpoint" take AllEndpoints, HttpEndpointSelection, LoopbackEndpoints;
 import "http/exchange" take ClientError, ExchangeDetails;
-import "http/internal/acquisition" take HttpAcquisitionCleanup, HttpTcpDisposal, HttpTlsDisposal,
-    HttpUnpublishedTcp, HttpUnpublishedTls;
+import "http/internal/acquisition" take HttpUnpublished;
 import "http/internal/client_protocols" take HttpClientProtocols;
 import "http/internal/conversation" take HttpConversation, HttpConversationAcquisition,
-    HttpConversationAcquisitionDisposal, HttpConversationConnecting, HttpConversationExchange;
+    HttpConversationConnecting, HttpConversationExchange;
 import "http/internal/http1_conversation" take Http1Conversation;
 import "http/internal/http2_conversation" take Http2Conversation;
 import "http/internal/proxy_tunnel" take HttpProxyTunnel;
@@ -28,11 +25,9 @@ import "http/proxy" take Proxy;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "net/dns" take FixedResolution, Resolving;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
-import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening, TcpOptions;
-import "net/tcp_racing" take TcpRacing;
-import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsConnection, TlsIdentity,
-    TlsServerHandshake, TlsServerPolicy, TlsVersion;
+import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening;
+import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsIdentity, TlsServerHandshake,
+    TlsServerPolicy, TlsVersion;
 import "testing/time" take ManualClock;
 import "time/clock" take Instant, SystemClock, Timing;
 import "time/duration" take Duration;
@@ -88,31 +83,10 @@ object HttpSelectedConnecting does HttpConversationConnecting {
 
     // A new conversation and how it connected.
     async acquisition() is HttpConversationAcquisition {
-        let endpoints = await route.endpoints();
-        let group is FutureGroup<TcpConnection> = FutureGroup();
-        let empty is @Future<TcpConnection> = [];
-        let pending = Atomic(empty);
-        let taken = Event();
-        let cleanup = HttpAcquisitionCleanup(
-            group: group,
-            pending: pending,
-            taken: taken,
-            dispose: HttpTcpDisposal().release
-        );
-        defer await cleanup.close();
-        let waiting = TcpRacing(
-            origins: endpoints,
-            options: TcpOptions(),
-            delay: Duration(seconds: rat(250, 1000)),
-            clock: clock
-        )
+        let tcp = await TcpConnecting(endpoints: await route.endpoints(), clock: clock)
             .connection();
-        pending.replace([waiting]);
-        group.start(waiting);
-        let tcp = await waiting;
-        taken.set();
         let published = Event();
-        let anchor = HttpUnpublishedTcp(origin: tcp, published: published);
+        let anchor = HttpUnpublished(origin: tcp, published: published);
         defer anchor.close();
         match proxy {
             case Maybe.some(through) {
@@ -122,8 +96,8 @@ object HttpSelectedConnecting does HttpConversationConnecting {
                     return forwarding;
                 }
                 await HttpProxyTunnel(
-                    input: tcp.input(),
-                    output: tcp.output(),
+                    input: tcp,
+                    output: tcp,
                     url: url,
                     fields: through.fields(),
                     limits: client::Policy::limits
@@ -132,18 +106,7 @@ object HttpSelectedConnecting does HttpConversationConnecting {
             }
             else {}
         }
-        let adopted_group is FutureGroup<HttpConversationAcquisition> = FutureGroup();
-        let empty_acquired is @Future<HttpConversationAcquisition> = [];
-        let pending_acquired = Atomic(empty_acquired);
-        let acquired_taken = Event();
-        let acquired_cleanup = HttpAcquisitionCleanup(
-            group: adopted_group,
-            pending: pending_acquired,
-            taken: acquired_taken,
-            dispose: HttpConversationAcquisitionDisposal().release
-        );
-        defer await acquired_cleanup.close();
-        let adopting = HttpConversationAdopting(
+        let acquired = await HttpConversationAdopting(
             tcp: tcp,
             target: url,
             policy: policy,
@@ -151,10 +114,6 @@ object HttpSelectedConnecting does HttpConversationConnecting {
             clock: clock
         )
             .acquisition();
-        pending_acquired.replace([adopting]);
-        adopted_group.start(adopting);
-        let acquired = await adopting;
-        acquired_taken.set();
         published.set();
         acquired;
     }
@@ -163,14 +122,18 @@ object HttpSelectedConnecting does HttpConversationConnecting {
     hidden forwarding(tcp is TcpConnection, through is Proxy) is HttpConversationAcquisition {
         HttpConversationAcquisition(
             session: Http1Conversation(
-                input: tcp.input(),
-                output: tcp.output(),
+                input: tcp,
+                output: tcp,
                 owner: tcp,
                 limits: client::Policy::limits,
                 forward: Maybe.some(through.fields()),
                 clock: clock
             ),
-            details: ExchangeDetails(tcp.endpoints(), HttpVersion.http_1_1)
+            details: ExchangeDetails(
+                local: tcp.local(),
+                remote: tcp.remote(),
+                version: HttpVersion.http_1_1
+            )
         );
     }
 }
@@ -227,13 +190,17 @@ object HttpConversationAdopting does HttpConversationConnecting {
     // The conversation and how it connected.
     async acquisition() is HttpConversationAcquisition {
         let published = Event();
-        let anchor = HttpUnpublishedTcp(origin: tcp, published: published);
+        let anchor = HttpUnpublished(origin: tcp, published: published);
         defer anchor.close();
         if target::Parts::scheme != "https" {
             let version = protocols.clear();
             let plain = HttpConversationAcquisition(
-                session: self.session(tcp.input(), tcp.output(), tcp, version),
-                details: ExchangeDetails(tcp.endpoints(), version)
+                session: self.session(tcp, tcp, tcp, version),
+                details: ExchangeDetails(
+                    local: tcp.local(),
+                    remote: tcp.remote(),
+                    version: version
+                )
             );
             published.set();
             return plain;
@@ -244,34 +211,24 @@ object HttpConversationAdopting does HttpConversationConnecting {
         else {
             CertificateIdentity(target.host_address());
         };
-        let group is FutureGroup<TlsConnection> = FutureGroup();
-        let empty is @Future<TlsConnection> = [];
-        let pending = Atomic(empty);
-        let taken = Event();
-        let cleanup = HttpAcquisitionCleanup(
-            group: group,
-            pending: pending,
-            taken: taken,
-            dispose: HttpTlsDisposal().release
-        );
-        defer await cleanup.close();
-        let upgrading = TlsClientHandshake(
+        let tls = await TlsClientHandshake(
             origin: tcp,
             server: identity,
             policy: policy,
             clock: clock
         )
             .connection();
-        pending.replace([upgrading]);
-        group.start(upgrading);
-        let tls = await upgrading;
-        taken.set();
-        let tls_anchor = HttpUnpublishedTls(origin: tls, published: published);
-        defer tls_anchor.close();
-        let version = protocols.selected(tls.details()::Session::protocol);
+        let secured = HttpUnpublished(origin: tls, published: published);
+        defer secured.close();
+        let version = protocols.selected(tls.details().protocol());
         let secure = HttpConversationAcquisition(
-            session: self.session(tls.input(), tls.output(), tls, version),
-            details: ExchangeDetails(tls.details().endpoints(), version, tls.details())
+            session: self.session(tls, tls, tls, version),
+            details: ExchangeDetails(
+                local: tls.local(),
+                remote: tls.remote(),
+                version: version,
+                tls: tls.details()
+            )
         );
         published.set();
         secure;
@@ -341,10 +298,7 @@ async test "a selected connection opens TCP to its route and speaks cleartext HT
     test.is(acquired.details().version(), HttpVersion.http_1_1);
     test.ok(!acquired.session().multiplexed());
     test.ok(acquired.session().accepting());
-    test.is(
-        acquired.details().endpoints().remote_endpoint().string(),
-        "127.0.0.1:" + listener.port().string()
-    );
+    test.is(acquired.details().remote().string(), "127.0.0.1:" + listener.port().string());
     acquired.session().close();
     test.ok(acquired.session().closed());
 }
@@ -355,8 +309,7 @@ async test "an adopted connection speaks HTTP/2 on prior knowledge, without wait
     let testing = SelectedTesting();
     let accepting is async () is TcpConnection = listener.connection;
     let arriving = spawn accepting();
-    let tcp = await TcpConnecting(remote: IpEndpoint(IpAddress("127.0.0.1"), listener.port()))
-        .connection();
+    let tcp = await TcpConnecting(listener.local()).connection();
     let wire = await arriving;
     defer wire.close();
     let acquired = await HttpConversationAdopting(
@@ -418,10 +371,10 @@ hidden object SelectedTunnelProxy {
         let accepted = await listener.connection();
         let read = Atomic("");
         loop {
-            read.replace(read.value() + Utf8Decoded(await accepted.input().bytes(4096)).string());
+            read.replace(read.value() + Utf8Decoded(await accepted.bytes(4096)).string());
             last if read.value().ends_with("\r\n\r\n");
         }
-        await accepted.output().write(Utf8Encoded("HTTP/1.1 200 OK\r\n\r\n").bytes());
+        await accepted.write(Utf8Encoded("HTTP/1.1 200 OK\r\n\r\n").bytes());
         let secure = await TlsServerHandshake(
             origin: accepted,
             policy: TlsServerPolicy(
@@ -451,7 +404,7 @@ hidden object SelectedSilentPeer {
         defer accepted.close();
         let total = Atomic(0);
         loop {
-            let piece = await accepted.input().bytes(1024);
+            let piece = await accepted.bytes(1024);
             last if piece.size() == 0;
             total.replace(total.value() + piece.size());
         }
@@ -461,14 +414,13 @@ hidden object SelectedSilentPeer {
 
 async test "TLS that offers a protocol the client does not speak is refused before connecting" {
     let testing = SelectedTesting();
-    let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_3]);
     test.throws(InvalidArgument) {
         HttpSelectedConnecting(
             url: testing.url(1),
             resolver: FixedResolution(),
             policy: TlsClientPolicy(
                 trust: TrustedCertificates(),
-                versions: versions,
+                minimum: TlsVersion.tls1_3,
                 protocols: ["h2"]
             ),
             client: ClientPolicy(),
@@ -484,20 +436,17 @@ async test "a certificate's dates are checked on the clock the connection is giv
     let server = SelectedTlsServer(listener);
     let serve is async () is string = server.serve;
     let serving = spawn serve();
-    let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_2, TlsVersion.tls1_3]);
     let outcome = try {
         let acquired = await HttpSelectedConnecting(
             url: ParsedUrl("https://127.0.0.1:" + listener.port().string() + "/").parts(),
             resolver: FixedResolution(),
             policy: TlsClientPolicy(
                 trust: TrustedCertificates(SELECTED_TEST_CA),
-                versions: versions,
                 protocols: ["h2"]
             ),
             client: SelectedTesting().prior_knowledge(),
             clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
-        )
-            .acquisition();
+        ).acquisition();
         acquired.session().close();
         "accepted";
     }
@@ -565,10 +514,8 @@ async test "TLS through a proxy's tunnel is with the server that the URL names" 
     let listener = await TcpListening(port: 0).listener();
     defer listener.close();
     let through = Proxy("http://127.0.0.1:" + listener.port().string());
-    let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_2, TlsVersion.tls1_3]);
     let policy = TlsClientPolicy(
         trust: TrustedCertificates(SELECTED_TEST_CA),
-        versions: versions,
         protocols: ["http/1.1"]
     );
     let serve is async () is string = SelectedTunnelProxy(listener).serve;

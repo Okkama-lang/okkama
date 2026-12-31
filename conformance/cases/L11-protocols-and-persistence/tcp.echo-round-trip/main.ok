@@ -5,7 +5,6 @@ import "io/stdout" take Stdout;
 import "net/tcp" take TcpConnecting, TcpConnection;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
-import "net/failure" take NetworkFailure;
 import "cli/arguments" take ProcessArguments;
 import "strings/parse" take Number;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
@@ -16,9 +15,9 @@ async main() is int {
     let connection = await TcpConnecting(IpEndpoint(address: IpAddress("127.0.0.1"), port: port))
         .connection();
     defer connection.close();
-    await connection.output().write(ByteSnapshot(Utf8Encoded(origin: "hello\n").bytes()));
+    await connection.write(ByteSnapshot(Utf8Encoded(origin: "hello\n").bytes()));
     let received = loop {
-        let chunk = await connection.input().bytes(1024);
+        let chunk = await connection.bytes(1024);
         last chunk;
     };
     let text = Utf8Decoded(origin: received).string();

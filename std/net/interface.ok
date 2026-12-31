@@ -12,7 +12,7 @@ import "net/ip" take IpInterface;
 import "collections/iteration" take Cursor, Iterating;
 import "error" take InvalidArgument;
 import "runtime/network" take network_interfaces;
-import "net/failure" take NetworkError, NetworkOperation;
+import "net/internal/failure" take SocketFailure;
 import "strings/parse" take Number;
 
 // One network interface, as it was when it was read.
@@ -60,7 +60,7 @@ object NetworkInterface {
 }
 
 // The interfaces of this machine, by index. Every action asks the system anew.
-// A system that does not tell is a NetworkFailure.
+// A system that does not tell is a NetworkError.
 object NetworkInterfaces does Iterating<NetworkInterface> {
     // The interfaces.
     NetworkInterfaces();
@@ -74,7 +74,7 @@ object NetworkInterfaces does Iterating<NetworkInterface> {
             network_interfaces();
         }
         catch failure is NativeFailure {
-            throw NetworkError(operation: NetworkOperation.resolving, failure: failure).error();
+            throw SocketFailure(failure: failure, place: "network interfaces").error();
         };
         if text == "": [] else: text.split("\n").map(InterfaceLine(line: $).interface());
     }

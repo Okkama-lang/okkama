@@ -39,7 +39,6 @@ import "http" take Header, Headers, HttpError, HttpVersion, Request, RequestTarg
 import "http/exchange" take ClientError, ClientResponse, ExchangeDetails, Exchanging;
 import "http/internal/url_origin" take UrlOrigin;
 import "net/endpoint" take IpEndpoint;
-import "net/stream" take ConnectionEndpoints;
 import "url/value" take ParsedUrl, UrlParts;
 
 // A way to send a request with credentials. Authorizing asks it for every request inside the scope.
@@ -379,11 +378,11 @@ hidden object EchoServer does Exchanging {
     has asked is Atomic<int>;
 
     EchoServer() {
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        details = ExchangeDetails(
             local: IpEndpoint("127.0.0.1:40000"),
-            remote: IpEndpoint("127.0.0.1:443")
+            remote: IpEndpoint("127.0.0.1:443"),
+            version: HttpVersion.http_1_1
         );
-        details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
         asked = Atomic(0);
     }
 

@@ -47,7 +47,7 @@ import "error" take InvalidArgument;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
-import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening, TcpOptions;
+import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsIdentity, TlsServerHandshake,
     TlsServerPolicy;
 import "testing/time" take ManualClock;
@@ -193,12 +193,11 @@ object PostgresTcp does PostgresTransporting {
 
     // Connects.
     async transport() is PostgresTransport {
-        let tcp = await TcpConnecting(remote: endpoint, options: TcpOptions(true, true))
-            .connection();
+        let tcp = await TcpConnecting(remote: endpoint, keep_alive: true).connection();
         let again is PostgresTransporting = PostgresTcp(endpoint);
         PostgresTransport(
-            input: tcp.input(),
-            output: tcp.output(),
+            input: tcp,
+            output: tcp,
             origin: tcp,
             cancel: Maybe.some(again)
         );
@@ -230,8 +229,7 @@ object PostgresTls does PostgresTransporting {
     // Connects, sends SSLRequest and completes a verified handshake; DbError
     // when the server refuses TLS.
     async transport() is PostgresTransport {
-        let tcp = await TcpConnecting(remote: endpoint, options: TcpOptions(true, true))
-            .connection();
+        let tcp = await TcpConnecting(remote: endpoint, keep_alive: true).connection();
         await PgTlsStart(tcp: tcp, server: server, policy: policy, cancel: endpoint, clock: clock)
             .transport();
     }
@@ -264,8 +262,8 @@ hidden object PgTlsStart {
         let published = Event();
         let anchor = PgTransportUnpublished(origin: tcp, published: published);
         defer anchor.close();
-        await PgOutput(tcp.output()).send(PgUntypedFrame(PgInt32(80877103).bytes()).bytes());
-        let answer = await tcp.input().bytes(1);
+        await PgOutput(tcp).send(PgUntypedFrame(PgInt32(80877103).bytes()).bytes());
+        let answer = await tcp.bytes(1);
         confirm answer.size() == 1 && answer[0] == 83.byte()
             else throw DbError.failed(
                 DbFailureKind.connection,
@@ -283,8 +281,8 @@ hidden object PgTlsStart {
         published.set();
         let again is PostgresTransporting = PostgresTcp(cancel);
         PostgresTransport(
-            input: tls.input(),
-            output: tls.output(),
+            input: tls,
+            output: tls,
             origin: tls,
             cancel: Maybe.some(again)
         );
@@ -296,43 +294,26 @@ hidden object PgTlsStart {
 // store and the host.
 hidden object PgHostTransport does PostgresTransporting {
     has host is string;
-    has address is Maybe<IpAddress>;
     has port is int;
     has secure is bool;
     has clock is Timing;
 
     PgHostTransport(
         host is string,
-        address is Maybe<IpAddress>,
         port is int,
         secure is bool,
         clock is Timing
     ) {
         self.host = host;
-        self.address = address;
         self.port = port;
         self.secure = secure;
         self.clock = clock;
     }
 
     async transport() is PostgresTransport {
-        let tcp = match address {
-            case Maybe.some(literal) {
-                await TcpConnecting(address: literal, port: port, keep_alive: true, no_delay: true)
-                    .connection();
-            }
-            else {
-                await TcpConnecting(
-                    host: host,
-                    port: port,
-                    keep_alive: true,
-                    no_delay: true,
-                    clock: clock
-                )
-                    .connection();
-            }
-        };
-        let remote = tcp.endpoints().remote_endpoint();
+        let tcp = await TcpConnecting(host: host, port: port, keep_alive: true, clock: clock)
+            .connection();
+        let remote = tcp.remote();
         if secure {
             return await PgTlsStart(
                 tcp: tcp,
@@ -345,8 +326,8 @@ hidden object PgHostTransport does PostgresTransporting {
         }
         let again is PostgresTransporting = PostgresTcp(remote);
         PostgresTransport(
-            input: tcp.input(),
-            output: tcp.output(),
+            input: tcp,
+            output: tcp,
             origin: tcp,
             cancel: Maybe.some(again)
         );
@@ -416,20 +397,16 @@ hidden object PgUrl {
             case Maybe.some(number) { number; }
             else { 5432; }
         };
-        let host = match parts::Parts::host {
-            case Maybe.some(text) { text; }
-            else { ""; }
-        };
-        let address is Maybe<IpAddress> = if parts.host_kind() == UrlHostKind.address {
-            Maybe.some(parts.host_address());
+        // An address without the brackets that it has in a URL.
+        let host = if parts.host_kind() == UrlHostKind.address {
+            parts.host_address().string();
         }
         else {
-            Maybe<IpAddress>.none;
+            self.decoded(parts::Parts::host else "");
         };
         let secure = self.mode() != "disable";
         PgHostTransport(
-            host: self.decoded(host),
-            address: address,
+            host: host,
             port: port,
             secure: secure,
             clock: clock
@@ -877,8 +854,8 @@ hidden object PgTlsTestServer {
     async serve() is string {
         let accepted = await listener.connection();
         defer accepted.close();
-        let request = await accepted.input().bytes(8);
-        await accepted.output().write([83.byte()]);
+        let request = await accepted.bytes(8);
+        await accepted.write([83.byte()]);
         let secure = await TlsServerHandshake(
             origin: accepted,
             policy: TlsServerPolicy(
@@ -1009,8 +986,8 @@ hidden object PgPlainTestServer {
     async serve() is int {
         let accepted = await listener.connection();
         defer accepted.close();
-        let heard = await accepted.input().bytes(16);
-        await accepted.output().write(heard);
+        let heard = await accepted.bytes(16);
+        await accepted.write(heard);
         heard.size();
     }
 }

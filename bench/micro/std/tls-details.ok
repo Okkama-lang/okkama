@@ -1,21 +1,18 @@
 // Deterministic composite iteration; see oracles.py for the independent checksum.
-// TlsDetails.new(ends is ConnectionEndpoints<IpEndpoint>, peer is CertificateChain, version is TlsVersion, cipher is string, protocol is string) is TlsDetails | TlsDetails.new(ends is ConnectionEndpoints<IpEndpoint>, version is TlsVersion, cipher is string, protocol is string) is TlsDetails
+// TlsDetails.new(version is TlsVersion, cipher is string, protocol is string, peer is Maybe<CertificateChain>) is TlsDetails
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
 import "net/tls" take TlsDetails, TlsVersion;
-import "net/stream" take ConnectionEndpoints;
-import "net/endpoint" take IpEndpoint;
 
 
 object Bench {
-    has ends is ConnectionEndpoints<IpEndpoint>;
-    Bench() { let endpoint = IpEndpoint("192.0.2.1:443"); ends = ConnectionEndpoints(endpoint, endpoint); }
+    Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let details = TlsDetails(ends: ends, version: TlsVersion.tls1_3, cipher: "TLS_AES_128_GCM_SHA256", protocol: "h2-" + i.string());
-        let contribution = details::Session::protocol.length();
+        let details = TlsDetails(version: TlsVersion.tls1_3, cipher: "TLS_AES_128_GCM_SHA256", protocol: "h2-" + i.string());
+        let contribution = details.protocol().length();
         self.run(i + 1, n, acc + contribution % 7);
     }
 }

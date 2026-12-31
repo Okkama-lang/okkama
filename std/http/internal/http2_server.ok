@@ -35,8 +35,7 @@ import "http/request_context" take ExchangeEnd, ExchangeWatching, HttpRequestCon
 import "http/server_policy" take ServerPolicy, ServerTimeouts;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/endpoint" take IpEndpoint;
-import "net/failure" take NetworkClosed;
-import "net/stream" take ConnectionEndpoints;
+import "net/failure" take NetworkError;
 import "time/clock" take MonotonicInstant, SystemClock, Timing;
 import "time/duration" take Duration;
 
@@ -588,7 +587,7 @@ hidden object ServerPeer does AsyncReading, AsyncWriting, Closing {
     async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
-        confirm !broken.value() else throw NetworkClosed.closed;
+        confirm !broken.value() else throw NetworkError.closed;
         seen.replace(seen.value() + bytes);
         changed.fire();
         self;
@@ -643,7 +642,7 @@ hidden object ServerPeer does AsyncReading, AsyncWriting, Closing {
             if found.size() > skipped {
                 return found[skipped];
             }
-            confirm !over.value() else throw NetworkClosed.closed;
+            confirm !over.value() else throw NetworkError.closed;
             await changed.wait();
         }
     }
@@ -724,10 +723,8 @@ hidden object ServerTesting {
         let client = ServerPeer();
         let handler = ServerProbe();
         let known = ExchangeDetails(
-            endpoints: ConnectionEndpoints(
-                local: IpEndpoint("127.0.0.1:80"),
-                remote: IpEndpoint("127.0.0.1:40000")
-            ),
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("127.0.0.1:40000"),
             version: HttpVersion.http_2
         );
         peer = client;

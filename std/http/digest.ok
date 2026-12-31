@@ -26,7 +26,6 @@ import "http/exchange" take ClientError, ClientResponse, ExchangeDetails, Exchan
 import "http/internal/digest_answer" take DigestAnswer, DigestChallenge, DigestOffer,
     DigestProvenBody;
 import "net/endpoint" take IpEndpoint;
-import "net/stream" take ConnectionEndpoints;
 
 // A user name and a password for Digest authentication.
 object DigestAuthorization does Authorization {
@@ -214,11 +213,11 @@ hidden object DigestServer does Exchanging {
     has seen is Atomic<string>;
 
     DigestServer(uses is int, right is bool = true, fields is Headers = Headers()) {
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        details = ExchangeDetails(
             local: IpEndpoint("127.0.0.1:40000"),
-            remote: IpEndpoint("127.0.0.1:443")
+            remote: IpEndpoint("127.0.0.1:443"),
+            version: HttpVersion.http_1_1
         );
-        details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
         self.uses = uses;
         self.right = right;
         self.fields = fields;

@@ -22,35 +22,41 @@ import "io" take ByteBuffer, Copy;
 import "io/stream" take AsyncReading;
 import "json" take Json, ParsedJson;
 import "net/endpoint" take IpEndpoint;
-import "net/stream" take ConnectionEndpoints;
 import "net/tls" take TlsDetails;
 
-// How a response travelled: the endpoints, the version and TLS.
+// How a response travelled: from which address to which, in which version of
+// HTTP, and whether over TLS.
 object ExchangeDetails {
-    has endpoints is ConnectionEndpoints<IpEndpoint>;
+    has local, remote is IpEndpoint;
     has tls is Maybe<TlsDetails>;
     has version is HttpVersion;
 
     // Over plain TCP.
-    ExchangeDetails(endpoints is ConnectionEndpoints<IpEndpoint>, version is HttpVersion) {
-        self.endpoints = endpoints;
+    ExchangeDetails(local is IpEndpoint, remote is IpEndpoint, version is HttpVersion) {
+        self.local = local;
+        self.remote = remote;
         self.version = version;
         tls = Maybe<TlsDetails>.none;
     }
 
     // Over TLS.
     ExchangeDetails(
-        endpoints is ConnectionEndpoints<IpEndpoint>,
+        local is IpEndpoint,
+        remote is IpEndpoint,
         version is HttpVersion,
         tls is TlsDetails
     ) {
-        self.endpoints = endpoints;
+        self.local = local;
+        self.remote = remote;
         self.version = version;
         self.tls = Maybe.some(tls);
     }
 
-    // The local and remote addresses.
-    endpoints() is ConnectionEndpoints<IpEndpoint> { endpoints; }
+    // This end.
+    local() is IpEndpoint { local; }
+
+    // The other end.
+    remote() is IpEndpoint { remote; }
 
     // The HTTP version.
     version() is HttpVersion { version; }
@@ -74,7 +80,7 @@ role Exchanging {
 }
 
 // A request that got no response from a client. The names of `net`, `tls` and `http` stay as they are: a refused connection is
-// a NetworkFailure, a certificate that does not fit a CertificateError.
+// a NetworkError, a certificate that does not fit a CertificateError.
 enum ClientError is Error = (
     // A step took longer than its timeout: "connection", "headers" or "body_idle".
     timeout(phase is string),
@@ -239,11 +245,11 @@ hidden object ExchangeBodyBytes does AsyncReading {
 }
 
 async test "a client response reads its head through caps and its body whole" {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+    let details = ExchangeDetails(
         local: IpEndpoint("127.0.0.1:40000"),
-        remote: IpEndpoint("127.0.0.1:80")
+        remote: IpEndpoint("127.0.0.1:80"),
+        version: HttpVersion.http_1_1
     );
-    let details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
     let request = Request(url: "http://example.test/");
     let page = ClientResponse(
         request: request,
@@ -265,11 +271,11 @@ async test "a client response reads its head through caps and its body whole" {
 }
 
 async test "text follows the charset, json parses, an unknown charset is refused" {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+    let details = ExchangeDetails(
         local: IpEndpoint("127.0.0.1:40000"),
-        remote: IpEndpoint("127.0.0.1:80")
+        remote: IpEndpoint("127.0.0.1:80"),
+        version: HttpVersion.http_1_1
     );
-    let details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
     let request = Request(url: "http://example.test/");
     let latin = ClientResponse(
         request: request,

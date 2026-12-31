@@ -10,12 +10,6 @@
       "aspects": [
         "interaction"
       ]
-    },
-    {
-      "contract": "STD.NET.STREAM",
-      "aspects": [
-        "interaction"
-      ]
     }
   ],
   "mode": "run",
@@ -45,7 +39,6 @@
   },
   "spec_refs": [
     "std/net/tcp.ok",
-    "std/net/stream.ok",
     "std/async/timeout.ok",
     "conformance/fixtures/tcp-echo/server.py"
   ],

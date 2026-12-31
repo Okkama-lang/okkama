@@ -39,7 +39,6 @@ import "testing/time" take ManualClock;
 import "time/duration" take Duration;
 import "http/routing" take Routes, Route;
 import "http/exchange" take ExchangeDetails;
-import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
 import "digest" take Digesting, Sha256;
@@ -915,12 +914,12 @@ hidden object StaticDispatch {
     }
 
     async get(path is string, headers is Headers) is Response {
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint("127.0.0.1:80"),
-            remote: IpEndpoint("127.0.0.1:50000")
-        );
         let context = HttpRequestContext(
-            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+            details: ExchangeDetails(
+                local: IpEndpoint("127.0.0.1:80"),
+                remote: IpEndpoint("127.0.0.1:50000"),
+                version: HttpVersion.http_1_1
+            ),
             cancellation: Cancellation().cancelling()
         );
         let request = Request(

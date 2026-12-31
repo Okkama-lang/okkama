@@ -134,10 +134,10 @@ impl Heap {
         }
         let state = self.udp(a[0])?;
         let socket = state.socket(n).map_err(native)?;
-        if state.peer.get().is_some() || state.sending.get() || state.connecting.get() {
+        if state.peer.get().is_some() || state.connecting.get() {
             return Err(invalid(
                 "invalid_input",
-                "Multicast requires an unconnected UDP socket without a pending send",
+                "Multicast requires an unconnected UDP socket",
             ));
         }
         let group = address(n, &self.native_bytes(a[1])?, "").map_err(native)?;

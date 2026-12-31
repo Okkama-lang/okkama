@@ -29,7 +29,7 @@ module mail/imap v2.0.0;
 //
 // The connection is in TLS from the first byte, on port 993; `security: MailSecurity.start_tls` begins on 143 and goes on in TLS.
 // Over plaintext, when it is asked for, the password goes as it is. The certificate is checked against trust and the name of the
-// host: a failure is a TlsFailure or a CertificateError.
+// host: a failure is a TlsError or a CertificateError.
 //
 // ImapError.rejected leaves the session open. Any other failure of the connection closes it. A server that is silent for longer
 // than timeout, five minutes unless it is given, is ImapError.timed_out.

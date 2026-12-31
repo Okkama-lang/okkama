@@ -44,7 +44,6 @@ import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
 import "math/decimal" take Decimal;
 import "net/endpoint" take IpEndpoint;
-import "net/stream" take ConnectionEndpoints;
 import "strings/parse" take Number;
 import "time/date" take Date;
 import "time/day" take TimeOfDay;
@@ -1603,11 +1602,11 @@ hidden object XmlRpcSite does Exchanging {
     seen() is string { seen.value(); }
 
     async response(request is Request) is ClientResponse {
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        let details = ExchangeDetails(
             local: IpEndpoint("127.0.0.1:80"),
-            remote: IpEndpoint("127.0.0.1:40000")
+            remote: IpEndpoint("127.0.0.1:40000"),
+            version: HttpVersion.http_1_1
         );
-        let details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
         seen.replace(request::Head::headers.maybe("Authorization").text() else "");
         let response = match request::Head::target.path() {
             case "/rpc" {

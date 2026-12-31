@@ -5,8 +5,8 @@ module http/internal/acquisition v1.0.0;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
+import "io/stream" take Closing;
 import "net/tcp" take TcpConnection;
-import "net/tls" take TlsConnection;
 
 // Own the raw result before eager adaptation. A granted successful connection
 // can become unclaimed when cancellation wins; it must be explicitly disposed.
@@ -69,41 +69,13 @@ object HttpTcpDisposal {
     release(connection is TcpConnection) is void { connection.close(); }
 }
 
-// Closes a TLS connection nobody took.
-object HttpTlsDisposal {
-    // The disposal.
-    HttpTlsDisposal();
-
-    // Closes connection.
-    release(connection is TlsConnection) is void { connection.close(); }
-}
-
-// A TCP connection closed unless it is handed out.
-object HttpUnpublishedTcp {
-    has origin is TcpConnection;
+// A connection closed unless it is handed out.
+object HttpUnpublished {
+    has origin is Closing;
     has published is Event;
 
     // origin, kept once published fires.
-    HttpUnpublishedTcp(origin is TcpConnection, published is Event) {
-        self.origin = origin;
-        self.published = published;
-    }
-
-    // Closes origin unless it was handed out.
-    close() is void {
-        if !published.ready() {
-            origin.close();
-        }
-    }
-}
-
-// A TLS connection closed unless it is handed out.
-object HttpUnpublishedTls {
-    has origin is TlsConnection;
-    has published is Event;
-
-    // origin, kept once published fires.
-    HttpUnpublishedTls(origin is TlsConnection, published is Event) {
+    HttpUnpublished(origin is Closing, published is Event) {
         self.origin = origin;
         self.published = published;
     }

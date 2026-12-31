@@ -25,7 +25,6 @@ import "crypto" take ConstantTimeEqual;
 import "encoding/utf" take Utf8Encoded;
 import "async/atomic" take Atomic;
 import "async/cancellation" take Cancellation;
-import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "testing/time" take ManualClock;
 import "async/timeout" take TimedOut;
@@ -442,12 +441,12 @@ hidden object AroundDispatch {
     }
 
     async status(path is string, query is Maybe<string>, authorization is string) is string {
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint("127.0.0.1:80"),
-            remote: IpEndpoint("192.0.2.7:50000")
-        );
         let context = HttpRequestContext(
-            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+            details: ExchangeDetails(
+                local: IpEndpoint("127.0.0.1:80"),
+                remote: IpEndpoint("192.0.2.7:50000"),
+                version: HttpVersion.http_1_1
+            ),
             cancellation: Cancellation().cancelling()
         );
         let headers = if authorization == "" {
@@ -593,12 +592,12 @@ async test "cors answers preflights and marks replies to its origin" {
         Around(BearerAuth(token: "s3cret")),
         Get(path: "/notes", endpoint: probe.answer),
     );
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint("127.0.0.1:80"),
-        remote: IpEndpoint("127.0.0.1:50000")
-    );
     let context = HttpRequestContext(
-        details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+        details: ExchangeDetails(
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("127.0.0.1:50000"),
+            version: HttpVersion.http_1_1
+        ),
         cancellation: Cancellation().cancelling()
     );
     let preflight = await routes.handling(
@@ -687,12 +686,12 @@ async test "replies are compressed for clients that accept it" {
         Get(path: "/image", endpoint: probe.image),
         Get(path: "/json", endpoint: probe.json),
     );
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint("127.0.0.1:80"),
-        remote: IpEndpoint("127.0.0.1:50000")
-    );
     let context = HttpRequestContext(
-        details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+        details: ExchangeDetails(
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("127.0.0.1:50000"),
+            version: HttpVersion.http_1_1
+        ),
         cancellation: Cancellation().cancelling()
     );
     let gzip = Headers(Header(name: "Accept-Encoding", value: "br;q=0.5, gzip;q=0.8"));

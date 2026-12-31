@@ -14,7 +14,6 @@ import "time/clock" take Instant;
 import "time/duration" take Duration;
 import "logging/write" take DiscardingLogs, CollectedLogs;
 import "http/exchange" take ExchangeDetails;
-import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
 import "time/clock" take SystemClock;
@@ -81,7 +80,7 @@ object RequestLog {
         }
     }
 
-    hidden address() is string { context.endpoints().remote_endpoint().address().string(); }
+    hidden address() is string { context.remote().address().string(); }
 
     hidden line(status is string, prefix is string, quote is string) is string {
         let seconds = clock.monotonic_instant().minus(start)::Span::seconds;
@@ -230,14 +229,14 @@ test "request durations as milliseconds agree with the exact arithmetic (#1201)"
 
 test "disabled request logs do not build lines or read the finishing clock" {
     let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint("127.0.0.1:80"),
-        remote: IpEndpoint("192.0.2.7:50000")
-    );
     let log = RequestLog(
         request: Request(url: "http://localhost/notes?limit=5"),
         context: HttpRequestContext(
-            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+            details: ExchangeDetails(
+                local: IpEndpoint("127.0.0.1:80"),
+                remote: IpEndpoint("192.0.2.7:50000"),
+                version: HttpVersion.http_1_1
+            ),
             cancellation: Cancellation().cancelling()
         ),
         clock: clock,
@@ -256,14 +255,14 @@ test "disabled request logs do not build lines or read the finishing clock" {
 }
 
 test "a line the destination or the output refuses is dropped (#1212)" {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint("127.0.0.1:80"),
-        remote: IpEndpoint("192.0.2.7:50000")
-    );
     let log = RequestLog(
         request: Request(url: "http://localhost/notes"),
         context: HttpRequestContext(
-            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+            details: ExchangeDetails(
+                local: IpEndpoint("127.0.0.1:80"),
+                remote: IpEndpoint("192.0.2.7:50000"),
+                version: HttpVersion.http_1_1
+            ),
             cancellation: Cancellation().cancelling()
         ),
         clock: SystemClock(),
@@ -282,10 +281,6 @@ test "a line the destination or the output refuses is dropped (#1212)" {
 }
 
 test "a line says what the server reported it wrote (#1281)" {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint("127.0.0.1:80"),
-        remote: IpEndpoint("192.0.2.7:50000")
-    );
     let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
     let kept = CollectedLogs();
     let logger = Logger(name: "web", destination: kept);
@@ -298,7 +293,11 @@ test "a line says what the server reported it wrote (#1281)" {
     ];
     for 0..ends_reported.size() -> index {
         let context = HttpRequestContext(
-            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+            details: ExchangeDetails(
+                local: IpEndpoint("127.0.0.1:80"),
+                remote: IpEndpoint("192.0.2.7:50000"),
+                version: HttpVersion.http_1_1
+            ),
             cancellation: Cancellation().cancelling()
         );
         let watcher = LoggedExchange(
@@ -336,12 +335,12 @@ test "a line says what the server reported it wrote (#1281)" {
 }
 
 test "a watcher that comes after the end is told at once, one that throws is ignored (#1281)" {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint("127.0.0.1:80"),
-        remote: IpEndpoint("192.0.2.7:50000")
-    );
     let context = HttpRequestContext(
-        details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+        details: ExchangeDetails(
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("192.0.2.7:50000"),
+            version: HttpVersion.http_1_1
+        ),
         cancellation: Cancellation().cancelling()
     );
     let out = CollectedText();

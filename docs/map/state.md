@@ -1,9 +1,18 @@
 # State (update at the end of every task)
 
+## #1827 — std `net`, part 3: connections (2027-01-01)
+
+- `net/tcp`, `net/tls`, `net/unix`: a connection is one object that reads, writes and closes; `net/udp` holds multicast. `net/stream`,
+  `net/tcp_racing`, `net/multicast` are gone. `NetworkError` (`net/failure`) and `TlsError` are enums; codes of the runtime become them in
+  `net/internal/failure`.
+- `HttpServer.local()` and `HttpRequestContext.local()/remote()` instead of `ConnectionEndpoints`; `HttpUnpublished` in
+  `http/internal/acquisition` holds any connection.
+- Natives: `socket/3`, `stream_half_closed/2`, `unix_pair_release/1`, `unix_pair_close/1` are retired; `packet_*` borrow the socket. 596 natives.
+- `net` is done; `numbers` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+
 ## #1826 — std `net`, part 2: name resolution (2027-01-01)
 
 - `net/dns`: `Resolving` answers with `@IpEndpoint`; `FixedResolution(["api.test": ["127.0.0.1"]])`; `DnsError` is the one error.
-- Next parts: `tcp`, `tls`, `stream`; `udp`, `multicast`, `unix`.
 
 ## #1825 — std `net`, part 1: addresses (2027-01-01)
 

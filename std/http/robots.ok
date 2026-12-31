@@ -22,7 +22,6 @@ import "http/exchange" take ClientResponse, ExchangeDetails, Exchanging;
 import "http/redirect" take Redirecting;
 import "io" take ByteBuffer;
 import "net/endpoint" take IpEndpoint;
-import "net/stream" take ConnectionEndpoints;
 import "runtime/collections" take string_star_match;
 import "strings/parse" take Number;
 import "time/duration" take Duration;
@@ -513,10 +512,6 @@ hidden object RobotsSite does Exchanging {
         asked.replace(
             asked.value() + [url.string() + " " + request::Head::headers.text("User-Agent")]
         );
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint("127.0.0.1:50000"),
-            remote: IpEndpoint("127.0.0.1:80")
-        );
         let response = if url::Parts::host == Maybe.some("example.test") {
             Response(
                 status: Status.moved_permanently,
@@ -531,7 +526,11 @@ hidden object RobotsSite does Exchanging {
         ClientResponse(
             request: request,
             response: response,
-            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1)
+            details: ExchangeDetails(
+                local: IpEndpoint("127.0.0.1:50000"),
+                remote: IpEndpoint("127.0.0.1:80"),
+                version: HttpVersion.http_1_1
+            )
         );
     }
 

@@ -1,406 +1,285 @@
 module net/unix v1.0.0;
 
-// Exact filesystem address for the current host. UTF-8 byte length (including
-// room for a terminating NUL) is checked before sockaddr packing. No socket or
-// filesystem I/O, normalization, existence check or absolute conversion occurs.
-// Relative paths remain relative; PathStyle never translates their text here.
-// Named filesystem addresses only: abstract and unnamed addresses are separate.
+// Connections within this machine, through a socket that has a path.
 //
-//     let address=UnixAddress(Path("run/service.sock"));
-//     address.string(); // "run/service.sock"
+//     let connection = await UnixConnecting("/run/app.sock").connection();
+//     defer connection.close();
+//     await connection.write("status\n");
+//     let reply = await connection.bytes(4096);       // [] when the other side has finished
+//
+//     let listener = await UnixListening("/run/app.sock").listener();
+//     for await listener -> connection {
+//         spawn Conversation(connection).run();
+//     }
+//
+//     let pair = await UnixPairing().pair();          // two ends without a path
+//
+// They read and write as those of net/tcp do. The path is one of a file, and
+// must be short: at most 107 bytes on Linux and 103 on macOS. A failure is a
+// NetworkError; a system without such sockets is NetworkError.unsupported.
 
-import "fs/path" take Path;
-import "fs" take TemporaryDirectory;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "io" take ByteSnapshot;
-import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
-import "net/stream" take ConnectionEndpoints;
-import "net/failure" take NetworkError, NetworkOperation, NetworkClosed;
+import "async/lock" take Lock;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "error" take InvalidArgument;
-import "runtime/network";
+import "fs" take File, TemporaryDirectory;
+import "fs/path" take Path;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
+import "net/failure" take NetworkError;
+import "net/internal/failure" take SocketFailure;
+import "runtime/network" as network;
 
-// A Unix socket path on this host.
-object UnixAddress {
-    has origin is Path;
-
-    // The socket at origin.
-    UnixAddress(origin is Path) {
-        try {
-            network.unix_path_valid(Utf8Encoded(origin.string()).bytes());
-        }
-        catch failure is NativeFailure {
-            if failure.domain() == "core.net" && failure.code() == "invalid_input" {
-                throw InvalidArgument.because(failure.message());
-            }
-            if failure.domain() == "core.net" && failure.code() == "unsupported" {
-                throw UnixSocketsUnsupported.unsupported;
-            }
-            throw;
-        }
-        self.origin = origin;
-    }
-
-    // Its path.
-    path() is Path { origin; }
-
-    // Its path as text.
-    string() is string { origin.string(); }
-}
-
-// This platform has no Unix sockets.
-enum UnixSocketsUnsupported is Error = (unsupported);
-
-// An unnamed endpoint is an observation, never an empty filesystem Path.
-object UnixEndpoint {
-    has addresses is @UnixAddress;
-
-    // An unnamed end, as a socket pair has.
-    UnixEndpoint() {
-        addresses = [];
-    }
-
-    // The end at address.
-    UnixEndpoint(address is UnixAddress) {
-        addresses = [address];
-    }
-
-    // Whether it has an address.
-    named() is bool { addresses.size() > 0; }
-
-    // Its address; InvalidArgument when it is unnamed.
-    address() is UnixAddress {
-        confirm self.named() else throw InvalidArgument.because("Unix endpoint is unnamed");
-        addresses[0];
-    }
-}
-
-// Native-boundary adapters; foreign/transient failures stay in their catch.
-object UnixError {
-    has operation is NetworkOperation;
-    has failure is NativeFailure;
-
-    // The failure of operation.
-    UnixError(operation is NetworkOperation, failure is NativeFailure) {
-        self.operation = operation;
-        self.failure = failure;
-    }
-
-    // Whether it is a Unix socket failure.
-    applicable() is bool { NetworkError(operation: operation, failure: failure).applicable(); }
-
-    // The error.
-    error() is Error {
-        confirm self.applicable() else throw InvalidArgument.because("not a terminal Unix failure");
-        if failure.code() == "unsupported" {
-            return UnixSocketsUnsupported.unsupported;
-        }
-        if failure.code() == "already_closed" {
-            return NetworkClosed.closed;
-        }
-        if failure.code() == "invalid_input" {
-            return InvalidArgument.because(failure.message());
-        }
-        NetworkError(operation: operation, failure: failure).error();
-    }
-}
-
-hidden object UnixEndpointBytes {
-    has bytes is @byte;
-
-    UnixEndpointBytes(bytes is @byte) {
-        self.bytes = bytes;
-    }
-
-    endpoint() is UnixEndpoint {
-        if bytes.size() == 0 {
-            UnixEndpoint();
-        }
-        else {
-            UnixEndpoint(UnixAddress(Path(Utf8Decoded(bytes).string())));
-        }
-    }
-}
-
-// Owns the descriptor; halves retain this owner without a reference cycle.
-// Native-state constructor is infrastructure for acquisitions below.
-object UnixConnection {
+// An open connection through a Unix socket. It is closed when nobody holds it
+// any more.
+object UnixConnection does AsyncReading, AsyncWriting, Closing {
     has state is network.SocketState;
-    has ends is ConnectionEndpoints<UnixEndpoint>;
+    has local, remote is Maybe<Path>;
+    has turn is Lock;
 
-    // Made by UnixConnecting, UnixListener and UnixPaired; not constructed
-    // directly.
+    // Made by UnixConnecting, UnixListener and UnixPairing.
     UnixConnection(state is network.SocketState) {
-        self.state = state;
-        ends = try {
-            ConnectionEndpoints(
-                local: UnixEndpointBytes(network.unix_endpoint(state, false)).endpoint(),
-                remote: UnixEndpointBytes(network.unix_endpoint(state, true)).endpoint()
-            );
+        let ends = try {
+            [false, true].map(UnixEnd(network.unix_endpoint(state, $)).path());
         }
         catch failure is NativeFailure {
             network.close(state);
-            throw;
-        }
-        catch failure is Error {
-            network.close(state);
-            throw;
+            throw SocketFailure(failure: failure, place: "Unix connection").error();
         };
+        self.state = state;
+        local = ends[0];
+        remote = ends[1];
+        turn = Lock();
     }
 
-    // Its two ends.
-    endpoints() is ConnectionEndpoints<UnixEndpoint> { ends; }
+    // The path of this end, which only the end at the listener has.
+    local() is Maybe<Path> { local; }
 
-    // The reading side.
-    input() is AsyncReading { UnixReading(self); }
+    // The path of the other end, when that is the one at the listener.
+    remote() is Maybe<Path> { remote; }
 
-    // The writing side.
-    output() is AsyncWriting { UnixWriting(self); }
-
-    // Whether the connection is closed.
-    closed() is bool { network.closed(state); }
-
-    // Closes the connection; closing again does nothing.
-    close() is void {
-        try {
-            network.close(state);
-        }
-        catch failure is NativeFailure {
-            let translated = UnixError(operation: NetworkOperation.closing, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
-        }
-    }
-
-    destroy {
-        network.close(state);
-    }
-
-    // Used by input() and output(); programs read and write through those.
-    async read_bytes(limit is int) is @byte {
+    // At most limit bytes once they come; [] when the other side has finished.
+    // One read at a time.
+    async bytes(limit is int) is @byte {
         confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         try {
             await network.stream_read(state, limit);
         }
         catch failure is NativeFailure {
-            let translated = UnixError(operation: NetworkOperation.reading, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
+            throw self.failed(failure);
         }
     }
 
-    // Used by input() and output(); programs read and write through those.
-    async write_bytes(source is ByteSource) is bool {
-        confirm !self.closed() else throw NetworkClosed.closed;
-        let payload = source.bytes();
-        try {
-            await network.stream_write(state, payload);
-        }
-        catch failure is NativeFailure {
-            let translated = UnixError(operation: NetworkOperation.writing, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
-        }
-        true;
-    }
-}
-
-// The reading side of a Unix connection.
-object UnixReading does AsyncReading {
-    has owner is UnixConnection;
-
-    // Made by input(); not constructed directly.
-    UnixReading(owner is UnixConnection) {
-        self.owner = owner;
-    }
-
-    // At most limit bytes; [] at the end.
-    async bytes(limit is int) is @byte { await owner.read_bytes(limit); }
-}
-
-// The writing side of a Unix connection.
-object UnixWriting does AsyncWriting {
-    has owner is UnixConnection;
-
-    // Made by output(); not constructed directly.
-    UnixWriting(owner is UnixConnection) {
-        self.owner = owner;
-    }
-
-    // Writes the bytes of source.
-    async write(source is ByteSource) is AsyncWriting {
-        await owner.write_bytes(source);
-        self;
-    }
-
-    // Writes the bytes.
+    // Writes all the bytes. Writes that are begun together go one after
+    // another. One that is cancelled half-way closes the connection.
     async write(bytes is @byte) is AsyncWriting {
-        await owner.write_bytes(ByteSnapshot(bytes));
+        let mine = await turn.guard();
+        defer mine.close();
+        try {
+            await network.stream_write(state, bytes);
+        }
+        catch failure is NativeFailure {
+            throw self.failed(failure);
+        }
         self;
     }
-}
 
-// Two connected ends, as UnixPaired makes them.
-object UnixPair {
-    has left is UnixConnection;
-    has right is UnixConnection;
+    // Writes all the bytes of source.
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
-    // The two ends.
-    UnixPair(first is UnixConnection, second is UnixConnection) {
-        left = first;
-        right = second;
+    // Writes the texts one after another, in UTF-8.
+    async write(values is ...string) is AsyncWriting {
+        let texts is @string = values...;
+        await self.write(Utf8Encoded(texts.join("")).bytes());
     }
 
-    // One end.
-    first() is UnixConnection { left; }
+    // Tells the other side that nothing more comes, once everything is
+    // written. What it sends can still be read.
+    async finish() is void {
+        let mine = await turn.guard();
+        defer mine.close();
+        self.end(output: true);
+    }
 
-    // The other end.
-    second() is UnixConnection { right; }
-}
+    // Takes nothing more from the other side. Writing goes on.
+    refuse() is void { self.end(output: false); }
 
-// A pair of connected Unix sockets, for talking to a child or within a test.
-object UnixPaired {
-    // A pair to make.
-    UnixPaired();
+    // Whether this program has closed it.
+    closed() is bool { network.closed(state); }
 
-    // Makes the pair.
-    async result() is UnixPair {
+    // Closes both directions; whoever waits for it gets NetworkError.closed.
+    close() is void { network.close(state); }
+
+    destroy {
+        network.close(state);
+    }
+
+    hidden end(output is bool) is void {
         try {
-            let states = network.unix_pair();
-            try {
-                let pair = UnixPair(
-                    first: UnixConnection(network.unix_pair_socket(states, false)),
-                    second: UnixConnection(network.unix_pair_socket(states, true))
-                );
-                network.unix_pair_release(states);
-                pair;
-            }
-            catch failure is NativeFailure {
-                network.unix_pair_close(states);
-                throw;
-            }
-            catch failure is Error {
-                network.unix_pair_close(states);
-                throw;
-            }
+            network.stream_shutdown(state, output);
         }
         catch failure is NativeFailure {
-            let translated = UnixError(operation: NetworkOperation.connecting, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
+            throw self.failed(failure);
         }
+    }
+
+    hidden failed(failure is NativeFailure) is Error {
+        let named = match remote {
+            case Maybe.some(path): path.string();
+            case Maybe.none: "Unix connection";
+        };
+        SocketFailure(failure: failure, place: named).error();
     }
 }
 
-// A connection to a Unix socket.
+// An end of a connection as the runtime tells it: the bytes of its path, none
+// when it has no path.
+hidden object UnixEnd {
+    has bytes is @byte;
+
+    UnixEnd(bytes is @byte) {
+        self.bytes = bytes;
+    }
+
+    path() is Maybe<Path> {
+        if bytes.size() == 0 {
+            return Maybe<Path>.none;
+        }
+        Maybe.some(Path(Utf8Decoded(bytes).string()));
+    }
+}
+
+// A path that a socket can have on this system.
+hidden object UnixPath {
+    has path is Path;
+
+    UnixPath(path is Path) {
+        try {
+            network.unix_path_valid(Utf8Encoded(path.string()).bytes());
+        }
+        catch failure is NativeFailure {
+            throw SocketFailure(failure: failure, place: path.string()).error();
+        }
+        self.path = path;
+    }
+
+    string() is string { path.string(); }
+
+    bytes() is @byte { Utf8Encoded(path.string()).bytes(); }
+}
+
+// A connection to be made to the socket at a path.
 object UnixConnecting {
-    has remote is UnixAddress;
+    has path is UnixPath;
 
-    // To remote.
-    UnixConnecting(remote is UnixAddress) {
-        self.remote = remote;
+    // To the socket at path.
+    UnixConnecting(path is string) {
+        self.path = UnixPath(Path(path));
     }
 
-    // Connects.
+    // The same, given a Path.
+    UnixConnecting(path is Path) {
+        self.path = UnixPath(path);
+    }
+
+    // Connects. Where there is no socket, and where nobody listens at it any
+    // more, that is NetworkError.refused.
     async connection() is UnixConnection {
-        try {
-            UnixConnection(await network.unix_connect(Utf8Encoded(remote.string()).bytes()));
+        let state = try {
+            await network.unix_connect(path.bytes());
         }
         catch failure is NativeFailure {
-            let translated = UnixError(operation: NetworkOperation.connecting, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
+            if failure.code() == "not_found" {
+                throw NetworkError.refused(path.string() + ": " + failure.message());
             }
-            throw;
-        }
+            throw SocketFailure(failure: failure, place: path.string()).error();
+        };
+        UnixConnection(state);
     }
 }
 
-// A Unix socket to listen on.
+// A listener to be opened at a path where there is no file yet. backlog
+// connections may wait for their turn.
 object UnixListening {
-    has local is UnixAddress;
+    has path is UnixPath;
     has backlog is int;
 
-    // At local with backlog waiting connections.
-    UnixListening(local is UnixAddress, backlog is int) {
-        self.local = local;
+    // At path.
+    UnixListening(path is string, backlog is int = 128) {
+        confirm backlog >= 0
+            else throw InvalidArgument.because("a backlog cannot be " + backlog.string());
+        self.path = UnixPath(Path(path));
+        self.backlog = backlog;
+    }
+
+    // The same, given a Path.
+    UnixListening(path is Path, backlog is int = 128) {
+        confirm backlog >= 0
+            else throw InvalidArgument.because("a backlog cannot be " + backlog.string());
+        self.path = UnixPath(path);
         self.backlog = backlog;
     }
 
     // Opens the listener.
     async listener() is UnixListener {
         try {
-            UnixListener(network.unix_listen(Utf8Encoded(local.string()).bytes(), backlog));
+            UnixListener(network.unix_listen(path.bytes(), backlog));
         }
         catch failure is NativeFailure {
-            let translated = UnixError(operation: NetworkOperation.listening, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
+            throw SocketFailure(failure: failure, place: path.string()).error();
         }
     }
 }
 
-// An open Unix socket listener.
-object UnixListener {
+// An open listener at a path.
+object UnixListener does Closing {
     has state is network.ListenerState;
-    has local is UnixAddress;
+    has path is Path;
 
-    // Made by UnixListening; not constructed directly.
+    // Made by UnixListening.
     UnixListener(state is network.ListenerState) {
         self.state = state;
-        local = try {
-            UnixAddress(Path(Utf8Decoded(network.unix_listener_path(state)).string()));
-        }
-        catch failure is NativeFailure {
-            network.unix_listener_close(state);
-            throw;
-        }
-        catch failure is Error {
-            network.unix_listener_close(state);
-            throw;
-        };
+        path = Path(Utf8Decoded(network.unix_listener_path(state)).string());
     }
 
-    // Where it listens.
-    local_address() is UnixAddress { local; }
+    // Where it listens, from the root of the file system.
+    path() is Path { path; }
 
-    // Whether the listener is closed.
+    // The next connection, once one comes. One wait at a time.
+    async connection() is UnixConnection {
+        let state = try {
+            await network.unix_accept(self.state);
+        }
+        catch failure is NativeFailure {
+            throw SocketFailure(failure: failure, place: path.string()).error();
+        };
+        UnixConnection(state);
+    }
+
+    // The next connection, or none once the listener is closed, for
+    // `for await listener -> connection`. A connection that broke off before
+    // its turn is left out.
+    async next() is Maybe<UnixConnection> {
+        loop {
+            try {
+                return Maybe.some(await self.connection());
+            }
+            catch NetworkError.closed {
+                return Maybe<UnixConnection>.none;
+            }
+            catch NetworkError.reset(_) {}
+        }
+    }
+
+    // Whether this program has closed it.
     closed() is bool { network.unix_listener_closed(state); }
 
-    // Closes the listener; closing again does nothing.
+    // Takes no more connections and removes the socket from its path. Those
+    // that were taken stay open.
     close() is void {
         try {
             network.unix_listener_close(state);
         }
         catch failure is NativeFailure {
-            let translated = UnixError(operation: NetworkOperation.closing, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
-        }
-    }
-
-    // The next connection.
-    async connection() is UnixConnection {
-        try {
-            UnixConnection(await network.unix_accept(state));
-        }
-        catch failure is NativeFailure {
-            let translated = UnixError(operation: NetworkOperation.accepting, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
+            throw SocketFailure(failure: failure, place: path.string()).error();
         }
     }
 
@@ -409,86 +288,123 @@ object UnixListener {
     }
 }
 
-test "Unix unsupported diagnostic is stable" {
-    test.is(UnixSocketsUnsupported.unsupported.text(), "UnixSocketsUnsupported.unsupported");
+// Two connected ends.
+object UnixPair {
+    has first, second is UnixConnection;
+
+    // The two ends.
+    UnixPair(:first, :second);
+
+    // One end.
+    first() is UnixConnection { first; }
+
+    // The other end.
+    second() is UnixConnection { second; }
 }
 
-async test "a connected pair carries bytes both ways and closes once" {
-    let pair is UnixPair = await UnixPaired().result();
+// Two connected ends to be made, neither of which has a path: for two parts of
+// a program, or for a test.
+object UnixPairing {
+    // A pair to be made.
+    UnixPairing();
+
+    // Makes the pair.
+    async pair() is UnixPair {
+        try {
+            let states = network.unix_pair();
+            UnixPair(
+                first: UnixConnection(network.unix_pair_socket(states, false)),
+                second: UnixConnection(network.unix_pair_socket(states, true))
+            );
+        }
+        catch failure is NativeFailure {
+            throw SocketFailure(failure: failure, place: "Unix pair").error();
+        }
+    }
+}
+
+async test "a pair carries bytes and texts both ways and closes once" {
+    let pair is UnixPair = await UnixPairing().pair();
     let left is UnixConnection = pair.first();
     let right = pair.second();
-    test.ok(!left.endpoints().local_endpoint().named());
-    let writing is UnixWriting = UnixWriting(left);
-    await writing.write([byte(1), byte(2)]);
-    let reading is UnixReading = UnixReading(right);
-    test.is(await reading.bytes(8), [byte(1), byte(2)]);
-    await right.output().write([byte(3)]);
-    test.is(await left.input().bytes(8), [byte(3)]);
+    test.ok(left.local() == Maybe<Path>.none && left.remote() == Maybe<Path>.none);
+    await (await left.write([byte(1), byte(2)])).write([byte(3)]);
+    test.is(await right.bytes(2), [byte(1), byte(2)]);
+    test.is(await right.bytes(8), [byte(3)]);
+    await right.write("né", "e");
+    test.is(await left.bytes(8), Utf8Encoded("née").bytes());
     test.throws(InvalidArgument) {
-        await reading.bytes(0);
+        await right.bytes(0);
     };
+    await left.finish();
+    test.is(await right.bytes(8), []);
+    await right.write("still");
+    test.is((await left.bytes(8)).size(), 5);
+    left.refuse();
     left.close();
     left.close();
     test.ok(left.closed());
-    test.throws(NetworkClosed) {
-        await writing.write([byte(4)]);
+    let after = try {
+        await left.write([byte(4)]);
+        "";
+    }
+    catch NetworkError.closed {
+        "closed";
     };
+    test.is(after, "closed");
+    let gone = try {
+        await right.write([byte(4)]);
+        "";
+    }
+    catch NetworkError.reset(message) {
+        message;
+    };
+    test.ok(gone.starts_with("Unix connection: "));
     right.close();
 }
 
-async test "a listener on a path accepts the connection a client makes" {
+async test "a listener at a path gives connections until it is closed" {
     let scratch = TemporaryDirectory(prefix: "net-unix-test-");
-    let address = UnixAddress(scratch.path().child("s.sock"));
-    test.is(address.string(), address.path().string());
-    let listening is UnixListening = UnixListening(local: address, backlog: 4);
-    let listener is UnixListener = await listening.listener();
-    test.ok(listener.local_address().string().ends_with("/s.sock"));
-    let accepted = listener.connection();
-    let connecting is UnixConnecting = UnixConnecting(address);
-    let client = await connecting.connection();
-    let server = await accepted;
-    test.ok(client.endpoints().remote_endpoint().named());
-    test.ok(client.endpoints().remote_endpoint().address().string().ends_with("/s.sock"));
-    await client.output().write([byte(9)]);
-    test.is(await server.input().bytes(4), [byte(9)]);
+    defer scratch.close();
+    let path = scratch.path().child("s.sock");
+    let listener is UnixListener = await UnixListening(path, backlog: 4).listener();
+    test.is(listener.path(), path);
+    let client = await UnixConnecting(path.string()).connection();
+    let server = (await listener.next()) else panic "a connection waits";
+    test.is(client.remote(), Maybe.some(path));
+    test.is(server.local(), Maybe.some(path));
+    test.ok(server.remote() == Maybe<Path>.none);
+    await client.write([byte(9)]);
+    test.is(await server.bytes(4), [byte(9)]);
+    let taken = try {
+        await UnixListening(path.string()).listener();
+        false;
+    }
+    catch NetworkError.address_in_use(_) {
+        true;
+    };
+    test.ok(taken);
     client.close();
     server.close();
     listener.close();
-    test.ok(listener.closed());
-    scratch.close();
+    listener.close();
+    test.ok(listener.closed() && !File(path).exists());
+    test.ok(await listener.next() == Maybe<UnixConnection>.none);
 }
 
-async test "connecting where nothing listens is a failure; an unnamed endpoint has no address" {
-    let missing = UnixConnecting(UnixAddress(Path("/okkama/no/such/socket")));
-    test.ok(try {
-        await missing.connection();
-        false;
+async test "a path without a listener refuses and one too long is no path of a socket" {
+    let said = try {
+        await UnixConnecting(Path("/okkama/no/such/socket")).connection();
+        "";
     }
-    catch error is Error {
-        true;
-    });
-    let unnamed is UnixEndpoint = UnixEndpoint();
-    test.ok(!unnamed.named());
+    catch NetworkError.refused(message) {
+        message;
+    };
+    test.ok(said.starts_with("/okkama/no/such/socket: "));
     test.throws(InvalidArgument) {
-        unnamed.address();
+        UnixConnecting("/" + "a".repeat(300));
     };
-    test.ok(UnixEndpoint(UnixAddress(Path("/a/b"))).named());
     test.throws(InvalidArgument) {
-        UnixAddress(Path("/" + "a".repeat(300)));
+        UnixListening("/tmp/s.sock", backlog: -1);
     };
-    let failure = try {
-        await network.unix_connect(Utf8Encoded("/okkama/no/such/socket").bytes());
-        panic "nothing listens there";
-    }
-    catch caught is NativeFailure {
-        caught;
-    };
-    let wrapped is UnixError = UnixError(operation: NetworkOperation.connecting, failure: failure);
-    test.ok(wrapped.applicable());
-    test.ok(try {
-        throw wrapped.error();
-    }
-    catch error is Error {
-        true;
-    });
 }

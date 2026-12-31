@@ -5363,18 +5363,30 @@ walks the addresses of a network. `IpEndpoint("[::1]:8080")` has an
 `address()` and a `port()`, `HostEndpoint("example.com:443")` a `host()` and a
 `port()`. A wrong text is `InvalidAddress`. `NetworkInterfaces()` lists the
 interfaces of the machine.
-`FixedResolution`/`SystemResolution` resolve names. TCP and UDP sockets are
-async:
-- `await TcpListening(port: 0).listener()` listens, on loopback unless
-  `address:` is given, and `listener.port()` is the port it got;
-- `await TcpConnecting(host: "example.com", port: 443).connection()` resolves
-  the name and races its addresses (RFC 8305), staggered on the system's
-  clock unless `clock:` is given, and
-  `TcpConnecting(address:, port:, no_delay:)` connects to one address;
-- `UdpBinding(port:, broadcast:).socket()` binds a UDP socket;
-- `input()`/`output()` stream bytes.
+`SystemResolution()` looks a name up, and `FixedResolution` answers from a table
+in a test. Connections and sockets are async:
+- `await TcpConnecting(host: "example.com", port: 80).connection()` connects to
+  a host by its name or its address. When the name has several addresses, they
+  are tried a quarter of a second apart and the first to answer stays
+  (RFC 8305);
+- `await TlsConnecting(host: "example.com", port: 443).connection()` does the
+  same and then speaks TLS: the certificate must name the host and come from an
+  authority that the system trusts;
+- `await TcpListening(port: 0).listener()` listens, on this machine only unless
+  `address:` is given. `listener.port()` is the port it got, and
+  `for await listener -> connection` takes connections until it is closed;
+- `await UnixConnecting("/run/app.sock").connection()` and
+  `UnixListening(path)` do the same through a file of this machine;
+- `await UdpBinding(port: 5353).socket()` opens a UDP socket, which has
+  `send(target, "text")`, `datagram()` and `join(group:, interface:)`.
 
-TLS connections show the agreed `details()::Session::protocol`.
+A connection reads and writes itself: `await connection.write("hello\n")`,
+`await connection.bytes(4096)`, which is `[]` once the other side has finished,
+and `finish()` to say that nothing more comes. So it goes wherever an
+`AsyncReading` is asked for: `ByteInput(connection)` reads lines. What goes wrong
+is a `NetworkError`, such as `NetworkError.refused(message)`; its message names
+the address. After a TLS handshake `connection.details()` has the `version()`,
+the `cipher()` and the `protocol()` that both sides agreed on.
 `examples/net/` has an address tour and a loopback echo.
 
 `logging` writes records to a destination. `Logger("shop")` writes text lines to standard error, info and above:

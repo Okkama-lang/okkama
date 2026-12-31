@@ -1,5 +1,11 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A connection reads and writes itself, and the network has one error (#1827, 2027-01-01)
+
+`TcpConnection`, `TlsConnection` and `UnixConnection` are `AsyncReading`, `AsyncWriting` and `Closing`; there is no `input()`/`output()` and
+no role for "a connection". A failure of the network is `NetworkError` also under TLS; `TlsError` is only what TLS itself refuses. Options
+are named arguments of the constructors. Part of the std revision: details in docs/std-revision-log.md.
+
 ## Name servers that do not answer are `DnsError.unavailable` (#1826, 2027-01-01)
 
 `DnsError` tells a name nobody has (`unknown`) from servers that did not answer (`unavailable`), because only the second is worth another

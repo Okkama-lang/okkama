@@ -1,12 +1,11 @@
 module runtime/network v1.0.0;
 
-// The native layer under net/dns, net/multicast, net/stream, net/tcp: the calls
-// those modules make into the host runtime. Programs use those modules instead;
+// The native layer under net/dns, net/interface, net/tcp, net/udp and net/unix: the
+// calls those modules make into the host runtime. Programs use those modules instead;
 // these declarations may change with the runtime.
-//
-// Private native substrate for Stage 20 networking. SocketState is an opaque,
-// runtime-owned capability. Every state created here is non-blocking; public
-// net/* modules never expose this object or its numeric family/type protocol.
+// A socket never blocks, and it is closed when nobody holds it any more.
+
+import "runtime/net" take ip_endpoint;
 
 // A socket.
 native object SocketState;
@@ -29,9 +28,6 @@ native async dns_addresses(host is string, port is int) is @@string;
 
 // The name address resolves back to (reverse DNS).
 native async dns_name(address is string) is string;
-
-// A socket of family, type and protocol.
-native socket(family is int, socket_type is int, protocol is int) is SocketState;
 
 // Closes origin.
 native close(origin is SocketState) is bool;
@@ -127,12 +123,6 @@ native unix_pair() is PairState;
 // The first or second socket of the pair.
 native unix_pair_socket(origin is PairState, second is bool) is SocketState;
 
-// Hands the sockets over; the pair no longer closes them.
-native unix_pair_release(origin is PairState) is bool;
-
-// Closes both sockets.
-native unix_pair_close(origin is PairState) is bool;
-
 // The socket's own path, or its peer's.
 native unix_endpoint(origin is SocketState, peer is bool) is @byte;
 
@@ -144,9 +134,6 @@ native async stream_write(origin is SocketState, payload is @byte) is bool;
 
 // Shuts down the output or the input.
 native stream_shutdown(origin is SocketState, output is bool) is bool;
-
-// Whether that direction is shut down.
-native stream_half_closed(origin is SocketState, output is bool) is bool;
 
 // Connects to address (scope zone) with the keep-alive and no-delay options.
 native async tcp_connect(
@@ -205,7 +192,13 @@ native unix_listener_close(origin is ListenerState) is bool;
 native unix_listener_closed(origin is ListenerState) is bool;
 
 test "managed socket closure is shared and idempotent" {
-    let state = socket(1, 2, 2);
+    let state = udp_bound(
+        ip_endpoint([127.byte(), 0.byte(), 0.byte(), 1.byte()], 0),
+        "",
+        false,
+        false,
+        false
+    );
     test.ok(!closed(state));
     close(state);
     close(state);
@@ -225,7 +218,13 @@ test "packet accessors reject malformed private envelopes" {
 }
 
 test "unconnected socket has no peer observation" {
-    let state = socket(1, 2, 2);
+    let state = udp_bound(
+        ip_endpoint([127.byte(), 0.byte(), 0.byte(), 1.byte()], 0),
+        "",
+        false,
+        false,
+        false
+    );
     let rejected = try {
         peer_endpoint(state);
         false;

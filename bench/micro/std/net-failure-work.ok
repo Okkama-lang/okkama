@@ -2,8 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "net/failure" take NetworkError, NetworkOperation, NetworkFailure;
-import "net/stream" take StreamFailure;
+import "net/internal/failure" take SocketFailure;
 import "runtime/net" take ip_format;
 
 object Bench {
@@ -20,31 +19,12 @@ object Bench {
             0;
         }
         catch failure is NativeFailure {
-            let a = NetworkError(NetworkOperation.reading, failure);
-            let b = StreamFailure(NetworkOperation.reading, failure);
-            let one = try {
-                throw a.error();
+            try {
+                throw SocketFailure(failure: failure, place: x).error();
             }
-            catch e is NetworkFailure {
-                v;
+            catch _error is Error {
+                v + 1;
             };
-            let two = try {
-                throw b.error();
-            }
-            catch e is NetworkFailure {
-                v;
-            };
-            one + two + (if a.applicable() {
-                1;
-            }
-            else {
-                0;
-            }) + (if b.applicable() {
-                1;
-            }
-            else {
-                0;
-            });
         };
         self.run(i + 1, n, acc + result);
     }

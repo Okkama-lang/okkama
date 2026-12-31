@@ -1,10 +1,10 @@
 // Deterministic composite iteration; see oracles.py for the independent checksum.
-// NetworkFailure.detailed(operation is NetworkOperation, kind is NetworkFailureKind, message is string) is NetworkFailure
+// NetworkError.reset(message is string) is NetworkError
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "net/failure" take NetworkFailure, NetworkOperation, NetworkFailureKind;
+import "net/failure" take NetworkError;
 
 
 object Bench {
@@ -12,8 +12,8 @@ object Bench {
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let message = "failure " + i.string();
-        let error = NetworkFailure.detailed(NetworkOperation.reading, NetworkFailureKind.reset, message);
-        let contribution = match error { case NetworkFailure.detailed(_operation, _kind, text) { text.length(); } };
+        let error = NetworkError.reset(message);
+        let contribution = match error { case NetworkError.reset(text): text.length(); case _: 0; };
         self.run(i + 1, n, acc + contribution % 7);
     }
 }

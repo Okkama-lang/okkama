@@ -5,7 +5,6 @@ import "io/stdout" take Stdout;
 import "net/tcp" take TcpConnecting, TcpConnection;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
-import "net/failure" take NetworkFailure;
 import "cli/arguments" take ProcessArguments;
 import "strings/parse" take Number;
 import "encoding/utf" take Utf8Decoded;
@@ -17,10 +16,10 @@ async main() is int {
         .connection();
     defer connection.close();
     let collected = loop {
-        let chunk = await connection.input().bytes(1024);
+        let chunk = await connection.bytes(1024);
         last chunk if chunk.size() > 0;
     };
-    let tail = await connection.input().bytes(1024);
+    let tail = await connection.bytes(1024);
     out.writeln(Utf8Decoded(origin: collected).string());
     out.writeln("eof bytes " + tail.size().string());
     0;

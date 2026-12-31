@@ -65,11 +65,10 @@ import "io" take TimedAsyncReading;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "net/dns" take Resolving;
 import "net/endpoint" take HostEndpoint, HostName, IpEndpoint;
-import "net/failure" take NetworkClosed;
+import "net/failure" take NetworkError;
 import "net/ip" take IpAddress;
 import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening;
-import "net/tls" take TlsConnection, TlsFailure, TlsIdentity, TlsPhase, TlsServerHandshake,
-    TlsServerPolicy;
+import "net/tls" take TlsConnection, TlsError, TlsIdentity, TlsServerHandshake, TlsServerPolicy;
 import "time/clock" take SystemClock, Timing;
 import "time/duration" take Duration;
 import "url/value" take ParsedUrl, UrlParts;
@@ -156,10 +155,10 @@ object HttpServer does Closing {
     }
 
     // The address it listens on.
-    local_endpoint() is IpEndpoint { state.local_endpoint(); }
+    local() is IpEndpoint { state.local(); }
 
     // The port it listens on, also when 0 asked the system to pick.
-    port() is int { state.local_endpoint().port(); }
+    port() is int { state.local().port(); }
 
     // Whether it was closed.
     closed() is bool { state.closed(); }
@@ -262,7 +261,7 @@ hidden object HttpServerState {
     // A peer's work, kept until it ends.
     admit(work is Future<bool>) is void { connections.start(work); }
 
-    local_endpoint() is IpEndpoint { origin.local_endpoint(); }
+    local() is IpEndpoint { origin.local(); }
 
     closed() is bool { stopped.ready() || (origin.closed() && !draining.ready()); }
 
@@ -608,7 +607,7 @@ hidden object HttpServerPeer {
         let available is @TcpConnection = try {
             [await waiting];
         }
-        catch e is NetworkClosed {
+        catch NetworkError.closed {
             [];
         };
         if available.size() == 0 {
@@ -956,14 +955,18 @@ hidden object TcpServerStream does HttpServerStream {
         self.connection = connection;
     }
 
-    input() is AsyncReading { connection.input(); }
+    input() is AsyncReading { connection; }
 
-    output() is AsyncWriting { connection.output(); }
+    output() is AsyncWriting { connection; }
 
     owner() is Closing { connection; }
 
     details(version is HttpVersion) is ExchangeDetails {
-        ExchangeDetails(endpoints: connection.endpoints(), version: version);
+        ExchangeDetails(
+            local: connection.local(),
+            remote: connection.remote(),
+            version: version
+        );
     }
 
     protocol() is string { ""; }
@@ -980,21 +983,25 @@ hidden object TlsServerStream does HttpServerStream {
         self.connection = connection;
     }
 
-    input() is AsyncReading { connection.input(); }
+    input() is AsyncReading { connection; }
 
-    output() is AsyncWriting { connection.output(); }
+    output() is AsyncWriting { connection; }
 
     owner() is Closing { connection; }
 
     details(version is HttpVersion) is ExchangeDetails {
-        let session = connection.details();
-        ExchangeDetails(endpoints: session.endpoints(), version: version, tls: session);
+        ExchangeDetails(
+            local: connection.local(),
+            remote: connection.remote(),
+            version: version,
+            tls: connection.details()
+        );
     }
 
-    protocol() is string { connection.details()::Session::protocol; }
+    protocol() is string { connection.details().protocol(); }
 
     async finish() is bool {
-        await connection.shutdown();
+        await connection.finish();
         true;
     }
 
@@ -1341,7 +1348,7 @@ hidden object EchoApplication does Handling {
             return Response(status: Status.not_found);
         }
         let received = await request.text(limit: 4096);
-        let peer = context.endpoints().remote_endpoint().address().string();
+        let peer = context.remote().address().string();
         let text = TextBody(
             text: MethodName(request::Head::method).string() + " " + target + " " + received
         );
@@ -1643,11 +1650,11 @@ async test "a server answers over loopback, reads bodies, and drains" {
     // A server accepts the absolute form too (RFC 9112 §3.2.2).
     let raw = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server.port())
         .connection();
-    await raw.output().write(Utf8Encoded("GET " + base +
+    await raw.write(Utf8Encoded("GET " + base +
         "/absolute?y=2 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").bytes());
     let answer = Atomic("");
     loop {
-        let chunk = await raw.input().bytes(4096);
+        let chunk = await raw.bytes(4096);
         last if chunk.size() == 0;
         answer.replace(answer.value() + Utf8Decoded(chunk).string());
     }
@@ -1698,10 +1705,10 @@ async test "a server answers HTTP/1.0 and keeps its connection only when asked" 
     // No Host and no keep-alive: the answer says close, and the server closes.
     let plain = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server.port())
         .connection();
-    await plain.output().write("GET /old HTTP/1.0\r\n\r\n");
+    await plain.write("GET /old HTTP/1.0\r\n\r\n");
     let answer = Atomic("");
     loop {
-        let chunk = await plain.input().bytes(4096);
+        let chunk = await plain.bytes(4096);
         last if chunk.size() == 0;
         answer.replace(answer.value() + Utf8Decoded(chunk).string());
     }
@@ -1713,11 +1720,11 @@ async test "a server answers HTTP/1.0 and keeps its connection only when asked" 
     let kept = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server.port())
         .connection();
     for ["/one", "/two"] -> path {
-        await kept.output().write("GET " + path + " HTTP/1.0\r\nConnection: keep-alive\r\n\r\n");
+        await kept.write("GET " + path + " HTTP/1.0\r\nConnection: keep-alive\r\n\r\n");
         let reply = Atomic("");
         loop {
             last if reply.value().ends_with("GET " + path + " ");
-            let chunk = await kept.input().bytes(4096);
+            let chunk = await kept.bytes(4096);
             test.ok(chunk.size() > 0);
             last if chunk.size() == 0;
             reply.replace(reply.value() + Utf8Decoded(chunk).string());
@@ -1751,13 +1758,12 @@ async test "a request body that pauses past the idle timeout is answered with 40
     // A body that keeps coming is read whole.
     let quick = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server.port())
         .connection();
-    await quick.output()
-        .write(
-            "POST /quick HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"
-        );
+    await quick.write(
+        "POST /quick HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello"
+    );
     let answer = Atomic("");
     loop {
-        let chunk = await quick.input().bytes(4096);
+        let chunk = await quick.bytes(4096);
         last if chunk.size() == 0;
         answer.replace(answer.value() + Utf8Decoded(chunk).string());
     }
@@ -1767,10 +1773,10 @@ async test "a request body that pauses past the idle timeout is answered with 40
     // Three bytes of ten, then silence: 408, and the connection closes.
     let slow = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server.port())
         .connection();
-    await slow.output().write("POST /slow HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc");
+    await slow.write("POST /slow HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc");
     let refusal = Atomic("");
     loop {
-        let chunk = await slow.input().bytes(4096);
+        let chunk = await slow.bytes(4096);
         last if chunk.size() == 0;
         refusal.replace(refusal.value() + Utf8Decoded(chunk).string());
     }
@@ -1838,7 +1844,7 @@ async test "plain HTTP to an HTTPS server is refused with an alert at once (#102
         .started();
     let raw = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server.port())
         .connection();
-    await raw.output().write(Utf8Encoded("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").bytes());
+    await raw.write(Utf8Encoded("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").bytes());
     // "GET /" is no record header: not a wait for 8239 bytes until the
     // 30-second headers timeout, but an alert (21) and the end at once.
     let answer is Within<@byte> = Within(
@@ -1864,7 +1870,7 @@ hidden object HttpServerRawAnswer {
         let empty is @byte = [];
         let received = Atomic(empty);
         loop {
-            let chunk = await connection.input().bytes(4096);
+            let chunk = await connection.bytes(4096);
             last if chunk.size() == 0;
             received.replace(received.value() + chunk);
         }
@@ -1917,7 +1923,7 @@ hidden object HttpServerFailingHandshake {
         let opened = gate.wait();
         await opened;
         failing.set();
-        throw TlsFailure.detailed(TlsPhase.handshaking, "invalid_data");
+        throw TlsError.handshake("invalid data");
     }
 }
 
@@ -2022,7 +2028,7 @@ hidden object HttpServerDrainedPeer {
     async refusal() is @byte {
         let opened = gate.wait();
         await opened;
-        throw TlsFailure.detailed(TlsPhase.reading, "invalid_data");
+        throw TlsError.record("invalid data");
     }
 
     async body() is @byte {
@@ -2037,7 +2043,7 @@ hidden object HttpServerDrainedPeer {
 
     close() is void {
         if gate.ready() {
-            throw TlsFailure.detailed(TlsPhase.closing, "invalid_data");
+            throw TlsError.record("invalid data");
         }
     }
 
@@ -2088,7 +2094,7 @@ hidden object HttpServerRefusingInput does AsyncReading {
     async bytes(amount is int) is @byte {
         let opened = gate.wait();
         await opened;
-        throw TlsFailure.detailed(TlsPhase.reading, "invalid_data");
+        throw TlsError.record("invalid data");
     }
 }
 
@@ -2134,7 +2140,7 @@ async test "a peer's failure that is not a cancellation still reaches the server
         await peer.settled();
         false;
     }
-    catch e is TlsFailure {
+    catch e is TlsError {
         true;
     });
 }
@@ -2217,11 +2223,11 @@ hidden object HttpRawExchange {
     async text() is string {
         let raw = await TcpConnecting(address: IpAddress("127.0.0.1"), port: port).connection();
         defer raw.close();
-        await raw.output().write(head);
+        await raw.write(head);
         let answer = Atomic("");
         defer answer.close();
         loop {
-            let chunk = await raw.input().bytes(4096);
+            let chunk = await raw.bytes(4096);
             last if chunk.size() == 0;
             answer.replace(answer.value() + Utf8Decoded(chunk).string());
         }

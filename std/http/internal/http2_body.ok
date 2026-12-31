@@ -17,7 +17,7 @@ import "http/internal/http2_head" take Http2HeadFields;
 import "http/internal/http2_stream" take Http2Stream;
 import "http/server_policy" take HttpServerBodyTimedOut;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, IoError;
-import "net/failure" take NetworkClosed;
+import "net/failure" take NetworkError;
 import "time/clock" take SystemClock, Timing;
 import "time/duration" take Duration;
 
@@ -104,7 +104,7 @@ object Http2Body does BodyReading {
         try {
             stream.check();
         }
-        catch e is NetworkClosed {
+        catch NetworkError.closed {
             throw HttpError.message("the connection ended before the whole body came");
         }
     }

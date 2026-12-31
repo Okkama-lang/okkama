@@ -14,8 +14,8 @@ import "http" take BodyOpening, ByteBody, EmptyBody, Header, Headers, HttpError,
     OneShotBody, Request, Response, ResponseHead, Status, StatusClass;
 import "http/client_policy" take HttpLimits;
 import "http/internal/client_request" take HttpDirectRequest;
-import "http/internal/conversation" take HttpConversation, HttpConversationExchange,
-    HttpPeerGoneBeforeResponse;
+import "http/internal/conversation" take HttpConnectionLoss, HttpConversation,
+    HttpConversationExchange, HttpPeerGoneBeforeResponse;
 import "http/internal/http1_body" take Http1Body;
 import "http/internal/http1_framing" take Http1Ending, Http1Framing;
 import "http/internal/http1_head" take Http1HeadText;
@@ -23,7 +23,8 @@ import "http/internal/http1_input" take Http1Input;
 import "http/internal/http1_output" take Http1Message;
 import "http/internal/proxy_request" take HttpForwardRequest;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
-import "net/failure" take NetworkClosed, NetworkFailure, NetworkFailureKind;
+import "net/failure" take NetworkError;
+import "net/tls" take TlsError;
 import "testing/time" take ManualClock;
 import "time/clock" take Instant, SystemClock, Timing;
 import "time/duration" take Duration;
@@ -94,13 +95,8 @@ object Http1Conversation does HttpConversation, Closing {
         let exchange = try {
             await self.answer(request, message);
         }
-        catch failure is NetworkClosed {
-            confirm input.begun() else throw HttpPeerGoneBeforeResponse.closed(failure);
-            throw;
-        }
-        catch failure is NetworkFailure {
-            confirm input.begun() || !self.torn(failure)
-                else throw HttpPeerGoneBeforeResponse.reset(failure);
+        catch failure is NetworkError, TlsError {
+            confirm input.begun() else throw HttpConnectionLoss(failure).error();
             throw;
         };
         answered.replace(true);
@@ -126,14 +122,6 @@ object Http1Conversation does HttpConversation, Closing {
     hidden settle(answered is Atomic<bool>) is void {
         if !answered.value() {
             self.close();
-        }
-    }
-
-    hidden torn(failure is NetworkFailure) is bool {
-        match failure {
-            case NetworkFailure.detailed(_, kind, _) {
-                kind == NetworkFailureKind.reset || kind == NetworkFailureKind.aborted;
-            }
         }
     }
 
@@ -304,7 +292,7 @@ hidden object ConversationServer does AsyncReading, AsyncWriting, Closing {
     async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
-        confirm !stopped.ready() else throw NetworkClosed.closed;
+        confirm !stopped.ready() else throw NetworkError.closed;
         all.replace(all.value() + Latin1Decoded(bytes).string());
         self;
     }

@@ -92,16 +92,15 @@ object TinyServer {
             "UID MOVE": "* OK [COPYUID 3 11 40] moved\r\n* 1 EXPUNGE\r\n",
             "LOGOUT": "* BYE see you\r\n"
         ];
-        let input = ByteInput(client.input());
-        let output = client.output();
-        await output.write(Utf8Encoded("* OK tiny IMAP\r\n").bytes());
+        let input = ByteInput(client);
+        await client.write(Utf8Encoded("* OK tiny IMAP\r\n").bytes());
         loop {
             let line = Utf8Decoded(await input.line([13.byte(), 10.byte()], 1000) else []).string();
             last if line == "";
             confirm line =~ m/^(?<tag>\S+) (?<command>.*)$/ else panic "a command has a tag";
             if command == "IDLE" {
                 // A message comes while the client waits; the client then ends the waiting.
-                await output.write(Utf8Encoded("+ waiting\r\n* 2 EXISTS\r\n").bytes());
+                await client.write(Utf8Encoded("+ waiting\r\n* 2 EXISTS\r\n").bytes());
                 await input.line([13.byte(), 10.byte()], 1000);
             }
             let known = answers.keys().filter() -> key { command.starts_with(key); };
@@ -109,7 +108,7 @@ object TinyServer {
                 if key.length() > best.length(): key else: best;
             };
             let answer = (answers[longest] else "") + tag + " OK done\r\n";
-            await output.write(Utf8Encoded(answer).bytes());
+            await client.write(Utf8Encoded(answer).bytes());
             last if command == "LOGOUT";
         }
         0;

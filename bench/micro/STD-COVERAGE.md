@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-281 of 344 non-runtime module files have an explicitly declared measured action.
+279 of 342 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -87,7 +87,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `encoding/utf` | utf8-encode, utf16-encode, form-parse, plist-parse, smtp-reply-fed, smtp-data-bytes, csv-input, encoding-byte-text, encoding-utf-work |
 | `error` | — |
 | `fs` | fs-temporary-tree, fs-stat-values, fs-file-bytes, fs-file-text, fs-entries, fs-files, fs-tree-links, fs-temp-file, fs-temp-finish, fs-root-stat, archive-metadata-work |
-| `fs/path` | unix-address, fs-path, fs-path-forms |
+| `fs/path` | fs-path, fs-path-forms |
 | `fs/root` | fs-temporary-tree, fs-root-stat |
 | `fs/watch` | — |
 | `html` | html-escape, html-unescape, html-events, html-tag, html-page |
@@ -239,18 +239,16 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `mime/word` | mime-encoded-word, mime-scanning |
 | `net/dns` | dns-fixed-record |
 | `net/endpoint` | dns-fixed-record, host-endpoint, public-suffix, http-endpoint-allowed, http-request-context-parameters, http-redirect-response, http-cache-response, net-endpoint-text, net-interface-work, net-suffix-work |
-| `net/failure` | network-failure, net-failure-work |
+| `net/failure` | network-failure |
 | `net/interface` | network-interface |
+| `net/internal/failure` | net-failure-work |
 | `net/ip` | ip-parse, http-endpoint-allowed, http-request-context-parameters, http-redirect-response, http-cache-response, net-ip-work, net-address-kinds, net-endpoint-text, net-interface-work |
 | `net/ip_registry` | ip-classification |
-| `net/multicast` | multicast-options |
 | `net/public_suffix` | public-suffix, net-suffix-work |
-| `net/stream` | connection-endpoints, http-request-context-parameters, http-redirect-response, http-cache-response, net-failure-work |
-| `net/tcp` | tcp-options |
-| `net/tcp_racing` | — |
+| `net/tcp` | — |
 | `net/tls` | tls-details, http-client-protocols-selected |
 | `net/udp` | udp-datagram |
-| `net/unix` | unix-address |
+| `net/unix` | unix-pair |
 | `numbers/bigint` | bigint-add, operator-adding, numbers-bigint-arithmetic, numbers-bigint-powers |
 | `numbers/bigrational` | bigrational-normalize, numbers-rational-arithmetic |
 | `numbers/float` | shortest-float, numbers-float-sign |

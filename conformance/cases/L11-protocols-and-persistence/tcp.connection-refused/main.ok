@@ -5,7 +5,7 @@ import "io/stdout" take Stdout;
 import "net/tcp" take TcpConnecting, TcpConnection;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
-import "net/failure" take NetworkFailure;
+import "net/failure" take NetworkError;
 import "cli/arguments" take ProcessArguments;
 import "strings/parse" take Number;
 
@@ -19,7 +19,7 @@ async main() is int {
         connection.close();
         "connected";
     }
-    catch e is NetworkFailure {
+    catch NetworkError.refused(_) {
         "network failure";
     };
     out.writeln(r);

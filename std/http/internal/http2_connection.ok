@@ -29,7 +29,7 @@ import "http/internal/http2_settings" take Http2Settings;
 import "http/internal/http2_stream" take Http2Signal, Http2Stream, Http2Window;
 import "http/internal/settlement" take GroupSettlement;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
-import "net/failure" take NetworkClosed;
+import "net/failure" take NetworkError;
 import "time/clock" take MonotonicInstant, SystemClock, Timing;
 import "time/duration" take Duration;
 
@@ -167,7 +167,7 @@ object Http2Connection {
         let writing is FutureGroup<bool> = FutureGroup();
         let settlement = GroupSettlement(writing);
         defer await settlement.close();
-        defer self.stop(NetworkClosed.closed);
+        defer self.stop(NetworkError.closed);
         writing.start(self.writing());
         let taking = self.taking(side);
         reading.replace([taking]);

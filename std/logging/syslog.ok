@@ -11,15 +11,14 @@ module logging/syslog v2.0.0;
 import "async/scope" take FutureScope, Supervising;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "error" take InvalidArgument;
-import "io" take ByteSnapshot;
-import "io/stream" take ByteSource, Closing, IoError;
+import "io/stream" take ByteSource, Closing;
 import "logging/level" take LogLevel;
 import "logging/logger" take Logger;
 import "logging/queue" take QueuedLogs, LogOverflow, LogDelivering;
 import "logging/record" take LogRecord;
 import "logging/write" take LogWriting;
-import "net/endpoint" take IpEndpoint;
-import "net/udp" take DatagramTooLarge, UdpBinding, UdpConnecting, UdpConnection, UdpOptions;
+import "net/failure" take NetworkError;
+import "net/udp" take UdpBinding, UdpConnecting, UdpConnection;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 import "time/rfc3339" take Rfc3339;
@@ -177,9 +176,8 @@ hidden object UdpSyslogDelivery does LogDelivering {
 
     async deliver(record is LogRecord) is void {
         let message = origin.message(record);
-        confirm message.size() <= limit else throw DatagramTooLarge.size(message.size());
-        let count = await connection.send(ByteSnapshot(message));
-        confirm count == message.size() else throw IoError.incomplete(count);
+        confirm message.size() <= limit else throw NetworkError.too_large(message.size());
+        await connection.send(message);
     }
 }
 
@@ -309,12 +307,7 @@ hidden object SyslogRun {
     async run(scope is Supervising<int>) is int {
         let receiver = await UdpBinding(port: 0).socket();
         defer receiver.close();
-        let connection = await UdpConnecting(
-            local: IpEndpoint("127.0.0.1:0"),
-            remote: receiver.local_endpoint(),
-            options: UdpOptions()
-        )
-            .connection();
+        let connection = await UdpConnecting(receiver.local()).connection();
         defer connection.close();
         let logs = SyslogLogs(origin: connection, application: "api", scope: scope, limit: 256);
         let log = Logger(name: "web", destination: logs);
@@ -324,7 +317,7 @@ hidden object SyslogRun {
             await logs.drain();
             false;
         }
-        catch _long is DatagramTooLarge {
+        catch NetworkError.too_large(_) {
             true;
         };
         let text = Utf8Decoded((await receiver.datagram(2048)).bytes()).string();

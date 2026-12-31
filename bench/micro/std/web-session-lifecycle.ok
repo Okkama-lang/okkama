@@ -6,7 +6,6 @@ import "time/duration" take Duration;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
 import "http" take Header, Headers, HttpVersion, Method, Request, Responding;
-import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
 import "web/session" take Sessions, SessionValue, MemorySessions, CsrfProtection;
@@ -16,8 +15,7 @@ import "random/source" take Randomizing;
 import "crypto" take SecretBytes;
 object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }
 object Context { Context(); value() is HttpRequestContext {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(local:IpEndpoint("127.0.0.1:80"),remote:IpEndpoint("127.0.0.1:50000"));
-    HttpRequestContext(details:ExchangeDetails(endpoints:ends,version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());
+    HttpRequestContext(details:ExchangeDetails(local: IpEndpoint("127.0.0.1:80"), remote: IpEndpoint("127.0.0.1:50000"), version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());
 } }
 object Endpoint { Endpoint(); async answer(request is WebRequest) is Responding { TextReply("ok"); } }
 object FixedRandom does Randomizing { has value is int; FixedRandom(value is int) { self.value=value; } integer(start is int,stop is int) is int { start; } float() is float { 0.0; } bytes(size is int) is @byte { (0..size).map() -> index { value.byte(); }; } }

@@ -107,6 +107,50 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   | `UnknownHost.host(name)`, `UnknownAddress.address(text)` | `DnsError.unknown(name)` |
   | `DnsFailure.because(message)` | `DnsError.unavailable` when the name servers did not answer, `DnsError.because(message)` |
   | `ResolutionLimitExceeded` beyond 256 addresses | no limit |
+- **A connection reads and writes itself, and `NetworkError` says what went wrong (#1827).** TCP, TLS and Unix connections have the same
+  actions, options are named arguments, and TLS takes one line.
+
+  ```okkama
+  import "net/tcp" take TcpConnecting, TcpListening;
+  import "net/tls" take TlsConnecting;
+
+  let connection = await TcpConnecting(host: "example.org", port: 7).connection();
+  await connection.write("hello\n");
+  let reply = await connection.bytes(4096);              // [] once the other side has finished
+  await connection.finish();                             // nothing more comes from here
+
+  let secure = await TlsConnecting(host: "example.org", port: 443).connection();
+  secure.details().protocol();
+
+  let listener = await TcpListening(port: 8080).listener();
+  for await listener -> each { spawn Conversation(each).run(); }
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `await connection.output().write(…)`, `await connection.input().bytes(n)` | `await connection.write(…)`, `await connection.bytes(n)`; where an `AsyncReading` or an `AsyncWriting` is asked for, the connection itself |
+  | `connection.output().close()`, `shutdown()`; `connection.input().close()` | `await connection.finish()`; `connection.refuse()` |
+  | `connection.endpoints().remote_endpoint()`, `.local_endpoint()` | `connection.remote()`, `connection.local()` |
+  | `listener.local_endpoint()`, `socket.local_endpoint()`, `server.local_endpoint()` | `.local()` |
+  | `TcpConnecting(remote: endpoint, options: TcpOptions(true, true))` | `TcpConnecting(endpoint, keep_alive: true)` |
+  | `TcpListening(local, TcpListeningOptions(true, false, 64), …)` | `TcpListening(local, backlog: 64)`, also `address_reuse:`, `dual_stack:`, `keep_alive:`, `no_delay:` |
+  | `net/tcp_racing`: `TcpRacing(origins: endpoints, delay: d)`, `TcpEndpointRace` | `TcpConnecting(endpoints, stagger: d)` |
+  | `TcpConnecting(…)`, then `TlsClientHandshake(origin:, server: CertificateIdentity(host), policy: TlsClientPolicy(SystemTrustStore()))` | `TlsConnecting(host:, port:)`; after STARTTLS `TlsClientHandshake(origin: tcp, server: "example.org")` |
+  | `TlsClientPolicy(trust:, versions: OrderedSet([TlsVersion.tls1_3]), protocols:)` | `TlsClientPolicy(minimum: TlsVersion.tls1_3, protocols: ["h2"])`, `trust:` when it is not the system's |
+  | `details()::Session::protocol`, `::version`, `::cipher`; `details().peer()` threw without a certificate | `details().protocol()`, `.version()`, `.cipher()`; `details().peer()` is a `Maybe` |
+  | `UdpBinding(local:, options: UdpOptions(…))`, `UdpConnecting(local, remote, options)` | `UdpBinding(port:, broadcast: true)`, `UdpConnecting(host:, port:)`, `UdpConnecting(remote)` |
+  | `await socket.send(target, ByteSnapshot(bytes))` answered with a count | takes bytes, a `ByteSource` or a text, and answers nothing |
+  | `net/multicast`: `MulticastJoining(socket:, group:, interface:, options: MulticastOptions(1, true)).membership()` | `socket.join(group:, interface:, hop_limit: 1, loopback: true)` |
+  | `UnixConnecting(UnixAddress(Path(p)))`, `UnixListening(address, 128)`, `UnixPaired().result()` | `UnixConnecting(p)`, `UnixListening(p)`, `UnixPairing().pair()` |
+  | `NetworkFailure.detailed(operation, NetworkFailureKind.refused, message)` | `NetworkError.refused(message)`; also `reset`, `unreachable`, `address_in_use`, `denied`, `exhausted`, `unsupported`, `because` |
+  | `NetworkClosed.closed`, `DatagramTooLarge.size(n)`, `UnixSocketsUnsupported` | `NetworkError.closed`, `.too_large(n)`, `.unsupported(message)` |
+  | `TlsFailure.detailed(phase, reason)`, `InvalidTlsPolicy`, `InvalidTlsIdentity` | `TlsError.handshake(message)`, `.record(message)`, `.truncated`, `.identity(message)`; a wrong policy is `InvalidArgument` |
+  | `ExchangeDetails(endpoints: ConnectionEndpoints(local, remote), version:)`, `context.endpoints().remote_endpoint()` | `ExchangeDetails(local:, remote:, version:)`, `context.remote()` |
+
+  The message of an error names the address and says what the system said, under TLS too:
+  `10.0.0.7:5432: TCP connection failed: Connection refused (os error 61)`. The HTTP client now sends a request again when a kept TLS
+  connection turns out to be gone, as it did without TLS. UDP sends no longer wait for each other. 16 KB go over TCP in 8 µs instead of 47,
+  a message over TLS and back takes 20 µs instead of 28.
 - **IMAP connects, signs in and works with a mailbox (#1821).** `mail/imap` is the whole client. It speaks TLS on 993 unless
   another `security` is given, signs in with a `MailLogin` or a `MailToken`, and has no limit on how much a mailbox holds.
 

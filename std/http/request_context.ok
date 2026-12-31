@@ -3,7 +3,7 @@ module http/request_context v1.0.0;
 // What a handler knows about a request besides the request itself.
 //
 //     context.secure();                                  // came over TLS
-//     context.endpoints();                               // local and remote addresses
+//     context.remote();                                  // the address of the client
 //     context.parameters()["id"];                        // from the route pattern
 //     context.cancelling().check();                      // Cancelled once the client left
 //     context.watch(log);                                // told how the exchange ended
@@ -14,7 +14,6 @@ module http/request_context v1.0.0;
 // client got, not what the handler returned.
 
 import "http/exchange" take ExchangeDetails;
-import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/tls" take TlsDetails;
 import "async/cancellation" take Cancelling;
@@ -74,8 +73,11 @@ object HttpRequestContext {
         watching = Atomic(ExchangeWatch());
     }
 
-    // The local and remote addresses.
-    endpoints() is ConnectionEndpoints<IpEndpoint> { details.endpoints(); }
+    // The address and the port that the request came to.
+    local() is IpEndpoint by details;
+
+    // Where it came from.
+    remote() is IpEndpoint by details;
 
     // Whether the request came over TLS.
     secure() is bool { details.secure(); }
@@ -185,12 +187,12 @@ hidden object ContextProbe {
     ContextProbe() {}
 
     context() is HttpRequestContext {
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint("127.0.0.1:8080"),
-            remote: IpEndpoint("127.0.0.1:40000")
-        );
         HttpRequestContext(
-            ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+            ExchangeDetails(
+                local: IpEndpoint("127.0.0.1:8080"),
+                remote: IpEndpoint("127.0.0.1:40000"),
+                version: HttpVersion.http_1_1
+            ),
             Cancellation().cancelling(),
             ["id": "7"]
         );
@@ -218,7 +220,7 @@ hidden object EndRecorder does ExchangeWatching {
 test "a context gives the transport facts, the route parameters and replaces them whole" {
     let context = ContextProbe().context();
     test.ok(!context.secure());
-    test.is(context.endpoints().remote_endpoint().string(), "127.0.0.1:40000");
+    test.is(context.remote().string(), "127.0.0.1:40000");
     test.is(context.parameters()["id"], "7");
     test.ok(!context.cancelling().requested());
     test.is(context.tls(), Maybe<TlsDetails>.none);

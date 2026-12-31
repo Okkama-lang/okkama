@@ -18,7 +18,6 @@ module http/websocket_client v1.0.0;
 
 import "async/event" take Event;
 import "async/timeout" take TimedOut, Within;
-import "collections/set" take OrderedSet;
 import "crypto/x509" take CertificateIdentity, SystemTrustStore, TrustedCertificates, TrustStore;
 import "error" take InvalidArgument;
 import "http" take Answering, Header, Headers, Request, Response, Status;
@@ -26,7 +25,7 @@ import "http/endpoint" take EndpointAllowing, HttpEndpointSelection, LoopbackEnd
     PublicEndpoints;
 import "http/exchange" take ClientError;
 import "http/handler" take Handling, WebSocketHandling;
-import "http/internal/acquisition" take HttpUnpublishedTcp, HttpUnpublishedTls;
+import "http/internal/acquisition" take HttpUnpublished;
 import "http/internal/websocket_handshake" take WebSocketClientHandshake;
 import "http/internal/websocket_session" take WebSocketSession;
 import "http/internal/websocket_upgrade" take WebSocketOpening, WebSocketPrefixedInput;
@@ -38,8 +37,7 @@ import "http/websocket_origin" take ListedOriginWebSockets;
 import "http/websocket_server" take WebSocketUpgrade;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "net/dns" take Resolving, SystemResolution;
-import "net/tcp" take TcpListening;
-import "net/tcp_racing" take TcpRacing;
+import "net/tcp" take TcpConnecting, TcpListening;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsIdentity, TlsServerPolicy, TlsVersion;
 import "random/source" take SecureRandom;
 import "time/clock" take SystemClock, Timing;
@@ -140,13 +138,13 @@ object WebSocketConnecting {
     }
 
     hidden async opened() is WebSocketSession {
-        let addresses = await route.endpoints();
-        let tcp = await TcpRacing(origins: addresses, clock: clock).connection();
+        let tcp = await TcpConnecting(endpoints: await route.endpoints(), clock: clock)
+            .connection();
         let published = Event();
-        let plain = HttpUnpublishedTcp(origin: tcp, published: published);
+        let plain = HttpUnpublished(origin: tcp, published: published);
         defer plain.close();
         if url::Parts::scheme == "ws" {
-            let session = await self.upgraded(tcp.input(), tcp.output(), tcp);
+            let session = await self.upgraded(tcp, tcp, tcp);
             published.set();
             return session;
         }
@@ -158,9 +156,9 @@ object WebSocketConnecting {
             policy: tls,
             clock: clock
         ).connection();
-        let secure = HttpUnpublishedTls(origin: secured, published: published);
+        let secure = HttpUnpublished(origin: secured, published: published);
         defer secure.close();
-        let session = await self.upgraded(secured.input(), secured.output(), secured);
+        let session = await self.upgraded(secured, secured, secured);
         published.set();
         session;
     }
@@ -383,7 +381,7 @@ test "an address and a time that cannot be kept are refused at once" {
         WebSocketConnecting(
             tls: TlsClientPolicy(
                 trust: SystemTrustStore(),
-                versions: OrderedSet([TlsVersion.tls1_3]),
+                minimum: TlsVersion.tls1_3,
                 protocols: ["h2"]
             ),
             url: "wss://example.test/"

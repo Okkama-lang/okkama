@@ -24,7 +24,7 @@ module mail/smtp v2.0.0;
 //
 // The connection begins on port 587 and goes on in TLS (STARTTLS); `security: MailSecurity.implicit_tls` is TLS from the first
 // byte, on port 465. A server without TLS is refused, unless plaintext is asked for, and then nobody signs in. The certificate
-// is checked against trust and the name of the host: a failure is a TlsFailure or a CertificateError.
+// is checked against trust and the name of the host: a failure is a TlsError or a CertificateError.
 //
 // A submission is the server's word that it has the message, not that it was delivered: it may come back later. A recipient
 // that the server refuses does not stop the others: refusals() has them. When all are refused nothing is sent.
@@ -54,7 +54,7 @@ import "mail/smtp_data" take SmtpData;
 import "mail/smtp_reply" take SmtpReply;
 import "net/dns" take FixedResolution, Resolving, SystemResolution;
 import "net/tcp" take TcpListening;
-import "net/tls" take TlsFailure;
+import "net/tls" take TlsError;
 import "strings/parse" take Number;
 import "testing/time" take ManualClock;
 import "time/clock" take Instant, SystemClock, Timing;
@@ -1141,7 +1141,7 @@ hidden object SmtpTestLogin {
         catch failure is SmtpError {
             failure.text();
         }
-        catch _failure is CertificateError, TlsFailure {
+        catch _failure is CertificateError, TlsError {
             "certificate";
         };
         outcome + " | " + (await serving).replace("\n", " / ");

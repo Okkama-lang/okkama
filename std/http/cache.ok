@@ -38,7 +38,6 @@ import "http/server" take HttpServer;
 import "io" take ByteBuffer;
 import "io/stream" take Closing, IoError;
 import "net/endpoint" take IpEndpoint;
-import "net/stream" take ConnectionEndpoints;
 import "net/tcp" take TcpListening;
 import "time/clock" take Instant, SystemClock, Timing;
 import "time/duration" take Duration;
@@ -1111,14 +1110,14 @@ hidden object MemoryOrigin does Exchanging {
 
     // response to request, as it came over the wire.
     answer(request is Request, response is Response) is ClientResponse {
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint("127.0.0.1:40000"),
-            remote: IpEndpoint("127.0.0.1:80")
-        );
         ClientResponse(
             request: request,
             response: response,
-            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1)
+            details: ExchangeDetails(
+                local: IpEndpoint("127.0.0.1:40000"),
+                remote: IpEndpoint("127.0.0.1:80"),
+                version: HttpVersion.http_1_1
+            )
         );
     }
 }

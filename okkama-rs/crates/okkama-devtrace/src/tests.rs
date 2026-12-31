@@ -4,7 +4,7 @@ use super::*;
 fn a_spec_names_categories_filters_and_dumps() {
     let config = Config::parse("own:connection, loader,dump", Some(PathBuf::from("/x")));
     assert!(config.on("own") && config.on("loader") && !config.on("gc"));
-    assert!(config.matches("own", "net.tcp.TcpEndpointRace.connection#0"));
+    assert!(config.matches("own", "net.tcp.TcpConnecting.connection#0"));
     assert!(!config.matches("own", "main"));
     assert!(config.matches("loader", "main"));
     assert!(config.dumps);

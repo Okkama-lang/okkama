@@ -44,7 +44,6 @@ module http/client v1.0.0;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/timeout" take Within;
-import "collections/set" take OrderedSet, Set;
 import "compression" take CompressionError;
 import "compression/brotli" take BrotliDecompressor;
 import "crypto/x509" take SystemTrustStore, TrustStore, TrustedCertificates;
@@ -70,7 +69,7 @@ import "io/stream" take AsyncReading, Closing;
 import "json" take Json, JsonField;
 import "net/dns" take FixedResolution, Resolving, SystemResolution;
 import "net/tcp" take TcpConnection, TcpListener, TcpListening;
-import "net/tls" take TlsClientPolicy, TlsVersion;
+import "net/tls" take TlsClientPolicy;
 import "os/environment" take Environment;
 import "strings/parse" take Number;
 import "time/clock" take SystemClock, Timing;
@@ -217,8 +216,7 @@ hidden object ClientTls {
             case HttpProtocols.http_2: ["h2"];
             case HttpProtocols.both: ["h2", "http/1.1"];
         };
-        let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_2, TlsVersion.tls1_3]);
-        TlsClientPolicy(trust: trust, versions: versions, protocols: offered);
+        TlsClientPolicy(trust: trust, protocols: offered);
     }
 }
 
@@ -413,8 +411,8 @@ object HttpTransport does Exchanging, Closing {
             }
             match gone {
                 case HttpPeerGoneBeforeResponse.unprocessed(cause) { throw cause; }
-                case HttpPeerGoneBeforeResponse.reset(cause) { throw cause; }
-                case HttpPeerGoneBeforeResponse.closed(cause) { throw cause; }
+                case HttpPeerGoneBeforeResponse.gone(cause) { throw cause; }
+                case HttpPeerGoneBeforeResponse.unfinished(cause) { throw cause; }
                 case HttpPeerGoneBeforeResponse.truncated(cause) { throw cause; }
             }
         };
@@ -541,15 +539,14 @@ async test "a client gets text and posts JSON through its shortcuts" {
     let getting = spawn get(base + "/hello", Headers());
     let one = await first;
     defer one.close();
-    let asked = await LoopbackRequest(one.input()).text();
+    let asked = await LoopbackRequest(one).text();
     test.ok(asked.starts_with("GET /hello HTTP/1.1\r\n"));
-    await one.output()
-        .write(
-            Utf8Encoded(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 6\r\nConnection: close\r\n\r\nhéllo"
-            )
-                .bytes()
-        );
+    await one.write(
+        Utf8Encoded(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 6\r\nConnection: close\r\n\r\nhéllo"
+        )
+            .bytes()
+    );
     let page = await getting;
     test.is(page::Head::status, Status.ok);
     test.is(await page.text(), "héllo");
@@ -560,17 +557,16 @@ async test "a client gets text and posts JSON through its shortcuts" {
     let posting = spawn post(base + "/orders", JsonBody(order), Headers());
     let two = await second;
     defer two.close();
-    let sent = await LoopbackRequest(two.input()).text();
+    let sent = await LoopbackRequest(two).text();
     test.ok(sent.starts_with("POST /orders HTTP/1.1\r\n"));
     test.ok(sent.lower().contains("content-type: application/json\r\n"));
     test.ok(sent.ends_with("\r\n\r\n{\"id\":7}"));
-    await two.output()
-        .write(
-            Utf8Encoded(
-                "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 9\r\nConnection: close\r\n\r\n{\"id\":7}\n"
-            )
-                .bytes()
-        );
+    await two.write(
+        Utf8Encoded(
+            "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 9\r\nConnection: close\r\n\r\n{\"id\":7}\n"
+        )
+            .bytes()
+    );
     let created = await posting;
     test.is(created::Head::status, Status.created);
     test.is(created::Head::class, StatusClass.successful);
@@ -608,25 +604,22 @@ async test "a client follows redirects and carries its cookies when told" {
     let getting = spawn get(base + "/start", Headers());
     let one = await first;
     defer one.close();
-    test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /start HTTP/1.1\r\n"));
+    test.ok((await LoopbackRequest(one).text()).starts_with("GET /start HTTP/1.1\r\n"));
     let second = spawn accepting();
-    await one.output()
-        .write(
-            Utf8Encoded(
-                "HTTP/1.1 302 Found\r\nLocation: /next\r\nSet-Cookie: seen=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-            )
-                .bytes()
-        );
+    await one.write(
+        Utf8Encoded(
+            "HTTP/1.1 302 Found\r\nLocation: /next\r\nSet-Cookie: seen=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+            .bytes()
+    );
     let two = await second;
     defer two.close();
-    let followed = await LoopbackRequest(two.input()).text();
+    let followed = await LoopbackRequest(two).text();
     test.ok(followed.starts_with("GET /next HTTP/1.1\r\n"));
     test.ok(followed.lower().contains("cookie: seen=1\r\n"));
-    await two.output()
-        .write(
-            Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndone")
-                .bytes()
-        );
+    await two.write(
+        Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndone").bytes()
+    );
     let page = await getting;
     test.is(page::Head::status, Status.ok);
     test.is(page::Exchange::history.size(), 1);
@@ -645,9 +638,10 @@ hidden object LoopbackOnce {
     async heard(page is Future<ClientResponse>) is string {
         let accepted = await listener.connection();
         defer accepted.close();
-        let asked = await LoopbackRequest(accepted.input()).text();
-        await accepted.output()
-            .write(Utf8Encoded("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").bytes());
+        let asked = await LoopbackRequest(accepted).text();
+        await accepted.write(
+            Utf8Encoded("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").bytes()
+        );
         let answered = await page;
         test.is(answered::Head::code, 204);
         asked;
@@ -754,9 +748,8 @@ async test "a mixed client opens a second connection while the first body is unr
     let first_getting = spawn get(base + "/a", Headers());
     let one = await first_accepted;
     defer one.close();
-    test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /a HTTP/1.1\r\n"));
-    await one.output()
-        .write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfir").bytes());
+    test.ok((await LoopbackRequest(one).text()).starts_with("GET /a HTTP/1.1\r\n"));
+    await one.write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfir").bytes());
     let first = await first_getting;
     let second_accepted = spawn accepting();
     let second_getting = spawn get(base + "/b", Headers());
@@ -767,12 +760,11 @@ async test "a mixed client opens a second connection while the first body is unr
     );
     let two = await accepted.outcome();
     defer two.close();
-    test.ok((await LoopbackRequest(two.input()).text()).starts_with("GET /b HTTP/1.1\r\n"));
-    await two.output()
-        .write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes());
+    test.ok((await LoopbackRequest(two).text()).starts_with("GET /b HTTP/1.1\r\n"));
+    await two.write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes());
     let second = await second_getting;
     test.is(await second.text(), "second");
-    await one.output().write(Utf8Encoded("st").bytes());
+    await one.write(Utf8Encoded("st").bytes());
     test.is(await first.text(), "first");
 }
 
@@ -792,22 +784,20 @@ async test "at its connection limit a mixed client waits for the conversation in
     let first_getting = spawn get(base + "/a", Headers());
     let one = await first_accepted;
     defer one.close();
-    test.ok((await LoopbackRequest(one.input()).text()).starts_with("GET /a HTTP/1.1\r\n"));
-    await one.output()
-        .write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfir").bytes());
+    test.ok((await LoopbackRequest(one).text()).starts_with("GET /a HTTP/1.1\r\n"));
+    await one.write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfir").bytes());
     let first = await first_getting;
     let second_getting = spawn get(base + "/b", Headers());
     await SystemClock().wait(Duration(seconds: rat(1, 10)));
-    await one.output().write(Utf8Encoded("st").bytes());
+    await one.write(Utf8Encoded("st").bytes());
     test.is(await first.text(), "first");
     let asked is Within<string> = Within(
-        origin: LoopbackRequest(one.input()).text(),
+        origin: LoopbackRequest(one).text(),
         limit: Duration(seconds: 10.rat()),
         clock: SystemClock()
     );
     test.ok((await asked.outcome()).starts_with("GET /b HTTP/1.1\r\n"));
-    await one.output()
-        .write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes());
+    await one.write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond").bytes());
     let second = await second_getting;
     test.is(await second.text(), "second");
 }
@@ -828,10 +818,9 @@ hidden object ForgetfulServer {
         for 0..connections -> number {
             let wire = await listener.connection();
             defer wire.close();
-            let text = await LoopbackRequest(wire.input()).text();
+            let text = await LoopbackRequest(wire).text();
             heard.replace(heard.value() + [text.split("\r\n")[0]]);
-            await wire.output()
-                .write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").bytes());
+            await wire.write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").bytes());
         }
         connections;
     }
@@ -932,8 +921,8 @@ hidden object ProxyWire {
     async answered(answer is string) is string {
         let wire = await listener.connection();
         defer wire.close();
-        let head = await LoopbackRequest(wire.input()).text();
-        await wire.output().write(Utf8Encoded(answer).bytes());
+        let head = await LoopbackRequest(wire).text();
+        await wire.write(Utf8Encoded(answer).bytes());
         head;
     }
 }

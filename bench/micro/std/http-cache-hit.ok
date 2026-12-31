@@ -6,7 +6,6 @@ import "../support/harness" take Measurement;
 import "http/cache" take Caching, MemoryCache;
 import "http" take ByteBody, Header, Headers, HttpVersion, Request, Response, Status;
 import "net/endpoint" take IpEndpoint;
-import "net/stream" take ConnectionEndpoints;
 import "http/exchange" take ClientResponse, ExchangeDetails, Exchanging;
 import "time/clock" take Instant, MonotonicInstant, Timing;
 import "time/duration" take Duration;
@@ -20,8 +19,7 @@ object Bench {
     has client is Caching;
     Bench() {
         let endpoint = IpEndpoint("127.0.0.1:80");
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(endpoint,endpoint);
-        client = Caching(Origin(ExchangeDetails(ends,HttpVersion.http_1_1)),MemoryCache(1048576),65536,false,FixedClock());
+        client = Caching(Origin(ExchangeDetails(local: endpoint, remote: endpoint, version: HttpVersion.http_1_1)),MemoryCache(1048576),65536,false,FixedClock());
     }
     async run(n is int) is int {
         let sum = Sum(total: 0);

@@ -63,28 +63,27 @@ object TinyServer {
     async serve() is string {
         let client = await listener.connection();
         defer client.close();
-        let output = client.output();
-        await output.write(Utf8Encoded("220 tiny ESMTP\r\n").bytes());
+        await client.write(Utf8Encoded("220 tiny ESMTP\r\n").bytes());
         let heard is Atomic<@string> = Atomic(["(greeting)"]);
         loop {
-            let line = await self.upto(client.input(), "\r\n");
+            let line = await self.upto(client, "\r\n");
             last if line == "";
             heard.replace(heard.value() + ["  " + line]);
             if line == "DATA" {
-                await output.write(Utf8Encoded("354 go ahead\r\n").bytes());
-                await self.upto(client.input(), "\r\n.\r\n");
+                await client.write(Utf8Encoded("354 go ahead\r\n").bytes());
+                await self.upto(client, "\r\n.\r\n");
                 heard.replace(heard.value() + ["  (the message)"]);
-                await output.write(Utf8Encoded("250 queued as 1\r\n").bytes());
+                await client.write(Utf8Encoded("250 queued as 1\r\n").bytes());
             }
             else if line == "QUIT" {
-                await output.write(Utf8Encoded("221 bye\r\n").bytes());
+                await client.write(Utf8Encoded("221 bye\r\n").bytes());
                 last;
             }
             else if line.starts_with("EHLO") {
-                await output.write(Utf8Encoded("250 tiny\r\n").bytes());
+                await client.write(Utf8Encoded("250 tiny\r\n").bytes());
             }
             else {
-                await output.write(Utf8Encoded("250 ok\r\n").bytes());
+                await client.write(Utf8Encoded("250 ok\r\n").bytes());
             }
         }
         heard.value().join("\n");

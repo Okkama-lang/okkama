@@ -8,6 +8,57 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `net`, part 3, connections: #1827. Done 2027-01-01
+
+`net/tcp`, `net/tls`, `net/udp`, `net/unix`, `net/failure`, new `net/internal/failure`; `net/stream`, `net/tcp_racing` and `net/multicast` are
+no more. With it `http/exchange`, `http/request_context`, `http/server` and everything that opens a connection.
+
+**What was wrong.** A program asked a connection for `input()` and `output()` before it could do anything. Each write started a group of tasks
+with two events and three cleanups. One failure had three objects around it and no name that `catch` could use; the message did not say
+which address. TLS hid the cause of every failure. Options, the two ends, a Unix path and a multicast membership were objects of their own.
+There was no short way to connect with TLS. Two sends at once on one UDP socket failed.
+
+**API.** The table is in the changelog. A connection of TCP, TLS or Unix `does AsyncReading, AsyncWriting, Closing` and has `bytes(limit)`,
+`write(…)`, `finish()`, `refuse()` (not TLS), `local()`, `remote()`. New: `NetworkError` as an enum, `TlsError`, `TlsConnecting`, `next()` of
+the listeners, `UdpSocket.join()`, `UnixPairing`. Gone: `TcpOptions`, `TcpListeningOptions`, `TcpRacing`, `TcpEndpointRace`,
+`InvalidTcpRace`, `StreamConnection`, `StreamReading`, `StreamWriting`, `StreamFailure`, `ConnectionEndpoints`, `TlsReading`, `TlsWriting`,
+`TlsFailure`, `TlsPhase`, `InvalidTlsPolicy`, `InvalidTlsIdentity`, `TlsDetails::Session`, `UdpOptions`, `UdpMembership`,
+`DatagramTooLarge`, `MulticastOptions`, `MulticastJoining`, `InvalidMulticastGroup`, `UnixAddress`, `UnixEndpoint`, `UnixError`,
+`UnixReading`, `UnixWriting`, `UnixPaired`, `UnixSocketsUnsupported`, `NetworkFailure`, `NetworkFailureKind`, `NetworkOperation`,
+`NetworkClosed`.
+
+**Behaves differently.**
+- A failure under TLS that is one of the network is a `NetworkError`. So the HTTP client sends a request again when a kept TLS connection
+  turns out to be gone, also when the server left without `close_notify`; before it did so only without TLS.
+- `TcpConnecting(host:)` takes an address as well and does not look it up.
+- Two reads at once are `InvalidState`, not a failure of the network. Two writes at once go one after another; UDP sends do not wait.
+- A Unix path where there is no socket is `NetworkError.refused`, as one where nobody listens any more.
+- A write that is cancelled half-way closes the connection, as before.
+- `send()` of UDP answers nothing: a datagram goes whole or fails.
+
+**Natives.** The message of a socket failure ends with the text of the system. New codes `busy`, `not_found`, `truncated`. Reads go into memory
+that is not cleared first; TLS reads the network into its own buffer. The shutdown of a half that is gone already succeeds.
+
+**Speed.** µs, median of 5, on the loopback. Before is the installed 0.13 build with PGO, now is a build without it; Python is asyncio.
+
+| | Before | Now | Python |
+|---|---|---|---|
+| TCP, 3 bytes there and back | 24.1 | 23.7 | 57.8 |
+| TCP, connect and accept | 69.1 | 61.6 | 157.0 |
+| TCP, 16 KB one way | 46.6 (11.2 to 46.9) | 8.2 | 5.3 |
+| TLS, 3 bytes there and back | 27.9 | 20.4 | 69.3 |
+| Unix pair, 3 bytes there and back | 10.1 | 9.6 | 37.3 |
+| UDP, 3 bytes there and back | 41.6 | 39.2 | 49.2 |
+
+**Decided.**
+- No role for "a connection": a role cannot extend other roles, and `AsyncReading`, `AsyncWriting` and `Closing` say what is needed.
+- `finish()` of TLS says goodbye and closes both directions, since TLS 1.2 has no half-closed state.
+- `NetworkError` has no variant for the operation: the message says it.
+- `socket()` of `TcpConnection` is public because `net/tls` takes the connection over; programs have no use for it.
+
+**Left for later.** A TLS configuration is built for each connection and no session is resumed. Python still writes 16 KB faster; the
+likely reason, not measured, is that a large write waits for the event loop after each piece that the system takes.
+
 ## `net`, part 2, name resolution: #1826. Done 2027-01-01
 
 `net/dns`.

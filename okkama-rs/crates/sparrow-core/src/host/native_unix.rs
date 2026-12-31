@@ -17,8 +17,6 @@ use tokio::net::{UnixListener, UnixStream};
 #[derive(Debug)]
 pub(crate) struct Pair {
     sockets: [Rc<Stream>; 2],
-    released: Cell<bool>,
-    closed: Cell<bool>,
 }
 #[derive(Debug)]
 pub(crate) struct Listener {
@@ -40,8 +38,6 @@ pub(crate) fn handles(n: Native) -> bool {
         NetworkUnixPathValid
             | NetworkUnixPair
             | NetworkUnixPairSocket
-            | NetworkUnixPairRelease
-            | NetworkUnixPairClose
             | NetworkUnixEndpoint
             | NetworkUnixConnect
             | NetworkUnixListen
@@ -148,13 +144,6 @@ impl Heap {
     fn unix_execute(&mut self, n: Native, a: &[Slot]) -> Result<Slot, ProviderError> {
         use Native::*;
         let native = ProviderError::Native;
-        let invalid = || {
-            native(failure(
-                n,
-                "already_closed",
-                "Native handle is already closed",
-            ))
-        };
         match n {
             NetworkUnixPathValid => {
                 checked_path(n, &self.native_bytes(a[0])?).map_err(native)?;
@@ -169,30 +158,13 @@ impl Heap {
                 Ok(
                     self.network_new(NetworkHandle::Unix(UnixHandle::Pair(Rc::new(Pair {
                         sockets: [Rc::new(Stream::new(left)), Rc::new(Stream::new(right))],
-                        released: Cell::new(false),
-                        closed: Cell::new(false),
                     }))))?,
                 )
             }
-            NetworkUnixPairSocket | NetworkUnixPairRelease | NetworkUnixPairClose => {
+            NetworkUnixPairSocket => {
                 let UnixHandle::Pair(pair) = self.unix_handle(a[0])? else {
                     return Err(Error("expected Unix pair".into()).into());
                 };
-                if n == NetworkUnixPairClose {
-                    if !pair.released.get() && !pair.closed.replace(true) {
-                        for socket in &pair.sockets {
-                            socket.close();
-                        }
-                    }
-                    return Ok(Slot::boolean(true));
-                }
-                if pair.released.get() || pair.closed.get() {
-                    return Err(invalid());
-                }
-                if n == NetworkUnixPairRelease {
-                    pair.released.set(true);
-                    return Ok(Slot::boolean(true));
-                }
                 Ok(self.network_new(NetworkHandle::Stream(
                     pair.sockets[usize::from(a[1].bits != 0)].clone(),
                 ))?)

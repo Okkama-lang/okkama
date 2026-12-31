@@ -17032,7 +17032,7 @@
     "std/http/internal/acquisition.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/acquisition public contract (HttpAcquisitionCleanup, HttpTcpDisposal, HttpTlsDisposal, HttpUnpublishedTcp, HttpUnpublishedTls)"
+   "title": "std http/internal/acquisition public contract (HttpAcquisitionCleanup, HttpTcpDisposal, HttpUnpublished)"
   },
   {
    "aspects": {
@@ -17248,7 +17248,7 @@
     "std/http/internal/conversation.ok"
    ],
    "status": "mandatory",
-   "title": "std http/internal/conversation public contract (HttpConversation, HttpConversationAcquisition, HttpConversationAcquisitionDisposal, HttpConversationConnecting, HttpConversationExchange, HttpConversationRouting, HttpPeerGoneBeforeResponse)"
+   "title": "std http/internal/conversation public contract (HttpConnectionLoss, HttpConversation, HttpConversationAcquisition, HttpConversationAcquisitionDisposal, HttpConversationConnecting, HttpConversationExchange, HttpConversationRouting, HttpPeerGoneBeforeResponse)"
   },
   {
    "aspects": {
@@ -21836,7 +21836,7 @@
     "std/net/failure.ok"
    ],
    "status": "mandatory",
-   "title": "std net/failure public contract (NetworkClosed, NetworkError, NetworkFailure, NetworkFailureKind, NetworkOperation)"
+   "title": "std net/failure public contract (NetworkError)"
   },
   {
    "aspects": {
@@ -21873,6 +21873,42 @@
    ],
    "status": "mandatory",
    "title": "std net/interface public contract (NetworkInterface, NetworkInterfaces)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.NET.INTERNAL.FAILURE",
+   "discrepancies": [],
+   "family": "Standard library: net",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/net/internal/failure.ok"
+   ],
+   "status": "mandatory",
+   "title": "std net/internal/failure public contract (SocketFailure)"
   },
   {
    "aspects": {
@@ -21972,42 +22008,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.NET.MULTICAST",
-   "discrepancies": [],
-   "family": "Standard library: net",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/net/multicast.ok"
-   ],
-   "status": "mandatory",
-   "title": "std net/multicast public contract (InvalidMulticastGroup, MulticastJoining, MulticastMembership, MulticastOptions)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.NET.PUBLIC_SUFFIX",
    "discrepancies": [],
    "family": "Standard library: net",
@@ -22027,49 +22027,6 @@
      "mandatory_cases": [
       "L11.tcp.peer-eof"
      ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [
-      "L11.tcp.cancelled-read-keeps-data"
-     ],
-     "mandatory_cases": [
-      "L11.tcp.cancelled-read-keeps-data"
-     ],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L11.tcp.echo-round-trip"
-     ],
-     "mandatory_cases": [
-      "L11.tcp.echo-round-trip"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.NET.STREAM",
-   "discrepancies": [],
-   "family": "Standard library: net",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/net/stream.ok"
-   ],
-   "status": "mandatory",
-   "title": "std net/stream public contract (ConnectionEndpoints, StreamConnection, StreamFailure, StreamReading, StreamWriteCleanup, StreamWriting, TlsTcpOrigin)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
      "requirement": "required"
     },
     "interaction": {
@@ -22108,43 +22065,7 @@
     "std/net/tcp.ok"
    ],
    "status": "mandatory",
-   "title": "std net/tcp public contract (InvalidTcpRace, TcpConnecting, TcpConnection, TcpEndpointRace, TcpListener, TcpListening, TcpListeningOptions, TcpOptions)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.NET.TCP_RACING",
-   "discrepancies": [],
-   "family": "Standard library: net",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/net/tcp_racing.ok"
-   ],
-   "status": "mandatory",
-   "title": "std net/tcp_racing public contract (TcpRacing)"
+   "title": "std net/tcp public contract (TcpConnecting, TcpConnection, TcpListener, TcpListening)"
   },
   {
    "aspects": {
@@ -22184,7 +22105,7 @@
     "std/net/tls.ok"
    ],
    "status": "mandatory",
-   "title": "std net/tls public contract (InvalidTlsIdentity, InvalidTlsPolicy, TlsClientHandshake, TlsClientPolicy, TlsConnection, TlsDetails, TlsFailure, TlsIdentity, TlsPhase, TlsReading, TlsServerHandshake, TlsServerPolicy, TlsVersion, TlsWriting)"
+   "title": "std net/tls public contract (TlsClientHandshake, TlsClientPolicy, TlsConnecting, TlsConnection, TlsDetails, TlsError, TlsIdentity, TlsServerHandshake, TlsServerPolicy, TlsVersion)"
   },
   {
    "aspects": {
@@ -22220,7 +22141,7 @@
     "std/net/udp.ok"
    ],
    "status": "mandatory",
-   "title": "std net/udp public contract (Datagram, DatagramTooLarge, UdpBinding, UdpConnecting, UdpConnection, UdpMembership, UdpOptions, UdpSocket)"
+   "title": "std net/udp public contract (Datagram, MulticastMembership, UdpBinding, UdpConnecting, UdpConnection, UdpSocket)"
   },
   {
    "aspects": {
@@ -22256,7 +22177,7 @@
     "std/net/unix.ok"
    ],
    "status": "mandatory",
-   "title": "std net/unix public contract (UnixAddress, UnixConnecting, UnixConnection, UnixEndpoint, UnixError, UnixListener, UnixListening, UnixPair, UnixPaired, UnixReading, UnixSocketsUnsupported, UnixWriting)"
+   "title": "std net/unix public contract (UnixConnecting, UnixConnection, UnixListener, UnixListening, UnixPair, UnixPairing)"
   },
   {
    "aspects": {
@@ -32949,23 +32870,18 @@
    "STD.NET.INTERFACE [normal]",
    "STD.NET.INTERFACE [boundary]",
    "STD.NET.INTERFACE [invalid]",
+   "STD.NET.INTERNAL.FAILURE [normal]",
+   "STD.NET.INTERNAL.FAILURE [boundary]",
+   "STD.NET.INTERNAL.FAILURE [invalid]",
    "STD.NET.IP [normal]",
    "STD.NET.IP [boundary]",
    "STD.NET.IP [invalid]",
    "STD.NET.IP_REGISTRY [normal]",
    "STD.NET.IP_REGISTRY [boundary]",
    "STD.NET.IP_REGISTRY [invalid]",
-   "STD.NET.MULTICAST [normal]",
-   "STD.NET.MULTICAST [boundary]",
-   "STD.NET.MULTICAST [invalid]",
    "STD.NET.PUBLIC_SUFFIX [normal]",
    "STD.NET.PUBLIC_SUFFIX [boundary]",
    "STD.NET.PUBLIC_SUFFIX [invalid]",
-   "STD.NET.STREAM [invalid]",
-   "STD.NET.TCP [boundary]",
-   "STD.NET.TCP_RACING [normal]",
-   "STD.NET.TCP_RACING [boundary]",
-   "STD.NET.TCP_RACING [invalid]",
    "STD.NET.TLS [normal]",
    "STD.NET.TLS [boundary]",
    "STD.NET.TLS [invalid]",
@@ -33373,11 +33289,10 @@
    "STD.NET.DNS",
    "STD.NET.ENDPOINT",
    "STD.NET.INTERFACE",
+   "STD.NET.INTERNAL.FAILURE",
    "STD.NET.IP",
    "STD.NET.IP_REGISTRY",
-   "STD.NET.MULTICAST",
    "STD.NET.PUBLIC_SUFFIX",
-   "STD.NET.TCP_RACING",
    "STD.NET.UDP",
    "STD.NET.UNIX",
    "STD.NUMBERS.FLOAT",
@@ -33448,5 +33363,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "c5d3d06c44e28195ec8443d45b07c413efd65f510af486af11767ee38e0834ad"
+ "suite_tree_sha256": "b3baa74e63bfa06c84bb7651bed2f013a84e434161f2e8f5eb97ab6e01ea3da9"
 }

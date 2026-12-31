@@ -18,7 +18,6 @@ import "http/request_context" take HttpRequestContext;
 import "http/server_policy" take ServerPolicy;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/endpoint" take IpEndpoint;
-import "net/stream" take ConnectionEndpoints;
 import "time/clock" take SystemClock;
 
 object Sink does AsyncWriting {
@@ -104,13 +103,7 @@ object Bench {
 
     async run(n is int) is int {
         let sum = Sum(total: 0);
-        let details = ExchangeDetails(
-            endpoints: ConnectionEndpoints(
-                local: IpEndpoint("127.0.0.1:80"),
-                remote: IpEndpoint("127.0.0.1:50000")
-            ),
-            version: HttpVersion.http_2
-        );
+        let details = ExchangeDetails(local: IpEndpoint("127.0.0.1:80"), remote: IpEndpoint("127.0.0.1:50000"), version: HttpVersion.http_2);
         for 0..n -> i {
             let v = i % 251 + 1;
             let x = v.string();

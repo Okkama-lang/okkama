@@ -6,7 +6,7 @@
   "level": "L11",
   "contracts": [
     {
-      "contract": "STD.NET.STREAM",
+      "contract": "STD.NET.TCP",
       "aspects": [
         "boundary"
       ]
@@ -38,7 +38,7 @@
     }
   },
   "spec_refs": [
-    "std/net/stream.ok"
+    "std/net/tcp.ok"
   ],
   "budget": {
     "timeout_s": 60

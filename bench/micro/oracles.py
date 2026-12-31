@@ -250,13 +250,10 @@ def contribution(name, i):
     if name == 'network-failure': return (len('failure '+str(i))) % 7
     if name == 'network-interface': return (len('if'+str(i)) + i + 1) % 7
     if name == 'ip-classification': return (128) % 7
-    if name == 'multicast-options': return (i % 256 + int(i % 2 == 0)) % 7
     if name == 'public-suffix': return (len('node'+str(i)+'.co.uk')) % 7
-    if name == 'connection-endpoints': return (2*i+1) % 7
-    if name == 'tcp-options': return (i % 1024) % 7
+    if name == 'unix-pair': return (i % 251 + 4) % 7
     if name == 'tls-details': return (len('h2-'+str(i))) % 7
     if name == 'udp-datagram': return (i % 256) % 7
-    if name == 'unix-address': return (len('run/service'+str(i % 10000)+'.sock')) % 7
     if name == 'bigint-add': return (10**30+i+987654321) % 7
     if name == 'bigrational-normalize': return (fractions.Fraction(i * 6, 18).numerator) % 7
     if name == 'shortest-float': return (int(str(i % 1000)+"5")) % 7
@@ -2448,7 +2445,7 @@ TAIL244_ORACLES = {
     'compression-native-write': lambda i, v, x: v+256,
     'compression-native-read': lambda i, v, x: v+256,
     'compression-failure-work': lambda i, v, x: v,
-    'net-failure-work': lambda i, v, x: 2*v+2,
+    'net-failure-work': lambda i, v, x: v+1,
     'net-ip-work': lambda i, v, x: 513+v,
     'net-address-kinds': lambda i, v, x: i%8+1,
     'net-endpoint-text': lambda i, v, x: 3*v+4+len('node'+x+'.test')+16+len('10.'+x+'.0.0/16')+1,

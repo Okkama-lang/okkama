@@ -30,7 +30,6 @@ import "collections/sequence" take Sequencing;
 import "collections/ordering" take SortedBy;
 import "url/percent" take PercentDecoded, PercentEncoded, UrlComponent;
 import "runtime/collections" take string_map_snapshot;
-import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
 
@@ -938,12 +937,12 @@ hidden object RouteDispatch {
     }
 
     async answer(method is Method, path is string) is string {
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint("127.0.0.1:80"),
-            remote: IpEndpoint("127.0.0.1:50000")
-        );
         let context = HttpRequestContext(
-            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+            details: ExchangeDetails(
+                local: IpEndpoint("127.0.0.1:80"),
+                remote: IpEndpoint("127.0.0.1:50000"),
+                version: HttpVersion.http_1_1
+            ),
             cancellation: Cancellation().cancelling()
         );
         let request = Request(

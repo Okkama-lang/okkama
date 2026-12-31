@@ -21279,8 +21279,8 @@ the same way.
 More than a hundred std modules have async actions, and they are where a
 program waits for the world:
 
-- **networks**: `net/tcp`, `net/udp`, `net/unix`, `net/tls`, `net/dns`, and
-  `net/tcp_racing`, which races connection attempts to several addresses;
+- **networks**: `net/tcp`, which also races connection attempts to the several
+  addresses of a host, `net/udp`, `net/unix`, `net/tls` and `net/dns`;
 - **HTTP**: the client and the server, about fifty modules under `http/`;
 - **databases**: `db`, `db/sqlite`, `db/postgres` and `db/pool`. Rows come one at a time through `for await`;
 - **processes and terminals**: `os/process` and the capture of commands and
@@ -30133,20 +30133,17 @@ documented.
 
 | Module | What it is for |
 |---|---|
-| `net/dns` | Names to addresses and back. |
+| `net/dns` | The addresses of a host, and the host of an address. |
 | `net/endpoint` | Where to connect: a host name or an address, and a port. |
-| `net/failure` | What went wrong with a connection, as one kind code takes it apart by. |
+| `net/failure` | What goes wrong with a connection, a listener or a socket of any kind. |
 | `net/interface` | The network interfaces of this machine and their addresses. |
 | `net/ip` | IP addresses and networks, IPv4 and IPv6. |
 | `net/ip_registry` | The IANA special-purpose address registries, built in; private(), global() and the other questions of IpAddress read them. |
-| `net/multicast` | Immutable multicast send-option request. |
 | `net/public_suffix` | Which part of a host name one owner has registered, and which part belongs to everybody under it. |
-| `net/stream` | Immutable observations of the two ends of a connection. |
 | `net/tcp` | TCP connections and listeners. |
-| `net/tcp_racing` | Happy Eyeballs over numeric candidates (RFC 8305): attempts start a stagger apart, families interleave, and the first connection wins while the others are cancelled and closed. |
-| `net/tls` | TLS 1.2 and 1.3 over a TCP connection, client and server. |
-| `net/udp` | Immutable observation of one received packet: sender, retained payload and explicit truncation flag. |
-| `net/unix` | Exact filesystem address for the current host. |
+| `net/tls` | TLS 1.2 and 1.3, client and server. |
+| `net/udp` | UDP: datagrams to anyone, to one peer, and to a multicast group. |
+| `net/unix` | Connections within this machine, through a socket that has a path. |
 
 ### `numbers`
 
@@ -30253,7 +30250,7 @@ documented.
 | `runtime/locale` | The native layer under locale/system: the calls those modules make into the host runtime. |
 | `runtime/math_aggregate` | The native layer under math/aggregate: the calls that module makes into the host runtime. |
 | `runtime/net` | The native layer under net/ip and the sockets: the calls those modules make into the host runtime. |
-| `runtime/network` | The native layer under net/dns, net/multicast, net/stream, net/tcp: the calls those modules make into the host runtime. |
+| `runtime/network` | The native layer under net/dns, net/interface, net/tcp, net/udp and net/unix: the calls those modules make into the host runtime. |
 | `runtime/number_text` | The native layer under json, math/decimal, numbers/bigint, strings/parse: the calls those modules make into the host runtime. |
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |
 | `runtime/pem` | The native layer under encoding/pem: the calls those modules make into the host runtime. |
@@ -30275,7 +30272,7 @@ documented.
 | `runtime/testing` | The native layer under testing/context, testing/double: the calls those modules make into the host runtime. |
 | `runtime/time` | The native layer under testing/time, time/clock: the calls those modules make into the host runtime. |
 | `runtime/time_zone` | The native layer under time/zone, time/rfc3339: the calls those modules make into the host runtime. |
-| `runtime/tls_transport` | The native layer under net/stream, net/tls: the calls those modules make into the host runtime. |
+| `runtime/tls_transport` | The native layer under net/tls: the calls those modules make into the host runtime. |
 | `runtime/unicode_character` | The native layer under locale/case, terminal/width, unicode/character: the calls those modules make into the host runtime. |
 | `runtime/unicode_normalization` | The native layer under unicode/normalization: the calls those modules make into the host runtime. |
 | `runtime/utf` | The native layer under encoding/utf, http/sse, io/stdin and json: the calls those modules make into the host runtime. |

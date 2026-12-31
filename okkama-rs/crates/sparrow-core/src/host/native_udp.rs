@@ -5,7 +5,7 @@ use crate::host::{
     {Outcome, ProviderError},
     native_io::Output,
     native_network::{
-        Busy, NetworkHandle, Stream, Transport, address, failure, host, interruptible,
+        Busy, NetworkHandle, Transport, address, failure, host, interruptible,
     },
     *,
 };
@@ -29,7 +29,6 @@ pub(crate) struct Udp {
     dual: bool,
     pub(crate) peer: Cell<Option<SocketAddr>>,
     receiving: Rc<Cell<bool>>,
-    pub(crate) sending: Rc<Cell<bool>>,
     pub(crate) connecting: Rc<Cell<bool>>,
 }
 impl Udp {
@@ -43,7 +42,6 @@ impl Udp {
             dual,
             peer: Cell::new(None),
             receiving: Rc::new(Cell::new(false)),
-            sending: Rc::new(Cell::new(false)),
             connecting: Rc::new(Cell::new(false)),
         }
     }
@@ -125,8 +123,7 @@ pub(crate) fn handles(n: Native) -> bool {
     use Native::*;
     matches!(
         n,
-        NetworkSocket
-            | NetworkUdpBound
+        NetworkUdpBound
             | NetworkLocalEndpoint
             | NetworkPeerEndpoint
             | NetworkUdpConnect
@@ -205,71 +202,44 @@ impl Heap {
             n,
             NetworkPacketBytes | NetworkPacketSource | NetworkPacketTruncated
         ) {
-            let bytes = self.native_bytes(a[0])?;
-            let (truncated, source, payload) = unpack(n, &bytes).map_err(native)?;
+            let (truncated, source, payload) = {
+                let bytes = self.byte_slice(a[0])?;
+                let (truncated, source, payload) = unpack(n, &bytes).map_err(native)?;
+                let payload = (n == NetworkPacketBytes).then(|| payload.to_vec());
+                (truncated, source, payload.unwrap_or_default())
+            };
             return Ok(match n {
-                NetworkPacketBytes => self.native_byte_array(payload.to_vec())?,
+                NetworkPacketBytes => self.native_byte_array(payload)?,
                 // `unpack` put the scope in the address, and the endpoint
                 // carries it.
                 NetworkPacketSource => self.network_endpoint(source)?,
                 _ => Slot::boolean(truncated),
             });
         }
-        if matches!(n, NetworkSocket | NetworkUdpBound) {
-            let (v6, kind, endpoint, reuse, broadcast, dual) = if n == NetworkSocket {
-                let v6 = match self.int64(a[0])? {
-                    Some(1) => false,
-                    Some(2) => true,
-                    _ => return Err(invalid("unsupported", "IP address family is not supported")),
-                };
-                let kind = self
-                    .int64(a[1])?
-                    .filter(|v| (0..=2).contains(v))
-                    .ok_or_else(|| invalid("invalid_input", "Unknown portable socket type"))?;
-                let protocol = self.int64(a[2])?.unwrap_or(-1);
-                if !(protocol == 0 || kind == 1 && protocol == 1 || kind == 2 && protocol == 2) {
-                    return Err(invalid(
-                        "invalid_input",
-                        "Socket protocol does not match its type",
-                    ));
-                }
-                (v6, kind, None, false, false, false)
-            } else {
-                let endpoint =
-                    address(n, &self.native_bytes(a[0])?, self.text(a[1])?).map_err(native)?;
-                let (reuse, broadcast, dual) = (a[2].bits != 0, a[3].bits != 0, a[4].bits != 0);
-                if endpoint.is_ipv4() && dual {
-                    return Err(invalid(
-                        "unsupported",
-                        "Dual stack requires an IPv6 binding",
-                    ));
-                }
-                if endpoint.is_ipv6() && broadcast {
-                    return Err(invalid(
-                        "unsupported",
-                        "IPv6 has no broadcast socket option",
-                    ));
-                }
-                (
-                    endpoint.is_ipv6(),
-                    2,
-                    Some(endpoint),
-                    reuse,
-                    broadcast,
-                    dual,
-                )
-            };
+        if n == NetworkUdpBound {
+            let endpoint =
+                address(n, &self.native_bytes(a[0])?, self.text(a[1])?).map_err(native)?;
+            let (reuse, broadcast, dual) = (a[2].bits != 0, a[3].bits != 0, a[4].bits != 0);
+            let v6 = endpoint.is_ipv6();
+            if !v6 && dual {
+                return Err(invalid(
+                    "unsupported",
+                    "Dual stack requires an IPv6 binding",
+                ));
+            }
+            if v6 && broadcast {
+                return Err(invalid(
+                    "unsupported",
+                    "IPv6 has no broadcast socket option",
+                ));
+            }
             if tokio::runtime::Handle::try_current().is_err() {
                 return Err(Error("socket acquisition requires a Tokio runtime".into()).into());
             }
             let socket = Socket::new(
                 if v6 { Domain::IPV6 } else { Domain::IPV4 },
-                if kind == 2 { Type::DGRAM } else { Type::STREAM },
-                Some(if kind == 2 {
-                    Protocol::UDP
-                } else {
-                    Protocol::TCP
-                }),
+                Type::DGRAM,
+                Some(Protocol::UDP),
             )
             .map_err(|e| native(host(n, "Cannot create socket", e)))?;
             socket
@@ -282,26 +252,13 @@ impl Heap {
                     .set_only_v6(!dual)
                     .map_err(|e| native(host(n, "Cannot apply socket dual stack", e)))?;
             }
-            if let Some(endpoint) = endpoint {
-                socket
-                    .set_reuse_address(reuse)
-                    .and_then(|()| {
-                        if v6 {
-                            Ok(())
-                        } else {
-                            socket.set_broadcast(broadcast)
-                        }
-                    })
-                    .map_err(|e| native(host(n, "Cannot apply UDP binding option", e)))?;
-                socket
-                    .bind(&SockAddr::from(endpoint))
-                    .map_err(|e| native(host(n, "Cannot bind UDP socket", e)))?;
-            }
-            if kind != 2 {
-                let stream = tokio::net::TcpStream::from_std(socket.into())
-                    .map_err(|e| native(host(n, "Cannot register stream socket", e)))?;
-                return Ok(self.network_new(NetworkHandle::Stream(Rc::new(Stream::new(stream))))?);
-            }
+            socket
+                .set_reuse_address(reuse)
+                .and_then(|()| if v6 { Ok(()) } else { socket.set_broadcast(broadcast) })
+                .map_err(|e| native(host(n, "Cannot apply UDP binding option", e)))?;
+            socket
+                .bind(&SockAddr::from(endpoint))
+                .map_err(|e| native(host(n, "Cannot bind UDP socket", e)))?;
             let socket = UdpSocket::from_std(socket.into())
                 .map_err(|e| native(host(n, "Cannot register UDP socket", e)))?;
             return Ok(self.network_new(NetworkHandle::Udp(Rc::new(Udp::new(socket, v6, dual))))?);
@@ -342,7 +299,6 @@ impl Heap {
             NetworkUdpConnect => {
                 if state.policy.get().is_some()
                     || state.peer.get().is_some()
-                    || state.sending.get()
                     || state.receiving.get()
                     || state.connecting.get()
                 {
@@ -403,7 +359,7 @@ impl Heap {
                     return Err(invalid("not_connected", "UDP socket is not connected"));
                 }
                 if state.connecting.get() {
-                    return Err(invalid("resource_exhausted", "UDP connection is pending"));
+                    return Err(invalid("busy", "UDP connection is pending"));
                 }
                 let limit = limit.to_i64().map_or(65536, |v| (v as usize).min(65536));
                 let busy = Busy::acquire(
@@ -417,12 +373,12 @@ impl Heap {
                     let _state = state;
                     let _busy = busy;
                     interruptible(changed, n, async move {
-                        let mut buffer = vec![0; 65536];
-                        let (size, source) = socket
-                            .recv_from(&mut buffer)
+                        let mut buffer = Vec::with_capacity(65536);
+                        let (_, source) = socket
+                            .recv_buf_from(&mut buffer)
                             .await
                             .map_err(|e| host(n, "Cannot receive UDP datagram", e))?;
-                        Ok(packet(source, &buffer[..size], limit))
+                        Ok(packet(source, &buffer, limit))
                     })
                     .await
                 })?)
@@ -458,15 +414,12 @@ impl Heap {
                     ));
                 }
                 if state.connecting.get() {
-                    return Err(invalid("resource_exhausted", "UDP connection is pending"));
+                    return Err(invalid("busy", "UDP connection is pending"));
                 }
-                let busy =
-                    Busy::acquire(&state.sending, n, "UDP socket already has a pending send")
-                        .map_err(native)?;
+                // A datagram goes whole, so sends need not wait for each other.
                 let changed = state.changed.subscribe();
                 Ok(self.native_io(async move {
                     let _state = state;
-                    let _busy = busy;
                     interruptible(changed, n, async move {
                         let sent = if let Some(target) = target {
                             socket.send_to(&payload, target).await

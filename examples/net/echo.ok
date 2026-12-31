@@ -16,16 +16,16 @@ async main() is int {
     let port = listener.port();
     out.writeln("listening on a system-chosen port: ", port > 0);
 
-    let client = await TcpConnecting(address: IpAddress("127.0.0.1"), port: port, no_delay: true).connection();
+    let client = await TcpConnecting(host: "127.0.0.1", port: port).connection();
     defer client.close();
     let server = await listener.connection();
     defer server.close();
-    out.writeln("peer is loopback: ", server.endpoints().remote_endpoint().address() == IpAddress("127.0.0.1"));
+    out.writeln("peer is loopback: ", server.remote().address() == IpAddress("127.0.0.1"));
 
-    await client.output().write("hello over tcp");
-    let received = await server.input().bytes(64);
-    await server.output().write(received);
-    let echoed = await client.input().bytes(64);
+    await client.write("hello over tcp");
+    let received = await server.bytes(64);
+    await server.write(received);
+    let echoed = await client.bytes(64);
     out.writeln("echoed: ", Utf8Decoded(echoed));
     0;
 }

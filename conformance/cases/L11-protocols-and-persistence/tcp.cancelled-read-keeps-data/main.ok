@@ -22,7 +22,7 @@ object Reader {
     Reader(:connection);
 
     async bytes() is @byte {
-        await connection.input().bytes(64);
+        await connection.bytes(64);
     }
 }
 
@@ -55,10 +55,10 @@ async main() is int {
         "cancelled";
     };
     out.writeln(cancelled);
-    await connection.output().write(ByteSnapshot(Utf8Encoded(origin: "ping\n").bytes()));
+    await connection.write(ByteSnapshot(Utf8Encoded(origin: "ping\n").bytes()));
     let text = Atomic("");
     loop {
-        let chunk = await connection.input().bytes(64);
+        let chunk = await connection.bytes(64);
         if chunk.size() == 0 {
             last;
         }

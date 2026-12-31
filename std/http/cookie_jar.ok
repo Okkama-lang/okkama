@@ -29,7 +29,6 @@ import "http/internal/cookie_shelves" take CookieShelves, SavedShelves;
 import "http/internal/unclaimed_response" take UnclaimedResponse;
 import "io/stream" take Closing;
 import "net/endpoint" take IpEndpoint;
-import "net/stream" take ConnectionEndpoints;
 import "testing/time" take ManualClock;
 import "time/clock" take Instant, SystemClock, Timing;
 import "time/duration" take Duration;
@@ -203,11 +202,11 @@ hidden object CountingServer does Exchanging {
     has count is Atomic<int>;
 
     CountingServer() {
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        details = ExchangeDetails(
             local: IpEndpoint("127.0.0.1:40000"),
-            remote: IpEndpoint("127.0.0.1:443")
+            remote: IpEndpoint("127.0.0.1:443"),
+            version: HttpVersion.http_1_1
         );
-        details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
         count = Atomic(0);
     }
 

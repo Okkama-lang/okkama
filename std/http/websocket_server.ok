@@ -44,7 +44,6 @@ import "http/websocket_origin" take SameOriginWebSockets, WebSocketAllowing;
 import "io" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/endpoint" take IpEndpoint;
-import "net/stream" take ConnectionEndpoints;
 import "time/clock" take SystemClock, Timing;
 import "time/duration" take Duration;
 import "url/value" take ParsedUrl;
@@ -274,12 +273,12 @@ hidden object UpgradeTestExchange {
     }
 
     context() is HttpRequestContext {
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint("127.0.0.1:80"),
-            remote: IpEndpoint("127.0.0.1:40000")
-        );
         HttpRequestContext(
-            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+            details: ExchangeDetails(
+                local: IpEndpoint("127.0.0.1:80"),
+                remote: IpEndpoint("127.0.0.1:40000"),
+                version: HttpVersion.http_1_1
+            ),
             cancellation: Cancellation().cancelling()
         );
     }

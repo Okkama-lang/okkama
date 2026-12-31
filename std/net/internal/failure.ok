@@ -1,0 +1,57 @@
+module net/internal/failure v1.0.0;
+
+// Failures of the runtime's sockets as errors of net. For std/net itself.
+
+import "async/timeout" take TimedOut;
+import "error" take InvalidArgument, InvalidState;
+import "net/failure" take NetworkError;
+import "runtime/network" as network;
+
+// A failure of the runtime at a place: the other end, or the address in
+// question.
+object SocketFailure {
+    has failure is NativeFailure;
+    has place is string;
+
+    // The failure at place.
+    SocketFailure(:failure, :place);
+
+    // The error it means.
+    error() is Error {
+        match failure.code() {
+            case "already_closed": NetworkError.closed;
+            case "timed_out": TimedOut.elapsed;
+            case "invalid_input": InvalidArgument.because(self.message());
+            case "busy", "already_exists": InvalidState.because(self.message());
+            case "connection_refused": NetworkError.refused(self.message());
+            case "connection_reset", "broken_pipe", "not_connected": NetworkError.reset(
+                self.message()
+            );
+            case "network_unreachable": NetworkError.unreachable(self.message());
+            case "address_in_use": NetworkError.address_in_use(self.message());
+            case "permission_denied": NetworkError.denied(self.message());
+            case "resource_exhausted": NetworkError.exhausted(self.message());
+            case "unsupported": NetworkError.unsupported(self.message());
+            case _: NetworkError.because(self.message());
+        }
+    }
+
+    hidden message() is string { place + ": " + failure.message(); }
+}
+
+test "a failure of the runtime becomes the error it means and names the place" {
+    let failure = try {
+        network.unix_path_valid([]);
+        panic "an empty path is no address";
+    }
+    catch caught is NativeFailure {
+        caught;
+    };
+    let said = try {
+        throw SocketFailure(failure: failure, place: "here").error();
+    }
+    catch InvalidArgument.because(reason) {
+        reason;
+    };
+    test.ok(said.starts_with("here: "));
+}

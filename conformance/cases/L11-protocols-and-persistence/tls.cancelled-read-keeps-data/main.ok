@@ -2,7 +2,6 @@ module app v1.0.0;
 
 // A TLS read that is interrupted, by a timeout and by a cancelled task, must
 // not lose the record the server sends afterwards: the next read gets it.
-import "io" take ByteSnapshot;
 import "io/stdout" take Stdout;
 import "net/tcp" take TcpConnecting;
 import "net/endpoint" take IpEndpoint;
@@ -24,7 +23,7 @@ object Reader {
     Reader(:connection);
 
     async bytes() is @byte {
-        await connection.read_bytes(16);
+        await connection.bytes(16);
     }
 }
 
@@ -64,7 +63,7 @@ async main() is int {
     out.writeln(cancelled);
     // The peer is silent until this byte: its record arrives after both
     // interrupted reads, however slowly this program runs.
-    await connection.write_bytes(ByteSnapshot([103.byte()]));
+    await connection.write([103.byte()]);
     let late = await Reader(connection: connection).bytes();
     out.writeln(Utf8Decoded(origin: late).string());
     0;

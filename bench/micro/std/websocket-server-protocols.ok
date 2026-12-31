@@ -11,7 +11,6 @@ import "http/exchange" take ExchangeDetails;
 import "http/handler" take WebSocketHandling;
 import "http/request_context" take HttpRequestContext;
 import "net/endpoint" take IpEndpoint;
-import "net/stream" take ConnectionEndpoints;
 import "http/websocket" take WebSocketConnection, WebSocketLimits, WebSocketProtocols;
 import "http/websocket_origin" take SameOriginWebSockets;
 import "time/duration" take Duration;
@@ -19,8 +18,7 @@ import "time/duration" take Duration;
 
 
 object Context { Context(); value() is HttpRequestContext {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(local:IpEndpoint("127.0.0.1:80"),remote:IpEndpoint("127.0.0.1:50000"));
-    HttpRequestContext(details:ExchangeDetails(endpoints:ends,version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());
+    HttpRequestContext(details:ExchangeDetails(local: IpEndpoint("127.0.0.1:80"), remote: IpEndpoint("127.0.0.1:50000"), version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());
 } }
 object Quiet does WebSocketHandling { has ran is Atomic<int>; Quiet() { ran=Atomic(0); } async handle(connection is WebSocketConnection, request is Request, context is HttpRequestContext) is void { ran.replace(ran.value()+1); } count() is int { ran.value(); } }
 

@@ -22,7 +22,6 @@ import "http/proxy" take NoProxy, Proxy, Proxying;
 import "io/stream" take Closing;
 import "net/dns" take FixedResolution, Resolving;
 import "net/endpoint" take IpEndpoint;
-import "net/stream" take ConnectionEndpoints;
 import "net/tls" take TlsClientPolicy;
 import "testing/time" take ManualClock;
 import "time/clock" take Instant, SystemClock, Timing;
@@ -488,7 +487,7 @@ object ClientRouting does HttpConversationRouting {
     allowed(url is UrlParts, details is ExchangeDetails) is bool {
         match proxying.proxy(url) {
             case Maybe.some(_): true;
-            case _: policy::Policy::endpoints.allowed(url, details.endpoints().remote_endpoint());
+            case _: policy::Policy::endpoints.allowed(url, details.remote());
         }
     }
 }
@@ -1003,10 +1002,13 @@ hidden object ProbeRouting does HttpConversationRouting, HttpConversationConnect
     async acquisition() is HttpConversationAcquisition {
         opened.replace(opened.value() + 1);
         let endpoint = IpEndpoint("127.0.0.1:80");
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(endpoint, endpoint);
         HttpConversationAcquisition(
             session: ProbeConversation(),
-            details: ExchangeDetails(ends, HttpVersion.http_1_1)
+            details: ExchangeDetails(
+                local: endpoint,
+                remote: endpoint,
+                version: HttpVersion.http_1_1
+            )
         );
     }
 
@@ -1152,11 +1154,11 @@ async test "a step that takes longer than its timeout names the step" {
 }
 
 test "a kept connection is checked against the endpoints, but for one to a proxy" {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+    let details = ExchangeDetails(
         local: IpEndpoint("127.0.0.1:40000"),
-        remote: IpEndpoint("127.0.0.1:3128")
+        remote: IpEndpoint("127.0.0.1:3128"),
+        version: HttpVersion.http_1_1
     );
-    let details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
     let url = ParsedUrl("http://site.test/").parts();
     let tls = TlsClientPolicy(TrustedCertificates());
     let direct = ClientRouting(FixedResolution(), tls, ClientPolicy(), SystemClock());

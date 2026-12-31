@@ -16,7 +16,7 @@ module mail/pop3 v2.0.0;
 //
 // The connection is in TLS from the first byte, on port 995; `security: MailSecurity.start_tls` begins on 110 and goes on in TLS
 // (STLS). Over plaintext, when it is asked for, the password goes as it is. The certificate is checked against trust and the name
-// of the host: a failure is a TlsFailure or a CertificateError.
+// of the host: a failure is a TlsError or a CertificateError.
 //
 // PopError.rejected leaves the session open. Any other failure closes it, and then nothing is removed. A server that is silent for
 // longer than timeout, five minutes unless it is given, is PopError.timed_out.

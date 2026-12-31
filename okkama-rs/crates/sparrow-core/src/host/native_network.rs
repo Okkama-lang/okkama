@@ -80,11 +80,12 @@ impl Transport {
             Self::Unix(s) => s.writable().await,
         }
     }
-    pub(crate) fn try_read(&self, bytes: &mut [u8]) -> std::io::Result<usize> {
+    /// Reads into the spare capacity of `bytes`, which is not cleared first.
+    pub(crate) fn try_read(&self, bytes: &mut Vec<u8>) -> std::io::Result<usize> {
         match self {
-            Self::Tcp(s) => s.try_read(bytes),
+            Self::Tcp(s) => s.try_read_buf(bytes),
             #[cfg(unix)]
-            Self::Unix(s) => s.try_read(bytes),
+            Self::Unix(s) => s.try_read_buf(bytes),
         }
     }
     pub(crate) fn try_write(&self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -146,7 +147,7 @@ impl Stream {
             return Err(failure(n, "invalid_input", "TLS requires a connected TCP stream"));
         }
         if self.reading.get() || self.writing.get() {
-            return Err(failure(n, "resource_exhausted", "TLS requires drained TCP operations"));
+            return Err(failure(n, "busy", "TLS requires drained TCP operations"));
         }
         self.close();
         Ok(socket)
@@ -240,7 +241,7 @@ impl Busy {
         n: Native,
         message: &str,
     ) -> Result<Self, NativeFailure> {
-        Self::claim(flag).ok_or_else(|| failure(n, "resource_exhausted", message))
+        Self::claim(flag).ok_or_else(|| failure(n, "busy", message))
     }
     /// The flag, unless an operation of the kind is already pending.
     pub(crate) fn claim(flag: &Rc<Cell<bool>>) -> Option<Self> {
@@ -278,7 +279,6 @@ pub(crate) fn handles(n: Native) -> bool {
             | NetworkStreamRead
             | NetworkStreamWrite
             | NetworkStreamShutdown
-            | NetworkStreamHalfClosed
             | NetworkClose
             | NetworkClosed
             | NetworkNetworkInterfaces
@@ -309,10 +309,11 @@ pub(crate) fn host(n: Native, message: &str, error: std::io::Error) -> NativeFai
         BrokenPipe => "broken_pipe",
         NotConnected => "not_connected",
         PermissionDenied => "permission_denied",
+        NotFound => "not_found",
         OutOfMemory => "resource_exhausted",
         _ => "unexpected",
     });
-    failure(n, code, message)
+    failure(n, code, &format!("{message}: {error}"))
 }
 pub(crate) fn address(n: Native, bytes: &[u8], zone: &str) -> Result<SocketAddr, NativeFailure> {
     if bytes.len() < 6
@@ -684,16 +685,6 @@ impl Heap {
                     return Ok(Slot::boolean(state.closed()));
                 }
                 let output = a.get(1).is_some_and(|v| v.bits != 0);
-                if n == NetworkStreamHalfClosed {
-                    return Ok(Slot::boolean(
-                        state.closed()
-                            || if output {
-                                state.output_closed.get()
-                            } else {
-                                state.input_closed.get()
-                            },
-                    ));
-                }
                 if n == NetworkStreamShutdown && state.closed() {
                     return Ok(Slot::boolean(true));
                 }
@@ -726,7 +717,7 @@ impl Heap {
                         }
                         if output && state.writing.get() {
                             return Err(invalid(
-                                "resource_exhausted",
+                                "busy",
                                 "Output shutdown requires a drained writer",
                             ));
                         }
@@ -736,6 +727,8 @@ impl Heap {
                             } else {
                                 std::net::Shutdown::Read
                             })
+                            // A half that ended with the peer is shut already.
+                            .or_else(|e| if e.kind() == std::io::ErrorKind::NotConnected { Ok(()) } else { Err(e) })
                             .map_err(|e| native(host(n, "Cannot shut down stream half", e)))?;
                         closed.set(true);
                         // Input shutdown must interrupt an outstanding reader only.
@@ -769,15 +762,16 @@ impl Heap {
                             let _busy = busy;
                             let _state = state;
                             interruptible(changed, n, async move {
-                                let mut bytes = vec![0; limit];
+                                let mut bytes = Vec::with_capacity(limit);
                                 loop {
                                     socket
                                         .readable()
                                         .await
                                         .map_err(|e| host(n, "Cannot read managed stream", e))?;
                                     match socket.try_read(&mut bytes) {
-                                        Ok(size) => {
-                                            bytes.truncate(size);
+                                        Ok(_) => {
+                                            // The capacity may be more than was asked for.
+                                            debug_assert!(bytes.len() <= limit);
                                             return Ok(bytes);
                                         }
                                         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -799,7 +793,7 @@ impl Heap {
                         let bytes = self.native_bytes(a[1])?;
                         if state.writing.get() {
                             return Err(invalid(
-                                "resource_exhausted",
+                                "busy",
                                 &format!("{} already has a pending writing", socket.label()),
                             ));
                         }
@@ -885,7 +879,8 @@ mod tests {
             }
             for (errno, code) in [(libc::ENOBUFS, "unexpected"), (libc::EMFILE, "resource_exhausted"), (libc::EACCES, "permission_denied")] {
                 let failed = option_failure(n, std::io::Error::from_raw_os_error(errno));
-                assert_eq!((failed.code.as_str(), failed.message.as_str()), (code, "Cannot apply TCP connection option"));
+                assert_eq!(failed.code, code);
+                assert!(failed.message.starts_with("Cannot apply TCP connection option: "), "{}", failed.message);
             }
         }
     }

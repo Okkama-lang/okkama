@@ -56,7 +56,7 @@ import "web/testing" take WebTestClient;
 // process at once. The address is an IP literal; no name resolution happens
 // here. server() binds and returns the std HttpServer without serving, for
 // callers that own the lifetime themselves: port 0 picks a free port,
-// local_endpoint() reports it, and server.drain(limit:) drains it.
+// local() reports it, and server.drain(limit:) drains it.
 //
 // One process runs Okkama code on one CPU. prefork: lets listen() serve from
 // several (#1670):

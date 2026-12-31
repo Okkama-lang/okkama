@@ -1,121 +1,65 @@
 module net/udp v1.0.0;
 
-// Immutable observation of one received packet: sender, retained payload and
-// explicit truncation flag. No socket I/O, decoding or inferred truncation.
-// Empty payloads are packets, not EOF; even an empty retained prefix may be
-// marked truncated. Discarded bytes and original packet size are not recoverable.
+// UDP: datagrams to anyone, to one peer, and to a multicast group.
 //
-//     let packet=Datagram(IpEndpoint("192.0.2.7:5353"),
-//         [byte(0),byte(255)],false);
-//     packet.source().string(); // "192.0.2.7:5353"
-//     packet.bytes();           // exact retained octets
+//     let socket = await UdpBinding(port: 5353).socket();
+//     defer socket.close();
+//     let asked = await socket.datagram();
+//     await socket.send(asked.source(), "pong");
 //
-// ByteSource exposes only this finite payload for explicit forwarding. It does
-// not make a Datagram a byte stream or transfer sender metadata to a new send.
-// Repeated observations preserve the snapshot; equality includes all metadata.
+//     let peer = await UdpConnecting(host: "time.example.org", port: 123).connection();
+//     await peer.send(question);
+//     let answer = await peer.datagram();
+//
+// A datagram comes whole or not at all, perhaps twice, and in any order. A
+// failure is a NetworkError.
 
-import "io" take ByteSnapshot;
-import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress, IpInterface;
-import "net/interface" take NetworkInterface;
-import "io/stream" take ByteSource;
-import "runtime/network";
-import "runtime/net" take ip_endpoint;
-import "strings/parse" take Number;
-import "net/failure" take NetworkError, NetworkOperation, NetworkClosed;
-import "net/stream" take ConnectionEndpoints;
+import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidArgument;
+import "io/stream" take ByteSource, Closing;
+import "net/dns" take FixedResolution, Resolving, SystemResolution;
+import "net/endpoint" take HostEndpoint, HostName, IpEndpoint;
+import "net/failure" take NetworkError;
+import "net/interface" take NetworkInterface, NetworkInterfaces;
+import "net/internal/failure" take SocketFailure;
+import "net/ip" take IpAddress, IpVersion;
+import "runtime/net" take ip_endpoint, ip_parse;
+import "runtime/network" as network;
+import "strings/parse" take Number;
 
-// One received packet: who sent it and its bytes.
+// What came in one piece: the bytes and who sent them.
 object Datagram does ByteSource {
-    has peer is IpEndpoint;
-    has payload is @byte;
-    has incomplete is bool;
+    has source is IpEndpoint;
+    has bytes is @byte;
+    has truncated is bool;
 
-    // A packet as given; truncated says it was cut to the buffer.
-    Datagram(source is IpEndpoint, bytes is @byte, truncated is bool) {
-        peer = source;
-        payload = bytes;
-        incomplete = truncated;
+    // As given.
+    Datagram(source is IpEndpoint, bytes is @byte, truncated is bool = false) {
+        self.source = source;
+        self.bytes = bytes;
+        self.truncated = truncated;
     }
 
-    // The sender.
-    source() is IpEndpoint { peer; }
+    // Who sent it.
+    source() is IpEndpoint { source; }
 
-    // The payload.
-    bytes() is @byte { payload; }
+    // What it says. There can be nothing in it.
+    bytes() is @byte { bytes; }
 
-    // Whether the datagram was cut to the read limit.
-    shows Received {
-        truncated is bool { incomplete; }
-    }
+    // Whether it was longer than the limit it was asked for with; the rest is
+    // lost.
+    truncated() is bool { truncated; }
 }
 
-// Failed UDP payload size, measured in bytes. The sending operation determines
-// its effective limit; this immutable diagnostic only retains a non-negative
-// attempted count. It holds no payload or socket and remains usable after close.
-//
-//     throw DatagramTooLarge.size(65508);
-//     catch DatagramTooLarge.size(size) { ... } // 65508
-enum DatagramTooLarge is Error = (size(size is int));
-
-// Immutable UDP binding requests. Defaults disable address reuse, broadcast
-// and dual stack. The flags are independent; constructor validation does not
-// probe platforms or infer an address family. A future binding applies requests
-// before bind and reports unsupported combinations for its selected family.
-//
-//     UdpOptions(address_reuse:true,broadcast:false,dual_stack:false);
-//
-// Observations preserve exact flags; no socket option is changed by this value.
-object UdpOptions {
-    has reuse is bool;
-    has broadcasting is bool;
-    has dual is bool;
-
-    // No reuse, no broadcast, no dual-stack.
-    UdpOptions() {
-        reuse = false;
-        broadcasting = false;
-        dual = false;
-    }
-
-    // The options as given.
-    UdpOptions(address_reuse is bool, broadcast is bool, dual_stack is bool) {
-        reuse = address_reuse;
-        broadcasting = broadcast;
-        dual = dual_stack;
-    }
-
-    // Whether the address may be shared.
-    address_reuse() is bool { reuse; }
-
-    // Whether broadcast sends are allowed.
-    broadcast() is bool { broadcasting; }
-
-    // Whether an IPv6 socket takes IPv4 too.
-    dual_stack() is bool { dual; }
-}
-
-// Lazy UDP bind request. Construction retains only values; each socket() call
-// creates a fresh Future, and repeated await of that Future shares one socket.
-// Options are applied before bind; port zero is replaced by the OS-selected port.
-// Failures close unpublished descriptors and are attributed to binding.
-//
-//     let socket=await UdpBinding(IpEndpoint("127.0.0.1:0"),
-//         UdpOptions()).socket();
-//     socket.local_endpoint(); // actual bound address and OS-selected port
-//     socket.close();          // also runs automatically on owner scope exit
+// A socket to be opened at an address. broadcast lets it send to everybody in
+// the network, address_reuse lets another socket have the same port, and
+// dual_stack lets a socket of IPv6 speak IPv4 too.
 object UdpBinding {
     has local is IpEndpoint;
-    has options is UdpOptions;
+    has broadcast, address_reuse, dual_stack is bool;
 
-    // A socket to bind at local with options.
-    UdpBinding(local is IpEndpoint, options is UdpOptions) {
-        self.local = local;
-        self.options = options;
-    }
-
-    // UdpBinding(port: 0).socket(): loopback unless address: is given.
+    // At port, on this machine only unless another address is given. Port 0
+    // lets the system pick one.
     UdpBinding(
         port is int,
         address is IpAddress = IpAddress("127.0.0.1"),
@@ -124,487 +68,521 @@ object UdpBinding {
         dual_stack is bool = false
     ) {
         local = IpEndpoint(address: address, port: port);
-        options = UdpOptions(
-            address_reuse: address_reuse,
-            broadcast: broadcast,
-            dual_stack: dual_stack
-        );
+        self.broadcast = broadcast;
+        self.address_reuse = address_reuse;
+        self.dual_stack = dual_stack;
     }
 
-    // Binds and gives the socket.
+    // At an endpoint.
+    UdpBinding(
+        local is IpEndpoint,
+        broadcast is bool = false,
+        address_reuse is bool = false,
+        dual_stack is bool = false
+    ) {
+        self.local = local;
+        self.broadcast = broadcast;
+        self.address_reuse = address_reuse;
+        self.dual_stack = dual_stack;
+    }
+
+    // Opens the socket.
     async socket() is UdpSocket {
         try {
-            let address = ip_endpoint(local.address().bytes(), local.port());
-            let state = network.udp_bound(
-                address,
-                local.zone(),
-                options.address_reuse(),
-                options.broadcast(),
-                options.dual_stack()
+            UdpSocket(
+                network.udp_bound(
+                    ip_endpoint(local.address().bytes(), local.port()),
+                    local.zone(),
+                    address_reuse,
+                    broadcast,
+                    dual_stack
+                )
             );
-            UdpSocket(state);
         }
         catch failure is NativeFailure {
-            let translated = NetworkError(operation: NetworkOperation.binding, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
+            throw SocketFailure(failure: failure, place: local.string()).error();
         }
     }
 }
 
-// Owner of one bound nonblocking socket. datagram(limit) lazily receives one
-// packet, retaining a bounded prefix and explicit truncation. Empty is not EOF.
-// Each Future consumes once; repeat awaits observe the same captured packet.
-// Non-positive limits fail before I/O. One receive may wait at a time; overlap
-// reports NetworkFailure with kind resource_exhausted. Cancel removes readiness without
-// consuming a later packet. Close wakes pending receives with NetworkClosed.
-// The native receive buffer is 65536 bytes; IPv6 jumbograms are excluded.
-// send(target,source) samples the ByteSource once on first await and submits one
-// complete packet. Its int result counts bytes accepted by the OS (zero for an
-// empty packet), not remote delivery. Repeated awaits never resend. Port zero
-// and closed state fail before source evaluation; size failures retain the byte
-// count in DatagramTooLarge. One send may wait independently of one receive.
-// All aliases share closed state. Endpoint is a snapshot usable after close.
-// The SocketState constructor is provider infrastructure; use UdpBinding.
-// Lifecycle of an acquired membership, following fs/file.FileLocking.
-// The socket executes acquisition and retains its private native state.
-role UdpMembership {
-    // Whether the membership is closed.
-    closed() is bool;
-    // Closes the membership; closing again does nothing.
-    close() is void;
-}
-
-// A bound UDP socket.
-object UdpSocket {
+// An open UDP socket. It is closed when nobody holds it any more.
+object UdpSocket does Closing {
     has state is network.SocketState;
-    has endpoint is IpEndpoint;
+    has local is IpEndpoint;
 
-    // Made by UdpBinding; not constructed directly.
+    // Made by UdpBinding.
     UdpSocket(state is network.SocketState) {
         self.state = state;
-        endpoint = try {
-            let fields = network.local_endpoint(state);
-            IpEndpoint(
-                address: IpAddress(fields[0]),
-                port: Number(fields[1]).int(),
-                zone: fields[2]
+        local = UdpEndpoint(network.local_endpoint(state)).endpoint();
+    }
+
+    // Where it is.
+    local() is IpEndpoint { local; }
+
+    // The port it has, also when the system has picked it.
+    port() is int { local.port(); }
+
+    // Sends the bytes as one datagram. NetworkError.too_large tells the size of
+    // one that the network does not take.
+    async send(target is IpEndpoint, bytes is @byte) is void {
+        confirm target.port() > 0
+            else throw InvalidArgument.because("nobody can be reached at port 0");
+        try {
+            await network.udp_send(
+                state,
+                ip_endpoint(target.address().bytes(), target.port()),
+                target.zone(),
+                bytes
             );
         }
         catch failure is NativeFailure {
-            network.close(state);
-            throw;
+            throw UdpRefusal(:failure, :target, size: bytes.size()).error();
         }
-        catch failure is Error {
-            network.close(state);
-            throw;
-        };
     }
 
-    // Where it is bound.
-    local_endpoint() is IpEndpoint { endpoint; }
+    // Sends the bytes of source as one datagram.
+    async send(target is IpEndpoint, source is ByteSource) is void {
+        await self.send(target, source.bytes());
+    }
 
-    // Whether it is closed.
+    // Sends the text as one datagram, in UTF-8.
+    async send(target is IpEndpoint, text is string) is void {
+        await self.send(target, Utf8Encoded(text).bytes());
+    }
+
+    // The next datagram, cut to limit bytes. One wait at a time.
+    async datagram(limit is int = 65535) is Datagram {
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        try {
+            UdpPacket(await network.udp_receive(state, limit)).datagram();
+        }
+        catch failure is NativeFailure {
+            throw SocketFailure(failure: failure, place: local.string()).error();
+        }
+    }
+
+    // Takes what is sent to a multicast group and comes through interface, one
+    // of NetworkInterfaces(), until the membership is closed. What the socket
+    // sends to groups goes out there too, passes hop_limit routers less one,
+    // and is heard on this machine when loopback is true. The first group
+    // settles these three for the socket.
+    join(
+        group is IpAddress,
+        interface is NetworkInterface,
+        hop_limit is int = 1,
+        loopback is bool = true
+    ) is MulticastMembership {
+        confirm group.multicast()
+            else throw InvalidArgument.because(group.string() + " is not a multicast group");
+        try {
+            MulticastMembership(
+                state: network.multicast_join(
+                    state,
+                    ip_endpoint(group.bytes(), 0),
+                    interface.name(),
+                    interface.index(),
+                    hop_limit,
+                    loopback
+                ),
+                socket: self,
+                group: group
+            );
+        }
+        catch failure is NativeFailure {
+            throw SocketFailure(failure: failure, place: group.string()).error();
+        }
+    }
+
+    // Whether this program has closed it.
     closed() is bool { network.closed(state); }
 
-    // Sends source to target; how many bytes went.
-    async send(target is IpEndpoint, source is ByteSource) is int {
-        confirm target.port() > 0
-            else throw InvalidArgument.because("UDP destination port must be positive");
-        confirm !self.closed() else throw NetworkClosed.closed;
-        let payload = source.bytes();
-        try {
-            let address = ip_endpoint(target.address().bytes(), target.port());
-            await network.udp_send(state, address, target.zone(), payload);
-        }
-        catch failure is NativeFailure {
-            if failure.domain() == "core.net" && failure.code() == "message_too_large" {
-                throw DatagramTooLarge.size(payload.size());
-            }
-            if failure.domain() == "core.net" && failure.code() == "already_closed" {
-                throw NetworkClosed.closed;
-            }
-            let translated = NetworkError(operation: NetworkOperation.writing, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
-        }
-    }
-
-    // The next packet, cut to limit bytes.
-    async datagram(limit is int) is Datagram {
-        confirm limit > 0 else throw InvalidArgument.because("UDP receive limit must be positive");
-        try {
-            let packet = await network.udp_receive(state, limit);
-            let peer = network.packet_source(packet);
-            Datagram(
-                source: IpEndpoint(IpAddress(peer[0]), Number(peer[1]).int(), peer[2]),
-                bytes: network.packet_bytes(packet),
-                truncated: network.packet_truncated(packet)
-            );
-        }
-        catch failure is NativeFailure {
-            if failure.domain() == "core.net" && failure.code() == "already_closed" {
-                throw NetworkClosed.closed;
-            }
-            let translated = NetworkError(operation: NetworkOperation.reading, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
-        }
-    }
-
-    // Closes it.
-    close() is void {
-        try {
-            network.close(state);
-        }
-        catch failure is NativeFailure {
-            let translated = NetworkError(operation: NetworkOperation.closing, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
-        }
-    }
+    // Closes it and ends its memberships; whoever waits for a datagram gets
+    // NetworkError.closed.
+    close() is void { network.close(state); }
 
     destroy {
         network.close(state);
     }
+}
 
-    // Joins a multicast group on interface.
-    membership(
-        group is IpAddress,
-        interface is NetworkInterface,
-        hop_limit is int,
-        loopback is bool
-    ) is UdpMembership {
-        UdpMembershipLease(
-            state: network.multicast_join(
-                state,
-                ip_endpoint(group.bytes(), 0),
-                interface.name(),
-                interface.index(),
-                hop_limit,
-                loopback
-            ),
-            owner: self
-        );
+// A place in a multicast group. It ends with its socket, and when nobody holds
+// it any more.
+object MulticastMembership does Closing {
+    has state is network.MembershipState;
+    has socket is UdpSocket;
+    has group is IpAddress;
+
+    // Made by UdpSocket.join().
+    MulticastMembership(
+        state is network.MembershipState,
+        socket is UdpSocket,
+        group is IpAddress
+    ) {
+        self.state = state;
+        self.socket = socket;
+        self.group = group;
+    }
+
+    // The group.
+    group() is IpAddress { group; }
+
+    // Whether it has ended.
+    closed() is bool { network.multicast_closed(state); }
+
+    // Leaves the group. The socket stays open.
+    close() is void { network.multicast_close(state); }
+
+    destroy {
+        network.multicast_close(state);
     }
 }
 
-// Immutable request for a NEW socket with a fixed numeric peer. Construction
-// and unstarted Futures do no I/O; each started connection() call owns a fresh
-// bind/connect, while repeated await of the same Future shares its owner.
-// This does not consume or mutate an existing public UdpSocket.
-//
-//     let request=UdpConnecting(IpEndpoint("127.0.0.1:0"),
-//         peer,UdpOptions());
-//     let connection=await request.connection();
-//
-// The unpublished UdpSocket is a scoped ownership anchor during native await.
-// Returned UdpConnection retains it; failure/cancellation releases it. Binding
-// failures and connecting failures retain their respective operation categories.
+// A socket to be opened for one peer: it sends to nobody else and hears nobody
+// else. Nothing is sent to find out whether the peer is there.
 object UdpConnecting {
-    has local is IpEndpoint;
-    has remote is IpEndpoint;
-    has options is UdpOptions;
+    has remote, local is Maybe<IpEndpoint>;
+    has host is Maybe<HostEndpoint>;
+    has broadcast, address_reuse, dual_stack is bool;
+    has resolver is Resolving;
 
-    // A socket bound at local that talks only to remote.
-    UdpConnecting(local is IpEndpoint, remote is IpEndpoint, options is UdpOptions) {
-        self.local = local;
-        self.remote = remote;
-        self.options = options;
+    // To the first address of a host, by its name or its address.
+    UdpConnecting(
+        host is string,
+        port is int,
+        broadcast is bool = false,
+        resolver is Resolving = SystemResolution()
+    ) {
+        confirm port > 0 else throw InvalidArgument.because("nobody can be reached at port 0");
+        let numeric = ip_parse(host).size() > 0;
+        remote = if numeric {
+            Maybe.some(IpEndpoint(address: IpAddress(host), port: port));
+        }
+        else {
+            Maybe<IpEndpoint>.none;
+        };
+        self.host = if numeric {
+            Maybe<HostEndpoint>.none;
+        }
+        else {
+            Maybe.some(HostEndpoint(host: HostName(host), port: port));
+        };
+        local = Maybe<IpEndpoint>.none;
+        self.broadcast = broadcast;
+        address_reuse = false;
+        dual_stack = false;
+        self.resolver = resolver;
     }
 
-    // Binds and connects.
-    async connection() is UdpConnection {
+    // To an endpoint.
+    UdpConnecting(remote is IpEndpoint, broadcast is bool = false) {
         confirm remote.port() > 0
-            else throw InvalidArgument.because("UDP destination port must be positive");
+            else throw InvalidArgument.because("nobody can be reached at port 0");
+        self.remote = Maybe.some(remote);
+        host = Maybe<HostEndpoint>.none;
+        local = Maybe<IpEndpoint>.none;
+        self.broadcast = broadcast;
+        address_reuse = false;
+        dual_stack = false;
+        resolver = SystemResolution();
+    }
+
+    // To an endpoint, from an address and a port of this machine.
+    UdpConnecting(
+        remote is IpEndpoint,
+        local is IpEndpoint,
+        broadcast is bool = false,
+        address_reuse is bool = false,
+        dual_stack is bool = false
+    ) {
+        confirm remote.port() > 0
+            else throw InvalidArgument.because("nobody can be reached at port 0");
+        self.remote = Maybe.some(remote);
+        host = Maybe<HostEndpoint>.none;
+        self.local = Maybe.some(local);
+        self.broadcast = broadcast;
+        self.address_reuse = address_reuse;
+        self.dual_stack = dual_stack;
+        resolver = SystemResolution();
+    }
+
+    // Opens the socket.
+    async connection() is UdpConnection {
+        let peer = match host {
+            case Maybe.some(named): (await resolver.addresses(named))[0];
+            case _: remote else panic "a peer is a host or an endpoint";
+        };
+        let any = if peer.address().version() == IpVersion.v4: "0.0.0.0:0" else: "[::]:0";
+        let own = local else IpEndpoint(any);
         let state = try {
             network.udp_bound(
-                ip_endpoint(local.address().bytes(), local.port()),
-                local.zone(),
-                options.address_reuse(),
-                options.broadcast(),
-                options.dual_stack()
+                ip_endpoint(own.address().bytes(), own.port()),
+                own.zone(),
+                address_reuse,
+                broadcast,
+                dual_stack
             );
         }
         catch failure is NativeFailure {
-            let translated = NetworkError(operation: NetworkOperation.binding, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
+            throw SocketFailure(failure: failure, place: own.string()).error();
         };
-        let owner = UdpSocket(state);
         try {
             await network.udp_connect(
                 state,
-                ip_endpoint(remote.address().bytes(), remote.port()),
-                remote.zone()
+                ip_endpoint(peer.address().bytes(), peer.port()),
+                peer.zone()
             );
-            UdpConnection(state: state, owner: owner);
+            UdpConnection(state);
         }
         catch failure is NativeFailure {
-            let translated = NetworkError(operation: NetworkOperation.connecting, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
+            throw SocketFailure(failure: failure, place: peer.string()).error();
         }
     }
 }
 
-// Owner of one connected UDP socket. Only its fixed peer can send packets to
-// datagram(limit); send(source) never accepts an alternate destination. Empty
-// payload is a packet, not EOF; datagram preserves truncation explicitly.
-// Endpoints are actual post-connect OS observations and survive closure.
-// The native-state/owner constructor is infrastructure: use UdpConnecting.
-object UdpConnection {
+// An open UDP socket with one peer. It is closed when nobody holds it any more.
+object UdpConnection does Closing {
     has state is network.SocketState;
-    has owner is UdpSocket;
-    has ends is ConnectionEndpoints<IpEndpoint>;
+    has local, remote is IpEndpoint;
 
-    // Made by UdpConnecting; not constructed directly.
-    UdpConnection(state is network.SocketState, owner is UdpSocket) {
+    // Made by UdpConnecting.
+    UdpConnection(state is network.SocketState) {
         self.state = state;
-        self.owner = owner;
-        ends = try {
-            let local = network.local_endpoint(state);
-            let remote = network.peer_endpoint(state);
-            ConnectionEndpoints(
-                local: IpEndpoint(IpAddress(local[0]), Number(local[1]).int(), local[2]),
-                remote: IpEndpoint(IpAddress(remote[0]), Number(remote[1]).int(), remote[2])
-            );
-        }
-        catch failure is NativeFailure {
-            owner.close();
-            throw;
-        }
-        catch failure is Error {
-            owner.close();
-            throw;
-        };
+        local = UdpEndpoint(network.local_endpoint(state)).endpoint();
+        remote = UdpEndpoint(network.peer_endpoint(state)).endpoint();
     }
 
-    // Its two ends.
-    endpoints() is ConnectionEndpoints<IpEndpoint> { ends; }
+    // This end.
+    local() is IpEndpoint { local; }
 
-    // Whether the connection is closed.
-    closed() is bool { owner.closed(); }
+    // The other end.
+    remote() is IpEndpoint { remote; }
 
-    // Closes the connection; closing again does nothing.
-    close() is void { owner.close(); }
-
-    // Sends source to the remote end.
-    async send(source is ByteSource) is int {
-        confirm !self.closed() else throw NetworkClosed.closed;
-        let payload = source.bytes();
+    // Sends the bytes as one datagram. NetworkError.refused can tell of the one
+    // before, which nobody took.
+    async send(bytes is @byte) is void {
         try {
-            await network.udp_connected_send(state, payload);
+            await network.udp_connected_send(state, bytes);
         }
         catch failure is NativeFailure {
-            if failure.domain() == "core.net" && failure.code() == "message_too_large" {
-                throw DatagramTooLarge.size(payload.size());
-            }
-            if failure.domain() == "core.net" && failure.code() == "already_closed" {
-                throw NetworkClosed.closed;
-            }
-            let translated = NetworkError(operation: NetworkOperation.writing, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
+            throw UdpRefusal(:failure, target: remote, size: bytes.size()).error();
         }
     }
 
-    // The next packet from the remote end, cut to limit bytes.
-    async datagram(limit is int) is Datagram {
-        confirm limit > 0 else throw InvalidArgument.because("UDP receive limit must be positive");
+    // Sends the bytes of source as one datagram.
+    async send(source is ByteSource) is void { await self.send(source.bytes()); }
+
+    // Sends the text as one datagram, in UTF-8.
+    async send(text is string) is void { await self.send(Utf8Encoded(text).bytes()); }
+
+    // The next datagram, cut to limit bytes. One wait at a time.
+    async datagram(limit is int = 65535) is Datagram {
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         try {
-            let packet = await network.udp_connected_receive(state, limit);
-            let peer = network.packet_source(packet);
-            Datagram(
-                source: IpEndpoint(IpAddress(peer[0]), Number(peer[1]).int(), peer[2]),
-                bytes: network.packet_bytes(packet),
-                truncated: network.packet_truncated(packet)
-            );
+            UdpPacket(await network.udp_connected_receive(state, limit)).datagram();
         }
         catch failure is NativeFailure {
-            if failure.domain() == "core.net" && failure.code() == "already_closed" {
-                throw NetworkClosed.closed;
-            }
-            let translated = NetworkError(operation: NetworkOperation.reading, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
+            throw SocketFailure(failure: failure, place: remote.string()).error();
         }
     }
+
+    // Whether this program has closed it.
+    closed() is bool { network.closed(state); }
+
+    // Closes it; whoever waits for a datagram gets NetworkError.closed.
+    close() is void { network.close(state); }
 
     destroy {
         network.close(state);
     }
 }
 
-test "datagram retains binary payload and sender" {
-    let packet = Datagram(
-        source: IpEndpoint("192.0.2.7:5353"),
-        bytes: [byte(0), byte(255)],
-        truncated: false
-    );
-    test.is(packet.source().string(), "192.0.2.7:5353");
-    test.is(packet.bytes(), [byte(0), byte(255)]);
-    test.ok(!packet::Received::truncated);
-}
+// An endpoint as the runtime tells it: the address, the port and the zone.
+hidden object UdpEndpoint {
+    has fields is @string;
 
-test "empty retained datagram can still be truncated" {
-    let empty is @byte = [];
-    let packet = Datagram(source: IpEndpoint("[::1]:80"), bytes: empty, truncated: true);
-    test.is(packet.bytes().size(), 0);
-    test.ok(packet::Received::truncated);
-}
-
-test "UDP option defaults and independent explicit requests" {
-    test.ok(UdpOptions() == UdpOptions(address_reuse: false, broadcast: false, dual_stack: false));
-    let options = UdpOptions(address_reuse: true, broadcast: false, dual_stack: true);
-    test.ok(options.address_reuse());
-    test.ok(!options.broadcast());
-    test.ok(options.dual_stack());
-}
-
-test "UDP binding construction accepts requests without acquiring sockets" {
-    let endpoint = IpEndpoint("127.0.0.1:0");
-    let request = UdpBinding(local: endpoint, options: UdpOptions(false, false, true));
-    test.ok(request == UdpBinding(local: endpoint, options: UdpOptions(false, false, true)));
-}
-
-test "receive creation is lazy and cancellation leaves its owner open" {
-    let socket = UdpSocket(network.socket(1, 2, 2));
-    let pending = socket.datagram(0);
-    pending.cancel();
-    test.ok(!socket.closed());
-    socket.close();
-    test.ok(socket.closed());
-}
-
-test "send creation does not validate or submit until awaited" {
-    let socket = UdpSocket(network.socket(1, 2, 2));
-    let empty is @byte = [];
-    let target = IpEndpoint("127.0.0.1:0");
-    let pending = socket.send(target, Datagram(source: target, bytes: empty, truncated: false));
-    pending.cancel();
-    test.ok(!socket.closed());
-    socket.close();
-    test.ok(socket.closed());
-}
-
-test "connected request and unstarted cancellation do not acquire a socket" {
-    let endpoint = IpEndpoint("127.0.0.1:0");
-    let request = UdpConnecting(local: endpoint, remote: endpoint, options: UdpOptions());
-    test.ok(request == UdpConnecting(local: endpoint, remote: endpoint, options: UdpOptions()));
-    let pending = request.connection();
-    pending.cancel();
-    test.ok(true);
-}
-
-hidden object UdpMembershipLease does UdpMembership {
-    has state is network.MembershipState;
-    has owner is UdpSocket;
-
-    UdpMembershipLease(state is network.MembershipState, owner is UdpSocket) {
-        self.state = state;
-        self.owner = owner;
+    UdpEndpoint(fields is @string) {
+        self.fields = fields;
     }
 
-    closed() is bool { network.multicast_closed(state); }
+    endpoint() is IpEndpoint {
+        IpEndpoint(IpAddress(fields[0]), Number(fields[1]).int(), fields[2]);
+    }
+}
 
-    close() is void {
-        try {
-            network.multicast_close(state);
+// What the runtime has received.
+hidden object UdpPacket {
+    has packet is @byte;
+
+    UdpPacket(packet is @byte) {
+        self.packet = packet;
+    }
+
+    datagram() is Datagram {
+        Datagram(
+            source: UdpEndpoint(network.packet_source(packet)).endpoint(),
+            bytes: network.packet_bytes(packet),
+            truncated: network.packet_truncated(packet)
+        );
+    }
+}
+
+// A failure to send so many bytes.
+hidden object UdpRefusal {
+    has failure is NativeFailure;
+    has target is IpEndpoint;
+    has size is int;
+
+    error() is Error {
+        if failure.code() == "message_too_large" {
+            return NetworkError.too_large(size);
         }
-        catch failure is NativeFailure {
-            let translated = NetworkError(operation: NetworkOperation.closing, failure: failure);
-            if translated.applicable() {
-                throw translated.error();
-            }
-            throw;
-        }
-    }
-
-    destroy {
-        self.close();
+        SocketFailure(failure: failure, place: target.string()).error();
     }
 }
 
-async test "a socket bound by port sends to another" {
-    let sender = await UdpBinding(port: 0).socket();
-    defer sender.close();
-    let receiver = await UdpBinding(port: 0).socket();
-    defer receiver.close();
-    await sender.send(receiver.local_endpoint(), ByteSnapshot([7.byte(), 8.byte()]));
-    let received = await receiver.datagram(64);
-    test.is(received.bytes(), [7.byte(), 8.byte()]);
-    test.is(received.source().port(), sender.local_endpoint().port());
+test "a datagram keeps its bytes and who sent them" {
+    let whole = Datagram(source: IpEndpoint("192.0.2.7:5353"), bytes: [byte(0), byte(255)]);
+    test.is(whole.source().string(), "192.0.2.7:5353");
+    test.is(whole.bytes(), [byte(0), byte(255)]);
+    test.ok(!whole.truncated());
+    let cut = Datagram(source: IpEndpoint("[::1]:80"), bytes: [], truncated: true);
+    test.is(cut.bytes(), []);
+    test.ok(cut.truncated());
 }
 
-async test "a connected socket talks to one peer, whose datagrams it alone hears" {
-    let receiver = await UdpBinding(port: 0).socket();
-    defer receiver.close();
-    let target = receiver.local_endpoint();
-    let connecting = UdpConnecting(
-        local: IpEndpoint("127.0.0.1:0"),
-        remote: target,
-        options: UdpOptions()
-    );
-    let connection is UdpConnection = await connecting.connection();
-    test.ok(!connection.closed());
-    test.is(connection.endpoints().remote_endpoint().port(), target.port());
-    test.is(await connection.send(ByteSnapshot([5.byte()])), 1);
-    let heard = await receiver.datagram(16);
-    test.is(heard.bytes(), [5.byte()]);
-    await receiver.send(
-        connection.endpoints().local_endpoint(),
-        ByteSnapshot([6.byte(), 7.byte()])
-    );
-    test.is((await connection.datagram(16)).bytes(), [6.byte(), 7.byte()]);
+async test "sockets send to each other; an empty and a cut datagram come as such" {
+    let first = await UdpBinding(port: 0).socket();
+    defer first.close();
+    let second is UdpSocket = await UdpBinding(IpEndpoint("127.0.0.1:0")).socket();
+    defer second.close();
+    test.ok(first.port() > 0);
+    test.is(first.local().address().string(), "127.0.0.1");
+    await first.send(second.local(), "né");
+    let text = await second.datagram();
+    test.is(text.source(), first.local());
+    test.is(text.bytes(), Utf8Encoded("né").bytes());
+    // A datagram is what bytes are taken from, too.
+    await second.send(text.source(), text);
+    test.is((await first.datagram()).bytes(), text.bytes());
+    let nothing is @byte = [];
+    await first.send(second.local(), nothing);
+    test.is((await second.datagram()).bytes(), []);
+    await first.send(second.local(), [byte(1), byte(2), byte(3)]);
+    let cut = await second.datagram(2);
+    test.is(cut.bytes(), [byte(1), byte(2)]);
+    test.ok(cut.truncated());
+}
+
+async test "what cannot be sent or received is refused" {
+    let socket = await UdpBinding(port: 0).socket();
     test.throws(InvalidArgument) {
-        await connection.datagram(0);
+        await socket.send(IpEndpoint("127.0.0.1:0"), "nobody");
     };
+    test.throws(InvalidArgument) {
+        await socket.datagram(0);
+    };
+    let size = try {
+        await socket.send(socket.local(), (0..70000).map() -> _place { byte(1); });
+        0;
+    }
+    catch NetworkError.too_large(size) {
+        size;
+    };
+    test.is(size, 70000);
+    let taken = try {
+        await UdpBinding(socket.local()).socket();
+        false;
+    }
+    catch NetworkError.address_in_use(_) {
+        true;
+    };
+    test.ok(taken);
+    socket.close();
+    socket.close();
+    test.ok(socket.closed());
+    let after = try {
+        await socket.datagram();
+        "";
+    }
+    catch NetworkError.closed {
+        "closed";
+    };
+    test.is(after, "closed");
+}
+
+async test "a connection has one peer" {
+    let server = await UdpBinding(port: 0).socket();
+    defer server.close();
+    let stranger = await UdpBinding(port: 0).socket();
+    defer stranger.close();
+    let names = FixedResolution(["time.test": ["127.0.0.1"]]);
+    let connection = await UdpConnecting(host: "time.test", port: server.port(), resolver: names)
+        .connection();
+    test.is(connection.remote(), server.local());
+    await connection.send("ask");
+    let asked = await server.datagram();
+    test.is(asked.source(), connection.local());
+    await stranger.send(connection.local(), "not for you");
+    await server.send(asked.source(), "answer");
+    test.is((await connection.datagram()).bytes(), Utf8Encoded("answer").bytes());
     connection.close();
     connection.close();
     test.ok(connection.closed());
-    test.throws(NetworkClosed) {
-        await connection.send(ByteSnapshot([1.byte()]));
+    test.throws(NetworkError) {
+        await connection.send([byte(1)]);
     };
 }
 
-async test "a membership lease reports closed and leaves once" {
+async test "a connection is made by address and from a port of one's own" {
+    let server = await UdpBinding(port: 0).socket();
+    defer server.close();
+    let numeric is UdpConnection = await UdpConnecting(host: "127.0.0.1", port: server.port())
+        .connection();
+    test.is(numeric.remote(), server.local());
+    let own = numeric.local();
+    numeric.close();
+    let again = await UdpConnecting(remote: server.local(), local: own).connection();
+    test.is(again.local(), own);
+    await again.send(Datagram(source: own, bytes: [byte(7)]));
+    test.is((await server.datagram()).bytes(), [byte(7)]);
+    again.close();
+    let plain = await UdpConnecting(server.local()).connection();
+    test.throws(InvalidArgument) {
+        await plain.datagram(-1);
+    };
+    plain.close();
+    test.throws(InvalidArgument) {
+        UdpConnecting(IpEndpoint("127.0.0.1:0"));
+    };
+    test.throws(InvalidArgument) {
+        UdpConnecting(host: "time.test", port: 0);
+    };
+}
+
+async test "a membership is of a multicast group and ends once" {
     let socket = await UdpBinding(port: 0).socket();
     defer socket.close();
-    let loopback = NetworkInterface(
-        name: "lo0",
-        index: 1,
-        addresses: [IpInterface(address: IpAddress("127.0.0.1"), prefix: 8)],
-        up: true,
-        loopback: true
-    );
-    let lease = try {
-        Maybe.some(socket.membership(IpAddress("239.255.0.2"), loopback, 0, true));
-    }
-    catch error is Error {
-        Maybe<UdpMembership>.none;
+    let back = NetworkInterfaces().items().filter($.loopback() && $.up())[0];
+    let group = IpAddress("239.255.0.1");
+    test.throws(InvalidArgument) {
+        socket.join(group: IpAddress("192.0.2.1"), interface: back);
     };
-    if lease != Maybe<UdpMembership>.none {
-        let held is UdpMembership = lease else panic "joined";
-        test.ok(!held.closed());
-        held.close();
-        held.close();
-        test.ok(held.closed());
+    test.throws(InvalidArgument) {
+        socket.join(group: group, interface: back, hop_limit: 256);
+    };
+    // Not every system lets a group be joined at its loopback.
+    let joined = try {
+        Maybe.some(socket.join(group: group, interface: back, hop_limit: 0));
+    }
+    catch NetworkError.because(_) {
+        Maybe<MulticastMembership>.none;
+    };
+    if joined != Maybe<MulticastMembership>.none {
+        let membership is MulticastMembership = joined else panic "joined";
+        test.is(membership.group(), group);
+        test.ok(!membership.closed());
+        membership.close();
+        membership.close();
+        test.ok(membership.closed() && !socket.closed());
     }
 }

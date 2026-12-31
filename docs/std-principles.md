@@ -41,7 +41,7 @@ So:
   caller never wraps an answer in a decoder or a formatter to use it:
   `done::Captured::output` is text and `done::Bytes::output` the exact
   bytes; `message.string()`, `instant.string()`, `date.days_until(other)`,
-  `process.output().text(limit:)`, `connection.output().write("text")`.
+  `process.output().text(limit:)`, `connection.write("text")`.
   Decoders and formatters stay for the rare explicit case, and the object's
   own action uses them inside.
 - **No accessors by default.** An action whose body only returns a field

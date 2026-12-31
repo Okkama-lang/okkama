@@ -45,9 +45,9 @@ object MailTestServer {
             let tcp = await listener.connection();
             defer tcp.close();
             if !implicit {
-                await self.say(tcp.output(), script["<greeting>"] else "220 ready\r\n");
+                await self.say(tcp, script["<greeting>"] else "220 ready\r\n");
             }
-            if implicit || await self.talk(tcp.input(), tcp.output(), "") {
+            if implicit || await self.talk(tcp, tcp, "") {
                 let secure = await TlsServerHandshake(
                     origin: tcp,
                     policy: TlsServerPolicy(
@@ -61,9 +61,9 @@ object MailTestServer {
                     .connection();
                 defer secure.close();
                 if implicit {
-                    await self.say(secure.output(), script["<greeting>"] else "220 ready\r\n");
+                    await self.say(secure, script["<greeting>"] else "220 ready\r\n");
                 }
-                await self.talk(secure.input(), secure.output(), "tls:");
+                await self.talk(secure, secure, "tls:");
             }
         }
         catch _failure is Error {
@@ -133,8 +133,8 @@ async test "the server says what the script has and keeps what it heard" {
     let serving = spawn serve();
     let tcp = await TcpConnecting(host: "127.0.0.1", port: listener.port()).connection();
     defer tcp.close();
-    await tcp.output().write(Utf8Encoded("A\r\nB\r\n").bytes());
-    let input = ByteInput(tcp.input());
+    await tcp.write(Utf8Encoded("A\r\nB\r\n").bytes());
+    let input = ByteInput(tcp);
     let greeting = await input.line([10.byte()], 100) else panic "no greeting";
     test.is(Utf8Decoded(greeting).string(), "220 ready\r");
     test.is(await serving, "A\n+B");

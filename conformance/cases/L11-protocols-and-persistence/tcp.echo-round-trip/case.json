@@ -10,12 +10,6 @@
       "aspects": [
         "normal"
       ]
-    },
-    {
-      "contract": "STD.NET.STREAM",
-      "aspects": [
-        "normal"
-      ]
     }
   ],
   "mode": "run",
@@ -45,7 +39,6 @@
   },
   "spec_refs": [
     "std/net/tcp.ok",
-    "std/net/stream.ok",
     "conformance/fixtures/tcp-echo/server.py"
   ],
   "budget": {

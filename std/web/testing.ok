@@ -67,7 +67,6 @@ import "http/server_policy" take HttpServerBodyTimedOut;
 import "json" take Json, JsonField;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
-import "net/stream" take ConnectionEndpoints;
 import "net/tcp" take TcpListening;
 import "time/duration" take Duration;
 import "web/around" take BearerAuth;
@@ -109,11 +108,11 @@ object WebTestClient {
             cookie_context
         ) else: Cookies();
         let sent = if kept.string() == "": request else: request + kept.header();
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        let details = ExchangeDetails(
             local: IpEndpoint("127.0.0.1:80"),
-            remote: IpEndpoint("127.0.0.1:50000")
+            remote: IpEndpoint("127.0.0.1:50000"),
+            version: HttpVersion.http_1_1
         );
-        let details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
         let context = HttpRequestContext(
             details: details,
             cancellation: Cancellation().cancelling()

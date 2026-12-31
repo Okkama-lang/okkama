@@ -9,7 +9,6 @@ import "time/duration" take Duration;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
 import "http" take HttpVersion, Request;
-import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
 import "http/static" take StaticFiles, StaticPolicy;
@@ -34,12 +33,8 @@ object Context {
     Context();
 
     value() is HttpRequestContext {
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint("127.0.0.1:80"),
-            remote: IpEndpoint("127.0.0.1:50000")
-        );
         HttpRequestContext(
-            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+            details: ExchangeDetails(local: IpEndpoint("127.0.0.1:80"), remote: IpEndpoint("127.0.0.1:50000"), version: HttpVersion.http_1_1),
             cancellation: Cancellation().cancelling()
         );
     }

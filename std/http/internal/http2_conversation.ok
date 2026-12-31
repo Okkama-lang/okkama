@@ -14,8 +14,8 @@ import "http" take BodyOpening, ByteBody, EmptyBody, HttpError, Method, OneShotB
 import "http/client_policy" take HttpLimits;
 import "http/internal/client_request" take HttpDirectRequest;
 import "http/internal/common_fields" take ContentLengthField;
-import "http/internal/conversation" take HttpConversation, HttpConversationExchange,
-    HttpPeerGoneBeforeResponse;
+import "http/internal/conversation" take HttpConnectionLoss, HttpConversation,
+    HttpConversationExchange, HttpPeerGoneBeforeResponse;
 import "http/internal/hpack" take HpackEncoded, HpackField;
 import "http/internal/http2_body" take Http2Body, Http2BodyLength, Http2Sending;
 import "http/internal/http2_connection" take Http2Connection, Http2Side;
@@ -27,7 +27,8 @@ import "http/internal/http2_head" take Http2Head, Http2HeadFields;
 import "http/internal/http2_settings" take Http2Settings;
 import "http/internal/http2_stream" take Http2Signal, Http2Stream;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
-import "net/failure" take NetworkClosed, NetworkFailure, NetworkFailureKind;
+import "net/failure" take NetworkError;
+import "net/tls" take TlsError;
 import "time/clock" take SystemClock, Timing;
 import "time/duration" take Duration;
 
@@ -232,25 +233,12 @@ object Http2Conversation does HttpConversation, Closing, Http2Side {
             try {
                 stream.check();
             }
-            catch e is NetworkClosed {
+            catch failure is NetworkError, TlsError {
                 confirm answer.information().size() > 0
-                    else throw HttpPeerGoneBeforeResponse.closed(e);
-                throw;
-            }
-            catch e is NetworkFailure {
-                confirm answer.information().size() > 0 || !self.torn(e)
-                    else throw HttpPeerGoneBeforeResponse.reset(e);
+                    else throw HttpConnectionLoss(failure).error();
                 throw;
             }
             await stream.changed().wait();
-        }
-    }
-
-    hidden torn(failure is NetworkFailure) is bool {
-        match failure {
-            case NetworkFailure.detailed(_, kind, _) {
-                kind == NetworkFailureKind.reset || kind == NetworkFailureKind.aborted;
-            }
         }
     }
 
@@ -388,7 +376,7 @@ hidden object ConversationPeer does AsyncReading, AsyncWriting, Closing {
     async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
-        confirm !over.value() else throw NetworkClosed.closed;
+        confirm !over.value() else throw NetworkError.closed;
         seen.replace(seen.value() + bytes);
         writes.replace(writes.value() + 1);
         changed.fire();
@@ -448,7 +436,7 @@ hidden object ConversationPeer does AsyncReading, AsyncWriting, Closing {
                     return frame;
                 }
             }
-            confirm !over.value() else throw NetworkClosed.closed;
+            confirm !over.value() else throw NetworkError.closed;
             await changed.wait();
         }
     }
@@ -557,7 +545,7 @@ hidden object ConversationTesting {
         catch HttpPeerGoneBeforeResponse.unprocessed(_) {
             "unprocessed";
         }
-        catch HttpPeerGoneBeforeResponse.closed(_) {
+        catch HttpPeerGoneBeforeResponse.gone(_) {
             "gone";
         }
         catch HttpError.message(reason) {

@@ -2038,7 +2038,7 @@
     },
     {
       "id": "STD.HTTP.INTERNAL.ACQUISITION",
-      "title": "std http/internal/acquisition public contract (HttpAcquisitionCleanup, HttpTcpDisposal, HttpTlsDisposal, HttpUnpublishedTcp, HttpUnpublishedTls)",
+      "title": "std http/internal/acquisition public contract (HttpAcquisitionCleanup, HttpTcpDisposal, HttpUnpublished)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/acquisition.ok"
@@ -2134,7 +2134,7 @@
     },
     {
       "id": "STD.HTTP.INTERNAL.CONVERSATION",
-      "title": "std http/internal/conversation public contract (HttpConversation, HttpConversationAcquisition, HttpConversationAcquisitionDisposal, HttpConversationConnecting, HttpConversationExchange, HttpConversationRouting, HttpPeerGoneBeforeResponse)",
+      "title": "std http/internal/conversation public contract (HttpConnectionLoss, HttpConversation, HttpConversationAcquisition, HttpConversationAcquisitionDisposal, HttpConversationConnecting, HttpConversationExchange, HttpConversationRouting, HttpPeerGoneBeforeResponse)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/conversation.ok"
@@ -3814,7 +3814,7 @@
     },
     {
       "id": "STD.NET.FAILURE",
-      "title": "std net/failure public contract (NetworkClosed, NetworkError, NetworkFailure, NetworkFailureKind, NetworkOperation)",
+      "title": "std net/failure public contract (NetworkError)",
       "family": "Standard library: net",
       "spec_refs": [
         "std/net/failure.ok"
@@ -3877,22 +3877,6 @@
       }
     },
     {
-      "id": "STD.NET.MULTICAST",
-      "title": "std net/multicast public contract (InvalidMulticastGroup, MulticastJoining, MulticastMembership, MulticastOptions)",
-      "family": "Standard library: net",
-      "spec_refs": [
-        "std/net/multicast.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.NET.PUBLIC_SUFFIX",
       "title": "std net/public_suffix public contract (PublicSuffixList)",
       "family": "Standard library: net",
@@ -3909,24 +3893,8 @@
       }
     },
     {
-      "id": "STD.NET.STREAM",
-      "title": "std net/stream public contract (ConnectionEndpoints, StreamConnection, StreamFailure, StreamReading, StreamWriteCleanup, StreamWriting, TlsTcpOrigin)",
-      "family": "Standard library: net",
-      "spec_refs": [
-        "std/net/stream.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.NET.TCP",
-      "title": "std net/tcp public contract (InvalidTcpRace, TcpConnecting, TcpConnection, TcpEndpointRace, TcpListener, TcpListening, TcpListeningOptions, TcpOptions)",
+      "title": "std net/tcp public contract (TcpConnecting, TcpConnection, TcpListener, TcpListening)",
       "family": "Standard library: net",
       "spec_refs": [
         "std/net/tcp.ok"
@@ -3941,24 +3909,8 @@
       }
     },
     {
-      "id": "STD.NET.TCP_RACING",
-      "title": "std net/tcp_racing public contract (TcpRacing)",
-      "family": "Standard library: net",
-      "spec_refs": [
-        "std/net/tcp_racing.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.NET.TLS",
-      "title": "std net/tls public contract (InvalidTlsIdentity, InvalidTlsPolicy, TlsClientHandshake, TlsClientPolicy, TlsConnection, TlsDetails, TlsFailure, TlsIdentity, TlsPhase, TlsReading, TlsServerHandshake, TlsServerPolicy, TlsVersion, TlsWriting)",
+      "title": "std net/tls public contract (TlsClientHandshake, TlsClientPolicy, TlsConnecting, TlsConnection, TlsDetails, TlsError, TlsIdentity, TlsServerHandshake, TlsServerPolicy, TlsVersion)",
       "family": "Standard library: net",
       "spec_refs": [
         "std/net/tls.ok"
@@ -3974,7 +3926,7 @@
     },
     {
       "id": "STD.NET.UDP",
-      "title": "std net/udp public contract (Datagram, DatagramTooLarge, UdpBinding, UdpConnecting, UdpConnection, UdpMembership, UdpOptions, UdpSocket)",
+      "title": "std net/udp public contract (Datagram, MulticastMembership, UdpBinding, UdpConnecting, UdpConnection, UdpSocket)",
       "family": "Standard library: net",
       "spec_refs": [
         "std/net/udp.ok"
@@ -3990,10 +3942,26 @@
     },
     {
       "id": "STD.NET.UNIX",
-      "title": "std net/unix public contract (UnixAddress, UnixConnecting, UnixConnection, UnixEndpoint, UnixError, UnixListener, UnixListening, UnixPair, UnixPaired, UnixReading, UnixSocketsUnsupported, UnixWriting)",
+      "title": "std net/unix public contract (UnixConnecting, UnixConnection, UnixListener, UnixListening, UnixPair, UnixPairing)",
       "family": "Standard library: net",
       "spec_refs": [
         "std/net/unix.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.NET.INTERNAL.FAILURE",
+      "title": "std net/internal/failure public contract (SocketFailure)",
+      "family": "Standard library: net",
+      "spec_refs": [
+        "std/net/internal/failure.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

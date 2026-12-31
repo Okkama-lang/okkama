@@ -11,7 +11,7 @@
 //! queue in wire order, so a cancelled operation loses no bytes. A read that
 //! completed but is cancelled before its result reaches the program puts
 //! its plaintext back (`Received`).
-use crate::host::native_network::{Busy, Transport, interrupted_by};
+use crate::host::native_network::{Busy, Transport, host, interrupted_by};
 use crate::host::*;
 use okkama_runtime_abi::{Native, NativeFailure};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -103,13 +103,33 @@ impl From<NativeFailure> for ProviderError {
 /// One pending operation of a kind (the stream's own guard), refused with
 /// this provider's failure domain.
 fn busy(flag: &Rc<Cell<bool>>, n: Native, message: &str) -> Result<Busy, NativeFailure> {
-    Busy::claim(flag).ok_or_else(|| fail(n, "resource_exhausted", message))
+    Busy::claim(flag).ok_or_else(|| fail(n, "busy", message))
 }
 
 /// Why a TLS operation stopped.
+#[derive(Debug)]
 enum Stop {
-    Io,
+    /// This program closed the connection.
+    Closed,
+    /// The network failed under the records.
+    Socket(std::io::Error),
+    /// The peer does not speak TLS as agreed, or said why it stops.
+    Protocol(String),
+    /// The peer's stream ended without `close_notify`.
     Truncated,
+}
+
+impl Stop {
+    /// The failure of `n`: a failure of the network is the one a plain socket would give.
+    fn failure(self, state: &Tls, n: Native, what: &str) -> NativeFailure {
+        match self {
+            _ if state.closed() => fail(n, "already_closed", "TLS connection is closed"),
+            Self::Closed => fail(n, "already_closed", "TLS connection is closed"),
+            Self::Socket(error) => host(n, what, error),
+            Self::Protocol(reason) => fail(n, "invalid_data", &format!("{what}: {reason}")),
+            Self::Truncated => fail(n, "truncated", &format!("{what}: the other side broke off")),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -172,7 +192,7 @@ impl Tls {
     }
 
     fn socket(&self) -> Result<Rc<Transport>, Stop> {
-        self.socket.borrow().clone().ok_or(Stop::Io)
+        self.socket.borrow().clone().ok_or(Stop::Closed)
     }
 
     /// Queue the engine's pending records and put the queue on the wire.
@@ -181,17 +201,17 @@ impl Tls {
             let mut connection = self.connection.borrow_mut();
             let mut outgoing = self.outgoing.borrow_mut();
             while connection.wants_write() {
-                connection.write_tls(&mut *outgoing).map_err(|_| Stop::Io)?;
+                connection.write_tls(&mut *outgoing).map_err(Stop::Socket)?;
             }
         }
         while !self.outgoing.borrow().is_empty() {
             let socket = self.socket()?;
-            socket.writable().await.map_err(|_| Stop::Io)?;
+            socket.writable().await.map_err(Stop::Socket)?;
             let written = match socket.try_write(&self.outgoing.borrow()) {
-                Ok(0) => return Err(Stop::Io),
+                Ok(0) => return Err(Stop::Socket(std::io::ErrorKind::BrokenPipe.into())),
                 Ok(size) => size,
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
-                Err(_) => return Err(Stop::Io),
+                Err(e) => return Err(Stop::Socket(e)),
             };
             self.outgoing.borrow_mut().drain(..written);
         }
@@ -200,8 +220,6 @@ impl Tls {
 
     /// Feed the engine one record; false at the end of the stream.
     async fn feed_record(&self) -> Result<bool, Stop> {
-        // One buffer for the whole call, allocated at the first real read.
-        let mut chunk = Vec::new();
         loop {
             let record = {
                 let mut incoming = self.incoming.borrow_mut();
@@ -223,30 +241,34 @@ impl Tls {
                     let mut connection = self.connection.borrow_mut();
                     let mut slice = record.as_slice();
                     while !slice.is_empty() {
-                        connection.read_tls(&mut slice).map_err(|_| Stop::Io)?;
+                        connection.read_tls(&mut slice).map_err(|e| Stop::Protocol(e.to_string()))?;
                     }
-                    connection.process_new_packets().is_ok()
+                    connection.process_new_packets().map(|_| ())
                 };
-                if !processed {
+                if let Err(refusal) = processed {
                     // Send the alert the engine queued, then fail.
                     let _ = self.flush().await;
-                    return Err(Stop::Io);
+                    return Err(Stop::Protocol(refusal.to_string()));
                 }
                 return Ok(true);
             }
             let socket = self.socket()?;
-            socket.readable().await.map_err(|_| Stop::Io)?;
-            chunk.resize(CHUNK, 0);
-            match socket.try_read(&mut chunk) {
+            socket.readable().await.map_err(Stop::Socket)?;
+            let taken = {
+                let mut incoming = self.incoming.borrow_mut();
+                incoming.reserve(CHUNK);
+                socket.try_read(&mut incoming)
+            };
+            match taken {
                 Ok(0) => {
                     let mut connection = self.connection.borrow_mut();
                     let _ = connection.read_tls(&mut &[][..]);
                     let _ = connection.process_new_packets();
                     return Ok(false);
                 }
-                Ok(size) => self.incoming.borrow_mut().extend_from_slice(&chunk[..size]),
+                Ok(_) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(_) => return Err(Stop::Io),
+                Err(e) => return Err(Stop::Socket(e)),
             }
         }
     }
@@ -258,7 +280,7 @@ impl Tls {
                 break;
             }
             if !self.feed_record().await? {
-                return Err(Stop::Io);
+                return Err(Stop::Truncated);
             }
         }
         self.flush().await?;
@@ -314,7 +336,7 @@ impl Tls {
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && !ended => {}
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Err(Stop::Truncated),
                     Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Err(Stop::Truncated),
-                    Err(_) => return Err(Stop::Io),
+                    Err(e) => return Err(Stop::Protocol(e.to_string())),
                 }
             }
             ended = !self.feed_record().await?;
@@ -327,9 +349,9 @@ impl Tls {
             let mut offset = 0;
             while offset < part.len() {
                 let written = std::io::Write::write(&mut self.connection.borrow_mut().writer(), &part[offset..])
-                    .map_err(|_| Stop::Io)?;
+                    .map_err(|e| Stop::Protocol(e.to_string()))?;
                 if written == 0 {
-                    return Err(Stop::Io);
+                    return Err(Stop::Socket(std::io::ErrorKind::BrokenPipe.into()));
                 }
                 offset += written;
                 self.flush().await?;
@@ -411,14 +433,6 @@ impl Drop for Abort {
         if !self.complete {
             self.state.abort();
         }
-    }
-}
-
-fn io_failure(state: &Tls, n: Native) -> NativeFailure {
-    if state.closed() {
-        fail(n, "already_closed", "TLS I/O readiness closed")
-    } else {
-        fail(n, "invalid_data", "TLS I/O failed")
     }
 }
 
@@ -529,13 +543,7 @@ impl Heap {
                     let _busy = busy;
                     let mut guard = Abort { state: state.clone(), complete: false };
                     let result = interruptible(n, changed, async {
-                        state.negotiate().await.map_err(|_| {
-                            if state.closed() {
-                                fail(n, "already_closed", "TLS handshake readiness closed")
-                            } else {
-                                fail(n, "invalid_data", "TLS handshake failed")
-                            }
-                        })
+                        state.negotiate().await.map_err(|stop| stop.failure(&state, n, "TLS handshake failed"))
                     })
                     .await;
                     if result.is_ok() {
@@ -577,10 +585,7 @@ impl Heap {
                     interruptible(n, changed, async {
                         // A failed read closes the state; a cancelled one does not.
                         state.receive(limit).await.map(|bytes| Received { bytes: Some(bytes), state: keeper }).map_err(|stop| {
-                            let failure = match stop {
-                                Stop::Truncated => fail(n, "invalid_data", "TLS peer truncated input"),
-                                Stop::Io => io_failure(&state, n),
-                            };
+                            let failure = stop.failure(&state, n, "Cannot read TLS connection");
                             state.abort();
                             failure
                         })
@@ -601,7 +606,7 @@ impl Heap {
                     // An unfinished write closes the state.
                     let mut guard = Abort { state: state.clone(), complete: false };
                     let result = interruptible(n, changed, async {
-                        state.send(&payload).await.map_err(|_| io_failure(&state, n))
+                        state.send(&payload).await.map_err(|stop| stop.failure(&state, n, "Cannot write TLS connection"))
                     })
                     .await;
                     guard.complete = result.is_ok();
@@ -611,7 +616,7 @@ impl Heap {
             TlsTransportShutdown => {
                 let state = self.tls_state(a[0])?;
                 if state.reading.get() || state.writing.get() {
-                    return Err(fail(n, "resource_exhausted", "TLS shutdown requires drained operations").into());
+                    return Err(fail(n, "busy", "TLS shutdown requires drained operations").into());
                 }
                 let state = self.tls_verified(n, a[0])?;
                 let busy = busy(&state.shutting, n, "TLS operation already pending")?;
@@ -622,7 +627,7 @@ impl Heap {
                     // The state closes when the shutdown ends, however it ends.
                     let _guard = Abort { state: state.clone(), complete: false };
                     interruptible(n, changed, async {
-                        state.shutdown().await.map_err(|_| io_failure(&state, n))
+                        state.shutdown().await.map_err(|stop| stop.failure(&state, n, "Cannot finish TLS connection"))
                     })
                     .await
                     .map(|()| true)
@@ -764,7 +769,7 @@ impl Heap {
             .map_err(|_| unavailable())?
             .with_no_client_auth()
             .with_single_cert(chain, PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key)))
-            .map_err(|_| ProviderError::from(fail(n, "invalid_input", "invalid TLS server identity")))?;
+            .map_err(|e| ProviderError::from(fail(n, "invalid_input", &e.to_string())))?;
         config.alpn_protocols = names.iter().map(|name| name.chars().map(|c| c as u8).collect()).collect();
         let connection = ServerConnection::new(Arc::new(config)).map_err(|_| unavailable())?;
         let state = Tls::new(Connection::Server(connection), socket);
@@ -887,7 +892,7 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         peer.write_all(bytes).await.unwrap();
         let ended = tokio::time::timeout(Duration::from_secs(1), state.negotiate()).await;
-        assert!(matches!(ended, Ok(Err(Stop::Io))), "the handshake must be refused at once");
+        assert!(matches!(ended, Ok(Err(Stop::Protocol(_)))), "the handshake must be refused at once");
         drop(state);
         // What the peer got, record by record (a client's ClientHello comes
         // first): one of them must be an alert (21).
@@ -964,7 +969,7 @@ mod tests {
             let reader = state.clone();
             let n = Native::TlsTransportRead;
             let mut pending = Box::pin(interruptible(n, state.changed.subscribe(), async move {
-                reader.receive(16).await.map_err(|_| fail(n, "invalid_data", "TLS I/O failed"))
+                reader.receive(16).await.map_err(|stop| stop.failure(&reader, n, "Cannot read TLS connection"))
             }));
             let waker = std::task::Waker::noop();
             assert!(pending.as_mut().poll(&mut std::task::Context::from_waker(waker)).is_pending());

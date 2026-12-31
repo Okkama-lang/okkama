@@ -3,7 +3,6 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "http" take Header, Headers, HttpVersion, Request, Response, Status;
 import "http/exchange" take ExchangeDetails, ClientResponse;
-import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "http/auth" take Authorizing, BasicAuthorization, BearerAuthorization;
 import "http/exchange" take Exchanging;
@@ -20,8 +19,7 @@ object Bench {
             let v = i % 251 + 1;
             let x = v.string();
             let endpoint = IpEndpoint("127.0.0.1:80");
-            let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(endpoint,endpoint);
-            let details = ExchangeDetails(ends,HttpVersion.http_1_1);
+            let details = ExchangeDetails(local: endpoint, remote: endpoint, version: HttpVersion.http_1_1);
             let outgoing = Request(url:"https://example.test/a"+x);
             let auth = BearerAuthorization(SecretBytes(Utf8Encoded("token"+x).bytes()));
             let origin = AuthOrigin(details);

@@ -5565,18 +5565,30 @@ summary:, options: [Option(name: "name", short: "n", value: "NAME", help:
 адреса сети. У `IpEndpoint("[::1]:8080")` есть `address()` и `port()`, у
 `HostEndpoint("example.com:443")` — `host()` и `port()`. Неверный текст — это
 `InvalidAddress`. `NetworkInterfaces()` перечисляет интерфейсы машины.
-`FixedResolution`/`SystemResolution` разрешают имена. Сокеты TCP и UDP
-асинхронные:
-- `await TcpListening(port: 0).listener()` слушает, на loopback, если не
-  указан `address:`, а `listener.port()` — полученный порт;
-- `await TcpConnecting(host: "example.com", port: 443).connection()`
-  разрешает имя и устраивает гонку его адресов (RFC 8305) с интервалом по
-  системным часам, если не передан `clock:`, а
-  `TcpConnecting(address:, port:, no_delay:)` подключается к одному адресу;
-- `UdpBinding(port:, broadcast:).socket()` привязывает UDP-сокет;
-- `input()`/`output()` передают байты.
+`SystemResolution()` узнаёт адреса имени, а `FixedResolution` в тесте отвечает
+по таблице. Соединения и сокеты асинхронные:
+- `await TcpConnecting(host: "example.com", port: 80).connection()` соединяется
+  с хостом по имени или адресу. Если у имени несколько адресов, они пробуются с
+  промежутком в четверть секунды, и остаётся первый ответивший (RFC 8305);
+- `await TlsConnecting(host: "example.com", port: 443).connection()` делает то
+  же и дальше говорит по TLS: сертификат должен быть выдан этому хосту
+  центром, которому доверяет система;
+- `await TcpListening(port: 0).listener()` слушает, только на этой машине, если
+  не указан `address:`. `listener.port()` — полученный порт, а
+  `for await listener -> connection` принимает соединения, пока слушатель не
+  закрыт;
+- `await UnixConnecting("/run/app.sock").connection()` и `UnixListening(path)`
+  делают то же через файл этой машины;
+- `await UdpBinding(port: 5353).socket()` открывает UDP-сокет, у которого есть
+  `send(target, "text")`, `datagram()` и `join(group:, interface:)`.
 
-TLS-соединения показывают согласованный `details()::Session::protocol`.
+Соединение само читает и пишет: `await connection.write("hello\n")`,
+`await connection.bytes(4096)` — это `[]`, когда другая сторона закончила, — и
+`finish()`, чтобы сказать, что больше ничего не будет. Поэтому оно годится
+везде, где нужен `AsyncReading`: `ByteInput(connection)` читает строки. Что
+пошло не так, говорит `NetworkError`, например `NetworkError.refused(message)`;
+в сообщении назван адрес. После рукопожатия TLS `connection.details()` отдаёт
+`version()`, `cipher()` и `protocol()`, о которых договорились стороны.
 В `examples/net/` есть обзор адресов и эхо через loopback.
 
 `logging` пишет записи в назначение. `Logger("shop")` пишет строки текста в стандартный поток ошибок, начиная с info:

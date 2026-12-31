@@ -1556,7 +1556,7 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "net/failure:NetworkFailure.detailed"
+      "net/failure:NetworkError.reset"
     ]
   },
   "network-interface": {
@@ -1588,21 +1588,6 @@
       "net/ip_registry:IpClassification.flags"
     ]
   },
-  "multicast-options": {
-    "path": "std/multicast-options.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "net/multicast"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "net/multicast:MulticastOptions.new",
-      "net/multicast:MulticastOptions.hop_limit",
-      "net/multicast:MulticastOptions.loopback"
-    ]
-  },
   "public-suffix": {
     "path": "std/public-suffix.ok",
     "unit": "iteration",
@@ -1617,35 +1602,6 @@
       "net/public_suffix:PublicSuffixList.registrable",
       "net/endpoint:HostName.new",
       "net/endpoint:HostName.ascii"
-    ]
-  },
-  "connection-endpoints": {
-    "path": "std/connection-endpoints.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "net/stream"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "net/stream:ConnectionEndpoints.new",
-      "net/stream:ConnectionEndpoints.local_endpoint",
-      "net/stream:ConnectionEndpoints.remote_endpoint"
-    ]
-  },
-  "tcp-options": {
-    "path": "std/tcp-options.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "net/tcp"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "net/tcp:TcpListeningOptions.new",
-      "net/tcp:TcpListeningOptions.backlog"
     ]
   },
   "tls-details": {
@@ -1673,22 +1629,6 @@
     "actions": [
       "net/udp:Datagram.new",
       "net/udp:Datagram.bytes"
-    ]
-  },
-  "unix-address": {
-    "path": "std/unix-address.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "fs/path",
-      "net/unix"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "net/unix:UnixAddress.new",
-      "net/unix:UnixAddress.string",
-      "fs/path:Path.new"
     ]
   },
   "bigint-add": {
@@ -3862,7 +3802,6 @@
       "async/cancellation",
       "net/endpoint",
       "net/ip",
-      "net/stream",
       "http/exchange"
     ],
     "actions": [
@@ -3872,7 +3811,6 @@
       "async/cancellation:Cancellation.cancelling",
       "net/endpoint:IpEndpoint.new",
       "net/ip:IpAddress.new",
-      "net/stream:ConnectionEndpoints.new",
       "http/exchange:ExchangeDetails.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
@@ -3908,7 +3846,6 @@
       "http",
       "net/endpoint",
       "net/ip",
-      "net/stream",
       "http/exchange"
     ],
     "actions": [
@@ -3920,7 +3857,6 @@
       "http:Headers.int",
       "net/endpoint:IpEndpoint.new",
       "net/ip:IpAddress.new",
-      "net/stream:ConnectionEndpoints.new",
       "http/exchange:ExchangeDetails.new",
       "http/exchange:ClientResponse.new",
       "http:Response.new",
@@ -3938,7 +3874,6 @@
       "http",
       "net/endpoint",
       "net/ip",
-      "net/stream",
       "http/exchange"
     ],
     "actions": [
@@ -3950,7 +3885,6 @@
       "http:Headers.int",
       "net/endpoint:IpEndpoint.new",
       "net/ip:IpAddress.new",
-      "net/stream:ConnectionEndpoints.new",
       "http/exchange:ExchangeDetails.new",
       "http/exchange:ClientResponse.new",
       "http:Response.new",
@@ -9457,14 +9391,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "net/failure",
-      "net/stream"
+      "net/internal/failure"
     ],
     "actions": [
-      "net/failure:NetworkError.error",
-      "net/failure:NetworkError.applicable",
-      "net/stream:StreamFailure.error",
-      "net/stream:StreamFailure.applicable"
+      "net/internal/failure:SocketFailure.new",
+      "net/internal/failure:SocketFailure.error"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10712,5 +10643,20 @@
       "mail/imap_uid:ImapUid.string"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
+  },
+  "unix-pair": {
+    "path": "std/unix-pair.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "net/unix"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "net/unix:UnixPairing.pair",
+      "net/unix:UnixConnection.write",
+      "net/unix:UnixConnection.bytes"
+    ]
   }
 }

@@ -9,7 +9,6 @@ import "http" take Answering, ByteBody, Header, HeaderField, Headers, HttpVersio
 import "http/cookie" take SetCookie, ExpiredCookie;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
-import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "crypto" take SecretBytes, ConstantTimeEqual;
 import "crypto/hmac" take Hmac;
@@ -409,12 +408,12 @@ hidden object SessionDispatch {
         headers is Headers,
         body is string
     ) is Answering {
-        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint("127.0.0.1:80"),
-            remote: IpEndpoint("127.0.0.1:50000")
-        );
         let context = HttpRequestContext(
-            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+            details: ExchangeDetails(
+                local: IpEndpoint("127.0.0.1:80"),
+                remote: IpEndpoint("127.0.0.1:50000"),
+                version: HttpVersion.http_1_1
+            ),
             cancellation: Cancellation().cancelling()
         );
         let request = Request(

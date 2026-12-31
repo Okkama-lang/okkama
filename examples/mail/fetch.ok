@@ -75,8 +75,8 @@ object TinyServer {
             "RETR 1": "+OK\r\nSubject: Lunch?\r\n\r\nAt one?\r\n.\r\n",
             "RETR 2": "+OK\r\nSubject: Re: Lunch?\r\n\r\nAt two.\r\n.\r\n"
         ];
-        let input = ByteInput(client.input());
-        await client.output().write(Utf8Encoded("+OK tiny POP3\r\n").bytes());
+        let input = ByteInput(client);
+        await client.write(Utf8Encoded("+OK tiny POP3\r\n").bytes());
         loop {
             let line = Utf8Decoded(await input.line([13.byte(), 10.byte()], 1000) else []).string();
             last if line == "";
@@ -88,7 +88,7 @@ object TinyServer {
                 line;
             };
             heard.replace(heard.value() + ["  " + said]);
-            await client.output().write(Utf8Encoded(answers[line] else "+OK\r\n").bytes());
+            await client.write(Utf8Encoded(answers[line] else "+OK\r\n").bytes());
             last if line == "QUIT";
         }
         heard.value().join("\n");

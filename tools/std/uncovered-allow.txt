@@ -21,9 +21,7 @@ http/handler/Handling
 http/handler/WebSocketHandling
 http/internal/acquisition/HttpAcquisitionCleanup
 http/internal/acquisition/HttpTcpDisposal
-http/internal/acquisition/HttpTlsDisposal
-http/internal/acquisition/HttpUnpublishedTcp
-http/internal/acquisition/HttpUnpublishedTls
+http/internal/acquisition/HttpUnpublished
 http/internal/client_pool/ClientPool
 http/internal/client_pool/PoolChoice
 http/internal/client_pool/PoolLease

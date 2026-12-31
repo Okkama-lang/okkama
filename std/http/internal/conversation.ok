@@ -14,18 +14,49 @@ import "http" take HttpError, HttpVersion, Request, Response;
 import "http/exchange" take ExchangeDetails;
 import "io/stream" take Closing;
 import "net/endpoint" take IpEndpoint;
-import "net/failure" take NetworkClosed, NetworkFailure;
-import "net/stream" take ConnectionEndpoints;
+import "net/failure" take NetworkError;
+import "net/tls" take TlsError;
 import "url/value" take UrlParts;
 
 // The connection was over before a byte of an answer; `unprocessed` when the server said that it did not read the request
 // (RFC 9113 §8.7).
 enum HttpPeerGoneBeforeResponse is Error = (
-    reset(cause is NetworkFailure),
-    closed(cause is NetworkClosed),
+    gone(cause is NetworkError),
+    unfinished(cause is TlsError),
     truncated(cause is HttpError),
     unprocessed(cause is HttpError)
 );
+
+// A failure of a connection before a byte of an answer.
+object HttpConnectionLoss {
+    has failure is Error;
+
+    // The failure.
+    HttpConnectionLoss(failure is Error) {
+        self.failure = failure;
+    }
+
+    // HttpPeerGoneBeforeResponse when it says that the other side has left,
+    // and the failure itself when that side, or the way to it, does wrong.
+    error() is Error {
+        try {
+            throw failure;
+        }
+        catch cause is NetworkError {
+            match cause {
+                case NetworkError.reset(_): HttpPeerGoneBeforeResponse.gone(cause);
+                case NetworkError.closed: HttpPeerGoneBeforeResponse.gone(cause);
+                case _: cause;
+            }
+        }
+        catch TlsError.truncated {
+            HttpPeerGoneBeforeResponse.unfinished(TlsError.truncated);
+        }
+        catch other is Error {
+            other;
+        }
+    }
+}
 
 // One client connection speaking HTTP.
 role HttpConversation {
@@ -147,10 +178,8 @@ test "a conversation that nobody took is closed by its disposal" {
     let acquired = HttpConversationAcquisition(
         session: session,
         details: ExchangeDetails(
-            endpoints: ConnectionEndpoints(
-                local: IpEndpoint("127.0.0.1:40000"),
-                remote: IpEndpoint("127.0.0.1:80")
-            ),
+            local: IpEndpoint("127.0.0.1:40000"),
+            remote: IpEndpoint("127.0.0.1:80"),
             version: HttpVersion.http_1_1
         )
     );
@@ -158,4 +187,26 @@ test "a conversation that nobody took is closed by its disposal" {
     test.ok(acquired.session().accepting());
     HttpConversationAcquisitionDisposal().release(acquired);
     test.ok(session.closed());
+}
+
+test "a connection is lost when the other side has left it" {
+    let failures is @Error = [
+        NetworkError.reset("192.0.2.1:80: reset"),
+        NetworkError.closed,
+        TlsError.truncated,
+        NetworkError.refused("192.0.2.1:80: refused"),
+        TlsError.record("bad record")
+    ];
+    let lost = failures.map() -> failure {
+        try {
+            throw HttpConnectionLoss(failure).error();
+        }
+        catch _gone is HttpPeerGoneBeforeResponse {
+            true;
+        }
+        catch _other is Error {
+            false;
+        };
+    };
+    test.is(lost, [true, true, true, false, false]);
 }
