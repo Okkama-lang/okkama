@@ -7,14 +7,14 @@ module mail/smtp_reply v1.0.0;
 //     let decoder = SmtpReplyDecoder().fed(chunk);
 //     if decoder.complete() { decoder.reply(); }
 //
-// Replies are ASCII and bounded: 512 bytes per line, 100 lines and 64 KiB by
-// default. The decoder takes chunks as they arrive and stops at the final line;
+// The text is UTF-8, or Latin-1 when it is not that. Replies are bounded: 4096
+// bytes per line, 100 lines and 64 KiB by default. The decoder takes chunks as they arrive and stops at the final line;
 // finish() says when the input ended too early.
 
 import "collections/sequence" take Sequencing;
 import "mime/media_type" take MimeItems, MimePosition;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "encoding/single_byte" take AsciiDecoded;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
+import "encoding/single_byte" take Latin1Decoded, Latin1Encoded;
 import "strings/join" take Joined;
 import "io/stream" take ByteSource;
 import "io/buffer" take ByteBuffer;
@@ -24,9 +24,9 @@ import "error" take InvalidArgument, InvalidState;
 object SmtpReplyLimits {
     has line_bytes, lines, wire_bytes is int;
 
-    // 512 bytes per line, 100 lines, 64 KiB.
+    // 4096 bytes per line, 100 lines, 64 KiB.
     SmtpReplyLimits() {
-        line_bytes = 512;
+        line_bytes = 4096;
         lines = 100;
         wire_bytes = 65536;
     }
@@ -289,10 +289,10 @@ hidden object SmtpReplyText {
         let bytes = Utf8Encoded(origin).bytes();
         for (0..bytes.size()) -> index {
             let value = bytes[index].int();
-            confirm value == 9 || (value >= 32 && value <= 126)
+            confirm value != 0 && value != 10 && value != 13
                 else throw InvalidSmtpReply.located(
                     index,
-                    "reply text must be printable ASCII or HT"
+                    "reply text has no NUL, CR or LF"
                 );
         }
     }
@@ -344,6 +344,24 @@ hidden object SmtpReplyLine {
     }
 }
 
+// A line whose characters are its bytes, as text: UTF-8, or else Latin-1.
+hidden object SmtpLineText {
+    has origin is string;
+
+    SmtpLineText(origin is string) {
+        self.origin = origin;
+    }
+
+    string() is string {
+        try {
+            Utf8Decoded(Latin1Encoded(origin).bytes()).string();
+        }
+        catch failure is InvalidUtf8 {
+            origin;
+        }
+    }
+}
+
 hidden object SmtpReplyProgress {
     has limits is SmtpReplyLimits;
     has pending is string;
@@ -369,8 +387,17 @@ hidden object SmtpReplyProgress {
         used;
     }
 
+    // The bytes are counted already, and Latin-1 takes more of them in UTF-8.
     reply() is SmtpReply {
-        SmtpReply(code: status, lines: lines.entries(), limits: limits);
+        SmtpReply(
+            code: status,
+            lines: lines.entries(),
+            limits: SmtpReplyLimits(
+                line_bytes: limits::Limits::line_bytes * 2,
+                lines: limits::Limits::lines,
+                wire_bytes: limits::Limits::wire_bytes * 2
+            )
+        );
     }
 
     accepted(octet is byte) is ^SmtpReplyProgress {
@@ -389,7 +416,10 @@ hidden object SmtpReplyProgress {
         if value == 10 {
             confirm cr else throw InvalidSmtpReply.located(used, "bare LF");
             let start = used - pending.length();
-            let line = SmtpReplyLine(origin: pending.slice(0, pending.length() - 1), offset: start);
+            let line = SmtpReplyLine(
+                origin: SmtpLineText(pending.slice(0, pending.length() - 1)).string(),
+                offset: start
+            );
             confirm status == 0 || status == line.code()
                 else throw InvalidSmtpReply.located(start, "multiline reply changed code");
             let extended = lines.following(line.text());
@@ -399,9 +429,8 @@ hidden object SmtpReplyProgress {
             ^pending = "";
         }
         else {
-            confirm value == 13 || value == 9 || (value >= 32 && value <= 126)
-                else throw InvalidSmtpReply.located(used, "invalid ASCII reply byte");
-            ^pending = pending + AsciiDecoded([octet]).string();
+            confirm value != 0 else throw InvalidSmtpReply.located(used, "NUL in a reply");
+            ^pending = pending + Latin1Decoded([octet]).string();
         }
         ^used = used + 1;
     }
@@ -425,4 +454,20 @@ test "SMTP reply code mismatch is rejected" {
         true;
     };
     test.ok(rejected);
+}
+
+test "a reply may have a text of any language and a long line" {
+    let decoder = SmtpReplyDecoder();
+    decoder = decoder.fed(Utf8Encoded("550-Ящик не найден\r\n").bytes());
+    decoder = decoder.fed(
+        [53.byte(), 53.byte(), 48.byte(), 32.byte(), 233.byte(), 13.byte(), 10.byte()]
+    );
+    let reply = decoder.reply();
+    test.is(reply.text(), "Ящик не найден\né");
+    test.is(Utf8Decoded(reply.bytes()).string(), "550-Ящик не найден\r\n550 é\r\n");
+    let long = "250 " + "x".repeat(4000) + "\r\n";
+    test.is(ParsedSmtpReply(Utf8Encoded(long).bytes()).reply().text().length(), 4000);
+    test.throws(SmtpLimitExceeded) {
+        ParsedSmtpReply(Utf8Encoded("250 " + "x".repeat(5000) + "\r\n").bytes()).reply();
+    };
 }

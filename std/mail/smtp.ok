@@ -10,7 +10,9 @@ import "strings/parse" take Number;
 //
 // Built from a successful 250 reply; its first line is the greeting, not an
 // extension. Keywords match without regard to ASCII case; unknown extensions
-// and parameters are kept. SIZE absent, SIZE without a value and SIZE 0 stay
+// and parameters are kept. Servers do not all keep to the letter: a line that
+// is no extension is left out, of two lines with one keyword the first counts,
+// and `AUTH=PLAIN` is read as `AUTH PLAIN`. SIZE absent, SIZE without a value and SIZE 0 stay
 // distinct. A capability says what the server offers, not that TLS was
 // verified; after STARTTLS a new EHLO needs new capabilities.
 
@@ -41,9 +43,15 @@ object SmtpExtension {
 
     // Reads one line; InvalidSmtpCapabilities when it is not an extension.
     SmtpExtension(origin is string) {
-        confirm origin.length() > 0 && origin.length() <= 512
-            else throw InvalidSmtpCapabilities.because("extension length outside 1..512");
-        let parts = origin.split(" ");
+        confirm origin.length() > 0 && origin.length() <= 4096
+            else throw InvalidSmtpCapabilities.because("extension length outside 1..4096");
+        // More than one space, or one at the end, makes no parameter.
+        let words = origin.split(" ");
+        let parts is @string = (0..words.size()).filter() -> index {
+            index == 0 || words[index] != "";
+        }.map() -> index {
+            words[index];
+        };
         let keyword = parts[0];
         confirm keyword.length() > 0
             else throw InvalidSmtpCapabilities.because("empty extension keyword");
@@ -58,8 +66,6 @@ object SmtpExtension {
         }
         let parameters is @string = (1..parts.size()).map() -> index {
             let value = parts[index];
-            confirm value != ""
-                else throw InvalidSmtpCapabilities.because("empty extension parameter");
             for Utf8Encoded(value).bytes() -> octet {
                 confirm octet.int() >= 33 && octet.int() <= 126
                     else throw InvalidSmtpCapabilities.because("invalid extension parameter");
@@ -104,8 +110,7 @@ object SmtpCapabilities {
     has size_available is bool;
     has size_value is int;
 
-    // Reads reply; InvalidSmtpCapabilities when it is not a 250 or repeats a
-    // keyword.
+    // Reads reply; InvalidSmtpCapabilities when it is not a 250.
     SmtpCapabilities(reply is SmtpReply) {
         confirm reply.code() == 250
             else throw InvalidSmtpCapabilities.because("EHLO requires a 250 reply");
@@ -117,49 +122,34 @@ object SmtpCapabilities {
         let names is MimeItems<string> = MimeItems();
         let maximum is MimeItems<string> = MimeItems();
         for (1..lines.size()) -> index {
-            let extension = SmtpExtension(lines.item(index));
-            let keyword = extension.name();
-            let parameters = extension.parameters();
-            let duplicate = entries.entries().reduce(false) -> found, previous {
-                found || previous.name() == keyword;
-            };
-            confirm !duplicate
-                else throw InvalidSmtpCapabilities.because(
-                    "duplicate extension keyword: " + keyword
-                );
-            let recognized = SmtpKnownFeature(keyword).features();
-            if recognized.size() > 0 {
-                known = known.following(recognized[0]);
-                if keyword == "SIZE" {
-                    confirm parameters.size() <= 1
-                        else throw InvalidSmtpCapabilities.because(
-                            "SIZE has more than one parameter"
-                        );
-                    if parameters.size() == 1 {
-                        maximum = maximum.following(SmtpSizeNumber(parameters.first()).string());
-                    }
-                }
-                else {
-                    if keyword == "AUTH" {
-                        confirm parameters.size() > 0
-                            else throw InvalidSmtpCapabilities.because("AUTH requires mechanisms");
-                        for (0..parameters.size()) -> position {
-                            let mechanism = SmtpMechanismName(parameters.item(position)).string();
-                            let present = names.entries().contains(mechanism);
-                            if !present {
+            for SmtpExtensionLine(lines.item(index)).extensions() -> extension {
+                let keyword = extension.name();
+                let parameters = extension.parameters();
+                let duplicate = entries.entries().reduce(false) -> found, previous {
+                    found || previous.name() == keyword;
+                };
+                if keyword == "AUTH" {
+                    for (0..parameters.size()) -> position {
+                        for SmtpMechanismName(parameters.item(position)).names() -> mechanism {
+                            if !names.entries().contains(mechanism) {
                                 names = names.following(mechanism);
                             }
                         }
                     }
-                    else {
-                        confirm parameters.size() == 0
-                            else throw InvalidSmtpCapabilities.because(
-                                "unexpected parameters for " + keyword
-                            );
+                }
+                if !duplicate {
+                    let recognized = SmtpKnownFeature(keyword).features();
+                    if recognized.size() > 0 {
+                        known = known.following(recognized[0]);
                     }
+                    if keyword == "SIZE" && parameters.size() > 0 {
+                        for SmtpSizeNumber(parameters.first()).numbers() -> number {
+                            maximum = maximum.following(number);
+                        }
+                    }
+                    entries = entries.following(extension);
                 }
             }
-            entries = entries.following(extension);
         }
         self.extensions = entries.entries();
         features = OrderedSet(known.entries());
@@ -253,42 +243,77 @@ hidden object SmtpKnownFeature {
     }
 }
 
+// A line of an EHLO reply as an extension; none when it is something else.
+hidden object SmtpExtensionLine {
+    has origin is string;
+
+    SmtpExtensionLine(origin is string) {
+        self.origin = origin;
+    }
+
+    extensions() is @SmtpExtension {
+        let line = if origin.length() > 5 && origin.slice(0, 5).upper() == "AUTH=" {
+            "AUTH " + origin.slice(5, origin.length());
+        }
+        else {
+            origin;
+        };
+        try {
+            [SmtpExtension(line)];
+        }
+        catch failure is InvalidSmtpCapabilities {
+            let empty is @SmtpExtension = [];
+            empty;
+        }
+    }
+}
+
+// The digits of SIZE; none when they are something else.
 hidden object SmtpSizeNumber {
     has origin is string;
 
     SmtpSizeNumber(origin is string) {
-        confirm origin != "" else throw InvalidSmtpCapabilities.because("empty SIZE number");
-        for Utf8Encoded(origin).bytes() -> octet {
-            confirm octet.int() >= 48 && octet.int() <= 57
-                else throw InvalidSmtpCapabilities.because("SIZE requires decimal digits");
-        }
         self.origin = origin;
     }
 
-    string() is string {
-        origin;
+    numbers() is @string {
+        let digits = Utf8Encoded(origin).bytes().reduce(origin != "") -> all, octet {
+            all && octet.int() >= 48 && octet.int() <= 57;
+        };
+        if digits {
+            [origin];
+        }
+        else {
+            [];
+        }
     }
 }
 
+// The name of a SASL mechanism, uppercase; none when it cannot be one.
 hidden object SmtpMechanismName {
     has origin is string;
 
     SmtpMechanismName(origin is string) {
-        confirm origin.length() > 0 && origin.length() <= 20
-            else throw InvalidSmtpCapabilities.because("SASL mechanism length outside 1..20");
-        for Utf8Encoded(origin).bytes() -> octet {
-            let code = octet.int();
-            confirm (code >= 65 && code <= 90)
-                || (code >= 48 && code <= 57)
-                || code == 45
-                || code == 95
-                else throw InvalidSmtpCapabilities.because("invalid SASL mechanism name");
-        }
-        self.origin = origin;
+        self.origin = origin.upper();
     }
 
-    string() is string {
-        origin;
+    names() is @string {
+        let valid = Utf8Encoded(origin).bytes().reduce(
+            origin.length() > 0 && origin.length() <= 20
+        ) -> all, octet {
+            let code = octet.int();
+            all
+                && ((code >= 65 && code <= 90)
+                || (code >= 48 && code <= 57)
+                || code == 45
+                || code == 95);
+        };
+        if valid {
+            [origin];
+        }
+        else {
+            [];
+        }
     }
 }
 
@@ -301,4 +326,32 @@ test "EHLO distinguishes SIZE presence and retains unknown extensions" {
 
 test "EHLO does not promote greeting text into capabilities" {
     test.is(SmtpCapabilities(SmtpReply(code: 250, lines: ["STARTTLS"])).features().size(), 0);
+}
+
+test "EHLO is read as real servers write it" {
+    let caps = SmtpCapabilities(
+        SmtpReply(
+            code: 250,
+            lines: [
+                "mail.example.test",
+                "AUTH PLAIN LOGIN",
+                "AUTH=LOGIN xoauth2",
+                "SIZE 1000 ",
+                "SIZE 5",
+                "STARTTLS now",
+                "привет",
+                "8BITMIME"
+            ]
+        )
+    );
+    let mechanisms is @string = caps.mechanisms().map() -> name {
+        name;
+    };
+    test.is(mechanisms, ["PLAIN", "LOGIN", "XOAUTH2"]);
+    test.is(caps.maximum_size(), 1000);
+    test.ok(caps.features().membership(SmtpFeature.start_tls));
+    test.is(caps.extensions().size(), 4);
+    let odd = SmtpCapabilities(SmtpReply(code: 250, lines: ["x", "SIZE many", "AUTH"]));
+    test.ok(!odd.has_maximum_size());
+    test.is(odd.mechanisms().size(), 0);
 }
