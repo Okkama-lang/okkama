@@ -3782,7 +3782,7 @@
     },
     {
       "id": "STD.NET.DNS",
-      "title": "std net/dns public contract (AddressName, DnsFailure, FixedResolution, HostAddresses, ResolutionLimitExceeded, Resolving, SystemResolution, UnknownAddress, UnknownHost)",
+      "title": "std net/dns public contract (DnsError, FixedResolution, Resolving, SystemResolution)",
       "family": "Standard library: net",
       "spec_refs": [
         "std/net/dns.ok"

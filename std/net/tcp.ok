@@ -32,7 +32,7 @@ import "collections/sequence" take Sequencing;
 import "time/clock" take Timing, SystemClock, Instant, MonotonicInstant;
 import "time/duration" take Duration;
 import "net/endpoint" take HostEndpoint, HostName;
-import "net/dns" take Resolving, SystemResolution, FixedResolution, HostAddresses;
+import "net/dns" take Resolving, SystemResolution, FixedResolution;
 import "testing/time" take ManualClock;
 
 // How a connection behaves: keep-alive and no-delay.
@@ -838,9 +838,7 @@ async test "a listener on a port; connections by address and by host name" {
     defer served.close();
     test.is(by_address.endpoints().remote_endpoint().port(), port);
 
-    let names = FixedResolution(
-        HostAddresses(host: HostName("db.local"), addresses: [IpAddress("127.0.0.1")])
-    );
+    let names = FixedResolution(["db.local": ["127.0.0.1"]]);
     let second = spawn accepting();
     let by_name = await TcpConnecting(host: "db.local", port: port, resolver: names).connection();
     defer by_name.close();
@@ -889,12 +887,7 @@ async test "a host's addresses are staggered on the clock the caller gives" {
     let listener = await TcpListening(port: 0).listener();
     defer listener.close();
     let port = listener.port();
-    let names = FixedResolution(
-        HostAddresses(
-            host: HostName("db.local"),
-            addresses: [IpAddress("127.0.0.1"), IpAddress("127.0.0.2")]
-        )
-    );
+    let names = FixedResolution(["db.local": ["127.0.0.1", "127.0.0.2"]]);
     let clock = TcpTestClock(ManualClock(Instant(Duration(seconds: 0.rat()))));
     let connection = await TcpConnecting(
         host: "db.local",

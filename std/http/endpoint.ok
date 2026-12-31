@@ -12,7 +12,6 @@ module http/endpoint v1.0.0;
 // addresses, which guards against requests aimed at the inside of a network
 // (SSRF). A host that resolves only to refused addresses is ClientError.denied.
 
-import "collections/sequence" take Sequencing;
 import "http/exchange" take ClientError;
 import "net/dns" take Resolving;
 import "net/endpoint" take HostEndpoint, IpEndpoint;
@@ -111,29 +110,17 @@ object HttpEndpointSelection {
     // The URL.
     url() is UrlParts { url; }
 
-    // The allowed addresses with the URL's port (at most 256); ClientError.denied
-    // when none.
-    async endpoints() is Sequencing<IpEndpoint> {
-        let source is Sequencing<IpEndpoint> = if url.host_kind() == UrlHostKind.address {
-            let direct is @IpEndpoint = [IpEndpoint(address: url.host_address(), port: port)];
-            direct;
+    // The allowed addresses with the URL's port; ClientError.denied when none.
+    async endpoints() is @IpEndpoint {
+        let found = if url.host_kind() == UrlHostKind.address {
+            [IpEndpoint(address: url.host_address(), port: port)];
         }
         else {
-            let pending = resolver.addresses(HostEndpoint(host: url.host_name(), port: port));
-            await pending;
+            await resolver.addresses(HostEndpoint(host: url.host_name(), port: port));
         };
-        let count = source.size();
-        confirm count >= 0 && count <= 256
-            else throw ClientError.request("the host has more than 256 addresses");
-        let snapshot is @IpEndpoint = (0..count).map() -> index {
-            let endpoint = source.item(index);
-            confirm endpoint.port() == port
-                else throw ClientError.request("the resolver changed the port");
-            endpoint;
-        };
-        let allowed is @IpEndpoint = snapshot.filter() -> endpoint {
-            access.allowed(url, endpoint);
-        };
+        confirm found.all() -> endpoint { endpoint.port() == port; }
+            else throw ClientError.request("the resolver changed the port");
+        let allowed = found.filter(access.allowed(url, $));
         confirm allowed.size() > 0 else throw ClientError.denied(url::Parts::host else "");
         allowed;
     }

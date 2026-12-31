@@ -8,6 +8,21 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `net`, part 2, name resolution: #1826. Done 2027-01-01
+
+`net/dns`.
+
+**What was wrong.** A table of hosts for a test took three objects and had four constructors. Four errors for one question, and "try later"
+was only a text in one of them. A resolver answered with a `Sequencing`. 256 addresses were the limit.
+
+**API.** The table is in the changelog. `Resolving` has `async addresses(host) is @IpEndpoint` and `async name(address) is HostName`. New:
+`DnsError`. Gone: `HostAddresses`, `AddressName`, `UnknownHost`, `UnknownAddress`, `DnsFailure`, `ResolutionLimitExceeded`. In `http/endpoint`
+`HttpEndpointSelection.endpoints()` is `@IpEndpoint` too.
+
+**Behaves differently.** A host without addresses in a table is `InvalidArgument`. An address that several hosts have is named after the first.
+
+**Decided.** The names of a table are texts, as in every other constructor of `net`: `HostName` and `IpAddress` are made inside.
+
 ## `net`, part 1, addresses: #1825. Done 2027-01-01
 
 `net/ip`, `net/ip_registry`, `net/endpoint`, `net/public_suffix`, `net/interface`.

@@ -52,9 +52,7 @@ import "mail/login" take MailAuthenticating, MailLogin, MailSecurity, MailToken,
 import "mail/message" take MailMessage, ParsedMail;
 import "mail/smtp_data" take SmtpData;
 import "mail/smtp_reply" take SmtpReply;
-import "net/dns" take FixedResolution, HostAddresses, Resolving, SystemResolution;
-import "net/endpoint" take HostName;
-import "net/ip" take IpAddress;
+import "net/dns" take FixedResolution, Resolving, SystemResolution;
 import "net/tcp" take TcpListening;
 import "net/tls" take TlsFailure;
 import "strings/parse" take Number;
@@ -1133,9 +1131,7 @@ hidden object SmtpTestLogin {
                 login: login,
                 security: security,
                 trust: TrustedCertificates(MAIL_TEST_CA),
-                resolver: FixedResolution(
-                    HostAddresses(host: HostName("wrong.test"), addresses: [IpAddress("127.0.0.1")])
-                ),
+                resolver: FixedResolution(["wrong.test": ["127.0.0.1"]]),
                 clock: clock
             )
                 .session();

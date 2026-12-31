@@ -3570,16 +3570,15 @@ object SlowResolver does Resolving {
         clock = SystemClock();
     }
 
-    async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
+    async addresses(host is HostEndpoint) is @IpEndpoint {
         await clock.wait(Duration(seconds: 60.rat()));
         // Reached only when no failed request's close cancelled the opening that asked.
         Stdout().writeln("resolver answered");
         Stdout().flush();
-        let found is @IpEndpoint = [IpEndpoint(address: IpAddress("127.0.0.1"), port: origin.port())];
-        found;
+        [IpEndpoint(address: IpAddress("127.0.0.1"), port: host.port())];
     }
 
-    async name(origin is IpAddress) is HostName {
+    async name(_address is IpAddress) is HostName {
         HostName("localhost");
     }
 
@@ -3722,15 +3721,12 @@ object GatedResolver does Resolving {
         self.gate = gate;
     }
 
-    async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
+    async addresses(host is HostEndpoint) is @IpEndpoint {
         await gate.wait();
-        let found is @IpEndpoint = [
-            IpEndpoint(address: IpAddress("127.0.0.1"), port: origin.port())
-        ];
-        found;
+        [IpEndpoint(address: IpAddress("127.0.0.1"), port: host.port())];
     }
 
-    async name(origin is IpAddress) is HostName {
+    async name(_address is IpAddress) is HostName {
         HostName("localhost");
     }
 
@@ -4122,12 +4118,11 @@ object MarkedClock does Timing {
 object MarkedResolver does Resolving {
     MarkedResolver();
 
-    async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
-        let found is @IpEndpoint = [IpEndpoint(address: IpAddress("127.0.0.1"), port: origin.port())];
-        found;
+    async addresses(host is HostEndpoint) is @IpEndpoint {
+        [IpEndpoint(address: IpAddress("127.0.0.1"), port: host.port())];
     }
 
-    async name(origin is IpAddress) is HostName {
+    async name(_address is IpAddress) is HostName {
         HostName("localhost");
     }
 

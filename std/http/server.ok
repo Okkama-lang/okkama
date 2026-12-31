@@ -37,7 +37,6 @@ import "async/internal/discarding" take DiscardingFutureGroup;
 import "async/scope" take FutureGroup;
 import "async/timeout" take TimedOut, Within;
 import "collections/list" take EmptyList, List;
-import "collections/sequence" take Sequencing;
 import "crypto/x509" take TrustedCertificates;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "error" take InvalidArgument, InvalidState;
@@ -2238,15 +2237,12 @@ hidden object HttpGatedResolution does Resolving {
         self.gate = gate;
     }
 
-    async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
+    async addresses(host is HostEndpoint) is @IpEndpoint {
         await gate.wait();
-        let found is @IpEndpoint = [
-            IpEndpoint(address: IpAddress("127.0.0.1"), port: origin.port())
-        ];
-        found;
+        [IpEndpoint(address: IpAddress("127.0.0.1"), port: host.port())];
     }
 
-    async name(origin is IpAddress) is HostName { HostName("localhost"); }
+    async name(_address is IpAddress) is HostName { HostName("localhost"); }
 }
 
 // Two requests of a client with one connection wait for one opening, and the

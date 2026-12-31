@@ -1,5 +1,11 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## Name servers that do not answer are `DnsError.unavailable` (#1826, 2027-01-01)
+
+`DnsError` tells a name nobody has (`unknown`) from servers that did not answer (`unavailable`), because only the second is worth another
+try. It replaces `UnknownHost`, `UnknownAddress` and `DnsFailure` of older entries. Part of the std revision: details in
+docs/std-revision-log.md.
+
 ## An address answers questions, a network is a collection (#1825, 2027-01-01)
 
 `IpAddress` has an action for each question, and `global()` means global and nothing else. `IpNetwork` holds its addresses: `in` and `for`.

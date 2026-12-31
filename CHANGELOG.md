@@ -91,6 +91,22 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   | Nothing listed the interfaces of the machine | `NetworkInterfaces()`: `for`, `items()`, `maybe("en0")` |
 
   A plain host name such as `www.example.org` is read in 0.07 µs instead of 4.8, an address in 0.09 to 0.18 instead of 0.34 to 0.66.
+- **A table of known hosts is one map, and name resolution has one error (#1826).**
+
+  ```okkama
+  import "net/dns" take DnsError, FixedResolution;
+
+  let client = HttpClient(resolver: FixedResolution(["api.test": ["127.0.0.1"]]));
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `FixedResolution(HostAddresses(HostName("api.test"), [IpAddress("127.0.0.1")]))` | `FixedResolution(["api.test": ["127.0.0.1"]])` |
+  | `FixedResolution(hosts, [AddressName(address, name)])` | the first host that has the address; another name with `names: ["127.0.0.1": "front.test"]` |
+  | `Resolving.addresses(host) is Sequencing<IpEndpoint>` | `@IpEndpoint` |
+  | `UnknownHost.host(name)`, `UnknownAddress.address(text)` | `DnsError.unknown(name)` |
+  | `DnsFailure.because(message)` | `DnsError.unavailable` when the name servers did not answer, `DnsError.because(message)` |
+  | `ResolutionLimitExceeded` beyond 256 addresses | no limit |
 - **IMAP connects, signs in and works with a mailbox (#1821).** `mail/imap` is the whole client. It speaks TLS on 993 unless
   another `security` is given, signs in with a `MailLogin` or a `MailToken`, and has no limit on how much a mailbox holds.
 

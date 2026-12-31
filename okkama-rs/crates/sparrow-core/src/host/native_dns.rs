@@ -64,7 +64,7 @@ fn failure(n: Native, code: &str, message: &str) -> NativeFailure {
     }
 }
 /// A resolver failure as the program sees it (#1011): an unknown name is
-/// `not_found` (std: `UnknownHost`), a temporary failure (`EAI_AGAIN`: no
+/// `not_found` (std: `DnsError.unknown`), a temporary failure (`EAI_AGAIN`: no
 /// network, a server that did not answer) is `unavailable`, so a program can
 /// retry, and anything else is `unexpected` with the resolver's own text.
 fn resolver_failure(n: Native, error: &LookupError) -> NativeFailure {

@@ -245,7 +245,7 @@ def contribution(name, i):
     if name == 'mime-transfer': return (base64.b64encode(bytes([i % 256, 1, 2]))[0] + 10*(2 if i % 2 else 4)) % 7
     if name == 'mime-extension': return (len('image/png' if i % 2 == 0 else 'application/pdf')) % 7
     if name == 'mime-encoded-word': return (len('=?UTF-8?B?'+base64.b64encode(('café '+str(i)).encode()).decode()+'?=')) % 7
-    if name == 'dns-fixed-record': return (len('node'+str(i)+'.example')) % 7
+    if name == 'dns-fixed-record': return 1
     if name == 'host-endpoint': return (len('example.com:'+str(i % 65536))) % 7
     if name == 'network-failure': return (len('failure '+str(i))) % 7
     if name == 'network-interface': return (len('if'+str(i)) + i + 1) % 7

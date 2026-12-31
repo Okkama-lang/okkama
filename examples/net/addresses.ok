@@ -1,7 +1,7 @@
 module examples/net/addresses v1.0.0;
 
 import "io/stdout" take Stdout;
-import "net/dns" take FixedResolution, UnknownHost;
+import "net/dns" take DnsError, FixedResolution;
 import "net/endpoint" take HostEndpoint, IpEndpoint;
 import "net/ip" take InvalidAddress, IpAddress, IpNetwork, IpVersion;
 
@@ -39,7 +39,7 @@ async main() is int {
     let missing = try {
         (await dns.addresses(HostEndpoint("other.test:80"))).size().string();
     }
-    catch UnknownHost.host(name) {
+    catch DnsError.unknown(name) {
         "unknown " + name;
     };
     out.writeln(missing);

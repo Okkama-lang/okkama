@@ -1529,10 +1529,7 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "net/dns:HostAddresses.new",
-      "net/dns:HostAddresses.host",
-      "net/endpoint:HostName.new",
-      "net/endpoint:HostName.ascii"
+      "net/dns:FixedResolution.new"
     ]
   },
   "host-endpoint": {

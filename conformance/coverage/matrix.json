@@ -21761,7 +21761,7 @@
     "std/net/dns.ok"
    ],
    "status": "mandatory",
-   "title": "std net/dns public contract (AddressName, DnsFailure, FixedResolution, HostAddresses, ResolutionLimitExceeded, Resolving, SystemResolution, UnknownAddress, UnknownHost)"
+   "title": "std net/dns public contract (DnsError, FixedResolution, Resolving, SystemResolution)"
   },
   {
    "aspects": {
@@ -33448,5 +33448,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "dcaff4a4a98973fdd17d821dc6458e762d8d51b2faf5cf311fbb6863ff2be95d"
+ "suite_tree_sha256": "c5d3d06c44e28195ec8443d45b07c413efd65f510af486af11767ee38e0834ad"
 }
