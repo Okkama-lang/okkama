@@ -21,6 +21,7 @@ use crate::analysis::thir::{
 };
 use crate::analysis::ty::{EnumId, Ty};
 use crate::source::Span;
+use crate::syntax::ast;
 
 impl Checker<'_, '_> {
     /// `NAME` на месте использования: литерал или ссылка на значение.
@@ -96,6 +97,12 @@ pub(super) fn evaluate(reg: &mut Registry<'_>, id: usize) -> Option<ConstResult>
                     runtime,
                 }),
                 Err(problem) => {
+                    let computed = problem.starts_with("it calls") || problem.starts_with("only literals");
+                    let problem = if computed && substitutes(&info.decl.value) {
+                        "a substitution `{…}` makes its text when the program runs; a constant is made of literals, operators and other constants".into()
+                    } else {
+                        problem
+                    };
                     let message = format!("Constant \"{}\" cannot be computed by the compiler: {problem}", info.name);
                     checker.error(info.decl.value.span, message);
                     None
@@ -106,6 +113,15 @@ pub(super) fn evaluate(reg: &mut Registry<'_>, id: usize) -> Option<ConstResult>
     reg.set_module(previous);
     reg.const_state[id] = ConstState::Done(result.clone());
     result
+}
+
+/// The initializer is an interpolated string, or joins one with `+` (#1813).
+fn substitutes(value: &ast::Expr) -> bool {
+    match &value.kind {
+        ast::ExprKind::Call { callee, .. } => crate::syntax::is_interpolation(callee),
+        ast::ExprKind::Binary { left, right, .. } => substitutes(left) || substitutes(right),
+        _ => false,
+    }
 }
 
 /// The key a map-literal entry has when the compiler can compute it (#954):

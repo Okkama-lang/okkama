@@ -46,6 +46,9 @@ pub struct LexOutput {
     pub tokens: Vec<Token>,
     /// Lexical errors in source order. Empty for a valid source.
     pub diagnostics: Vec<Diagnostic>,
+    /// The text ends inside a fenced or an interpolated string, its substitution, or a block comment: more text
+    /// may complete it (#1813).
+    pub unfinished: bool,
 }
 
 impl LexOutput {
@@ -67,6 +70,7 @@ pub fn lex(text: &str) -> LexOutput {
                 "Source text is too large (more than 4 GiB).",
                 Span::empty(0),
             )],
+            unfinished: false,
         };
     }
     let mut lexer = Lexer {
@@ -78,11 +82,13 @@ pub fn lex(text: &str) -> LexOutput {
         diagnostics: Vec::new(),
         substitutions: Vec::new(),
         starts: None,
+        unfinished: false,
     };
     lexer.run();
     LexOutput {
         tokens: lexer.tokens,
         diagnostics: lexer.diagnostics,
+        unfinished: lexer.unfinished,
     }
 }
 
@@ -112,6 +118,7 @@ pub fn string_scalars(literal: &str) -> Option<StringScalars> {
         diagnostics: Vec::new(),
         substitutions: Vec::new(),
         starts: Some(Vec::new()),
+        unfinished: false,
     };
     lexer.run();
     let end = literal.len() as u32;
@@ -143,6 +150,8 @@ struct Lexer<'a> {
     substitutions: Vec<(Span, usize)>,
     /// Where each scalar of the last string literal is spelled, kept only for [`string_scalars`] (#1221).
     starts: Option<Vec<u32>>,
+    /// [`LexOutput::unfinished`].
+    unfinished: bool,
 }
 
 impl Lexer<'_> {
@@ -152,6 +161,7 @@ impl Lexer<'_> {
             self.scan_token();
         }
         if let Some(&(open, _)) = self.substitutions.last() {
+            self.unfinished = true;
             // A missing brace can make the closing backtick look like the
             // start of another string. Point first to the unclosed brace.
             let at = self.diagnostics.partition_point(|error| error.span.start < open.start);
@@ -632,6 +642,7 @@ impl Lexer<'_> {
                 self.pos = self.bytes.len();
                 let span = self.span_from(self.start);
                 self.error("Unterminated block comment.", span);
+                self.unfinished = true;
             }
         }
     }
@@ -814,6 +825,7 @@ impl Lexer<'_> {
                 let span = self.span_from(self.start);
                 if interpolated {
                     self.error("Unterminated interpolated string. Expect a closing backtick.", span);
+                    self.unfinished = true;
                 } else {
                     self.error("Unterminated string.", span);
                 }
@@ -1029,6 +1041,7 @@ impl Lexer<'_> {
                 self.pos = self.bytes.len();
                 let span = self.span_from(self.start);
                 self.error("Unterminated fenced raw string.", span);
+                self.unfinished = true;
             }
         }
     }

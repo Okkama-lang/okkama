@@ -31,7 +31,8 @@ impl ModuleDoc {
         };
         for item in &self.items {
             count(item.name.clone(), item.span, item.doc.as_ref());
-            for member in &item.members {
+            // The automatic constructor (#1795) is the object's own declaration.
+            for member in item.members.iter().filter(|member| member.span != item.span) {
                 count(format!("{}.{}", item.name, member.name), member.span, member.doc.as_ref());
             }
         }

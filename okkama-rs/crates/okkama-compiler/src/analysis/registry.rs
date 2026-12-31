@@ -464,6 +464,11 @@ const RUNTIME_CONSTRUCTED: [(&str, &str); 3] = [
     ("async/barrier", "BarrierState"),
 ];
 
+/// The runtime alone makes this object: it has no constructor, not even an automatic one.
+pub fn runtime_constructed(module: &str, object: &str) -> bool {
+    RUNTIME_CONSTRUCTED.contains(&(module, object))
+}
+
 /// The actions of the system `NativeFailure`, in method order: field getters, and `text()` (its message).
 pub const NATIVE_FAILURE_METHODS: [&str; 5] = ["domain", "code", "operation", "message", "text"];
 
@@ -2940,9 +2945,7 @@ impl<'a> Registry<'a> {
         self.collect_caps(id);
 
         let module_name = self.modules[self.objects[id.0].module].name.clone();
-        let runtime_constructed = RUNTIME_CONSTRUCTED
-            .iter()
-            .any(|(module, object)| *module == module_name && *object == name);
+        let runtime_constructed = runtime_constructed(&module_name, &name);
         let mut ctors: Vec<CtorInfo<'a>> = Vec::new();
         // #1795: use the same named-only binding and defaults as an explicit list.
         // Decide from declarations before rejecting any invalid overload.

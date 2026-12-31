@@ -37,8 +37,8 @@ const CAPACITIES: Capacities = Capacities { functions: 16_384, objects: 4_096 };
 
 const HELP: &str = "\
 Enter statements, expressions, declarations (object, enum, role, const, native,
-shows, hidden ones too) or imports. An input that ends inside brackets, a fenced
-raw string or a block comment, or on an operator, goes on on the next line.
+shows, hidden ones too) or imports. An input that ends inside brackets, a string in
+backticks or a block comment, or on an operator, goes on on the next line.
 The value of a trailing expression is dumped; variables live on between inputs.
 
     :vars     variables and their types
@@ -602,62 +602,31 @@ impl Shape {
     }
 }
 
-/// The input is complete: brackets balance outside strings, characters and
-/// comments, and no fenced raw string or block comment is left open (#1017:
-/// a bracket inside them opened a continuation that glued the next inputs on).
+/// The input is complete: brackets balance, no string in backticks and no block comment is left open, and the last
+/// token is not an operator. The lexer says what is a bracket: one inside a string, a regex or a comment is not
+/// (#1017, #1813).
 fn complete(text: &str) -> bool {
+    let lexed = lexer::lex(text);
+    if lexed.unfinished {
+        return false;
+    }
     let mut depth = 0i32;
-    let mut rest = text;
-    // The last character outside comments and whitespace.
-    let mut last = ' ';
-    while let Some(ch) = rest.chars().next() {
-        if let Some(after) = rest.strip_prefix("```") {
-            // The first following triple backtick closes it, as in the lexer.
-            match after.find("```") {
-                Some(end) => rest = &after[end + 3..],
-                None => return false,
-            }
-            last = '`';
-            continue;
-        }
-        if let Some(after) = rest.strip_prefix("/*") {
-            // Block comments do not nest.
-            match after.find("*/") {
-                Some(end) => rest = &after[end + 2..],
-                None => return false,
-            }
-            continue;
-        }
-        if let Some(after) = rest.strip_prefix("//") {
-            rest = after.find('\n').map_or("", |end| &after[end..]);
-            continue;
-        }
-        rest = &rest[ch.len_utf8()..];
-        if !ch.is_whitespace() {
-            last = ch;
-        }
-        match ch {
-            '"' | '\'' => {
-                let mut chars = rest.char_indices();
-                let mut end = rest.len();
-                while let Some((at, inner)) = chars.next() {
-                    if inner == '\\' {
-                        chars.next();
-                    } else if inner == ch {
-                        end = at + inner.len_utf8();
-                        break;
-                    }
-                }
-                rest = &rest[end..];
-            }
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => depth -= 1,
+    let mut last = None;
+    for token in &lexed.tokens {
+        match token.kind {
+            TokenKind::LeftParen | TokenKind::LeftBracket | TokenKind::LeftBrace => depth += 1,
+            TokenKind::RightParen | TokenKind::RightBracket | TokenKind::RightBrace => depth -= 1,
+            TokenKind::Eof => break,
             _ => {}
         }
+        last = Some(token);
     }
-    // A line that ends on an operator goes on (#1017: `let total = a +`
-    // was compiled at once).
-    depth <= 0 && !matches!(last, '+' | '-' | '*' | '/' | '%' | '=' | '<' | '>' | '&' | '|' | '^' | ',' | '.')
+    // A line that ends on an operator goes on (#1017: `let total = a +` was compiled at once). A literal may end
+    // with the same character: `qr/a+/`.
+    let operator = last.is_some_and(|token| {
+        token.value.is_none() && text[token.span.range()].ends_with(['+', '-', '*', '/', '%', '=', '<', '>', '&', '|', '^', ',', '.'])
+    });
+    depth <= 0 && !operator
 }
 
 /// Line numbers of the input file as the user sees them: its first line is the header. Both spellings are

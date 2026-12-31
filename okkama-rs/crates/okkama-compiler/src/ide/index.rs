@@ -259,8 +259,28 @@ impl<'r, 'a> Builder<'r, 'a> {
             self.members.insert(key.clone(), Vec::new());
             let found = self.compute_members(ty, &key);
             self.members.insert(key.clone(), found);
+            if let Ty::Object(id, args) = ty {
+                self.views_of(*id, args, &key);
+            }
         }
         Some(key)
+    }
+
+    /// The views of an object, offered after `object::` (#1814): `views:` and the object's key. The detail is the
+    /// key of the view's own members, its computed fields.
+    fn views_of(&mut self, id: ObjectId, args: &[Ty], key: &str) {
+        let info = &self.registry.objects[id.0];
+        let views = info.caps.iter().enumerate().filter_map(|(index, cap)| {
+            Some(Completion {
+                label: cap.name.clone(),
+                kind: CompletionKind::Object,
+                detail: self.members_of(&Ty::Cap(id, args.to_vec(), index))?,
+                documentation: self.doc(info.module, cap.decl.span),
+                insert: cap.name.clone(),
+                snippet: false,
+            })
+        }).collect();
+        self.members.insert(format!("views:{key}"), views);
     }
 
     fn compute_members(&mut self, ty: &Ty, key: &str) -> Vec<Completion> {

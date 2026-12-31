@@ -2577,3 +2577,35 @@ fn completion_offers_only_the_current_capability_keyword() {
     assert!(words.iter().any(|word| word.label == "shows"));
     assert!(!words.iter().any(|word| word.label == "cap"));
 }
+
+/// #1814: `::` after an object offers its views, after a view its computed fields; an action never follows it.
+#[test]
+fn views_and_their_fields_complete_after_two_colons() {
+    let source = "module main;\nobject Customer {\n    has name is string;\n    has age is int;\n    shows Card { title is string { name; } }\n    older() is int { age + 1; }\n}\nobject Box<T> {\n    has item is T;\n    shows Lid { held is T { item; } }\n}\nshows Customer::Record { stored is string { Customer::name; } }\nmain() is int {\n    let customer = Customer(name: \"Ada\", age: 36);\n    let box is Box<int> = Box(item: 1);\n    let card = customer::Card;\n    0;\n}\n";
+    let inspection = inspect(source);
+    let after = |from: &str, to: &str, marker: &str| -> Vec<String> {
+        let edited = source.replacen(from, to, 1);
+        assert_ne!(edited, source);
+        let offset = (edited.find(marker).unwrap() + marker.len()) as u32;
+        let found = inspection.complete(source, &edited, offset);
+        found.into_iter().map(|found| format!("{}: {}", found.label, found.detail)).collect()
+    };
+    let views = ["Card: Customer::Card", "Record: Customer::Record"];
+    assert_eq!(after("    0;", "    customer::\n    0;", "    customer::"), views);
+    assert_eq!(after("    0;", "    customer::Ca\n    0;", "    customer::Ca"), views);
+    assert_eq!(after("    0;", "    let (:title) = customer::;\n    0;", "= customer::"), views);
+    assert_eq!(after("    0;", "    customer::Card::\n    0;", "customer::Card::"), ["title: string"]);
+    assert_eq!(after("    0;", "    card::\n    0;", "    card::"), ["title: string"]);
+    assert_eq!(after("    0;", "    box::\n    0;", "    box::"), ["Lid: Box<int>::Lid"]);
+    assert_eq!(after("    0;", "    box::Lid::\n    0;", "box::Lid::"), ["held: int"]);
+    assert_eq!(after("Customer::name; }", "Customer::; }", "{ Customer::"), ["Card: Customer::Card", "Record: Customer::Record", "name: string", "age: int"]);
+    assert_eq!(after("    0;", "    customer.\n    0;", "    customer."), ["older: () is int"]);
+}
+
+/// #1813: a field selected from a view is left out, not renamed: `:_name` would be another field.
+#[test]
+fn an_unread_selected_field_is_left_out_of_the_selection() {
+    let source = "module main;\nobject Card {\n    has id is int;\n    shows Public { number is int { id; } label is string { \"a\"; } mark is int { 1; } }\n}\nmain() is int {\n    let (:number, :label, :mark as other) = Card(id: 1)::Public;\n    number;\n}\n";
+    let found: Vec<String> = inspect(source).diagnostics.into_iter().map(|found| found.message).filter(|text| text.contains("never")).collect();
+    assert_eq!(found, ["`label` is never read (leave it out of the selection)", "`other` is never read (name it `_other` if that is intended)"]);
+}

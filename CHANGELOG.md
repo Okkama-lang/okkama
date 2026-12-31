@@ -6,13 +6,6 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
-### Tools
-
-- `okkama fmt` and editor formatting keep short single-expression actions,
-  computed fields, collection blocks and braced match arms on one line
-  (#1812, #1806). The 100-column limit includes indentation and punctuation.
-  Long chains wrap at calls. Arm spelling and optional semicolons stay as written.
-
 ### Language
 
 - Single backticks interpolate expressions from left to right (#1811). Write
@@ -1437,6 +1430,18 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- `okkama fmt` and editor formatting keep short single-expression actions,
+  computed fields, collection blocks and braced match arms on one line
+  (#1812, #1806). The 100-column limit includes indentation and punctuation.
+  Long chains wrap at calls. Arm spelling and optional semicolons stay as written.
+- The REPL takes a backtick string of several lines, and a bracket or a quote in its text, or in a regex, no longer opens
+  a continuation (#1813).
+- `okkama man` shows the automatic constructor of an object that declares none: `Customer(:name, :age)` (#1813).
+- Completion after `object::` offers the object's views, and after `object::View::` the view's computed fields; it offered
+  the object's actions (#1814).
+- `okkama lint` advises to leave an unread field out of `let (:name, :age) = card;`. The old advice, `_age`, named another
+  field (#1813).
+- A `const` made of a backtick string with a substitution is refused with the substitution as the reason (#1813).
 - The guides of `okkama agents` are at Application Design v0.7, Project Layout v0.5 and Design Evaluation v0.3 (#1789), with
   the same idioms, criteria, scales, IDs and commands. A claim about excess authority names the consumer, the path and the
   promise: a permitted call counts even when nobody makes it, and creating another object is an independent path that counts only

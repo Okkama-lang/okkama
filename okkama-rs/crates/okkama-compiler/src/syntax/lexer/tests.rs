@@ -938,3 +938,14 @@ fn element_shorthand_adjacent_and() {
     assert_eq!(kinds("$&&true"), ["DOLLAR", "AMP_AMP", "TRUE", "EOF"]);
     assert!(errors("$&")[0].contains("There is no $&"));
 }
+
+/// #1813: what more text may complete. A plain string and a regex are errors of their own line.
+#[test]
+fn unfinished_texts() {
+    for text in ["```a", "`a", "`a {b", "`a {f(\"}\")", "`{`x`", "/* a", "`a\n"] {
+        assert!(lex(text).unfinished, "{text:?}");
+    }
+    for text in ["", "```a```", "`a {b} {{`", "`{`x`}`", "/* a */", "// `a", "\"a", "\"`\"", "f("] {
+        assert!(!lex(text).unfinished, "{text:?}");
+    }
+}

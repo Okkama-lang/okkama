@@ -36,6 +36,7 @@ pub use links::{DeclarationLink, Documentation, LinkDeclaration, LinkWarning, Se
 mod tests;
 
 use crate::ide::outline::{result_text, type_text};
+use crate::analysis::registry::runtime_constructed;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{self, ParseMode, ParseOptions, ast};
 use crate::syntax::token::TokenKind;
@@ -211,6 +212,7 @@ impl ModuleDoc {
             });
         }
         let overview = (!overview_blocks.is_empty()).then(|| lines.doc(&overview_blocks));
+        let path = program.module.path.iter().map(|part| part.text.as_str()).collect::<Vec<_>>().join("/");
         let mut items = Vec::new();
         let mut owned = Vec::new();
         for item in &program.items {
@@ -226,9 +228,15 @@ impl ModuleDoc {
                     ast::Item::Object(decl) => decl.hidden && decl.name.text == owner.text,
                     _ => false,
                 })) { continue; }
-            let Some(doc) = item_doc(source, &lines, item) else {
+            let Some(mut doc) = item_doc(source, &lines, item) else {
                 continue;
             };
+            if let ast::Item::Object(decl) = item
+                && !decl.members.iter().any(|member| matches!(member, ast::ObjectMember::Constructor(_)))
+                && !runtime_constructed(&path, &decl.name.text)
+            {
+                doc.members.insert(0, automatic_constructor(decl));
+            }
             if let Some(text) = &doc.doc {
                 owned.push(text.span);
             }
@@ -253,7 +261,7 @@ impl ModuleDoc {
             }
         }
         ModuleDoc {
-            path: program.module.path.iter().map(|part| part.text.as_str()).collect::<Vec<_>>().join("/"),
+            path,
             version: program.module.version.as_ref().map(ast::Version::text),
             file: source.name().to_string(),
             overview,
@@ -500,6 +508,27 @@ fn object_member(source: &SourceFile, lines: &CommentLines<'_>, member: &ast::Ob
         },
         ast::ObjectMember::Has(_) | ast::ObjectMember::Destroy(_) | ast::ObjectMember::Test(_) => return None,
     })
+}
+
+/// An object that declares no constructor takes its fields by name (#1795). The object's own comment documents it.
+fn automatic_constructor(decl: &ast::ObjectDecl) -> MemberDoc {
+    let fields: Vec<String> = decl
+        .members
+        .iter()
+        .filter_map(|member| match member {
+            ast::ObjectMember::Has(has) => Some(&has.names),
+            _ => None,
+        })
+        .flatten()
+        .map(|field| format!(":{}", field.text))
+        .collect();
+    MemberDoc {
+        name: decl.name.text.clone(),
+        kind: MemberKind::Constructor,
+        signature: format!("{}({})", decl.name.text, fields.join(", ")),
+        doc: None,
+        span: decl.span,
+    }
 }
 
 /// `async name(a is int, b is string = "x") is T`.

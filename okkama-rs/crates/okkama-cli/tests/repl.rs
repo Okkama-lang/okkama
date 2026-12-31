@@ -401,3 +401,22 @@ fn capability_keywords_are_contextual_in_repl_cells() {
     let (_, err) = repl(&["cap Point::Remote {}"]);
     assert!(err.contains("Replace 'cap' with 'shows'"), "{err}");
 }
+
+/// #1813: a backtick string goes on until its closing backtick, and what its text holds is not code. A regex may
+/// hold a bracket and end with an operator's character.
+#[test]
+fn backtick_strings_and_regexes_do_not_open_brackets() {
+    let (out, err) = repl(&[
+        "let n = 7;",
+        "`a ( {n}`",
+        "`{{ [ \\` {n:03}`",
+        "let text = `one {n +",
+        "1} two (",
+        "three`;",
+        "text",
+        "\"a(\" =~ m/[(]/",
+        "2 + 2",
+    ]);
+    assert_eq!(out, "\"a ( 7\" (string, 5 chars)\n\"{ [ ` 007\" (string, 9 chars)\n\"one 8 two (\\nthree\" (string, 17 chars)\ntrue (bool)\n4 (int)\n", "{err}");
+    assert!(err.is_empty(), "{err}");
+}

@@ -1,5 +1,15 @@
 # State (update at the end of every task)
 
+## #1813, #1814 — tools know the 0.13 language (2026-12-31)
+
+- REPL: `repl.rs` `complete` asks the lexer (`LexOutput::unfinished`, bracket tokens, the last token). It has no scanner
+  of its own. Test: `backtick_strings_and_regexes_do_not_open_brackets`.
+- `okkama man`: `doc/mod.rs` `automatic_constructor`, not for `registry::runtime_constructed`. `coverage` skips it: the
+  object's comment documents it.
+- Completion after `::`: `ide/complete.rs` `selected`, from the member lists `views:TYPE` (`ide/index.rs` `views_of`).
+  Main needs the same fix (#1814, v0.12.7).
+- Lint `unused-let` for a selected field; the constant message (`check/consts.rs` `substitutes`).
+
 ## #1812 — expression layout (2026-12-31)
 
 Started `feature/1812` from `release/013-layout` at main 465d9f5b1.

@@ -424,6 +424,27 @@ impl Inspection {
             .unwrap_or_else(|| builtin_members(key))
     }
 
+    /// What `::` after the expression that ends at `end` selects (#1814): the views of an object, the computed fields
+    /// of a view, and in a view declared outside its object the object's own fields (`Customer::name`).
+    fn selected(&self, analyzed: &str, text: &str, end: usize, depth: usize) -> Vec<Completion> {
+        let written = text[..end].trim_end();
+        let name = &written[written.trim_end_matches(|ch: char| ch.is_ascii_alphanumeric() || ch == '_').len()..];
+        if let Some(key) = self.infer(analyzed, text, end, depth) {
+            if let Some(views) = self.members.get(&format!("views:{key}")) {
+                return views.clone();
+            }
+            if key.contains("::") {
+                return self.members_for(&key);
+            }
+        }
+        let mut found = self.members.get(&format!("views:{name}")).cloned().unwrap_or_default();
+        let owner = format!("self:{name}");
+        if self.scope_object(scope_offset(analyzed, text, end as u32)).as_ref() == Some(&owner) {
+            found.extend(self.members_for(&owner).into_iter().filter(|member| member.kind == CompletionKind::Field));
+        }
+        found
+    }
+
     /// The cases of the enum `key` names, for an implied case (#1607, #1611).
     fn cases_of(&self, key: &str) -> Vec<Completion> {
         let name = key.split('<').next().unwrap_or(key);
@@ -529,6 +550,13 @@ impl Inspection {
                     start -= 1;
                 }
                 let name = &text[start..end];
+                if text[..start].ends_with("::") {
+                    return self
+                        .selected(analyzed, text, start - 2, depth + 1)
+                        .into_iter()
+                        .find(|found| found.label == name)
+                        .map(|found| found.detail);
+                }
                 if start > 0 && bytes[start - 1] == b'.' {
                     // `self.total.`: a field of the receiver's type (#225).
                     let receiver = self.infer(analyzed, text, start - 1, depth + 1)?;
@@ -714,6 +742,9 @@ impl Inspection {
                 }
                 let separator = if text[..dot].ends_with("::") { 2 } else { 1 };
                 let receiver_end = dot.saturating_sub(separator);
+                if separator == 2 {
+                    return self.selected(analyzed, text, receiver_end, 0);
+                }
                 if let Some(key) = self.infer(analyzed, text, receiver_end, 0) {
                     let found: Vec<_> = self.members_for(&key).into_iter().filter(|member| {
                         member.detail.split_once("(=> ").is_none_or(|(_, tail)| !self.selector_shadowed(analyzed, text, offset, selector_text(tail)))

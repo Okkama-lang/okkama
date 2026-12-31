@@ -456,10 +456,12 @@ impl Linter<'_, '_> {
             self.warn(
                 decl.span,
                 "unused-let",
-                format!(
-                    "`{}` is never read (name it `_{}` if that is intended)",
-                    decl.name, decl.name
-                ),
+                if decl.cap_shorthand {
+                    // `_name` would select another field of the view (#1813).
+                    format!("`{}` is never read (leave it out of the selection)", decl.name)
+                } else {
+                    format!("`{}` is never read (name it `_{}` if that is intended)", decl.name, decl.name)
+                },
                 true,
             );
         }

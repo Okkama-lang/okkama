@@ -2083,6 +2083,10 @@ fn constants_are_computed_by_the_compiler() {
     for (text, expected) in [
         ("const A = B + 1; const B = A + 1; main() is int { 0; }", "Constant \"A\" depends on itself"),
         ("const X = \"a\".length(); main() is int { 0; }", "it calls an action or a constructor"),
+        // #1813: the substitution is the reason, not a call the program does not show.
+        ("const N = 1; const X = `n {N}`; main() is int { 0; }", "a substitution `{…}` makes its text when the program runs"),
+        ("const N = 1; const X = \"a\" + `{N:03}`; main() is int { 0; }", "a substitution `{…}` makes its text when the program runs"),
+        ("const N = 1 % 0; const X = `{N}`; main() is int { 0; }", "cannot be computed by the compiler: Modulo by zero"),
         ("const Z = 1 % 0; main() is int { 0; }", "cannot be computed by the compiler: Modulo by zero"),
         // #1234: endpoints at the edges of `int` do not wrap past the bound (before: a compiler panic).
         ("const W = [-9223372036854775807 - 1 ..= 9223372036854775807]; main() is int { 0; }",

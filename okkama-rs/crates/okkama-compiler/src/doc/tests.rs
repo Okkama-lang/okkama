@@ -251,7 +251,7 @@ fn slashes_in_strings_are_not_comments_and_crlf_and_unicode_survive() {
     let doc = doc(text);
     assert_eq!(doc.overview.as_ref().unwrap().text, "Ünïcode overview: «чай».");
     let first = doc.item("First").unwrap();
-    assert_eq!(first.members[0].doc.as_ref().unwrap().text, "The URL.");
+    assert_eq!(first.members_named("url")[0].doc.as_ref().unwrap().text, "The URL.");
     // The `//` line inside the string literal documents nothing.
     assert!(doc.item("Second").unwrap().doc.is_none());
 }
@@ -526,8 +526,9 @@ hidden object Secret {}
     let json: serde_json::Value = serde_json::from_str(&publish::json(std::slice::from_ref(&doc))).unwrap();
     assert_eq!(json["schema_version"], 1);
     assert_eq!(json["modules"][0]["version"], "v1.2.3");
-    assert_eq!(json["modules"][0]["items"][0]["members"].as_array().unwrap().len(), 2);
-    assert_eq!(json["modules"][0]["items"][0]["members"][0]["target"], "okkama-doc:/demo/api?version=v1.2.3#Thing.send");
+    assert_eq!(json["modules"][0]["items"][0]["members"].as_array().unwrap().len(), 3);
+    assert_eq!(json["modules"][0]["items"][0]["members"][0]["signature"], "Thing()");
+    assert_eq!(json["modules"][0]["items"][0]["members"][1]["target"], "okkama-doc:/demo/api?version=v1.2.3#Thing.send");
     for output in [&man, &html, &publish::json(&[doc])] {
         assert!(!output.contains("Hidden marker") && !output.contains("Secret") && !output.contains("secret()"), "{output}");
         assert!(output.contains("send(value is int)") && output.contains("send(value is string)"));
@@ -688,4 +689,20 @@ fn keyed_man_signature_preserves_async_and_nested_default_parentheses() {
     for rendered in [module_markdown(&model), module_text(&model, &Style::default())] {
         assert!(rendered.contains("async f(=> 1, x is int = int(2)) is int"), "{rendered}");
     }
+}
+
+/// #1813: the automatic constructor (#1795) is shown as the shorthand one is; the object's comment documents it, and
+/// an object the runtime makes has none.
+#[test]
+fn automatic_constructors_are_documented_with_their_object() {
+    let text = "module demo;\n// A customer.\nobject Customer {\n    has name, city is string;\n    has age is int = 0;\n    // The label.\n    label() is string { name; }\n}\n// A mark.\nobject Marker {}\n// Explicit.\nobject Full {\n    has x is int;\n    // Made of x.\n    Full(:x);\n}\n";
+    let parsed = doc(text);
+    let signatures = |name: &str| parsed.item(name).unwrap().members.iter().map(|member| member.signature.clone()).collect::<Vec<_>>();
+    assert_eq!(signatures("Customer"), ["Customer(:name, :city, :age)", "label() is string"]);
+    assert_eq!(signatures("Marker"), ["Marker()"]);
+    assert_eq!(signatures("Full"), ["Full(:x)"]);
+    let coverage = parsed.coverage();
+    assert_eq!((coverage.total, coverage.documented), (5, 5), "{:?}", coverage.missing);
+    let guard = doc("module async/lock;\nobject LockGuard { has held is bool; }\n");
+    assert!(guard.item("LockGuard").unwrap().members.is_empty());
 }

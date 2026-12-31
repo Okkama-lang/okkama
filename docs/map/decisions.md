@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## One lexer says when an input is unfinished (#1813, 2026-12-31)
+
+Whether more text may complete an input is a question of tokens, so only the lexer answers it (`LexOutput::unfinished`).
+A second scanner in a tool falls behind with each new literal, as the REPL's did with backtick strings.
+
 ## Compact expression layout (#1812, 2026-12-31)
 
 Share the short-body rule from #1806 with functional calls and braced arms.
