@@ -201,6 +201,10 @@ missing_login!(login_requires_the_remaining_parameter, "Pages().render(=> \"auth
 fn multiline_formatter_keeps_the_key_on_its_own_line() {
     let text = format!("module keyed; {LOGIN} main() is int {{ Pages().render(\n=> \"auth/login\",\nemail: \"a\",\npassword: \"b\"\n); 0; }}");
     let formatted = syntax::format::format(&SourceFile::new("keyed.ok", text).unwrap()).unwrap();
+    assert!(formatted.contains(r#"Pages().render(=> "auth/login", email: "a", password: "b");"#), "{formatted}");
+    // #1812 packs short calls. Force a real wrap to check the key's own line.
+    let long = formatted.replace("email: \"a\"", &format!("email: \"{}\"", "a".repeat(64)));
+    let formatted = syntax::format::format(&SourceFile::new("keyed.ok", long).unwrap()).unwrap();
     assert!(formatted.lines().any(|line| line.trim() == "=> \"auth/login\","), "{formatted}");
     let again = syntax::format::format(&SourceFile::new("keyed.ok", formatted.clone()).unwrap()).unwrap();
     assert_eq!(formatted, again);

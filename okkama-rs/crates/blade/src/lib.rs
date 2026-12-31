@@ -203,9 +203,7 @@ object Greeting {{
     }}
 
     // The greeting as one line.
-    line() is string {{
-        "hello from " + name;
-    }}
+    line() is string {{ "hello from " + name; }}
 }}
 
 main() is int {{

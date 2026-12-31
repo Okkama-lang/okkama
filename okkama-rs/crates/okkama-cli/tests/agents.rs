@@ -1134,13 +1134,13 @@ fn the_static_commands_of_a_review_leave_the_project_as_it_is() {
     std::fs::write(dir.join("blade.toml"), "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[build]\nentry = \"src/main.ok\"\n").unwrap();
     std::fs::write(
         dir.join("src/main.ok"),
-        "module shop;\n\nimport \"cart\" take Cart;\n\nmain() is int {\n    Cart(count: 0).size();\n}\n\ntest \"an empty cart\" {\n    test.is(Cart(count: 0).size(), 0);\n}\n",
+        "module shop;\n\nimport \"cart\" take Cart;\n\nmain() is int { Cart(count: 0).size(); }\n\ntest \"an empty cart\" {\n    test.is(Cart(count: 0).size(), 0);\n}\n",
     )
     .unwrap();
     // Not in the canonical layout, and with an accessor: the commands have something to say.
     std::fs::write(
         dir.join("src/cart.ok"),
-        "module cart;\n\n// A cart.\nobject Cart {\n    has count is int;\n\n    // A cart of count items.\n    Cart(:count);\n\n    // The items.\n    size() is int { count; }\n}\n",
+        "module cart;\n\n// A cart.\nobject Cart {\n    has count is int;\n\n    // A cart of count items.\n    Cart(:count);\n\n    // The items.\n    size() is int {\n        count;\n    }\n}\n",
     )
     .unwrap();
     assert_eq!(agents(&["init", dir.to_str().unwrap(), "--claude"]).0, Some(0));
