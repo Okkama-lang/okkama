@@ -35,9 +35,7 @@ object MessageHeaderName does Comparing<MessageHeaderName> {
     }
 
     // The name as spelled.
-    string() is string {
-        spelling;
-    }
+    string() is string { spelling; }
 
     // Names compare without regard to ASCII case.
     order(other is MessageHeaderName) is Order {
@@ -83,14 +81,10 @@ object MessageHeader {
     }
 
     // The name.
-    name() is MessageHeaderName {
-        label;
-    }
+    name() is MessageHeaderName { label; }
 
     // The value.
-    value() is string {
-        text;
-    }
+    value() is string { text; }
 }
 
 // The fields of a message, in order.
@@ -118,15 +112,11 @@ object MessageHeaders {
     }
 
     // Every field.
-    entries() is Sequencing<MessageHeader> {
-        origin;
-    }
+    entries() is Sequencing<MessageHeader> { origin; }
 
     // Whether a field has the name.
     membership(name is MessageHeaderName) is bool {
-        origin.reduce(false) -> found, entry {
-            found || entry.name().order(name) == Order.equal;
-        };
+        origin.reduce(false) -> found, entry { found || entry.name().order(name) == Order.equal; };
     }
 
     // The value of the first field of the name; MissingMessageHeader when none.
@@ -144,9 +134,7 @@ object MessageHeaders {
         let matching is @MessageHeader = origin.filter() -> entry {
             entry.name().order(name) == Order.equal;
         };
-        let values is @string = matching.map() -> entry {
-            entry.value();
-        };
+        let values is @string = matching.map() -> entry { entry.value(); };
         values;
     }
 
@@ -158,19 +146,13 @@ object MessageHeaders {
     }
 
     // By name as text: headers.first("Subject").
-    membership(name is string) is bool {
-        self.membership(MessageHeaderName(name));
-    }
+    membership(name is string) is bool { self.membership(MessageHeaderName(name)); }
 
     // The same by name text.
-    first(name is string) is string {
-        self.first(MessageHeaderName(name));
-    }
+    first(name is string) is string { self.first(MessageHeaderName(name)); }
 
     // The same by name text.
-    values(name is string) is Sequencing<string> {
-        self.values(MessageHeaderName(name));
-    }
+    values(name is string) is Sequencing<string> { self.values(MessageHeaderName(name)); }
 }
 
 // Fields as the bytes of a header section.
@@ -273,9 +255,7 @@ hidden object MessageHeaderSnapshot {
         confirm size >= 0
             else throw InvalidArgument.because("header source size must be nonnegative");
         confirm size <= maximum else throw MessageHeaderLimitExceeded.kind("entries");
-        let entries is @MessageHeader = (0..size).map() -> index {
-            origin.item(index);
-        };
+        let entries is @MessageHeader = (0..size).map() -> index { origin.item(index); };
         entries;
     }
 }
@@ -307,13 +287,9 @@ hidden object MessageHeaderLine {
         boundary = 0;
     }
 
-    start() is int {
-        start;
-    }
+    start() is int { start; }
 
-    boundary() is int {
-        boundary;
-    }
+    boundary() is int { boundary; }
 
     following(start is int, boundary is int) is ^MessageHeaderLine {
         ^start = start;
@@ -330,13 +306,14 @@ hidden object FoldedMessageHeader {
 
     print(output is MessageHeaderOutput) is void {
         let text = origin.name().string() + ": " + origin.value();
-        let boundaries = (0..text.length() + 1).filter() -> index {
-            index == text.length()
-                || (index > 0
-                && self.whitespace(text.slice(index, index + 1))
-                && !self.whitespace(text.slice(index - 1, index))
-                && text.slice(index - 1, index) != "\\");
-        };
+        let boundaries = (0..text.length() + 1)
+            .filter() -> index {
+                index == text.length()
+                    || (index > 0
+                    && self.whitespace(text.slice(index, index + 1))
+                    && !self.whitespace(text.slice(index - 1, index))
+                    && text.slice(index - 1, index) != "\\");
+            };
         let line = MessageHeaderLine();
         for boundaries -> end {
             if end - line.start() > 78 && line.boundary() > line.start() {
@@ -355,9 +332,7 @@ hidden object FoldedMessageHeader {
         output.line(text.slice(line.start(), text.length()));
     }
 
-    hidden whitespace(text is string) is bool {
-        text == " " || text == "\t";
-    }
+    hidden whitespace(text is string) is bool { text == " " || text == "\t"; }
 }
 
 test "field lookup ignores case without losing spelling" {

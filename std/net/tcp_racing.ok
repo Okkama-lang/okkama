@@ -34,9 +34,7 @@ object TcpRacing {
     }
 
     // The first connection made; the others are closed.
-    async connection() is TcpConnection {
-        await race.connection();
-    }
+    async connection() is TcpConnection { await race.connection(); }
 }
 
 test "TCP racing rejects an empty candidate list" {

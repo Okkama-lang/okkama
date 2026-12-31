@@ -87,9 +87,7 @@ object ByteBuffer does Reading, Writing, Sizing, Closing {
     }
 
     // Puts the bytes of source at the end.
-    write(source is ByteSource) is void {
-        self.write(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write(source.bytes()); }
 
     // Puts bytes at the end.
     write(bytes is @byte) is void {
@@ -98,19 +96,13 @@ object ByteBuffer does Reading, Writing, Sizing, Closing {
     }
 
     // Nothing to do: what is written is there.
-    flush() is void {
-        self.open();
-    }
+    flush() is void { self.open(); }
 
     // Whether it is closed.
-    closed() is bool {
-        buffer_state_closed(state);
-    }
+    closed() is bool { buffer_state_closed(state); }
 
     // Frees the bytes at once, and not when nothing refers to the buffer; every other call is then InvalidState.
-    close() is void {
-        buffer_state_close(state);
-    }
+    close() is void { buffer_state_close(state); }
 
     hidden open() is void {
         confirm !buffer_state_closed(state)
@@ -189,7 +181,8 @@ object TextInput does ReadingText, Batching<string> {
             bytes,
             start,
             stop
-        ).text();
+        )
+            .text();
     }
 }
 
@@ -331,9 +324,7 @@ object ByteSnapshot does ByteSource {
     }
 
     // The bytes.
-    bytes() is @byte {
-        value;
-    }
+    bytes() is @byte { value; }
 }
 
 // One write sent to several outputs.
@@ -346,9 +337,7 @@ object TeeWriting does Writing {
     }
 
     // Writes the bytes of source, taken once, to each output.
-    write(source is ByteSource) is void {
-        self.write(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write(source.bytes()); }
 
     // Writes the bytes to each output.
     write(bytes is @byte) is void {
@@ -371,9 +360,7 @@ object Discarding does Writing {
     Discarding();
 
     // Reads source.bytes() once and drops them.
-    write(source is ByteSource) is void {
-        source.bytes();
-    }
+    write(source is ByteSource) is void { source.bytes(); }
 
     // Drops the bytes.
     write(bytes is @byte) is void {
@@ -431,9 +418,7 @@ object ReadUntilEnd {
     }
 
     // Every byte up to the end as strict UTF-8 text.
-    async text() is string {
-        Utf8Decoded(await self.bytes()).string();
-    }
+    async text() is string { Utf8Decoded(await self.bytes()).string(); }
 
     // The most to ask for after taken bytes: 64 KiB, or one past the limit.
     hidden piece(taken is int) is int {
@@ -497,9 +482,7 @@ hidden object ReadingAsync does AsyncReading {
         self.origin = origin;
     }
 
-    async bytes(limit is int) is @byte {
-        origin.bytes(limit);
-    }
+    async bytes(limit is int) is @byte { origin.bytes(limit); }
 }
 
 // A Writing seen as an AsyncWriting.
@@ -538,9 +521,7 @@ object LimitedAsyncReading does AsyncReading {
     }
 
     // How many bytes the limit still allows.
-    remaining() is int {
-        left.value();
-    }
+    remaining() is int { left.value(); }
 
     // At most size bytes and no more than the limit has left; [] once it is used
     // up or origin ends.
@@ -586,9 +567,7 @@ object CountingAsyncReading does AsyncReading {
     }
 
     // The bytes counted so far.
-    count() is int {
-        counted.value();
-    }
+    count() is int { counted.value(); }
 
     // origin's read of at most size bytes, counted once it is delivered.
     async bytes(size is int) is @byte {
@@ -681,14 +660,10 @@ object BufferedAsyncWriting does AsyncWriting {
     }
 
     // How many bytes wait in the buffer.
-    buffered() is int {
-        held.value().size();
-    }
+    buffered() is int { held.value().size(); }
 
     // Writes source.bytes(), taken once.
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     // Puts bytes in the buffer, or sends the buffer and them on when they do not
     // fit.
@@ -764,9 +739,7 @@ object ByteInput {
     }
 
     // Unconsumed buffered bytes.
-    available() is int {
-        buffer.value().size() - position.value();
-    }
+    available() is int { buffer.value().size() - position.value(); }
 
     // The buffered byte at offset at.
     peek(at is int) is byte {
@@ -791,9 +764,7 @@ object ByteInput {
     }
 
     // Consume count buffered bytes.
-    skip(count is int) is void {
-        self.consume(count);
-    }
+    skip(count is int) is void { self.consume(count); }
 
     // The next line without its terminator, consumed together with it.
     // Maybe.none at the end of the source; unterminated bytes before the end
@@ -805,9 +776,8 @@ object ByteInput {
         let searched = Atomic(0);
         loop {
             let at is int = position.value();
-            let found is int = ByteSearch(source: buffer.value(), pattern: terminator).from(
-                at + searched.value()
-            );
+            let found is int = ByteSearch(source: buffer.value(), pattern: terminator)
+                .from(at + searched.value());
             if found >= 0 {
                 confirm found - at <= limit else throw IoError.too_long(limit);
                 position.replace(found + terminator.size());
@@ -905,9 +875,7 @@ test "a closed buffer refuses everything but closing" {
 
 test "a text input gives lines without LF and one CR, and the rest whole" {
     let input = TextInput(ByteBuffer("first\r\nsecond\n\na\r\r\nlast\r"));
-    let lines is @string = input.map() -> line {
-        line;
-    };
+    let lines is @string = input.map() -> line { line; };
     test.is(lines, ["first", "second", "", "a\r", "last\r"]);
     test.is(input.line(), Maybe<string>.none);
     test.is(input.text(), "");
@@ -988,9 +956,7 @@ test "limited and chained readings, chunks" {
     test.is(chained.bytes(10), [3.byte()]);
     test.is(chained.bytes(10), []);
     test.is(ChainedReading().bytes(1), []);
-    let sizes is @int = Chunks(ByteBuffer("abcde"), 2).map() -> chunk {
-        chunk.size();
-    };
+    let sizes is @int = Chunks(ByteBuffer("abcde"), 2).map() -> chunk { chunk.size(); };
     test.is(sizes, [2, 2, 1]);
     test.throws(InvalidArgument) {
         Chunks(ByteBuffer(), 0);
@@ -1001,9 +967,7 @@ test "limited and chained readings, chunks" {
 hidden object GenerousReading does Reading {
     GenerousReading();
 
-    bytes(limit is int) is @byte {
-        ByteBuffer("x".repeat(limit + 1)).content();
-    }
+    bytes(limit is int) is @byte { ByteBuffer("x".repeat(limit + 1)).content(); }
 }
 
 test "a source that gives too much is refused" {
@@ -1074,13 +1038,9 @@ hidden object DecoratorTestPieces does AsyncReading {
         }
     }
 
-    count() is int {
-        reads.value();
-    }
+    count() is int { reads.value(); }
 
-    limits() is @int {
-        asked.value();
-    }
+    limits() is @int { asked.value(); }
 }
 
 // Writes kept in order; the write at fail_at puts out half its bytes and fails.
@@ -1099,9 +1059,7 @@ hidden object DecoratorTestSink does AsyncWriting {
         self.fail_at = fail_at;
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         let opening = gate.wait();
@@ -1116,13 +1074,9 @@ hidden object DecoratorTestSink does AsyncWriting {
         self;
     }
 
-    bytes() is @byte {
-        kept.value();
-    }
+    bytes() is @byte { kept.value(); }
 
-    writes() is @int {
-        sizes.value();
-    }
+    writes() is @int { sizes.value(); }
 }
 
 // Opens gate when it runs: the last of a group of futures started together,
@@ -1627,13 +1581,9 @@ hidden object TransferPieces does AsyncReading {
         piece;
     }
 
-    count() is int {
-        reads.value();
-    }
+    count() is int { reads.value(); }
 
-    limits() is @int {
-        asked.value();
-    }
+    limits() is @int { asked.value(); }
 }
 
 // Writes kept in order, for the tests below.
@@ -1655,9 +1605,7 @@ hidden object TransferSink does AsyncWriting {
         self;
     }
 
-    bytes() is @byte {
-        kept.value();
-    }
+    bytes() is @byte { kept.value(); }
 }
 
 async test "a source is read to its end in pieces" {
@@ -1722,16 +1670,10 @@ async test "copy carries every byte between sync and async sides" {
     test.is(await Copy(from: ByteBuffer(text), to: buffer).count(), 160000);
     test.is(Utf8Decoded(buffer.content()).string(), text);
     let sink = TransferSink();
-    test.is(
-        await Copy(from: TransferPieces([[byte(1)], [byte(2), byte(3)]]), to: sink).count(),
-        3
-    );
+    test.is(await Copy(from: TransferPieces([[byte(1)], [byte(2), byte(3)]]), to: sink).count(), 3);
     test.is(sink.bytes(), [byte(1), byte(2), byte(3)]);
     let gathered = ByteBuffer();
-    test.is(
-        await Copy(from: TransferPieces([[byte(9)], [byte(8)]]), to: gathered).count(),
-        2
-    );
+    test.is(await Copy(from: TransferPieces([[byte(9)], [byte(8)]]), to: gathered).count(), 2);
     test.is(gathered.content(), [byte(9), byte(8)]);
     let other = TransferSink();
     test.is(await Copy(from: ByteBuffer("ab"), to: other).count(), 2);

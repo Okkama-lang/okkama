@@ -64,17 +64,11 @@ object ImapCapabilityLimits {
 
     // Tokens, bytes per token and bytes in all.
     shows Limits {
-        tokens is int {
-            tokens;
-        }
+        tokens is int { tokens; }
 
-        token_bytes is int {
-            token_bytes;
-        }
+        token_bytes is int { token_bytes; }
 
-        wire_bytes is int {
-            wire_bytes;
-        }
+        wire_bytes is int { wire_bytes; }
     }
 }
 
@@ -95,14 +89,10 @@ object ImapCapability {
     }
 
     // The token as spelled.
-    string() is string {
-        original;
-    }
+    string() is string { original; }
 
     // The token, uppercase.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 }
 
 // A capability list.
@@ -120,29 +110,19 @@ object ImapCapabilities does ByteSource {
     }
 
     // Every token, in order.
-    tokens() is Sequencing<ImapCapability> {
-        value.tokens();
-    }
+    tokens() is Sequencing<ImapCapability> { value.tokens(); }
 
     // The token names, uppercase, each once.
-    names() is Set<string> {
-        value.names();
-    }
+    names() is Set<string> { value.names(); }
 
     // The known features advertised.
-    features() is Set<ImapFeature> {
-        value.features();
-    }
+    features() is Set<ImapFeature> { value.features(); }
 
     // The SASL mechanisms of the AUTH= tokens, in order.
-    authentication() is Sequencing<string> {
-        value.authentication();
-    }
+    authentication() is Sequencing<string> { value.authentication(); }
 
     // The list as an untagged CAPABILITY response.
-    bytes() is @byte {
-        value.bytes();
-    }
+    bytes() is @byte { value.bytes(); }
 }
 
 // A CAPABILITY response read from bytes.
@@ -160,9 +140,7 @@ object ParsedImapCapabilities {
     }
 
     // The capabilities; InvalidImapCapabilities for another line.
-    capabilities() is ImapCapabilities {
-        value;
-    }
+    capabilities() is ImapCapabilities { value; }
 }
 
 // A capability list that is not valid; reason says why.
@@ -296,25 +274,15 @@ hidden object ImapCapabilitySnapshot {
         wire = buffer.content();
     }
 
-    tokens() is Sequencing<ImapCapability> {
-        entries;
-    }
+    tokens() is Sequencing<ImapCapability> { entries; }
 
-    names() is Set<string> {
-        names;
-    }
+    names() is Set<string> { names; }
 
-    features() is Set<ImapFeature> {
-        features;
-    }
+    features() is Set<ImapFeature> { features; }
 
-    authentication() is Sequencing<string> {
-        mechanisms;
-    }
+    authentication() is Sequencing<string> { mechanisms; }
 
-    bytes() is @byte {
-        wire;
-    }
+    bytes() is @byte { wire; }
 }
 
 hidden object ImapCapabilityLine {
@@ -357,60 +325,24 @@ hidden object ImapKnownFeature {
 
     features() is @ImapFeature {
         match name {
-            case "IMAP4REV1" {
-                [ImapFeature.imap4rev1];
-            }
-            case "IMAP4REV2" {
-                [ImapFeature.imap4rev2];
-            }
-            case "STARTTLS" {
-                [ImapFeature.start_tls];
-            }
-            case "LOGINDISABLED" {
-                [ImapFeature.login_disabled];
-            }
-            case "IDLE" {
-                [ImapFeature.idle];
-            }
-            case "UIDPLUS" {
-                [ImapFeature.uid_plus];
-            }
-            case "MOVE" {
-                [ImapFeature.move];
-            }
-            case "ENABLE" {
-                [ImapFeature.enable];
-            }
-            case "UTF8=ACCEPT" {
-                [ImapFeature.utf8_accept];
-            }
-            case "UTF8=ONLY" {
-                [ImapFeature.utf8_only];
-            }
-            case "LITERAL+" {
-                [ImapFeature.literal_plus];
-            }
-            case "LITERAL-" {
-                [ImapFeature.literal_minus];
-            }
-            case "SASL-IR" {
-                [ImapFeature.sasl_ir];
-            }
-            case "CONDSTORE" {
-                [ImapFeature.condstore];
-            }
-            case "QRESYNC" {
-                [ImapFeature.qresync];
-            }
-            case "NAMESPACE" {
-                [ImapFeature.namespace];
-            }
-            case "UNSELECT" {
-                [ImapFeature.unselect];
-            }
-            case "BINARY" {
-                [ImapFeature.binary];
-            }
+            case "IMAP4REV1" { [ImapFeature.imap4rev1]; }
+            case "IMAP4REV2" { [ImapFeature.imap4rev2]; }
+            case "STARTTLS" { [ImapFeature.start_tls]; }
+            case "LOGINDISABLED" { [ImapFeature.login_disabled]; }
+            case "IDLE" { [ImapFeature.idle]; }
+            case "UIDPLUS" { [ImapFeature.uid_plus]; }
+            case "MOVE" { [ImapFeature.move]; }
+            case "ENABLE" { [ImapFeature.enable]; }
+            case "UTF8=ACCEPT" { [ImapFeature.utf8_accept]; }
+            case "UTF8=ONLY" { [ImapFeature.utf8_only]; }
+            case "LITERAL+" { [ImapFeature.literal_plus]; }
+            case "LITERAL-" { [ImapFeature.literal_minus]; }
+            case "SASL-IR" { [ImapFeature.sasl_ir]; }
+            case "CONDSTORE" { [ImapFeature.condstore]; }
+            case "QRESYNC" { [ImapFeature.qresync]; }
+            case "NAMESPACE" { [ImapFeature.namespace]; }
+            case "UNSELECT" { [ImapFeature.unselect]; }
+            case "BINARY" { [ImapFeature.binary]; }
             else {
                 let empty is @ImapFeature = [];
                 empty;

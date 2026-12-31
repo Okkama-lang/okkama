@@ -42,9 +42,7 @@ object BrotliCompressed {
     }
 
     // The compressed bytes.
-    bytes() is @byte {
-        NativeCompressed(origin, "brotli", level).bytes();
-    }
+    bytes() is @byte { NativeCompressed(origin, "brotli", level).bytes(); }
 }
 
 // Compressed bytes decompressed whole.
@@ -61,14 +59,10 @@ object BrotliDecompressed {
     // The decompressed bytes. CompressionError.over_limit when there are more
     // than the limit, CompressionError.damaged when origin is not Brotli, is
     // damaged or cut short, or has something else after its end.
-    bytes() is @byte {
-        NativeDecompressed(origin, "brotli", limit).bytes();
-    }
+    bytes() is @byte { NativeDecompressed(origin, "brotli", limit).bytes(); }
 
     // The same as text; CompressionError.not_text when it is not UTF-8.
-    text() is string {
-        NativeDecompressed(origin, "brotli", limit).text();
-    }
+    text() is string { NativeDecompressed(origin, "brotli", limit).text(); }
 }
 
 // Compresses a stream piece by piece.
@@ -81,14 +75,10 @@ object BrotliCompressor does Coding {
     }
 
     // Takes the next piece and gives the output that is ready, maybe none.
-    write(piece is @byte) is @byte {
-        codec.write(piece);
-    }
+    write(piece is @byte) is @byte { codec.write(piece); }
 
     // Ends the input and gives the last of the output.
-    finish() is @byte {
-        codec.finish();
-    }
+    finish() is @byte { codec.finish(); }
 }
 
 // Decompresses a stream piece by piece.
@@ -101,19 +91,13 @@ object BrotliDecompressor does Coding {
     }
 
     // Takes the next piece and gives the output that is ready, maybe none.
-    write(piece is @byte) is @byte {
-        codec.write(piece);
-    }
+    write(piece is @byte) is @byte { codec.write(piece); }
 
     // Ends the input; CompressionError.damaged when the stream is cut short.
-    finish() is @byte {
-        codec.finish();
-    }
+    finish() is @byte { codec.finish(); }
 
     // The bytes that came after the end of the compressed stream.
-    remainder() is @byte {
-        codec.remainder();
-    }
+    remainder() is @byte { codec.remainder(); }
 }
 
 // Whether this runtime has a Brotli codec, for the tests below.
@@ -239,26 +223,8 @@ test "brotli refuses damage, output past its limit and wrong arguments" {
 test "brotli reads what the reference tool wrote" {
     if BrotliTestRuntime().codec() {
         // `printf 'hello, world' | brotli` (brotli 1.2.1).
-        let packed = [
-            143,
-            5,
-            128,
-            104,
-            101,
-            108,
-            108,
-            111,
-            44,
-            32,
-            119,
-            111,
-            114,
-            108,
-            100,
-            3
-        ].map() -> value {
-            value.byte();
-        };
+        let packed = [143, 5, 128, 104, 101, 108, 108, 111, 44, 32, 119, 111, 114, 108, 100, 3]
+            .map() -> value { value.byte(); };
         test.is(BrotliDecompressed(packed, 64).text(), "hello, world");
     }
 }

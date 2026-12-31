@@ -75,25 +75,17 @@ object Setting does SettingSource {
     // The setting as a source of settings gives it.
     shows Entry {
         // Its dotted name.
-        key is string {
-            name;
-        }
+        key is string { name; }
 
         // Its values.
-        values is @string {
-            texts;
-        }
+        values is @string { texts; }
 
         // Where it came from: "app.toml", "$APP_PORT", "--port".
-        source is string {
-            origin;
-        }
+        source is string { origin; }
     }
 
     // Itself.
-    entries() is @Setting {
-        [self];
-    }
+    entries() is @Setting { [self]; }
 }
 
 // Settings read by their dotted names, whatever source gave them.
@@ -115,29 +107,19 @@ object Settings does SettingSource {
     }
 
     // Whether any source has the key, or keys below it.
-    has(key is string) is bool {
-        merge.places().has(key) || self.below(key).size() > 0;
-    }
+    has(key is string) is bool { merge.places().has(key) || self.below(key).size() > 0; }
 
     // The value of key; SettingError.missing when no source has it, SettingError.malformed when it has several values.
-    text(key is string) is string {
-        self.read(key).text();
-    }
+    text(key is string) is string { self.read(key).text(); }
 
     // The value as an int; SettingError.malformed names the source of one that is not.
-    int(key is string) is int {
-        self.read(key).int();
-    }
+    int(key is string) is int { self.read(key).int(); }
 
     // The value as a float.
-    float(key is string) is float {
-        self.read(key).float();
-    }
+    float(key is string) is float { self.read(key).float(); }
 
     // The value `true` or `false`.
-    boolean(key is string) is bool {
-        self.read(key).boolean();
-    }
+    boolean(key is string) is bool { self.read(key).boolean(); }
 
     // Every value of key; [] when no source has it.
     list(key is string) is @string {
@@ -165,21 +147,13 @@ object Settings does SettingSource {
     }
 
     // A setting that may be absent: settings.maybe("server.port").int() else 8080.
-    maybe(key is string) is SettingMaybeReader {
-        SettingMaybeReader(settings: self, key: key);
-    }
+    maybe(key is string) is SettingMaybeReader { SettingMaybeReader(settings: self, key: key); }
 
     // The source that gave key, as it calls itself: "app.toml", "$APP_PORT", "--port", "default".
-    source(key is string) is string {
-        self.setting(key)::Entry::source;
-    }
+    source(key is string) is string { self.setting(key)::Entry::source; }
 
     // Every key, in the order in which the sources first give them.
-    keys() is @string {
-        self.entries().map() -> setting {
-            setting::Entry::key;
-        };
-    }
+    keys() is @string { self.entries().map() -> setting { setting::Entry::key; }; }
 
     // The settings that won, in the order of keys().
     entries() is @Setting {
@@ -198,11 +172,9 @@ object Settings does SettingSource {
                 known + [key: at];
             }
         };
-        (0..all.size()).filter() -> at {
-            first[all[at]::Entry::key] == at;
-        }.map() -> at {
-            all[places[all[at]::Entry::key]];
-        };
+        (0..all.size())
+            .filter() -> at { first[all[at]::Entry::key] == at; }
+            .map() -> at { all[places[all[at]::Entry::key]]; };
     }
 
     hidden read(key is string) is SettingRead {
@@ -217,9 +189,7 @@ object Settings does SettingSource {
 
     hidden below(key is string) is @Setting {
         let start = key + ".";
-        self.entries().filter() -> setting {
-            setting::Entry::key.starts_with(start);
-        };
+        self.entries().filter() -> setting { setting::Entry::key.starts_with(start); };
     }
 
     hidden full(key is string) is string {
@@ -344,25 +314,20 @@ hidden object SettingMerge {
 
     // The settings of every source, one source after another.
     settings() is @Setting {
-        once let all = self.parts().reduce(self.nothing()) -> found, part {
-            found + part;
-        };
+        once let all = self.parts().reduce(self.nothing()) -> found, part { found + part; };
         all;
     }
 
     // Where in settings() the one that wins stands.
     places() is %string:int {
-        once let found = (0..self.parts().size()).reduce(self.nowhere()) -> known, at {
-            self.added(known, at);
-        };
+        once let found = (0..self.parts().size())
+            .reduce(self.nowhere()) -> known, at { self.added(known, at); };
         found;
     }
 
     hidden added(known is %string:int, part is int) is %string:int {
         let settings = self.settings();
-        let from = (0..part).reduce(0) -> sum, at {
-            sum + self.parts()[at].size();
-        };
+        let from = (0..part).reduce(0) -> sum, at { sum + self.parts()[at].size(); };
         (from..from + self.parts()[part].size()).reduce(known) -> all, at {
             let key = settings[at]::Entry::key;
             confirm (all[key] else -1) < from
@@ -372,19 +337,13 @@ hidden object SettingMerge {
     }
 
     hidden parts() is @@Setting {
-        once let found = sources.map() -> source {
-            source.entries();
-        };
+        once let found = sources.map() -> source { source.entries(); };
         found;
     }
 
-    hidden nothing() is @Setting {
-        [];
-    }
+    hidden nothing() is @Setting { []; }
 
-    hidden nowhere() is %string:int {
-        [:];
-    }
+    hidden nowhere() is %string:int { [:]; }
 }
 
 // The value of a setting in the form asked for; key is the full one.

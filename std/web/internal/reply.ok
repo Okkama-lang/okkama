@@ -115,9 +115,7 @@ object OpenedReplyFields {
             case Maybe.some(length) {
                 [typed, Header(name: "Content-Length", value: length.string())];
             }
-            else {
-                [typed];
-            }
+            else { [typed]; }
         };
     }
 }
@@ -140,9 +138,7 @@ object ReplyMediaType {
     }
 
     // The media type.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // The reply's own fields, then the given ones, which may not take over the
@@ -164,9 +160,7 @@ hidden object ReplyFields {
             confirm lowered != "content-type"
                 && lowered != "content-length"
                 && lowered != "transfer-encoding"
-                else throw InvalidReply.because(
-                    field.name() + " is owned by the reply itself"
-                );
+                else throw InvalidReply.because(field.name() + " is owned by the reply itself");
             field;
         };
         Headers(fields: fixed + extra, limits: given.limits());
@@ -186,9 +180,7 @@ object BodyStatus {
     }
 
     // The status.
-    status() is Status {
-        code;
-    }
+    status() is Status { code; }
 }
 
 // A reply that cannot be built; reason says why.
@@ -209,7 +201,8 @@ test "framing headers are owned by the reply" {
         media: "text/plain",
         content: [104.byte()],
         headers: traced
-    ).response();
+    )
+        .response();
     test.is(response::Head::headers.items().size(), 4);
     test.is(response::Head::headers.text("Content-Length"), "1");
 }

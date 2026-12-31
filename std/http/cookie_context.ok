@@ -29,9 +29,7 @@ object FirstPartyCookies does CookieContextualizing {
     FirstPartyCookies();
 
     // The context of request alone.
-    context(request is Request) is CookieContext {
-        CookieContext(request);
-    }
+    context(request is Request) is CookieContext { CookieContext(request); }
 }
 
 // A request as cookies see it.
@@ -109,13 +107,9 @@ object CookieContext {
             if url::Parts::path == "": "/" else: url::Parts::path;
         }
 
-        secure is bool {
-            url::Parts::scheme == "https";
-        }
+        secure is bool { url::Parts::scheme == "https"; }
 
-        address is bool {
-            url.host_kind() == UrlHostKind.address;
-        }
+        address is bool { url.host_kind() == UrlHostKind.address; }
     }
 }
 
@@ -165,9 +159,7 @@ hidden object CookieSite {
         self.host = host;
     }
 
-    string() is string {
-        url::Parts::scheme + "://" + self.owner();
-    }
+    string() is string { url::Parts::scheme + "://" + self.owner(); }
 
     hidden owner() is string {
         if url.host_kind() == UrlHostKind.address {

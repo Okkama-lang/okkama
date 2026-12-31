@@ -141,9 +141,7 @@ object ByteRange does ByteSource {
     }
 
     // How many bytes it has.
-    size() is int {
-        end - start;
-    }
+    size() is int { end - start; }
 
     // The range as UTF-8 text.
     text() is string {
@@ -198,14 +196,10 @@ object ByteRange does ByteSource {
     }
 
     // Whether the range holds exactly the bytes of other.
-    equals(other is @byte) is bool {
-        bytes_equal(source, start, end, other);
-    }
+    equals(other is @byte) is bool { bytes_equal(source, start, end, other); }
 
     // A copy of the range.
-    bytes() is @byte {
-        source.slice(start, end);
-    }
+    bytes() is @byte { source.slice(start, end); }
 }
 
 test "integers are unsigned and big-endian unless told" {
@@ -284,12 +278,7 @@ test "floats keep their IEEE 754 form" {
 test "a search finds the pattern from an offset on" {
     let source = @byte(97, 13, 10, 98, 13, 10);
     let line_end = ByteSearch(source, @byte(13, 10));
-    test.is(
-        (0..7).map() -> start {
-            line_end.from(start);
-        },
-        [1, 1, 4, 4, 4, -1, -1]
-    );
+    test.is((0..7).map() -> start { line_end.from(start); }, [1, 1, 4, 4, 4, -1, -1]);
     test.is(ByteSearch(source, @byte(98)).from(0), 3);
     test.is(ByteSearch([], @byte(13)).from(0), -1);
     test.throws(OutOfRange) {
@@ -320,9 +309,7 @@ test "a range is read in place, as text, digits or bytes" {
     test.is(ByteRange(digits, 1, 3).decimal(), 42);
     test.is(ByteRange(digits, 4, 6).decimal(), -7);
     test.is(ByteRange(digits, 6, 8).decimal(), 0);
-    let nines is @byte = (0..20).map() -> index {
-        byte(57);
-    };
+    let nines is @byte = (0..20).map() -> index { byte(57); };
     test.is(ByteRange(nines).decimal(), 99999999999999999999);
 }
 

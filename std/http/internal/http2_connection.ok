@@ -120,14 +120,10 @@ object Http2Connection {
     }
 
     // Whether it is over.
-    closed() is bool {
-        stopped.value() || owner.closed();
-    }
+    closed() is bool { stopped.value() || owner.closed(); }
 
     // Whether streams may be opened on it.
-    accepting() is bool {
-        !self.closed() && !leaving.value() && highest.value() < 2147483645;
-    }
+    accepting() is bool { !self.closed() && !leaving.value() && highest.value() < 2147483645; }
 
     // Whether one may be opened now.
     vacant() is bool {
@@ -136,19 +132,13 @@ object Http2Connection {
     }
 
     // How many streams there are.
-    active() is int {
-        streams.value().size();
-    }
+    active() is int { streams.value().size(); }
 
     // Fires when a stream is over, the peer changed its settings, or the connection is over.
-    vacated() is Http2Signal {
-        vacated;
-    }
+    vacated() is Http2Signal { vacated; }
 
     // Since when there is no stream.
-    rested() is MonotonicInstant {
-        rested.value();
-    }
+    rested() is MonotonicInstant { rested.value(); }
 
     // How large a head may be, for the peer and for this side.
     head_bytes() is int {
@@ -167,7 +157,8 @@ object Http2Connection {
             Http2Frame(
                 kind: H2_WINDOW_UPDATE,
                 payload: Http2Number(H2_CONNECTION_WINDOW - 65535).bytes()
-            ).bytes()
+            )
+                .bytes()
         );
     }
 
@@ -210,23 +201,21 @@ object Http2Connection {
         let count = ((block.size() + H2_FRAME_BYTES - 1) / H2_FRAME_BYTES).int();
         for 0..count -> index {
             let start = index * H2_FRAME_BYTES;
-            output.add(
-                Http2Frame(
-                    kind: if index == 0: H2_HEADERS else: H2_CONTINUATION,
-                    stream: stream.id(),
-                    payload: if count == 1 {
-                        block;
-                    }
-                    else {
-                        block.slice(
-                            start,
-                            if index + 1 == count: block.size() else: start + H2_FRAME_BYTES
-                        );
-                    },
-                    flags: (if index + 1 == count: H2_END_HEADERS else: 0) |
-                        (if index == 0 && ending: H2_END_STREAM else: 0)
-                ).bytes()
-            );
+            output.add(Http2Frame(
+                kind: if index == 0: H2_HEADERS else: H2_CONTINUATION,
+                stream: stream.id(),
+                payload: if count == 1 {
+                    block;
+                }
+                else {
+                    block.slice(
+                        start,
+                        if index + 1 == count: block.size() else: start + H2_FRAME_BYTES
+                    );
+                },
+                flags: (if index + 1 == count: H2_END_HEADERS else: 0) |
+                    (if index == 0 && ending: H2_END_STREAM else: 0)
+            ).bytes());
         }
         if ending {
             self.finish(stream);
@@ -293,9 +282,7 @@ object Http2Connection {
     }
 
     // Waits until all that was queued is written.
-    async flushed() is void {
-        await output.flushed();
-    }
+    async flushed() is void { await output.flushed(); }
 
     // size bytes of stream were read.
     consumed(stream is Http2Stream, size is int) is void {
@@ -307,7 +294,8 @@ object Http2Connection {
                     kind: H2_WINDOW_UPDATE,
                     stream: stream.id(),
                     payload: Http2Number(more).bytes()
-                ).bytes()
+                )
+                    .bytes()
             );
         }
     }
@@ -332,7 +320,8 @@ object Http2Connection {
                     kind: H2_RST_STREAM,
                     stream: stream.id(),
                     payload: Http2Number(code).bytes()
-                ).bytes()
+                )
+                    .bytes()
             );
             stream.fail(cause);
             self.credited(stream.silence());
@@ -397,7 +386,8 @@ object Http2Connection {
             Http2Frame(
                 kind: H2_GOAWAY,
                 payload: Http2Number(highest).bytes() + Http2Number(code).bytes()
-            ).bytes()
+            )
+                .bytes()
         );
     }
 
@@ -442,9 +432,7 @@ object Http2Connection {
         }
         loop {
             match input.frame() {
-                case Maybe.some(frame) {
-                    self.taken(frame, side);
-                }
+                case Maybe.some(frame) { self.taken(frame, side); }
                 case _ {
                     let inside = input.size() > 0 || head.stream() > 0;
                     if !await side.more(input, inside || !greeted.value()) {
@@ -524,11 +512,8 @@ object Http2Connection {
                 self.sized(size, 8);
                 if !frame.flagged(H2_ACK) {
                     output.answer(
-                        Http2Frame(
-                            kind: H2_PING,
-                            payload: frame::Frame::payload,
-                            flags: H2_ACK
-                        ).bytes()
+                        Http2Frame(kind: H2_PING, payload: frame::Frame::payload, flags: H2_ACK)
+                            .bytes()
                     );
                 }
             }
@@ -604,9 +589,7 @@ object Http2Connection {
                     self.ended(stream, Headers());
                 }
             }
-            case _ {
-                self.credited(size);
-            }
+            case _ { self.credited(size); }
         }
     }
 
@@ -730,14 +713,12 @@ object Http2Connection {
         match self.known(id) {
             case Maybe.some(stream) {
                 let cause = HttpError.message("the peer broke the stream off");
-                stream.fail(
-                    if client && code == H2_REFUSED_STREAM {
-                        HttpPeerGoneBeforeResponse.unprocessed(cause);
-                    }
-                    else {
-                        cause;
-                    }
-                );
+                stream.fail(if client && code == H2_REFUSED_STREAM {
+                    HttpPeerGoneBeforeResponse.unprocessed(cause);
+                }
+                else {
+                    cause;
+                });
                 self.over(stream);
                 side.broken(stream);
             }
@@ -751,9 +732,11 @@ object Http2Connection {
         if client {
             for streams.value().values() -> stream {
                 if stream.id() > highest {
-                    stream.fail(HttpPeerGoneBeforeResponse.unprocessed(
-                        HttpError.message("the server left before it read the request")
-                    ));
+                    stream.fail(
+                        HttpPeerGoneBeforeResponse.unprocessed(
+                            HttpError.message("the server left before it read the request")
+                        )
+                    );
                     self.over(stream);
                 }
             }
@@ -849,14 +832,10 @@ hidden object Http2HeadInParts {
     }
 
     // Whose head is not whole; 0 when there is none.
-    stream() is int {
-        stream.value();
-    }
+    stream() is int { stream.value(); }
 
     // Whether the stream ends with it.
-    ending() is bool {
-        ending.value();
-    }
+    ending() is bool { ending.value(); }
 
     // The head of stream begins with bytes.
     begin(stream is int, bytes is @byte, ending is bool) is void {
@@ -894,9 +873,7 @@ hidden object ConnectionWire does AsyncWriting, AsyncReading, Closing {
         over = Event();
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         seen.replace(seen.value() + bytes);
@@ -908,13 +885,9 @@ hidden object ConnectionWire does AsyncWriting, AsyncReading, Closing {
         [];
     }
 
-    closed() is bool {
-        over.ready();
-    }
+    closed() is bool { over.ready(); }
 
-    close() is void {
-        over.set();
-    }
+    close() is void { over.set(); }
 
     // A client's connection over it.
     connection() is Http2Connection {
@@ -929,9 +902,7 @@ hidden object ConnectionWire does AsyncWriting, AsyncReading, Closing {
     }
 
     // What was written.
-    seen() is @byte {
-        seen.value();
-    }
+    seen() is @byte { seen.value(); }
 }
 
 hidden object QuietSide does Http2Side {
@@ -943,9 +914,7 @@ hidden object QuietSide does Http2Side {
 
     broken(_stream is Http2Stream) is void {}
 
-    async more(input is Http2Input, _inside is bool) is bool {
-        await input.more();
-    }
+    async more(input is Http2Input, _inside is bool) is bool { await input.more(); }
 }
 
 async test "a client's connection numbers its streams, cuts long heads and fills its windows" {
@@ -959,9 +928,7 @@ async test "a client's connection numbers its streams, cuts long heads and fills
     test.is([first.id(), second.id()], [1, 3]);
     test.is(connection.active(), 2);
     test.ok(second.sent() && !first.sent());
-    let bytes is @byte = (0..70000).map() -> _each {
-        1.byte();
-    };
+    let bytes is @byte = (0..70000).map() -> _each { 1.byte(); };
     test.is(connection.push(first, bytes, 0, true), 65535);
     test.is(connection.push(first, bytes, 65535, true), 65535);
     running.start(connection.run(side));
@@ -970,9 +937,7 @@ async test "a client's connection numbers its streams, cuts long heads and fills
     let kinds is Atomic<@int> = Atomic([]);
     loop {
         match input.frame() {
-            case Maybe.some(frame) {
-                kinds.replace(kinds.value() + [frame::Frame::kind]);
-            }
+            case Maybe.some(frame) { kinds.replace(kinds.value() + [frame::Frame::kind]); }
             case _ {
                 last if !(await input.more());
             }
@@ -980,9 +945,7 @@ async test "a client's connection numbers its streams, cuts long heads and fills
     }
     test.is(kinds.value().slice(0, 1), [H2_SETTINGS]);
     test.is(
-        kinds.value().filter() -> kind {
-            kind != H2_SETTINGS && kind != H2_WINDOW_UPDATE;
-        },
+        kinds.value().filter() -> kind { kind != H2_SETTINGS && kind != H2_WINDOW_UPDATE; },
         [H2_HEADERS, H2_CONTINUATION, H2_HEADERS, H2_DATA, H2_DATA, H2_DATA, H2_DATA]
     );
     connection.stop(InvalidState.because("the end"));

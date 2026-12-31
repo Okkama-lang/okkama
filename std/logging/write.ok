@@ -38,9 +38,7 @@ object DiscardingLogs does LogWriting {
     write(record is LogRecord) is void {}
 
     // false.
-    enabled(name is string, level is LogLevel) is bool {
-        false;
-    }
+    enabled(name is string, level is LogLevel) is bool { false; }
 }
 
 // Records kept in memory, for tests.
@@ -68,19 +66,13 @@ object CollectedLogs does LogWriting {
     }
 
     // true.
-    enabled(name is string, level is LogLevel) is bool {
-        true;
-    }
+    enabled(name is string, level is LogLevel) is bool { true; }
 
     // How many.
-    size() is int {
-        kept.value().size();
-    }
+    size() is int { kept.value().size(); }
 
     // The records, in order.
-    records() is @LogRecord {
-        kept.value();
-    }
+    records() is @LogRecord { kept.value(); }
 }
 
 // Writes each record to several destinations. One that fails does not keep the
@@ -124,9 +116,7 @@ object BroadcastLogs does LogWriting {
 
     // Whether any destination would write it.
     enabled(name is string, level is LogLevel) is bool {
-        destinations.any() -> destination {
-            destination.enabled(name, level);
-        };
+        destinations.any() -> destination { destination.enabled(name, level); };
     }
 
     hidden report(failures is @Error) is void {
@@ -146,9 +136,7 @@ object FallbackLogs does LogWriting {
     }
 
     // Both may have accepted records; drains both even if the primary fails.
-    async drain() is void {
-        await BroadcastLogs(primary, fallback).drain();
-    }
+    async drain() is void { await BroadcastLogs(primary, fallback).drain(); }
 
     // Writes record to primary, or to fallback when primary throws;
     // LogError.undelivered with the primary's failure when both do.
@@ -167,9 +155,7 @@ object FallbackLogs does LogWriting {
     }
 
     // The fallback writes only what the primary failed to write.
-    enabled(name is string, level is LogLevel) is bool {
-        primary.enabled(name, level);
-    }
+    enabled(name is string, level is LogLevel) is bool { primary.enabled(name, level); }
 }
 
 // Writes and swallows failures, counting them.
@@ -204,14 +190,10 @@ object BestEffortLogs does LogWriting {
     }
 
     // Whether origin would write it.
-    enabled(name is string, level is LogLevel) is bool {
-        origin.enabled(name, level);
-    }
+    enabled(name is string, level is LogLevel) is bool { origin.enabled(name, level); }
 
     // How many writes or drains failed.
-    failures() is int {
-        count.value();
-    }
+    failures() is int { count.value(); }
 }
 
 hidden object ProbedRecord {
@@ -300,9 +282,7 @@ hidden object DrainProbe does LogWriting {
 
     write(record is LogRecord) is void {}
 
-    enabled(name is string, level is LogLevel) is bool {
-        true;
-    }
+    enabled(name is string, level is LogLevel) is bool { true; }
 
     async drain() is void {
         count.replace(count.value() + 1);

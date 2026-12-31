@@ -57,31 +57,19 @@ object WebSocketSession does WebSocketConnection {
     }
 
     // Begins to read. WebSocketError.closed when the transport is closed already.
-    start() is void {
-        state.start();
-    }
+    start() is void { state.start(); }
 
-    protocol() is Maybe<string> {
-        protocol;
-    }
+    protocol() is Maybe<string> { protocol; }
 
-    closed() is bool {
-        state.closed();
-    }
+    closed() is bool { state.closed(); }
 
     // Closes the transport at once, without a word to the other side.
-    abort() is void {
-        state.abort();
-    }
+    abort() is void { state.abort(); }
 
     // Waits until the tasks of the connection have ended.
-    async settled() is void {
-        await state.settled();
-    }
+    async settled() is void { await state.settled(); }
 
-    async message() is WebSocketMessage {
-        await state.message();
-    }
+    async message() is WebSocketMessage { await state.message(); }
 
     async next() is Maybe<WebSocketMessage> {
         try {
@@ -92,17 +80,11 @@ object WebSocketSession does WebSocketConnection {
         };
     }
 
-    async send(text is string) is void {
-        await state.send(1, Utf8Encoded(text).bytes());
-    }
+    async send(text is string) is void { await state.send(1, Utf8Encoded(text).bytes()); }
 
-    async send(bytes is @byte) is void {
-        await state.send(2, bytes);
-    }
+    async send(bytes is @byte) is void { await state.send(2, bytes); }
 
-    async send(value is Json) is void {
-        await state.send(1, Utf8Encoded(value.string()).bytes());
-    }
+    async send(value is Json) is void { await state.send(1, Utf8Encoded(value.string()).bytes()); }
 
     async send(message is WebSocketMessage) is void {
         await state.send(
@@ -111,9 +93,7 @@ object WebSocketSession does WebSocketConnection {
         );
     }
 
-    async ping() is void {
-        await state.send(9, []);
-    }
+    async ping() is void { await state.send(9, []); }
 
     async ping(payload is @byte) is void {
         confirm payload.size() <= 125
@@ -121,9 +101,7 @@ object WebSocketSession does WebSocketConnection {
         await state.send(9, payload);
     }
 
-    async close() is void {
-        await self.close(1000, "");
-    }
+    async close() is void { await self.close(1000, ""); }
 
     async close(code is int, reason is string) is void {
         await state.finish(WebSocketClose(code: code, reason: reason));
@@ -187,9 +165,7 @@ hidden object WebSocketSessionState {
         stopped = Event();
     }
 
-    closed() is bool {
-        stopped.ready() || owner.closed();
-    }
+    closed() is bool { stopped.ready() || owner.closed(); }
 
     start() is void {
         if !started.ready() {
@@ -201,9 +177,7 @@ hidden object WebSocketSessionState {
         }
     }
 
-    abort() is void {
-        self.stop(WebSocketError.closed(1006, ""));
-    }
+    abort() is void { self.stop(WebSocketError.closed(1006, "")); }
 
     // Ends the connection for the reason given; the first one counts.
     stop(reason is Error) is void {
@@ -278,9 +252,7 @@ hidden object WebSocketSessionState {
     }
 
     // Whether a frame may not go out any more: after the closing one there are only answers to pings.
-    hidden late(opcode is int) is bool {
-        closing.ready() && opcode != 8 && opcode != 10;
-    }
+    hidden late(opcode is int) is bool { closing.ready() && opcode != 8 && opcode != 10; }
 
     // Writes until the connection ends.
     async writing() is bool {
@@ -311,11 +283,13 @@ hidden object WebSocketSessionState {
             let from = start.value();
             let final = payload.size() - from <= most || opcode >= 8;
             let end = if final: payload.size() else: from + most;
-            await self.frame(WebSocketFrame(
-                opcode: if from == 0: opcode else: 0,
-                final: final,
-                payload: if final && from == 0: payload else: payload.slice(from, end)
-            ));
+            await self.frame(
+                WebSocketFrame(
+                    opcode: if from == 0: opcode else: 0,
+                    final: final,
+                    payload: if final && from == 0: payload else: payload.slice(from, end)
+                )
+            );
             last if final;
             start.replace(end);
         }
@@ -339,9 +313,7 @@ hidden object WebSocketSessionState {
                         await self.answered(frame::Frame::payload);
                         return true;
                     }
-                    case 9 {
-                        await self.written(10, frame::Frame::payload);
-                    }
+                    case 9 { await self.written(10, frame::Frame::payload); }
                     case 10 {}
                     case _ {
                         // What still comes after our closing frame has no reader.
@@ -460,34 +432,20 @@ hidden object WebSocketSending {
         whole = Atomic(false);
     }
 
-    opcode() is int {
-        opcode;
-    }
+    opcode() is int { opcode; }
 
-    payload() is @byte {
-        payload;
-    }
+    payload() is @byte { payload; }
 
-    complete() is void {
-        whole.replace(true);
-    }
+    complete() is void { whole.replace(true); }
 
-    written() is bool {
-        whole.value();
-    }
+    written() is bool { whole.value(); }
 
     // The one who waits went away, or the writer is done with it.
-    leave() is void {
-        done.set();
-    }
+    leave() is void { done.set(); }
 
-    left() is bool {
-        done.ready();
-    }
+    left() is bool { done.ready(); }
 
-    async settled() is void {
-        await done.wait();
-    }
+    async settled() is void { await done.wait(); }
 }
 
 hidden object WebSocketSessionEnd {
@@ -515,9 +473,7 @@ hidden object TestWire does AsyncReading, AsyncWriting, Closing {
         over = Event();
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         confirm !over.ready() else throw WebSocketError.closed(1006, "");
@@ -539,9 +495,7 @@ hidden object TestWire does AsyncReading, AsyncWriting, Closing {
         }
     }
 
-    closed() is bool {
-        over.ready();
-    }
+    closed() is bool { over.ready(); }
 
     close() is void {
         over.set();
@@ -558,13 +512,9 @@ hidden object TestConnection does Closing {
         back = TestWire();
     }
 
-    there() is TestWire {
-        there;
-    }
+    there() is TestWire { there; }
 
-    back() is TestWire {
-        back;
-    }
+    back() is TestWire { back; }
 
     client(limits is WebSocketLimits = WebSocketLimits()) is WebSocketSession {
         WebSocketSession(
@@ -590,9 +540,7 @@ hidden object TestConnection does Closing {
         );
     }
 
-    closed() is bool {
-        there.closed();
-    }
+    closed() is bool { there.closed(); }
 
     close() is void {
         there.close();
@@ -647,9 +595,7 @@ async test "a long message goes in frames, and messages sent at once do not mix"
     let connection = TestConnection();
     let client = connection.client(WebSocketLimits(frame_bytes: 1000));
     let server = connection.server(WebSocketLimits(frame_bytes: 1000));
-    let long = (0..700).map() -> index {
-        index.string();
-    }.join(" ");
+    let long = (0..700).map() -> index { index.string(); }.join(" ");
     let first = client.send(long);
     let second = client.send("short");
     let third = client.send(long);
@@ -669,9 +615,8 @@ async test "a side that breaks the protocol is told why" {
     let connection = TestConnection();
     let server = connection.server(WebSocketLimits(message_bytes: 4));
     let mask = [1.byte(), 2.byte(), 3.byte(), 4.byte()];
-    await connection.there().write(
-        WebSocketFrame(1, true, Utf8Encoded("long!").bytes()).bytes(mask)
-    );
+    await connection.there()
+        .write(WebSocketFrame(1, true, Utf8Encoded("long!").bytes()).bytes(mask));
     let code = try {
         await server.message();
         0;

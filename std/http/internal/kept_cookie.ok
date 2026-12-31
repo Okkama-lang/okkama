@@ -60,9 +60,7 @@ object KeptCookie does Comparing<KeptCookie> {
     }
 
     // The name and the value.
-    cookie() is Cookie {
-        cookie;
-    }
+    cookie() is Cookie { cookie; }
 
     // Whether its time has passed at now.
     expired(now is Instant) is bool {
@@ -82,14 +80,10 @@ object KeptCookie does Comparing<KeptCookie> {
     }
 
     // Notes that it was sent in turn.
-    touch(turn is int) is void {
-        used.replace(turn);
-    }
+    touch(turn is int) is void { used.replace(turn); }
 
     // The turn it was last sent in, or was set in.
-    used() is int {
-        used.value();
-    }
+    used() is int { used.value(); }
 
     // Whether other would take its place.
     same(other is KeptCookie) is bool {
@@ -114,9 +108,7 @@ object KeptCookie does Comparing<KeptCookie> {
     }
 
     // This cookie in the place of old, which keeps its age among the others.
-    replacing(old is KeptCookie) is KeptCookie {
-        self.aged(old::Place::created, old::Place::turn);
-    }
+    replacing(old is KeptCookie) is KeptCookie { self.aged(old::Place::created, old::Place::turn); }
 
     hidden aged(created is Instant, turn is int) is ^KeptCookie {
         ^created = created;
@@ -135,45 +127,25 @@ object KeptCookie does Comparing<KeptCookie> {
 
     // Where it goes, and its age.
     shows Place {
-        domain is string {
-            domain;
-        }
+        domain is string { domain; }
 
-        path is string {
-            path;
-        }
+        path is string { path; }
 
-        partition is string {
-            partition;
-        }
+        partition is string { partition; }
 
-        same_site is SameSite {
-            same_site;
-        }
+        same_site is SameSite { same_site; }
 
-        host_only is bool {
-            host_only;
-        }
+        host_only is bool { host_only; }
 
-        secure is bool {
-            secure;
-        }
+        secure is bool { secure; }
 
-        http_only is bool {
-            http_only;
-        }
+        http_only is bool { http_only; }
 
-        expires is Maybe<Instant> {
-            expires;
-        }
+        expires is Maybe<Instant> { expires; }
 
-        created is Instant {
-            created;
-        }
+        created is Instant { created; }
 
-        turn is int {
-            turn;
-        }
+        turn is int { turn; }
     }
 }
 
@@ -245,9 +217,7 @@ object ReceivedCookie {
                     )
                 );
             }
-            else {
-                refused;
-            }
+            else { refused; }
         };
     }
 }
@@ -313,7 +283,8 @@ hidden object ReceivedAttributes {
         let name = OptionalSpace(piece.slice(0, at)).removed().lower();
         let value = if at == piece.length(): "" else: OptionalSpace(
             piece.slice(at + 1, piece.length())
-        ).removed();
+        )
+            .removed();
         if value.length() <= 1024 {
             match name {
                 case "domain" {
@@ -395,32 +366,20 @@ hidden object ReceivedAttributes {
                 let longest = now.plus(Duration(seconds: COOKIE_LONGEST.rat()));
                 Maybe.some(if end.order(longest) == Order.greater: longest else: end);
             }
-            else {
-                Maybe<Instant>.none;
-            }
+            else { Maybe<Instant>.none; }
         }
     }
 
     shows Attributes {
-        domain is string {
-            domain;
-        }
+        domain is string { domain; }
 
-        same_site is SameSite {
-            same_site;
-        }
+        same_site is SameSite { same_site; }
 
-        secure is bool {
-            secure;
-        }
+        secure is bool { secure; }
 
-        http_only is bool {
-            http_only;
-        }
+        http_only is bool { http_only; }
 
-        partitioned is bool {
-            partitioned;
-        }
+        partitioned is bool { partitioned; }
     }
 }
 
@@ -472,9 +431,7 @@ hidden object Received {
                     (if cookie::Place::partition == "": "" else: " in " + cookie::Place::partition) +
                     ending;
             }
-            else {
-                "refused";
-            }
+            else { "refused"; }
         };
     }
 }

@@ -61,9 +61,7 @@ object Stdin does Reading, ReadingText, Batching<string> {
     }
 
     // The bytes in pieces of at most size for `for`, as they come.
-    chunks(size is int = 65536) is Chunks {
-        Chunks(self, size);
-    }
+    chunks(size is int = 65536) is Chunks { Chunks(self, size); }
 }
 
 // A raw line as text: its LF and one CR before it go, then it is decoded.
@@ -88,9 +86,8 @@ hidden object InputLine {
 }
 
 test "input lines lose LF and one CR and decode strictly or leniently" {
-    let texts is @string = ["héllo\r\n", "a\r\r\n", "last\r", "\n", "\r\n", "x"].map() -> raw {
-        InputLine(Utf8Encoded(raw).bytes(), false).string();
-    };
+    let texts is @string = ["héllo\r\n", "a\r\r\n", "last\r", "\n", "\r\n", "x"]
+        .map() -> raw { InputLine(Utf8Encoded(raw).bytes(), false).string(); };
     test.is(texts, ["héllo", "a\r", "last\r", "", "", "x"]);
     let bad is @byte = [65.byte(), 255.byte(), 66.byte(), 10.byte()];
     test.throws(EncodingError) {

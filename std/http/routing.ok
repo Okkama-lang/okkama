@@ -90,13 +90,9 @@ hidden object RouteSegment {
     }
 
     shows Segment {
-        kind is RouteSegmentKind {
-            kind;
-        }
+        kind is RouteSegmentKind { kind; }
 
-        text is string {
-            text;
-        }
+        text is string { text; }
     }
 }
 
@@ -138,14 +134,10 @@ hidden object RouteSegments {
                 RouteSegment(kind: RouteSegmentKind.literal, text: raw[index]);
             }
         };
-        let named = parts.filter() -> part {
-            part::Segment::kind != RouteSegmentKind.literal;
-        };
+        let named = parts.filter() -> part { part::Segment::kind != RouteSegmentKind.literal; };
         for (0..named.size()) -> index {
             let name = named[index]::Segment::text;
-            confirm !named.slice(0, index).any() -> part {
-                part::Segment::text == name;
-            }
+            confirm !named.slice(0, index).any() -> part { part::Segment::text == name; }
                 else throw InvalidArgument.because(
                     "a route names two parameters " + name + ": " + pattern
                 );
@@ -166,18 +158,12 @@ object RoutePattern {
     }
 
     // The pattern.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 
     // The names of its parameters, in order.
     names() is @string {
-        let named = parts.filter() -> part {
-            part::Segment::kind != RouteSegmentKind.literal;
-        };
-        let names is @string = named.map() -> part {
-            part::Segment::text;
-        };
+        let named = parts.filter() -> part { part::Segment::kind != RouteSegmentKind.literal; };
+        let names is @string = named.map() -> part { part::Segment::text; };
         names;
     }
 
@@ -324,23 +310,15 @@ object Route {
 
     // The method, none for every one, the pattern, and the name, "" when it has none.
     shows Entry {
-        method is Maybe<Method> {
-            method;
-        }
+        method is Maybe<Method> { method; }
 
-        pattern is string {
-            pattern;
-        }
+        pattern is string { pattern; }
 
-        name is string {
-            name;
-        }
+        name is string { name; }
     }
 
     // The handler.
-    handling() is Handling {
-        handling;
-    }
+    handling() is Handling { handling; }
 }
 
 // Answers requests that Routes itself rejects before any handler runs. A 405
@@ -404,9 +382,7 @@ object Routes does Handling {
         rejection is RouteRejecting = EmptyRouteRejection(),
         slashes is SlashPolicy = SlashPolicy.strict
     ) {
-        let listed is @Route = (0..routes.size()).map() -> index {
-            routes.item(index);
-        };
+        let listed is @Route = (0..routes.size()).map() -> index { routes.item(index); };
         entries = RouteEntries(listed).distinct();
         self.routes = listed;
         self.fallback = fallback;
@@ -477,12 +453,8 @@ object Routes does Handling {
                     url::Parts::query;
                 };
                 let location = match query {
-                    case Maybe.some(text) {
-                        other + "?" + text;
-                    }
-                    else {
-                        other;
-                    }
+                    case Maybe.some(text) { other + "?" + text; }
+                    else { other; }
                 };
                 return Response(
                     status: Status.permanent_redirect,
@@ -580,12 +552,8 @@ hidden object RouteEntries {
             RouteEntry(
                 index: index,
                 method: match route::Entry::method {
-                    case Maybe.some(one) {
-                        MethodName(one).string();
-                    }
-                    else {
-                        "";
-                    }
+                    case Maybe.some(one) { MethodName(one).string(); }
+                    else { ""; }
                 },
                 parts: RouteSegments(route::Entry::pattern).all()
             );
@@ -605,48 +573,32 @@ hidden object RouteEntry {
         self.parts = parts;
     }
 
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 
-    method() is string {
-        method;
-    }
+    method() is string { method; }
 
-    parts() is @RouteSegment {
-        parts;
-    }
+    parts() is @RouteSegment { parts; }
 
     shape() is string {
         let kinds is @string = parts.map() -> part {
             match part::Segment::kind {
-                case RouteSegmentKind.literal {
-                    "=" + part::Segment::text;
-                }
-                case RouteSegmentKind.parameter {
-                    ":";
-                }
-                case RouteSegmentKind.wildcard {
-                    "*";
-                }
+                case RouteSegmentKind.literal { "=" + part::Segment::text; }
+                case RouteSegmentKind.parameter { ":"; }
+                case RouteSegmentKind.wildcard { "*"; }
             }
         };
         method + "\t" + kinds.join("\n");
     }
 
     // Whether the pattern ends after depth segments.
-    ends(depth is int) is bool {
-        parts.size() == depth;
-    }
+    ends(depth is int) is bool { parts.size() == depth; }
 
     // Whether segment depth exists and is of this kind.
     continues(depth is int, kind is RouteSegmentKind) is bool {
         parts.size() > depth && parts[depth]::Segment::kind == kind;
     }
 
-    literal(depth is int) is string {
-        parts[depth]::Segment::text;
-    }
+    literal(depth is int) is string { parts[depth]::Segment::text; }
 }
 
 // The node for the entries that share their first depth segments.
@@ -661,42 +613,32 @@ hidden object RouteTreeBuilding {
 
     node() is RouteNode {
         let at = depth;
-        let ending = entries.filter() -> entry {
-            entry.ends(at);
-        };
+        let ending = entries.filter() -> entry { entry.ends(at); };
         let methods is %string:int = ending.reduce([:]) -> kept, entry {
             kept + [entry.method(): entry.index()];
         };
-        let named = entries.filter() -> entry {
-            entry.continues(at, RouteSegmentKind.parameter);
-        };
+        let named = entries.filter() -> entry { entry.continues(at, RouteSegmentKind.parameter); };
         let parameter = if named.size() == 0 {
             Maybe<RouteNode>.none;
         }
         else {
             Maybe.some(RouteTreeBuilding(entries: named, depth: at + 1).node());
         };
-        let wild = entries.filter() -> entry {
-            entry.continues(at, RouteSegmentKind.wildcard);
-        };
+        let wild = entries.filter() -> entry { entry.continues(at, RouteSegmentKind.wildcard); };
         let wildcard = if wild.size() == 0 {
             Maybe<RouteNode>.none;
         }
         else {
             Maybe.some(RouteTreeBuilding(entries: wild, depth: at + 1).node());
         };
-        let literal = entries.filter() -> entry {
-            entry.continues(at, RouteSegmentKind.literal);
-        };
+        let literal = entries.filter() -> entry { entry.continues(at, RouteSegmentKind.literal); };
         let sorted is SortedBy<RouteEntry, string> = SortedBy(
             origin: literal,
             key: (entry is RouteEntry) is string {
                 entry.literal(at);
             }
         );
-        let values is @RouteEntry = (0..sorted.size()).map() -> index {
-            sorted.item(index);
-        };
+        let values is @RouteEntry = (0..sorted.size()).map() -> index { sorted.item(index); };
         // Where each run of one literal starts.
         let starts is @int = (0..values.size()).filter() -> index {
             if index == 0 {
@@ -715,9 +657,8 @@ hidden object RouteTreeBuilding {
             };
             RouteTreeBuilding(entries: values.slice(starts[run], end), depth: at + 1).node();
         };
-        let literals is %string:int = (0..starts.size()).reduce([:]) -> kept, run {
-            kept + [values[starts[run]].literal(at): run];
-        };
+        let literals is %string:int = (0..starts.size())
+            .reduce([:]) -> kept, run { kept + [values[starts[run]].literal(at): run]; };
         RouteNode(
             methods: methods,
             literals: literals,
@@ -769,9 +710,7 @@ hidden object RouteNode {
     }
 
     // The routes that end here, whatever their method.
-    ending() is @int {
-        methods.values();
-    }
+    ending() is @int { methods.values(); }
 
     // The most specific route for the rest of the path: the literal child
     // first, then the parameter, then the wildcard, trying the next when one
@@ -795,12 +734,8 @@ hidden object RouteNode {
         }
         if segment != "" {
             let named = match parameter {
-                case Maybe.some(child) {
-                    child.chosen(path, depth + 1, method);
-                }
-                else {
-                    -1;
-                }
+                case Maybe.some(child) { child.chosen(path, depth + 1, method); }
+                else { -1; }
             };
             if named >= 0 {
                 return named;
@@ -813,12 +748,8 @@ hidden object RouteNode {
     // method.
     matching(path is @string, depth is int) is @int {
         let wild is @int = match wildcard {
-            case Maybe.some(node) {
-                node.ending();
-            }
-            else {
-                [];
-            }
+            case Maybe.some(node) { node.ending(); }
+            else { []; }
         };
         if depth == path.size() {
             return methods.values() + wild;
@@ -836,12 +767,8 @@ hidden object RouteNode {
         }
         else {
             match parameter {
-                case Maybe.some(child) {
-                    child.matching(path, depth + 1);
-                }
-                else {
-                    [];
-                }
+                case Maybe.some(child) { child.matching(path, depth + 1); }
+                else { []; }
             };
         };
         exact + named + wild;
@@ -850,12 +777,8 @@ hidden object RouteNode {
     // The wildcard route that takes the rest of the path, or -1.
     hidden rest(method is string) is int {
         match wildcard {
-            case Maybe.some(node) {
-                node.accepted(method);
-            }
-            else {
-                -1;
-            }
+            case Maybe.some(node) { node.accepted(method); }
+            else { -1; }
         };
     }
 }
@@ -871,12 +794,9 @@ hidden object RouteCapture {
     }
 
     parameters() is %string:string {
-        let positions is @int = (0..parts.size()).filter() -> index {
-            parts[index]::Segment::kind != RouteSegmentKind.literal;
-        };
-        let keys is @string = positions.map() -> index {
-            parts[index]::Segment::text;
-        };
+        let positions is @int = (0..parts.size())
+            .filter() -> index { parts[index]::Segment::kind != RouteSegmentKind.literal; };
+        let keys is @string = positions.map() -> index { parts[index]::Segment::text; };
         let values is @string = positions.map() -> index {
             if parts[index]::Segment::kind == RouteSegmentKind.wildcard {
                 path.slice(index, path.size()).join("/");
@@ -972,23 +892,18 @@ test "a pattern that cannot be is refused, and two patterns know whether a path 
 test "default rejection keeps empty 400 and Allow-carrying 405 responses" {
     let methods is @string = ["GET", "HEAD"];
     test.is(
-        EmptyRouteRejection().disallowed(
-            Request(
-                method: Method.put,
-                target: RequestTarget("/a", Method.put)
-            ),
-            methods
-        ).response()::Head::headers.text("Allow"),
+        EmptyRouteRejection()
+            .disallowed(
+                Request(method: Method.put, target: RequestTarget("/a", Method.put)),
+                methods
+            )
+            .response()::Head::headers.text("Allow"),
         "GET, HEAD"
     );
     test.is(
-        EmptyRouteRejection().malformed(
-            Request(
-                method: Method.get,
-                target: RequestTarget("/a")
-            ),
-            "x"
-        ).response()::Head::status,
+        EmptyRouteRejection()
+            .malformed(Request(method: Method.get, target: RequestTarget("/a")), "x")
+            .response()::Head::status,
         Status.bad_request
     );
 }
@@ -1003,9 +918,7 @@ hidden object RouteProbe does Handling {
 
     async handling(request is Request, context is HttpRequestContext) is Answering {
         let parameters = context.parameters();
-        let pairs is @string = parameters.keys().map() -> key {
-            key + "=" + parameters[key];
-        };
+        let pairs is @string = parameters.keys().map() -> key { key + "=" + parameters[key]; };
         let answer = if pairs.size() == 0 {
             name;
         }
@@ -1137,11 +1050,7 @@ test "only routes of one method with one shape are refused" {
                 routes: [
                     Route(method: Method.get, pattern: "/users/:id", handling: probe),
                     Route(method: Method.get, pattern: "/files/*a", handling: probe),
-                    Route(
-                        method: Method.get,
-                        pattern: "/users/:name",
-                        handling: probe
-                    ),
+                    Route(method: Method.get, pattern: "/users/:name", handling: probe),
                 ],
                 fallback: probe
             );
@@ -1209,13 +1118,14 @@ async test "a route for every method gives way to the request's own method" {
 }
 
 async test "a table takes more than 256 routes" {
-    let routes is @Route = (0..300).map() -> index {
-        Route(
-            method: Method.get,
-            pattern: "/items/" + index.string() + "/:part",
-            handling: RouteProbe("item " + index.string())
-        );
-    };
+    let routes is @Route = (0..300)
+        .map() -> index {
+            Route(
+                method: Method.get,
+                pattern: "/items/" + index.string() + "/:part",
+                handling: RouteProbe("item " + index.string())
+            );
+        };
     let table = RouteDispatch(Routes(routes: routes, fallback: RouteProbe("fallback")));
     test.is(await table.answer(Method.get, "/items/0/a"), "item 0 part=a");
     test.is(await table.answer(Method.get, "/items/299/b"), "item 299 part=b");

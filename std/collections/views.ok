@@ -48,9 +48,7 @@ hidden object Place<T> {
 
     Place(:at);
 
-    at() is Cursor<T> {
-        at;
-    }
+    at() is Cursor<T> { at; }
 
     moved() is ^Place<T> {
         ^at = at.successor();
@@ -107,9 +105,7 @@ object Mapped<A, B> does Iterating<B> {
     }
 
     // Walks the items; mapping runs once for each item that is read.
-    cursor() is Cursor<B> {
-        MappedCursor(origin: origin.cursor(), mapping: mapping);
-    }
+    cursor() is Cursor<B> { MappedCursor(origin: origin.cursor(), mapping: mapping); }
 }
 
 hidden object MappedCursor<A, B> does Cursor<B> {
@@ -118,18 +114,14 @@ hidden object MappedCursor<A, B> does Cursor<B> {
 
     MappedCursor(:origin, :mapping);
 
-    available() is bool {
-        origin.available();
-    }
+    available() is bool { origin.available(); }
 
     item() is B {
         once let value = mapping(origin.item());
         value;
     }
 
-    successor() is Cursor<B> {
-        MappedCursor(origin: origin.successor(), mapping: mapping);
-    }
+    successor() is Cursor<B> { MappedCursor(origin: origin.successor(), mapping: mapping); }
 }
 
 // The items of origin for which condition holds.
@@ -159,13 +151,9 @@ hidden object FilteredCursor<T> does Cursor<T> {
 
     FilteredCursor(:origin, :condition);
 
-    available() is bool {
-        origin.available();
-    }
+    available() is bool { origin.available(); }
 
-    item() is T {
-        origin.item();
-    }
+    item() is T { origin.item(); }
 
     successor() is Cursor<T> {
         FilteredCursor(
@@ -205,9 +193,7 @@ hidden object TakenCursor<T> does Cursor<T> {
 
     TakenCursor(:origin, :remaining);
 
-    available() is bool {
-        remaining > 0 && origin.available();
-    }
+    available() is bool { remaining > 0 && origin.available(); }
 
     item() is T {
         confirm remaining > 0 else throw IterationEnded.ended;
@@ -242,9 +228,7 @@ object Dropped<T> does Iterating<T> {
     }
 
     // Walks the items.
-    cursor() is Cursor<T> {
-        Ahead(origin: origin.cursor(), count: amount).found();
-    }
+    cursor() is Cursor<T> { Ahead(origin: origin.cursor(), count: amount).found(); }
 }
 
 // The items of origin up to the first one for which condition fails.
@@ -259,9 +243,7 @@ object TakenWhile<T> does Iterating<T> {
     }
 
     // Walks the items.
-    cursor() is Cursor<T> {
-        TakenWhileCursor(origin: origin.cursor(), condition: condition);
-    }
+    cursor() is Cursor<T> { TakenWhileCursor(origin: origin.cursor(), condition: condition); }
 }
 
 hidden object TakenWhileCursor<T> does Cursor<T> {
@@ -351,13 +333,9 @@ hidden object RunItem<T, K> {
 
     RunItem(:item, :key);
 
-    item() is T {
-        item;
-    }
+    item() is T { item; }
 
-    key() is K {
-        key;
-    }
+    key() is K { key; }
 }
 
 // A run starting at `at`; `carried` is that first item and its key when the
@@ -431,17 +409,11 @@ hidden object GroupedRunsScan<T, K> {
 
     GroupedRunsScan(:run, :at, :lookahead);
 
-    run() is @T {
-        run;
-    }
+    run() is @T { run; }
 
-    at() is Cursor<T> {
-        at;
-    }
+    at() is Cursor<T> { at; }
 
-    lookahead() is Maybe<RunItem<T, K>> {
-        lookahead;
-    }
+    lookahead() is Maybe<RunItem<T, K>> { lookahead; }
 
     // item, of the run's key, joins it: the cursor moves on.
     grown(item is T) is ^GroupedRunsScan<T, K> {
@@ -468,15 +440,11 @@ object SplitWhile<T> {
     }
 
     // The items before the first one for which condition fails.
-    prefix() is @T {
-        self.boundary().items();
-    }
+    prefix() is @T { self.boundary().items(); }
 
     // The items from the first one for which condition fails, the later ones
     // unchecked.
-    remainder() is Iterating<T> {
-        CursorItems(cursor: self.boundary().at());
-    }
+    remainder() is Iterating<T> { CursorItems(cursor: self.boundary().at()); }
 
     // The search, once for both actions (#491).
     hidden boundary() is Gathered<T> {
@@ -506,13 +474,9 @@ hidden object Gathered<T> {
 
     Gathered(:at, :items);
 
-    at() is Cursor<T> {
-        at;
-    }
+    at() is Cursor<T> { at; }
 
-    items() is @T {
-        items;
-    }
+    items() is @T { items; }
 
     joined(item is T) is ^Gathered<T> {
         ^items = items + [item];
@@ -560,9 +524,7 @@ object Chunked<T> does Iterating<@T> {
     }
 
     // Walks the chunks; each is read when it is asked for.
-    cursor() is Cursor<@T> {
-        ChunkedCursor(origin: origin.cursor(), amount: amount);
-    }
+    cursor() is Cursor<@T> { ChunkedCursor(origin: origin.cursor(), amount: amount); }
 }
 
 hidden object ChunkedCursor<T> does Cursor<@T> {
@@ -571,9 +533,7 @@ hidden object ChunkedCursor<T> does Cursor<@T> {
 
     ChunkedCursor(:origin, :amount);
 
-    available() is bool {
-        origin.available();
-    }
+    available() is bool { origin.available(); }
 
     item() is @T {
         confirm origin.available() else throw IterationEnded.ended;
@@ -635,9 +595,7 @@ hidden object WindowedCursor<T> does Cursor<@T> {
 
     WindowedCursor(:window, :edge, :whole);
 
-    available() is bool {
-        whole;
-    }
+    available() is bool { whole; }
 
     item() is @T {
         confirm whole else throw IterationEnded.ended;
@@ -686,18 +644,14 @@ hidden object PairwiseCursor<T> does Cursor<Pair<T, T>> {
 
     PairwiseCursor(:left, :right);
 
-    available() is bool {
-        right.available();
-    }
+    available() is bool { right.available(); }
 
     item() is Pair<T, T> {
         confirm right.available() else throw IterationEnded.ended;
         Pair(first: left.item(), second: right.item());
     }
 
-    successor() is Cursor<Pair<T, T>> {
-        PairwiseCursor(left: right, right: right.successor());
-    }
+    successor() is Cursor<Pair<T, T>> { PairwiseCursor(left: right, right: right.successor()); }
 }
 
 // Running results: initial, then action applied to each item and the result so
@@ -728,9 +682,7 @@ hidden object AccumulatedCursor<T, R> does Cursor<R> {
 
     AccumulatedCursor(:origin, :current, :action, :ended);
 
-    available() is bool {
-        !ended;
-    }
+    available() is bool { !ended; }
 
     item() is R {
         confirm !ended else throw IterationEnded.ended;
@@ -767,11 +719,7 @@ object Reduced<T, R> {
     }
 
     // The result after the last item.
-    total() is R {
-        origin.reduce(initial) -> total, item {
-            action(total, item);
-        };
-    }
+    total() is R { origin.reduce(initial) -> total, item { action(total, item); }; }
 }
 
 // The items of a sequence from last to first.
@@ -784,14 +732,10 @@ object Reversed<T> does Sequencing<T>, Iterating<T>, Sizing {
     }
 
     // Walks the items.
-    cursor() is Cursor<T> {
-        ReversedCursor(origin: origin, position: origin.size() - 1);
-    }
+    cursor() is Cursor<T> { ReversedCursor(origin: origin, position: origin.size() - 1); }
 
     // How many items.
-    size() is int {
-        origin.size();
-    }
+    size() is int { origin.size(); }
 
     // The item at index from the end.
     item(index is int) is T {
@@ -802,14 +746,10 @@ object Reversed<T> does Sequencing<T>, Iterating<T>, Sizing {
     }
 
     // origin's last item; EmptySequence when there is none.
-    first() is T {
-        origin.last();
-    }
+    first() is T { origin.last(); }
 
     // origin's first item; EmptySequence when there is none.
-    last() is T {
-        origin.first();
-    }
+    last() is T { origin.first(); }
 }
 
 hidden object ReversedCursor<T> does Cursor<T> {
@@ -818,9 +758,7 @@ hidden object ReversedCursor<T> does Cursor<T> {
 
     ReversedCursor(:origin, :position);
 
-    available() is bool {
-        position >= 0;
-    }
+    available() is bool { position >= 0; }
 
     item() is T {
         confirm position >= 0 else throw IterationEnded.ended;
@@ -875,9 +813,7 @@ hidden object SlicedCursor<T> does Cursor<T> {
 
     SlicedCursor(:origin, :left, :step);
 
-    available() is bool {
-        left > 0 && origin.available();
-    }
+    available() is bool { left > 0 && origin.available(); }
 
     item() is T {
         confirm left > 0 else throw IterationEnded.ended;
@@ -902,9 +838,7 @@ hidden object SlicedCursor<T> does Cursor<T> {
 test "lazy views map, filter, take and drop" {
     let numbers = [1, 2, 3, 4, 5, 6];
     let text = (items is Iterating<int>) is string {
-        items.map() -> item {
-            item.string();
-        }.join(",");
+        items.map() -> item { item.string(); }.join(",");
     };
     let square is (int) is int = (value is int) is int {
         value * value;
@@ -935,26 +869,24 @@ test "lazy views map, filter, take and drop" {
 test "chunks, pairs, running and final folds" {
     let numbers = [1, 2, 3, 4, 5];
     test.is(
-        Chunked(origin: numbers, size: 2).map() -> chunk {
-            chunk.map() -> item {
-                item.string();
-            }.join("");
-        }.join(","),
+        Chunked(origin: numbers, size: 2)
+            .map() -> chunk { chunk.map() -> item { item.string(); }.join(""); }
+            .join(","),
         "12,34,5"
     );
     test.is(
-        Pairwise(origin: numbers).map() -> pair {
-            (pair.first() * 10 + pair.second()).string();
-        }.join(","),
+        Pairwise(origin: numbers)
+            .map() -> pair { (pair.first() * 10 + pair.second()).string(); }
+            .join(","),
         "12,23,34,45"
     );
     let plus is (int, int) is int = (total is int, item is int) is int {
         total + item;
     };
     test.is(
-        Accumulated(origin: numbers, initial: 0, action: plus).map() -> total {
-            total.string();
-        }.join(","),
+        Accumulated(origin: numbers, initial: 0, action: plus)
+            .map() -> total { total.string(); }
+            .join(","),
         "0,1,3,6,10,15"
     );
     test.is(Reduced(origin: numbers, initial: 0, action: plus).total(), 15);
@@ -965,11 +897,9 @@ test "chunks, pairs, running and final folds" {
 test "windows of one size, one item apart, only whole ones" {
     let numbers = [1, 2, 3, 4, 5];
     let text = (size is int) is string {
-        Windowed(origin: numbers, size: size).map() -> window {
-            window.map() -> item {
-                item.string();
-            }.join("");
-        }.join(",");
+        Windowed(origin: numbers, size: size)
+            .map() -> window { window.map() -> item { item.string(); }.join(""); }
+            .join(",");
     };
     test.is(text(1), "1,2,3,4,5");
     test.is(text(2), "12,23,34,45");
@@ -977,12 +907,7 @@ test "windows of one size, one item apart, only whole ones" {
     test.is(text(5), "12345");
     test.is(text(6), "");
     let nothing is @int = [];
-    test.is(
-        Windowed(origin: nothing, size: 3).map() -> window {
-            window.size();
-        }.size(),
-        0
-    );
+    test.is(Windowed(origin: nothing, size: 3).map() -> window { window.size(); }.size(), 0);
     let first = Windowed(origin: numbers, size: 3).cursor();
     let saved = first.item();
     let second = first.successor();
@@ -1005,30 +930,18 @@ test "split while a condition holds: the prefix and the rest" {
     };
     let parts = SplitWhile(origin: [1, 2, 3, 10, 2], condition: small);
     test.ok(parts.prefix() == [1, 2, 3]);
-    test.ok(
-        parts.remainder().map() -> n {
-            n;
-        } == [10, 2]
-    );
+    test.ok(parts.remainder().map() -> n { n; } == [10, 2]);
     let all = SplitWhile(origin: [1, 2], condition: small);
-    test.ok(
-        all.prefix() == [1, 2]
-            && all.remainder().map() -> n {
-                n;
-            } == []
-    );
+    test.ok(all.prefix() == [1, 2]
+        && all.remainder().map() -> n { n; } == []);
 }
 
 test "runs of adjacent equal items and keys" {
-    let runs = GroupedRuns(origin: [200, 200, 500, 200]).map() -> run {
-        run;
-    };
+    let runs = GroupedRuns(origin: [200, 200, 500, 200]).map() -> run { run; };
     test.ok(runs == [[200, 200], [500], [200]]);
     let lengths = GroupedRunsBy(origin: ["ab", "cd", "x", "ef"], key: (word is string) is int {
         word.length();
-    }).map() -> run {
-        run;
-    };
+    }).map() -> run { run; };
     test.ok(lengths == [["ab", "cd"], ["x"], ["ef"]]);
 }
 
@@ -1039,22 +952,13 @@ test "reversed, sliced and flattened views" {
     test.is(backwards.first(), "g");
     test.is(backwards.last(), "a");
     test.is(backwards.item(1), "f");
+    test.is(backwards.map() -> letter { letter; }.join(""), "gfedcba");
     test.is(
-        backwards.map() -> letter {
-            letter;
-        }.join(""),
-        "gfedcba"
-    );
-    test.is(
-        Sliced(origin: letters, start: 1, stop: 6, step: 2).map() -> letter {
-            letter;
-        }.join(""),
+        Sliced(origin: letters, start: 1, stop: 6, step: 2).map() -> letter { letter; }.join(""),
         "bdf"
     );
     test.is(
-        Sliced(origin: letters, start: 5, stop: 100, step: 1).map() -> letter {
-            letter;
-        }.join(""),
+        Sliced(origin: letters, start: 5, stop: 100, step: 1).map() -> letter { letter; }.join(""),
         "fg"
     );
     test.is(
@@ -1068,28 +972,19 @@ test "reversed, sliced and flattened views" {
         "refused"
     );
     let parts is @Iterating<string> = [Reversed(origin: ["b", "a"]), Reversed(origin: ["c"])];
-    test.is(
-        Flattened(parts).map() -> letter {
-            letter;
-        }.join(""),
-        "abc"
-    );
+    test.is(Flattened(parts).map() -> letter { letter; }.join(""), "abc");
 }
 
 test "a view that has given its items does not read its source again" {
     let guarded = Mapped(
-        origin: (0..10).map() -> n {
-            n;
-        },
+        origin: (0..10).map() -> n { n; },
         mapping: (n is int) is int {
             confirm n < 3 else throw OutOfRange.because("read past the end");
             n;
         },
     );
     let texts = (numbers is Iterating<int>) is string {
-        numbers.map() -> n {
-            n.string();
-        }.join(",");
+        numbers.map() -> n { n.string(); }.join(",");
     };
     let odd = (n is int) is bool {
         n % 2 == 1;
@@ -1113,30 +1008,21 @@ test "zipped leaves the right side alone when the left one ends" {
         n;
     });
     test.is(
-        Zipped(["a", "b"], right).map() -> pair {
-            pair.first() + pair.second().string();
-        }.join(","),
+        Zipped(["a", "b"], right)
+            .map() -> pair { pair.first() + pair.second().string(); }
+            .join(","),
         "a1,b2"
     );
 }
 
 test "views over views ask their source once for every position" {
-    let deep is Iterating<int> = (0..24).reduce(Dropped(
-        (0..40).map() -> n {
-            n;
-        },
-        0
-    )) -> found, level {
-        Filtered(found, (n is int) is bool {
-            n > level;
-        });
-    };
-    test.is(
-        deep.reduce(0) -> total, n {
-            total + n;
-        },
-        504
-    );
+    let deep is Iterating<int> = (0..24)
+        .reduce(Dropped((0..40).map() -> n { n; }, 0)) -> found, level {
+            Filtered(found, (n is int) is bool {
+                n > level;
+            });
+        };
+    test.is(deep.reduce(0) -> total, n { total + n; }, 504);
     let pairs is Iterating<int> = (0..12).reduce(
         Dropped([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], 0)
     ) -> found, level {

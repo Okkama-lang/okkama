@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1812 — expression layout (2026-12-31)
+
+Started `feature/1812` from `release/013-layout` at main 465d9f5b1.
+The CLI and LSP agree on the checked fixture in tools/vscode/fixtures.
+All 72 formatter tests passed on the develop integration. A second format of std is clean, including
+constructors with a collection argument followed by another call.
+
 ## #1811 — interpolated strings (2026-12-31)
 
 `feature/1811` started on `release/013-interpolation` from main 465d9f5b1.

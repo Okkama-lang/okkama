@@ -115,13 +115,9 @@ hidden object ValueDelivery does Receiver {
         delivery = Delivery(1, 1);
     }
 
-    finish() is void {
-        delivery.finish();
-    }
+    finish() is void { delivery.finish(); }
 
-    seal() is void {
-        delivery.seal();
-    }
+    seal() is void { delivery.seal(); }
 
     null_value() is void {
         delivery.run(() is void {
@@ -224,13 +220,9 @@ hidden object FieldDelivery does FieldReceiver {
         });
     }
 
-    finish() is void {
-        delivery.finish();
-    }
+    finish() is void { delivery.finish(); }
 
-    seal() is void {
-        delivery.seal();
-    }
+    seal() is void { delivery.seal(); }
 }
 
 hidden object CheckedItems does Items {
@@ -274,13 +266,9 @@ hidden object ItemDelivery does ItemReceiver {
         });
     }
 
-    finish() is void {
-        delivery.finish();
-    }
+    finish() is void { delivery.finish(); }
 
-    seal() is void {
-        delivery.seal();
-    }
+    seal() is void { delivery.seal(); }
 }
 
 // Test providers and consumers; each test names the exact refusal.
@@ -357,9 +345,7 @@ hidden object UniqueSource does Representation, Fields {
         self.depth = depth;
     }
 
-    describe(output is Receiver) is void {
-        output.record(self);
-    }
+    describe(output is Receiver) is void { output.record(self); }
 
     fields(output is FieldReceiver) is void {
         for 0..count -> index {
@@ -408,9 +394,7 @@ hidden object ContractSink does Receiver, FieldReceiver, ItemReceiver {
         fields.fields(self);
     }
 
-    sequence(items is Items) is void {
-        items.items(self);
-    }
+    sequence(items is Items) is void { items.items(self); }
 
     field(name is string, value is Representation) is void {
         if nested && entered.value().size() > 0 {
@@ -421,9 +405,7 @@ hidden object ContractSink does Receiver, FieldReceiver, ItemReceiver {
         }
     }
 
-    item(value is Representation) is void {
-        value.describe(self);
-    }
+    item(value is Representation) is void { value.describe(self); }
 }
 
 test "checked descriptions name missing, repeated and swallowed deliveries" {
@@ -454,9 +436,8 @@ test "duplicate names are refused even when children are ignored" {
     let empty is @Receiver = [];
     test.is(
         Probe().refusal(() is void {
-            CheckedRepresentation(ContractSource(3, Atomic(empty))).describe(
-                ContractSink(children: false)
-            );
+            CheckedRepresentation(ContractSource(3, Atomic(empty)))
+                .describe(ContractSink(children: false));
         }),
         "InvalidRepresentation.duplicate_field(\"same\")"
     );
@@ -500,9 +481,8 @@ test "member and depth bounds are exact, per container, and only on entered beha
     let probe = Probe();
     let check = (source is Representation, depth is int, members is int) is string {
         probe.refusal(() is void {
-            CheckedRepresentation(origin: source, depth: depth, members: members).describe(
-                ContractSink()
-            );
+            CheckedRepresentation(origin: source, depth: depth, members: members)
+                .describe(ContractSink());
         });
     };
     test.is(check(UniqueSource(0), 1, 0), "delivered");
@@ -556,9 +536,7 @@ hidden object EchoSink does Receiver, ItemReceiver {
         items = Atomic(unset);
     }
 
-    aim(value is Representation) is void {
-        target.replace([value]);
-    }
+    aim(value is Representation) is void { target.replace([value]); }
 
     hidden again() is void {
         let aimed = target.value();
@@ -573,9 +551,7 @@ hidden object EchoSink does Receiver, ItemReceiver {
 
     boolean(value is bool) is void {}
 
-    integer(value is int) is void {
-        self.again();
-    }
+    integer(value is int) is void { self.again(); }
 
     floating(value is float) is void {}
 

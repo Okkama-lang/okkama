@@ -44,11 +44,7 @@ object LocaleCase {
     // The text in capitals.
     upper(text is string) is string {
         if self.simple(text): (if self.dotted(): text.replace("i", "\u{130}") else: text)
-            .upper() else: CaseRules(
-                language,
-                text.characters()
-            )
-            .uppered();
+            .upper() else: CaseRules(language, text.characters()).uppered();
     }
 
     // Each word with a capital first and small letters after it.
@@ -89,9 +85,7 @@ object LocaleCase {
             .lower() else: text.lower();
     }
 
-    hidden dotted() is bool {
-        language == "tr" || language == "az";
-    }
+    hidden dotted() is bool { language == "tr" || language == "az"; }
 
     // Whether each letter has its case by itself. The dot above and, in Lithuanian, any accent change the letter before them.
     hidden simple(text is string) is bool {
@@ -114,17 +108,14 @@ hidden object CaseRules {
     // before is lowercase text standing in front of it, which the final sigma
     // looks at.
     lowered(start is int, end is int, before is string) is string {
-        let pieces is @string = (start..end).map() -> index {
-            self.lower_piece(index: index, start: start, end: end);
-        };
+        let pieces is @string = (start..end)
+            .map() -> index { self.lower_piece(index: index, start: start, end: end); };
         let whole = (before + pieces.join("")).lower();
         whole.slice(before.length(), whole.length());
     }
 
     uppered() is string {
-        let pieces is @string = (0..characters.size()).map() -> index {
-            self.upper_piece(index);
-        };
+        let pieces is @string = (0..characters.size()).map() -> index { self.upper_piece(index); };
         pieces.join("").upper();
     }
 
@@ -293,9 +284,7 @@ hidden object CaseRules {
     }
 
     // Whether characters[index] belongs to a word.
-    hidden word(index is int) is bool {
-        self.word_character(index) || self.joiner(index);
-    }
+    hidden word(index is int) is bool { self.word_character(index) || self.joiner(index); }
 
     hidden word_character(index is int) is bool {
         let category = category_code(characters[index]);
@@ -561,10 +550,7 @@ test "Lithuanian keeps the dot above i under an accent and drops it in capitals"
     test.is(lithuanian.lower("\u{128}"), "i\u{307}\u{303}");
     test.is(lithuanian.lower("I\u{301}"), "i\u{307}\u{301}");
     test.is(lithuanian.lower("J\u{303}"), "j\u{307}\u{303}");
-    test.is(
-        lithuanian.lower("\u{12E}\u{301}"),
-        "\u{12F}\u{307}\u{301}"
-    );
+    test.is(lithuanian.lower("\u{12E}\u{301}"), "\u{12F}\u{307}\u{301}");
     // Without a mark above, or past a base character, i is plain.
     test.is(lithuanian.lower("IA\u{301}"), "ia\u{301}");
     test.is(lithuanian.lower("I\u{328}"), "i\u{328}");
@@ -590,21 +576,12 @@ test "other languages take the Unicode default, as string.lower() and upper()" {
 test "title case: words, digraphs, ligatures, Greek and Georgian" {
     let english = LocaleCase("en");
     test.is(english.title("hello wORLD"), "Hello World");
-    test.is(
-        english.title("don't stop_now e.g. 3rd"),
-        "Don't Stop_now E.g. 3rd"
-    );
+    test.is(english.title("don't stop_now e.g. 3rd"), "Don't Stop_now E.g. 3rd");
     test.is(english.title("'quoted' (word)"), "'Quoted' (Word)");
-    test.is(
-        LocaleCase("hr").title("\u{1C6}emal \u{1C4}EMAL"),
-        "\u{1C5}emal \u{1C5}emal"
-    );
+    test.is(LocaleCase("hr").title("\u{1C6}emal \u{1C4}EMAL"), "\u{1C5}emal \u{1C5}emal");
     test.is(english.title("ßa \u{FB01}sh"), "Ssa Fish");
     test.is(LocaleCase("el").title("ΟΔΟΣ ΑΣ"), "Οδος Ας");
-    test.is(
-        LocaleCase("el").title("\u{1FB3}\u{3A3}"),
-        "\u{1FBC}\u{3C2}"
-    );
+    test.is(LocaleCase("el").title("\u{1FB3}\u{3A3}"), "\u{1FBC}\u{3C2}");
     test.is(LocaleCase("ka").title("ქართული ენა"), "ქართული ენა");
     test.is(english.title("\u{301}abc"), "\u{301}Abc");
     test.is(english.title(""), "");

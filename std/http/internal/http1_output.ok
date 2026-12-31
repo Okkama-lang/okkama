@@ -55,29 +55,21 @@ object Http1Message {
     }
 
     // How the body ends, and whether the connection stays after it.
-    framing() is Http1Framing {
-        framing;
-    }
+    framing() is Http1Framing { framing; }
 
     // Writes the message to output, in one write when the body is in memory.
     async write(output is AsyncWriting) is void {
         let head = self.head();
         match framing.ending() {
-            case Http1Ending.empty {
-                await output.write(head);
-            }
-            case Http1Ending.handed_over {
-                await output.write(head);
-            }
+            case Http1Ending.empty { await output.write(head); }
+            case Http1Ending.handed_over { await output.write(head); }
             case Http1Ending.chunked {
                 await output.write(head);
                 await self.write_body(output);
             }
             case _ {
                 match body.contained() {
-                    case Maybe.some(whole) {
-                        await output.write(head + whole);
-                    }
+                    case Maybe.some(whole) { await output.write(head + whole); }
                     case _ {
                         await output.write(head);
                         await self.write_body(output);
@@ -88,9 +80,7 @@ object Http1Message {
     }
 
     // Writes the head alone.
-    async write_head(output is AsyncWriting) is void {
-        await output.write(self.head());
-    }
+    async write_head(output is AsyncWriting) is void { await output.write(self.head()); }
 
     // Writes the body after its head.
     async write_body(output is AsyncWriting) is void {
@@ -104,9 +94,7 @@ object Http1Message {
         }
     }
 
-    hidden head() is @byte {
-        head.bytes(limits::Limits::header_bytes);
-    }
+    hidden head() is @byte { head.bytes(limits::Limits::header_bytes); }
 
     // The next piece of the body, at most limit bytes.
     hidden async piece(reader is BodyReading, limit is int) is @byte {
@@ -161,9 +149,10 @@ object Http1Message {
         if trailers.items().size() == 0 {
             return Latin1Encoded("0\r\n\r\n").bytes();
         }
-        let lines is @string = Http1Trailers(fields).checked(trailers).items().map() -> field {
-            field.name() + ": " + field.value() + "\r\n";
-        };
+        let lines is @string = Http1Trailers(fields)
+            .checked(trailers)
+            .items()
+            .map() -> field { field.name() + ": " + field.value() + "\r\n"; };
         let text = "0\r\n" + lines.join("") + "\r\n";
         confirm text.length() <= limits::Limits::header_bytes
             else throw HttpError.too_many("bytes of trailers");
@@ -231,17 +220,11 @@ hidden object Http1TestOutput does AsyncWriting {
         count = Atomic(0);
     }
 
-    text() is string {
-        all.value();
-    }
+    text() is string { all.value(); }
 
-    count() is int {
-        count.value();
-    }
+    count() is int { count.value(); }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         if kept {
@@ -265,9 +248,7 @@ hidden object Http1TestPieces does AsyncReading, Closing {
 
     // piece, that many times.
     Http1TestPieces(piece is string, times is int) {
-        let same is @string = (0..times).map() -> _index {
-            piece;
-        };
+        let same is @string = (0..times).map() -> _index { piece; };
         pieces = same;
         at = Atomic(0);
     }
@@ -281,9 +262,7 @@ hidden object Http1TestPieces does AsyncReading, Closing {
         Latin1Encoded(pieces[index]).bytes();
     }
 
-    closed() is bool {
-        false;
-    }
+    closed() is bool { false; }
 
     close() is void {}
 }
@@ -306,15 +285,18 @@ hidden object OutputTesting {
 
 async test "a message whose body is in memory is one write" {
     let output = Http1TestOutput();
-    await Http1Message(Request(
-        target: RequestTarget("/x", Method.post),
-        method: Method.post,
-        headers: Headers(
-            Header(name: "Host", value: "a"),
-            Header(name: "Content-Length", value: "2")
-        ),
-        body: ByteBody([104.byte(), 105.byte()])
-    )).write(output);
+    await Http1Message(
+        Request(
+            target: RequestTarget("/x", Method.post),
+            method: Method.post,
+            headers: Headers(
+                Header(name: "Host", value: "a"),
+                Header(name: "Content-Length", value: "2")
+            ),
+            body: ByteBody([104.byte(), 105.byte()])
+        )
+    )
+        .write(output);
     test.is(output.text(), "POST /x HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nhi");
     test.is(output.count(), 1);
     let testing = OutputTesting();
@@ -332,24 +314,36 @@ async test "a streamed body goes as its head frames it" {
     let testing = OutputTesting();
     let chunked = Headers(Header(name: "Transfer-Encoding", value: "chunked"));
     test.is(
-        await testing.written(Response(
-            status: Status.ok,
-            headers: chunked,
-            body: testing.streamed(Http1TestPieces("hello", "0123456789abcdef!"))
-        )),
+        await testing.written(
+            Response(
+                status: Status.ok,
+                headers: chunked,
+                body: testing.streamed(Http1TestPieces("hello", "0123456789abcdef!"))
+            )
+        ),
         "4 HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n11\r\n0123456789abcdef!\r\n0\r\n\r\n"
     );
-    test.ok((await testing.written(Response(
-        status: Status.ok,
-        headers: chunked,
-        body: testing.streamed(Http1TestPieces("x"), Headers(Header(name: "X-Sum", value: "7")))
-    ))).ends_with("0\r\nX-Sum: 7\r\n\r\n"));
+    test.ok(
+        (await testing.written(
+            Response(
+                status: Status.ok,
+                headers: chunked,
+                body: testing.streamed(
+                    Http1TestPieces("x"),
+                    Headers(Header(name: "X-Sum", value: "7"))
+                )
+            )
+        ))
+            .ends_with("0\r\nX-Sum: 7\r\n\r\n")
+    );
     test.is(
-        await testing.written(Response(
-            status: Status.ok,
-            headers: Headers(Header(name: "Content-Length", value: "3")),
-            body: testing.streamed(Http1TestPieces("a", "bc"))
-        )),
+        await testing.written(
+            Response(
+                status: Status.ok,
+                headers: Headers(Header(name: "Content-Length", value: "3")),
+                body: testing.streamed(Http1TestPieces("a", "bc"))
+            )
+        ),
         "3 HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc"
     );
     test.is(
@@ -370,7 +364,8 @@ async test "a stream goes to its end, whatever its number of chunks (#1772)" {
             body: OutputTesting().streamed(source)
         ),
         Method.get
-    ).write(output);
+    )
+        .write(output);
     test.is(output.count(), 15002);
 }
 
@@ -399,31 +394,33 @@ async test "a message that contradicts itself is not written" {
     };
     for ["2", "4"] -> length {
         test.throws(HttpError) {
-            await testing.written(Response(
-                status: Status.ok,
-                headers: Headers(Header(name: "Content-Length", value: length)),
-                body: testing.streamed(Http1TestPieces("a", "b", "c"))
-            ));
+            await testing.written(
+                Response(
+                    status: Status.ok,
+                    headers: Headers(Header(name: "Content-Length", value: length)),
+                    body: testing.streamed(Http1TestPieces("a", "b", "c"))
+                )
+            );
         };
     }
     test.throws(HttpError) {
-        await testing.written(Response(
-            status: Status.ok,
-            headers: Headers(Header(name: "Transfer-Encoding", value: "chunked")),
-            body: testing.streamed(
-                Http1TestPieces("x"),
-                Headers(Header(name: "Content-Length", value: "1"))
+        await testing.written(
+            Response(
+                status: Status.ok,
+                headers: Headers(Header(name: "Transfer-Encoding", value: "chunked")),
+                body: testing.streamed(
+                    Http1TestPieces("x"),
+                    Headers(Header(name: "Content-Length", value: "1"))
+                )
             )
-        ));
+        );
     };
 }
 
 async test "a response to HEAD says the length and leaves the body" {
     test.is(
-        await OutputTesting().written(
-            Response(status: Status.ok, content: TextBody(text: "hello")),
-            Method.head
-        ),
+        await OutputTesting()
+            .written(Response(status: Status.ok, content: TextBody(text: "hello")), Method.head),
         "1 HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 5\r\n\r\n"
     );
 }

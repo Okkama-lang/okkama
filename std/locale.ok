@@ -58,29 +58,19 @@ object Locale does Comparing<Locale> {
     }
 
     // The language, in small letters; empty when the tag is for private use only.
-    language() is string {
-        tag::Parts::language;
-    }
+    language() is string { tag::Parts::language; }
 
     // The script, such as `Hant`; empty without one.
-    script() is string {
-        tag::Parts::script;
-    }
+    script() is string { tag::Parts::script; }
 
     // The region, such as `CH` or `419`; empty without one.
-    region() is string {
-        tag::Parts::region;
-    }
+    region() is string { tag::Parts::region; }
 
     // The variants, such as `1996`.
-    variants() is @string {
-        tag::Parts::variants;
-    }
+    variants() is @string { tag::Parts::variants; }
 
     // The extended languages that have no language of their own.
-    extlangs() is @string {
-        tag::Parts::extlangs;
-    }
+    extlangs() is @string { tag::Parts::extlangs; }
 
     // The value of a Unicode keyword: `ca` is the calendar, `nu` the digits, `co` the order of sorting. Empty for a keyword
     // without a value, none without the keyword.
@@ -90,14 +80,10 @@ object Locale does Comparing<Locale> {
     }
 
     // Every Unicode keyword with its value.
-    keywords() is %string:string {
-        UnicodeKeywords(self.extension("u")).values();
-    }
+    keywords() is %string:string { UnicodeKeywords(self.extension("u")).values(); }
 
     // The Unicode attributes, which stand before the keywords.
-    attributes() is @string {
-        UnicodeKeywords(self.extension("u")).attributes();
-    }
+    attributes() is @string { UnicodeKeywords(self.extension("u")).attributes(); }
 
     // The subtags of the extension key, such as `t` or `u`; empty without it.
     extension(key is string) is @string {
@@ -106,14 +92,10 @@ object Locale does Comparing<Locale> {
     }
 
     // The keys of the extensions, in their order.
-    extensions() is @string {
-        tag::Parts::extensions.keys();
-    }
+    extensions() is @string { tag::Parts::extensions.keys(); }
 
     // The subtags for private use, after `x`.
-    private_use() is @string {
-        tag::Parts::private_use;
-    }
+    private_use() is @string { tag::Parts::private_use; }
 
     // This locale without extensions and private use.
     base() is Locale {
@@ -142,12 +124,8 @@ object Locale does Comparing<Locale> {
             let found = table.lookup(key).split("-");
             if found.size() == 3 {
                 let named = if language == "und": found[0] else: language;
-                let extended = tag::Parts::extlangs.map() -> extlang {
-                    "-" + extlang;
-                };
-                let marks = tag::Parts::variants.map() -> variant {
-                    "-" + variant;
-                };
+                let extended = tag::Parts::extlangs.map() -> extlang { "-" + extlang; };
+                let marks = tag::Parts::variants.map() -> variant { "-" + variant; };
                 return Locale(
                     named + extended.join("") + (if script == "": "-" + found[1] else: script) +
                         (if region == "": "-" + found[2] else: region) + marks.join("") +
@@ -159,9 +137,7 @@ object Locale does Comparing<Locale> {
     }
 
     // Where the data of this locale is looked for: its own tag without extensions first, `root` last.
-    fallbacks() is @string {
-        LocaleParents(tag::Parts::base).chain();
-    }
+    fallbacks() is @string { LocaleParents(tag::Parts::base).chain(); }
 
     // Whether a reader who wants range is served: `de` covers `de-CH`, `*` everything. LocaleError.range when it is no range.
     matches(range is string) is bool {
@@ -171,14 +147,10 @@ object Locale does Comparing<Locale> {
     }
 
     // The whole tag.
-    string() is string {
-        tag::Parts::text;
-    }
+    string() is string { tag::Parts::text; }
 
     // By the tag.
-    order(other is Locale) is Order {
-        tag::Parts::text.order(other.string());
-    }
+    order(other is Locale) is Order { tag::Parts::text.order(other.string()); }
 }
 
 // The locales that a program has texts or data for.
@@ -188,9 +160,7 @@ object Locales {
     // Those of the tags. LocaleError.tag for one that is no tag.
     Locales(tags is ...string) {
         let given is @string = tags...;
-        all = given.map() -> tag {
-            Locale(tag);
-        };
+        all = given.map() -> tag { Locale(tag); };
     }
 
     // The same, made before.
@@ -199,9 +169,7 @@ object Locales {
     }
 
     // Them, in the order given.
-    items() is @Locale {
-        all;
-    }
+    items() is @Locale { all; }
 
     // The one for a reader who wants ranges, best first; none when none suits. A range is shortened from its end until it is
     // one of these, so that `de-CH` finds `de`; `*` is no wish. LocaleError.range for what is no range.
@@ -223,9 +191,7 @@ object Locales {
 
     // The one for a reader who wants these locales, best first.
     best(wanted is @Locale) is Maybe<Locale> {
-        self.best(wanted.map() -> locale {
-            locale.string();
-        });
+        self.best(wanted.map() -> locale { locale.string(); });
     }
 
     // All that a range covers, those of the first range first: `de` covers `de-CH` and `*` everything.
@@ -238,18 +204,15 @@ object Locales {
     matching(ranges is @string) is @Locale {
         let ranks = LanguageRanks(ranges);
         let places = self.places();
-        let names = all.map() -> locale {
-            locale.string().lower();
-        };
-        let chosen is @int = (0..all.size()).filter() -> index {
-            (places[names[index]] else -1) == index && ranks.rank(names[index]) >= 0;
-        };
+        let names = all.map() -> locale { locale.string().lower(); };
+        let chosen is @int = (0..all.size())
+            .filter() -> index {
+                (places[names[index]] else -1) == index && ranks.rank(names[index]) >= 0;
+            };
         let sorted is SortedBy<int, int> = SortedBy(chosen, (index is int) is int {
             ranks.rank(names[index]);
         });
-        sorted.map() -> index {
-            all[index];
-        };
+        sorted.map() -> index { all[index]; };
     }
 
     // The first place of each tag, in small letters.
@@ -278,39 +241,25 @@ object LocaleDataVersion {
     LocaleDataVersion();
 
     // CLDR, the data of locales.
-    cldr() is string {
-        "46.1.0";
-    }
+    cldr() is string { "46.1.0"; }
 
     // Unicode.
-    unicode() is string {
-        "16.0.0";
-    }
+    unicode() is string { "16.0.0"; }
 
     // The date of the IANA language subtag registry.
-    registry() is string {
-        IanaLanguages().version();
-    }
+    registry() is string { IanaLanguages().version(); }
 
     // The date of the list of currencies, ISO 4217.
-    currencies() is string {
-        "2026-09-17";
-    }
+    currencies() is string { "2026-09-17"; }
 
     // CLDR, the rules of sorting.
-    collation_cldr() is string {
-        "46.0";
-    }
+    collation_cldr() is string { "46.0"; }
 
     // ICU, which sorts.
-    icu() is string {
-        "76.1";
-    }
+    icu() is string { "76.1"; }
 
     // The Unicode collation algorithm.
-    uca() is string {
-        "16.0.0";
-    }
+    uca() is string { "16.0.0"; }
 }
 
 // The parts of a tag as one text.
@@ -379,9 +328,8 @@ hidden object LanguageTag {
             "";
         }
         else {
-            let parts is @string = extensions.keys().map() -> key {
-                "-" + key + "-" + extensions[key];
-            };
+            let parts is @string = extensions.keys()
+                .map() -> key { "-" + key + "-" + extensions[key]; };
             parts.join("");
         };
         let suffix = written + (if private_use.size() == 0: "" else: "-x-" + private_use.join("-"));
@@ -406,45 +354,25 @@ hidden object LanguageTag {
     }
 
     shows Parts {
-        language is string {
-            language;
-        }
+        language is string { language; }
 
-        script is string {
-            script;
-        }
+        script is string { script; }
 
-        region is string {
-            region;
-        }
+        region is string { region; }
 
-        base is string {
-            base;
-        }
+        base is string { base; }
 
-        suffix is string {
-            suffix;
-        }
+        suffix is string { suffix; }
 
-        text is string {
-            text;
-        }
+        text is string { text; }
 
-        extlangs is @string {
-            extlangs;
-        }
+        extlangs is @string { extlangs; }
 
-        variants is @string {
-            variants;
-        }
+        variants is @string { variants; }
 
-        private_use is @string {
-            private_use;
-        }
+        private_use is @string { private_use; }
 
-        extensions is %string:string {
-            extensions;
-        }
+        extensions is %string:string { extensions; }
     }
 }
 
@@ -458,10 +386,7 @@ hidden object LanguageTagText {
 
     tag() is LanguageTag {
         confirm origin.length() > 0 && origin.length() <= 255
-            else throw self.refusal(
-                if origin == "": 0 else: 255,
-                "a tag has 1 to 255 characters"
-            );
+            else throw self.refusal(if origin == "": 0 else: 255, "a tag has 1 to 255 characters");
         confirm origin =~ m/^[A-Za-z0-9-]+$/
             else throw self.refusal(
                 (origin =~ s/[^A-Za-z0-9-].*$//s).length(),
@@ -543,9 +468,7 @@ hidden object LanguageTagText {
             return written;
         }
         let registry = IanaLanguages();
-        let known is @string = written.map() -> mark {
-            registry.alias("variant", mark);
-        };
+        let known is @string = written.map() -> mark { registry.alias("variant", mark); };
         for 0..known.size() -> index {
             confirm !known.take(index).contains(known[index])
                 else throw self.refusal(
@@ -562,9 +485,7 @@ hidden object LanguageTagText {
         if parts.size() == 0 {
             return [:];
         }
-        let heads is @int = (0..parts.size()).filter() -> index {
-            parts[index].length() == 1;
-        };
+        let heads is @int = (0..parts.size()).filter() -> index { parts[index].length() == 1; };
         let found is %string:string = (0..heads.size()).reduce([:]) -> read, index {
             let head = heads[index];
             let following = index + 1;
@@ -591,9 +512,9 @@ hidden object LanguageTagText {
         if found.size() == 1 {
             return found;
         }
-        let sorted is %string:string = found.keys().ordering().reduce([:]) -> ordered, key {
-            ordered + [key: found[key]];
-        };
+        let sorted is %string:string = found.keys()
+            .ordering()
+            .reduce([:]) -> ordered, key { ordered + [key: found[key]]; };
         sorted;
     }
 }
@@ -608,11 +529,7 @@ hidden object SubtagOffset {
         self.index = index;
     }
 
-    int() is int {
-        parts.take(index).reduce(1) -> width, part {
-            width + part.length() + 1;
-        };
-    }
+    int() is int { parts.take(index).reduce(1) -> width, part { width + part.length() + 1; }; }
 }
 
 // What the extension u holds: attributes, then keywords of two characters, each with its values.
@@ -622,9 +539,7 @@ hidden object UnicodeKeywords {
 
     UnicodeKeywords(parts is @string) {
         self.parts = parts;
-        heads = (0..parts.size()).filter() -> index {
-            parts[index].length() == 2;
-        };
+        heads = (0..parts.size()).filter() -> index { parts[index].length() == 2; };
     }
 
     attributes() is @string {
@@ -632,9 +547,8 @@ hidden object UnicodeKeywords {
     }
 
     values() is %string:string {
-        (0..heads.size()).reduce([:]) -> read, index {
-            read + [parts[heads[index]]: self.value(index)];
-        };
+        (0..heads.size())
+            .reduce([:]) -> read, index { read + [parts[heads[index]]: self.value(index)]; };
     }
 
     // In canonical order; LocaleError.tag with the offset in it for what is there twice.
@@ -667,7 +581,8 @@ hidden object UnicodeKeywords {
         parts.slice(
             heads[index] + 1,
             if following < heads.size(): heads[following] else: parts.size()
-        ).join("-");
+        )
+            .join("-");
     }
 
     hidden refusal(index is int, reason is string) is LocaleError {
@@ -685,9 +600,8 @@ hidden object TransformedContent {
 
     // In canonical order; LocaleError.tag with the offset in it.
     string() is string {
-        let heads is @int = (0..parts.size()).filter() -> index {
-            parts[index] =~ m/^[a-z][0-9]$/;
-        };
+        let heads is @int = (0..parts.size())
+            .filter() -> index { parts[index] =~ m/^[a-z][0-9]$/; };
         let start = if heads.size() == 0: parts.size() else: heads[0];
         let source is @string = if start == 0: [] else: [self.language(start)];
         let read is %string:string = (0..heads.size()).reduce([:]) -> read, index {
@@ -702,9 +616,7 @@ hidden object TransformedContent {
             }
             read + [parts[head]: parts.slice(head + 1, end).join("-")];
         };
-        let fields is @string = read.keys().ordering().map() -> key {
-            key + "-" + read[key];
-        };
+        let fields is @string = read.keys().ordering().map() -> key { key + "-" + read[key]; };
         (source + fields).join("-");
     }
 
@@ -731,9 +643,7 @@ hidden object LanguageRange {
         text = origin.lower();
     }
 
-    string() is string {
-        text;
-    }
+    string() is string { text; }
 }
 
 // The place of each range among those wanted.
@@ -941,9 +851,7 @@ test "the best locale is the first range that is one of them after shortening" {
 test "all that match come by the ranges, then in their own order, each once" {
     let few = Locales("en-US", "de-CH", "en", "DE-ch", "fr", "de");
     let matching = (ranges is @string) is string {
-        let found is @string = few.matching(ranges).map() -> locale {
-            locale.string();
-        };
+        let found is @string = few.matching(ranges).map() -> locale { locale.string(); };
         found.join(" ");
     };
     test.is(matching(["de", "en"]), "de-CH de en-US en");

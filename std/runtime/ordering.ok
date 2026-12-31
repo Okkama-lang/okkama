@@ -29,7 +29,5 @@ object BulkOrdering<T: Comparing<T>> {
     }
 
     // The values, sorted; equal ones keep their order.
-    items() is @T {
-        origin.ordering();
-    }
+    items() is @T { origin.ordering(); }
 }

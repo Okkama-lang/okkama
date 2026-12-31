@@ -190,9 +190,7 @@ hidden object WordPrevious {
         self.encoded = encoded;
     }
 
-    encoded() is bool {
-        encoded;
-    }
+    encoded() is bool { encoded; }
 
     following(encoded is bool) is ^WordPrevious {
         ^encoded = encoded;
@@ -219,9 +217,7 @@ hidden object WordCharset {
         };
     }
 
-    string() is string {
-        label;
-    }
+    string() is string { label; }
 }
 
 hidden object WordText {

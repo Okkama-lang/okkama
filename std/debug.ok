@@ -44,36 +44,24 @@ object Dump {
 
     // The whole value; a line for each part of what does not fit on one. A
     // value without parts is followed by its type: `42 (int)`.
-    string() is string {
-        data_text(value, depth, items, true);
-    }
+    string() is string { data_text(value, depth, items, true); }
 
     // The same on one line, however long.
-    line() is string {
-        data_text(value, depth, items, false);
-    }
+    line() is string { data_text(value, depth, items, false); }
 
     // The type: `Point`, `Box<int>`, `@int`, `%string:int`, `Maybe<string>`.
-    type() is string {
-        data_type(value);
-    }
+    type() is string { data_type(value); }
 
     // int, float, rat, bool, byte, char, string, enum, array, map, object,
     // range, action, future or native.
-    kind() is string {
-        data_kind(value);
-    }
+    kind() is string { data_kind(value); }
 
     // Items of an array or a map, characters of a string, fields of an object;
     // 0 for other values.
-    size() is int {
-        data_size(value);
-    }
+    size() is int { data_size(value); }
 
     // The names of an object's fields, as declared; empty for other values.
-    fields() is @string {
-        data_names(value);
-    }
+    fields() is @string { data_names(value); }
 }
 
 hidden enum Sent = (waiting, sent(to is string, codes is @int), nested(rest is Sent));

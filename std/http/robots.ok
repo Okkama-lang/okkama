@@ -62,7 +62,8 @@ hidden object RobotsRule {
         let canonical = UrlComponentText(
             origin: body.replace("$", "%24"),
             component: UrlComponent.query
-        ).string();
+        )
+            .string();
         self.permits = permits;
         whole = complete;
         path = canonical;
@@ -70,14 +71,10 @@ hidden object RobotsRule {
         weight = canonical.replace("*", "").length();
     }
 
-    permits() is bool {
-        permits;
-    }
+    permits() is bool { permits; }
 
     // How much of a URL the rule tells: the longest one decides.
-    weight() is int {
-        weight;
-    }
+    weight() is int { weight; }
 
     matches(target is string) is bool {
         if !starred {
@@ -155,14 +152,10 @@ object RobotsPolicy {
 
     // How long to wait between two requests, Crawl-delay, or none when the file does not say. The longest one, when it says so
     // more than once.
-    delay() is Maybe<Duration> {
-        delay;
-    }
+    delay() is Maybe<Duration> { delay; }
 
     // The URLs of the sitemaps, for every crawler.
-    sitemaps() is @string {
-        sitemaps;
-    }
+    sitemaps() is @string { sitemaps; }
 }
 
 // The groups of a file as its lines come.
@@ -199,9 +192,7 @@ hidden object RobotsReading {
         if found.value(): own_delay.value() else: common_delay.value();
     }
 
-    sitemaps() is @string {
-        sitemaps.value();
-    }
+    sitemaps() is @string { sitemaps.value(); }
 
     // Takes one line. One of more than 8192 characters is no rule but a page in place of the file.
     line(text is string) is void {
@@ -213,21 +204,11 @@ hidden object RobotsReading {
 
     hidden field(name is string, value is string) is void {
         match name {
-            case "user-agent" {
-                self.agent(value);
-            }
-            case "allow" {
-                self.rule(true, value);
-            }
-            case "disallow" {
-                self.rule(false, value);
-            }
-            case "crawl-delay" {
-                self.wait(value);
-            }
-            case "sitemap" {
-                self.sitemap(value);
-            }
+            case "user-agent" { self.agent(value); }
+            case "allow" { self.rule(true, value); }
+            case "disallow" { self.rule(false, value); }
+            case "crawl-delay" { self.wait(value); }
+            case "sitemap" { self.sitemap(value); }
             else {}
         }
     }
@@ -354,9 +335,7 @@ object FetchedRobots {
     }
 
     // The policy. RobotsError.refused for a status that says neither that there is a file nor that there is none.
-    async policy() is RobotsPolicy {
-        await self.once();
-    }
+    async policy() is RobotsPolicy { await self.once(); }
 
     hidden once() is Future<RobotsPolicy> {
         match fetched.value() {
@@ -411,9 +390,7 @@ hidden object RobotsAsking {
     // Which of these paths agent may fetch.
     allowed(agent is string, paths is ...string) is @string {
         let policy = RobotsPolicy(text: text, agent: agent);
-        [paths...].filter() -> path {
-            policy.allowed("https://example.test" + path);
-        };
+        [paths...].filter() -> path { policy.allowed("https://example.test" + path); };
     }
 }
 
@@ -559,9 +536,7 @@ hidden object RobotsSite does Exchanging {
         );
     }
 
-    asked() is @string {
-        asked.value();
-    }
+    asked() is @string { asked.value(); }
 }
 
 async test "the file of a site is fetched once and after a redirect" {

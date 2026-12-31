@@ -62,13 +62,9 @@ object SessionValue {
 
     // The name and value.
     shows Pair {
-        name is string {
-            name;
-        }
+        name is string { name; }
 
-        value is string {
-            value;
-        }
+        value is string { value; }
     }
 }
 
@@ -126,9 +122,8 @@ object MemorySessions does SessionStoring {
         }
         else {
             let due = expiries.value();
-            let kept is @string = due.keys().filter() -> key {
-                due[key].order(now) == Order.greater;
-            };
+            let kept is @string = due.keys()
+                .filter() -> key { due[key].order(now) == Order.greater; };
             let left is %string:%string:string = kept.reduce([:]) -> map, key {
                 map + [key: entries.value()[key]];
             };
@@ -139,9 +134,7 @@ object MemorySessions does SessionStoring {
     }
 
     // Forgets session id.
-    async remove(id is string) is void {
-        self.forget(id);
-    }
+    async remove(id is string) is void { self.forget(id); }
 
     hidden forget(id is string) is void {
         let one is %string:%string:string = [id: [:]];
@@ -195,12 +188,8 @@ object Sessions {
     async session(request is WebRequest) is Session {
         let found = await self.found(request);
         match found {
-            case Maybe.some(session) {
-                session;
-            }
-            else {
-                throw Exception.status(401, "a session is required");
-            }
+            case Maybe.some(session) { session; }
+            else { throw Exception.status(401, "a session is required"); }
         };
     }
 
@@ -209,12 +198,8 @@ object Sessions {
         let given = request.cookies().maybe(cookie).text() else "";
         let dot = given.find(".");
         let id = match dot {
-            case Maybe.some(position) {
-                given.slice(0, position);
-            }
-            else {
-                "";
-            }
+            case Maybe.some(position) { given.slice(0, position); }
+            else { ""; }
         };
         if id == ""
             || !ConstantTimeEqual(self.signed(id), given).matches() {
@@ -222,12 +207,8 @@ object Sessions {
         }
         let values = await store.values(id);
         match values {
-            case Maybe.some(map) {
-                Maybe.some(self.opened(id, map));
-            }
-            else {
-                Maybe<Session>.none;
-            }
+            case Maybe.some(map) { Maybe.some(self.opened(id, map)); }
+            else { Maybe<Session>.none; }
         };
     }
 
@@ -236,9 +217,7 @@ object Sessions {
     async ended(request is WebRequest) is HeaderField {
         let found = await self.found(request);
         match found {
-            case Maybe.some(session) {
-                await store.remove(session.id());
-            }
+            case Maybe.some(session) { await store.remove(session.id()); }
             else {}
         }
         ExpiredCookie(cookie);
@@ -281,9 +260,7 @@ object Session {
     }
 
     // Its id.
-    id() is string {
-        id;
-    }
+    id() is string { id; }
 
     // A value the session was started with; MissingSessionValue when it has
     // none, a server mistake.
@@ -305,14 +282,10 @@ object Session {
 
     // The token a form or a script sends back with a request that changes
     // state, for CsrfProtection: a form field csrf or an X-CSRF-Token field.
-    csrf() is string {
-        token;
-    }
+    csrf() is string { token; }
 
     // The Set-Cookie field that gives the browser this session.
-    cookie() is HeaderField {
-        field;
-    }
+    cookie() is HeaderField { field; }
 }
 
 // Requests that change state carry the session's token (#208). A POST, PUT,
@@ -336,12 +309,8 @@ object CsrfProtection does Surrounding {
         }
         let found = await sessions.found(request);
         let expected = match found {
-            case Maybe.some(session) {
-                session.csrf();
-            }
-            else {
-                "";
-            }
+            case Maybe.some(session) { session.csrf(); }
+            else { ""; }
         };
         if expected == "" {
             return await inner(request);
@@ -528,7 +497,8 @@ async test "a session starts with a signed cookie, is found again and ends" {
             Header(name: "X-CSRF-Token", value: token)
         ),
         ""
-    )).response();
+    ))
+        .response();
     test.ok(logout::Head::headers.text("Set-Cookie").contains("Max-Age=0"));
     test.is(
         (await table.result(Method.get, "/", cookie, "")).response()::Head::status,

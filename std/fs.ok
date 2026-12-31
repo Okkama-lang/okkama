@@ -141,9 +141,7 @@ object File does ByteSource {
     }
 
     // Its path.
-    path() is Path {
-        location;
-    }
+    path() is Path { location; }
 
     // The whole file as text, which must be UTF-8. Another charset: Charset("latin1").decoded(file.bytes()).
     text() is string {
@@ -180,14 +178,10 @@ object File does ByteSource {
     }
 
     // Makes bytes the content of the file.
-    write(bytes is @byte) is void {
-        self.put(bytes, false);
-    }
+    write(bytes is @byte) is void { self.put(bytes, false); }
 
     // Makes the bytes of source the content of the file.
-    write(source is ByteSource) is void {
-        self.put(source.bytes(), false);
-    }
+    write(source is ByteSource) is void { self.put(source.bytes(), false); }
 
     // Adds the strings after what is in the file, as UTF-8; the file is made when it is not there.
     append(values is ...string) is void {
@@ -196,14 +190,10 @@ object File does ByteSource {
     }
 
     // Adds bytes after what is in the file.
-    append(bytes is @byte) is void {
-        self.put(bytes, true);
-    }
+    append(bytes is @byte) is void { self.put(bytes, true); }
 
     // Adds the bytes of source after what is in the file.
-    append(source is ByteSource) is void {
-        self.put(source.bytes(), true);
-    }
+    append(source is ByteSource) is void { self.put(source.bytes(), true); }
 
     // Puts the strings in place of the whole file in one step and makes them durable; see TemporaryFile.replace.
     replace(values is ...string) is void {
@@ -212,9 +202,7 @@ object File does ByteSource {
     }
 
     // Puts the bytes of source in place of the whole file; see TemporaryFile.replace.
-    replace(source is ByteSource) is void {
-        self.replace(source.bytes());
-    }
+    replace(source is ByteSource) is void { self.replace(source.bytes()); }
 
     // Puts bytes in place of the whole file in one step and makes them durable; see TemporaryFile.replace.
     replace(bytes is @byte) is void {
@@ -233,21 +221,11 @@ object File does ByteSource {
             file_state_open(
                 path_encode(location.string()),
                 match mode {
-                    case FileMode.reading {
-                        0;
-                    }
-                    case FileMode.writing {
-                        1;
-                    }
-                    case FileMode.appending {
-                        2;
-                    }
-                    case FileMode.reading_and_writing {
-                        3;
-                    }
-                    case FileMode.reading_and_appending {
-                        4;
-                    }
+                    case FileMode.reading { 0; }
+                    case FileMode.writing { 1; }
+                    case FileMode.appending { 2; }
+                    case FileMode.reading_and_writing { 3; }
+                    case FileMode.reading_and_appending { 4; }
                 },
                 charset.name()
             );
@@ -259,14 +237,10 @@ object File does ByteSource {
     }
 
     // Whether anything is at the path; a symbolic link that leads nowhere is something.
-    exists() is bool {
-        PathKind(location.string(), false).code() >= 0;
-    }
+    exists() is bool { PathKind(location.string(), false).code() >= 0; }
 
     // How many bytes it holds.
-    size() is int {
-        self.stat()::Shape::size;
-    }
+    size() is int { self.stat()::Shape::size; }
 
     // What is at the path; a symbolic link is one, whatever it leads to.
     kind() is FileKind {
@@ -276,9 +250,7 @@ object File does ByteSource {
     }
 
     // Its metadata; a symbolic link is followed.
-    stat() is FileStat {
-        PathFacts(location.string(), true).stat();
-    }
+    stat() is FileStat { PathFacts(location.string(), true).stat(); }
 
     // Sets its permission bits.
     change_mode(mode is PermissionMode) is void {
@@ -333,9 +305,7 @@ object File does ByteSource {
 
     // Makes destination a second name of the same file, a hard link. Something at destination is
     // FileError.already_exists. SymbolicLink makes a link by the path.
-    link(destination is string) is void {
-        self.link(Path(destination));
-    }
+    link(destination is string) is void { self.link(Path(destination)); }
 
     // The same, to a Path.
     link(destination is Path) is void {
@@ -396,11 +366,7 @@ object OpenFile does Reading, ReadingText, Writing, WritingText, Batching<string
     }
 
     // The lines that are left.
-    lines() is @string {
-        self.map() -> line {
-            line;
-        };
-    }
+    lines() is @string { self.map() -> line { line; }; }
 
     // The next lines, about 64 KiB of them; [] at the end.
     batch() is @string {
@@ -450,9 +416,7 @@ object OpenFile does Reading, ReadingText, Writing, WritingText, Batching<string
     }
 
     // Writes the text.
-    write(text is string) is void {
-        self.put([text], false);
-    }
+    write(text is string) is void { self.put([text], false); }
 
     // Writes the strings one after another.
     write(values is ...string) is void {
@@ -477,9 +441,7 @@ object OpenFile does Reading, ReadingText, Writing, WritingText, Batching<string
     }
 
     // Writes the bytes of source.
-    write(source is ByteSource) is void {
-        self.write(source.bytes());
-    }
+    write(source is ByteSource) is void { self.write(source.bytes()); }
 
     // Hands what was written to the system, where other programs see it; sync() makes it durable.
     flush() is void {
@@ -519,15 +481,9 @@ object OpenFile does Reading, ReadingText, Writing, WritingText, Batching<string
                 state,
                 offset,
                 match origin {
-                    case SeekOrigin.start {
-                        0;
-                    }
-                    case SeekOrigin.current {
-                        1;
-                    }
-                    case SeekOrigin.end {
-                        2;
-                    }
+                    case SeekOrigin.start { 0; }
+                    case SeekOrigin.current { 1; }
+                    case SeekOrigin.end { 2; }
                 }
             );
         }
@@ -585,9 +541,7 @@ object OpenFile does Reading, ReadingText, Writing, WritingText, Batching<string
     }
 
     // Whether it is closed.
-    closed() is bool {
-        file_state_closed(state);
-    }
+    closed() is bool { file_state_closed(state); }
 
     // Writes what was kept back and closes the file; closing again does nothing.
     close() is void {
@@ -642,9 +596,7 @@ object FileLock does Closing {
     }
 
     // Whether it is let go.
-    closed() is bool {
-        file_lock_closed(state);
-    }
+    closed() is bool { file_lock_closed(state); }
 
     // Lets it go; what was written under it is in the file by then. Again does nothing.
     close() is void {
@@ -669,48 +621,32 @@ object FileStat {
     // What it is, and how many bytes it holds.
     shows Shape {
         // What it is.
-        kind is FileKind {
-            KindCode(facts[0]).kind();
-        }
+        kind is FileKind { KindCode(facts[0]).kind(); }
 
         // How many bytes it holds.
-        size is int {
-            facts[1];
-        }
+        size is int { facts[1]; }
     }
 
     // The number of its device, and its own number there.
     shows Identity {
         // The number of its device.
-        device is int {
-            facts[7];
-        }
+        device is int { facts[7]; }
 
         // Its number on the device.
-        inode is int {
-            facts[8];
-        }
+        inode is int { facts[8]; }
     }
 
     // Who may do what with it.
-    mode() is PermissionMode {
-        PermissionMode(facts[2]);
-    }
+    mode() is PermissionMode { PermissionMode(facts[2]); }
 
     // When it was last read, as far as the file system keeps that.
-    accessed() is Instant {
-        Nanoseconds(facts[3]).instant();
-    }
+    accessed() is Instant { Nanoseconds(facts[3]).instant(); }
 
     // When its content last changed.
-    modified() is Instant {
-        Nanoseconds(facts[4]).instant();
-    }
+    modified() is Instant { Nanoseconds(facts[4]).instant(); }
 
     // When its content or its metadata last changed.
-    changed() is Instant {
-        Nanoseconds(facts[5]).instant();
-    }
+    changed() is Instant { Nanoseconds(facts[5]).instant(); }
 
     // When it was made, where the file system keeps that.
     created() is Maybe<Instant> {
@@ -735,9 +671,7 @@ hidden object Nanoseconds {
         self.count = count;
     }
 
-    instant() is Instant {
-        Instant(Duration(count.rat() / 1000000000.rat()));
-    }
+    instant() is Instant { Instant(Duration(count.rat() / 1000000000.rat())); }
 }
 
 hidden object KindCode {
@@ -749,30 +683,14 @@ hidden object KindCode {
 
     kind() is FileKind {
         match code {
-            case 1 {
-                FileKind.file;
-            }
-            case 2 {
-                FileKind.directory;
-            }
-            case 3 {
-                FileKind.symbolic_link;
-            }
-            case 4 {
-                FileKind.block_device;
-            }
-            case 5 {
-                FileKind.character_device;
-            }
-            case 6 {
-                FileKind.fifo;
-            }
-            case 7 {
-                FileKind.socket;
-            }
-            else {
-                FileKind.other;
-            }
+            case 1 { FileKind.file; }
+            case 2 { FileKind.directory; }
+            case 3 { FileKind.symbolic_link; }
+            case 4 { FileKind.block_device; }
+            case 5 { FileKind.character_device; }
+            case 6 { FileKind.fifo; }
+            case 7 { FileKind.socket; }
+            else { FileKind.other; }
         }
     }
 }
@@ -804,25 +722,17 @@ object Permissions {
     // What is allowed.
     shows Access {
         // Reading, or listing a directory.
-        readable is bool {
-            (bits & 4) != 0;
-        }
+        readable is bool { (bits & 4) != 0; }
 
         // Writing, or changing what is in a directory.
-        writable is bool {
-            (bits & 2) != 0;
-        }
+        writable is bool { (bits & 2) != 0; }
 
         // Running, or going through a directory.
-        executable is bool {
-            (bits & 1) != 0;
-        }
+        executable is bool { (bits & 1) != 0; }
     }
 
     // The three as one digit of chmod, 0 to 7.
-    bits() is int {
-        bits;
-    }
+    bits() is int { bits; }
 
     // As ls shows them: "rw-".
     string() is string {
@@ -867,34 +777,22 @@ object PermissionMode {
     }
 
     // The bits as chmod takes them: 420 is 644 in octal.
-    bits() is int {
-        bits;
-    }
+    bits() is int { bits; }
 
     // What the owner may do.
-    owner() is Permissions {
-        self.digit(6);
-    }
+    owner() is Permissions { self.digit(6); }
 
     // What the group may do.
-    group() is Permissions {
-        self.digit(3);
-    }
+    group() is Permissions { self.digit(3); }
 
     // What everyone else may do.
-    others() is Permissions {
-        self.digit(0);
-    }
+    others() is Permissions { self.digit(0); }
 
     // The setuid, setgid and sticky bits, 0 to 7.
-    special() is int {
-        bits >> 9;
-    }
+    special() is int { bits >> 9; }
 
     // As ls shows them, without the special bits: "rw-r--r--".
-    string() is string {
-        self.owner().string() + self.group().string() + self.others().string();
-    }
+    string() is string { self.owner().string() + self.group().string() + self.others().string(); }
 
     hidden digit(shift is int) is Permissions {
         let digit = (bits >> shift) & 7;
@@ -927,24 +825,16 @@ object Directory does DirectoryLocating {
     }
 
     // Its path.
-    path() is Path {
-        location;
-    }
+    path() is Path { location; }
 
     // The file name in it; name may go deeper: "docs/guide.md".
-    file(name is string) is File {
-        File(location.child(name));
-    }
+    file(name is string) is File { File(location.child(name)); }
 
     // The directory name in it.
-    directory(name is string) is Directory {
-        Directory(location.child(name));
-    }
+    directory(name is string) is Directory { Directory(location.child(name)); }
 
     // Whether a directory is at the path, or a symbolic link that leads to one.
-    exists() is bool {
-        PathKind(location.string(), true).code() == 2;
-    }
+    exists() is bool { PathKind(location.string(), true).code() == 2; }
 
     // Makes it, with the permissions rwxr-xr-x less the umask. Something at the path is FileError.already_exists. With
     // parents, the missing directories on the way are made too, and one that is there already is fine.
@@ -997,18 +887,15 @@ object Directory does DirectoryLocating {
         catch failure is NativeFailure {
             throw FileFailure(failure, location.string()).error();
         };
-        kinds.keys().map() -> name {
-            DirectoryEntry(location, name, KindCode(kinds[name]).kind());
-        };
+        kinds.keys()
+            .map() -> name { DirectoryEntry(location, name, KindCode(kinds[name]).kind()); };
     }
 
     // Everything below it: a directory comes before what is in it, names in order. Each directory is read when the walk
     // enters it; symbolic links are not followed.
     //
     //     for Directory("src").descendants() -> entry { … }
-    descendants() is Iterating<DirectoryEntry> {
-        Descendants(self);
-    }
+    descendants() is Iterating<DirectoryEntry> { Descendants(self); }
 
     // The paths below it that match a glob, sorted: `*` and `?` within a name, classes like `[a-z]` and `[!0]`, `**` as a
     // whole part for any depth. The parts are separated by / everywhere. Letter case matters, names with a leading dot
@@ -1025,9 +912,7 @@ object Directory does DirectoryLocating {
             }
             throw FileFailure(failure, location.string()).error();
         };
-        found.map() -> path {
-            Path(path);
-        };
+        found.map() -> path { Path(path); };
     }
 }
 
@@ -1045,34 +930,22 @@ object DirectoryEntry {
     }
 
     // Its name in the directory.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // Its whole path, which begins with that of the directory.
-    path() is Path {
-        above.child(name);
-    }
+    path() is Path { above.child(name); }
 
     // What it was when the directory was read; a symbolic link is one, whatever it leads to.
-    kind() is FileKind {
-        kind;
-    }
+    kind() is FileKind { kind; }
 
     // Its metadata now, of the link itself for a symbolic link.
-    stat() is FileStat {
-        PathFacts(self.path().string(), false).stat();
-    }
+    stat() is FileStat { PathFacts(self.path().string(), false).stat(); }
 
     // It as a file.
-    file() is File {
-        File(self.path());
-    }
+    file() is File { File(self.path()); }
 
     // It as a directory.
-    directory() is Directory {
-        Directory(self.path());
-    }
+    directory() is Directory { Directory(self.path()); }
 }
 
 hidden object Descendants does Iterating<DirectoryEntry> {
@@ -1098,17 +971,11 @@ hidden object DescendantPlace {
         self.position = position;
     }
 
-    available() is bool {
-        position < entries.size();
-    }
+    available() is bool { position < entries.size(); }
 
-    entry() is DirectoryEntry {
-        entries[position];
-    }
+    entry() is DirectoryEntry { entries[position]; }
 
-    next() is DescendantPlace {
-        DescendantPlace(entries, position + 1);
-    }
+    next() is DescendantPlace { DescendantPlace(entries, position + 1); }
 }
 
 // The walk: where it is in the directory it is in, and where it goes on in those above.
@@ -1121,9 +988,7 @@ hidden object DescendantCursor does Cursor<DirectoryEntry> {
         self.above = above;
     }
 
-    available() is bool {
-        here.available();
-    }
+    available() is bool { here.available(); }
 
     item() is DirectoryEntry {
         confirm here.available() else throw IterationEnded.ended;
@@ -1174,14 +1039,10 @@ object SymbolicLink {
     }
 
     // Where the link is.
-    path() is Path {
-        location;
-    }
+    path() is Path { location; }
 
     // Whether a symbolic link is there, wherever it leads.
-    exists() is bool {
-        PathKind(location.string(), false).code() == 3;
-    }
+    exists() is bool { PathKind(location.string(), false).code() == 3; }
 
     // Where it leads, just as it was made: a relative target counts from the directory of the link.
     target() is Path {
@@ -1195,9 +1056,7 @@ object SymbolicLink {
     }
 
     // Makes the link; nothing need be at target. Something at the path is FileError.already_exists.
-    create(target is string) is void {
-        self.create(Path(target));
-    }
+    create(target is string) is void { self.create(Path(target)); }
 
     // The same, to a Path.
     create(target is Path) is void {
@@ -1254,9 +1113,7 @@ object TemporaryFile does Reading, Writing, WritingText, Closing {
     }
 
     // Where it is; after preserve() or replace(), where it stays.
-    path() is Path {
-        Path(path_decode(temporary_file_path(state)));
-    }
+    path() is Path { Path(path_decode(temporary_file_path(state))); }
 
     // How many bytes it holds.
     size() is int {
@@ -1267,29 +1124,19 @@ object TemporaryFile does Reading, Writing, WritingText, Closing {
     }
 
     // At most limit bytes from where the last read or write ended; [] at the end.
-    bytes(limit is int) is @byte {
-        file.bytes(limit);
-    }
+    bytes(limit is int) is @byte { file.bytes(limit); }
 
     // Writes the bytes.
-    write(bytes is @byte) is void {
-        file.write(bytes);
-    }
+    write(bytes is @byte) is void { file.write(bytes); }
 
     // Writes the bytes of source.
-    write(source is ByteSource) is void {
-        file.write(source);
-    }
+    write(source is ByteSource) is void { file.write(source); }
 
     // Writes the strings one after another, as UTF-8.
-    write(values is ...string) is void {
-        file.write(values...);
-    }
+    write(values is ...string) is void { file.write(values...); }
 
     // Writes the strings and then one LF.
-    writeln(values is ...string) is void {
-        file.writeln(values...);
-    }
+    writeln(values is ...string) is void { file.writeln(values...); }
 
     // Goes offset bytes from the start, or from where origin says.
     seek(offset is int, origin is SeekOrigin = SeekOrigin.start) is void {
@@ -1297,29 +1144,19 @@ object TemporaryFile does Reading, Writing, WritingText, Closing {
     }
 
     // Hands what was written to the system: needed before another program reads it by its path.
-    flush() is void {
-        file.flush();
-    }
+    flush() is void { file.flush(); }
 
     // Makes what was written durable.
-    sync() is void {
-        file.sync();
-    }
+    sync() is void { file.sync(); }
 
     // Whether it is closed.
-    closed() is bool {
-        file.closed();
-    }
+    closed() is bool { file.closed(); }
 
     // Closes it, and removes it unless it has a name to stay under.
-    close() is void {
-        file.close();
-    }
+    close() is void { file.close(); }
 
     // Closes it and keeps it at destination, where nothing may be yet. Between file systems it is copied.
-    preserve(destination is string) is void {
-        self.preserve(Path(destination));
-    }
+    preserve(destination is string) is void { self.preserve(Path(destination)); }
 
     // The same, to a Path.
     preserve(destination is Path) is void {
@@ -1338,9 +1175,7 @@ object TemporaryFile does Reading, Writing, WritingText, Closing {
     // It takes the permission bits of the file it replaces. Other hard links to that file keep the old content, and a
     // symbolic link at destination is itself replaced. A failure closes the temporary file and leaves destination as it
     // was, except FileError.failed(path, "not_durable", …): the new content is in place and may not survive a crash.
-    replace(destination is string) is void {
-        self.replace(Path(destination));
-    }
+    replace(destination is string) is void { self.replace(Path(destination)); }
 
     // The same, to a Path.
     replace(destination is Path) is void {
@@ -1395,29 +1230,19 @@ object TemporaryDirectory does DirectoryLocating, Closing {
     }
 
     // Its path.
-    path() is Path {
-        Path(path_decode(temporary_directory_path(state)));
-    }
+    path() is Path { Path(path_decode(temporary_directory_path(state))); }
 
     // The file name in it.
-    file(name is string) is File {
-        File(self.path().child(name));
-    }
+    file(name is string) is File { File(self.path().child(name)); }
 
     // The directory name in it.
-    directory(name is string) is Directory {
-        Directory(self.path().child(name));
-    }
+    directory(name is string) is Directory { Directory(self.path().child(name)); }
 
     // What is in it now, by name.
-    entries() is @DirectoryEntry {
-        Directory(self.path()).entries();
-    }
+    entries() is @DirectoryEntry { Directory(self.path()).entries(); }
 
     // Whether it is closed.
-    closed() is bool {
-        temporary_directory_closed(state);
-    }
+    closed() is bool { temporary_directory_closed(state); }
 
     // Removes it with everything in it; symbolic links go, what they lead to stays.
     close() is void {
@@ -1535,33 +1360,15 @@ object FileFailure {
     // The error.
     error() is FileError {
         match failure.code() {
-            case "not_found" {
-                FileError.not_found(path);
-            }
-            case "already_exists" {
-                FileError.already_exists(path);
-            }
-            case "permission_denied" {
-                FileError.permission_denied(path);
-            }
-            case "not_empty" {
-                FileError.not_empty(path);
-            }
-            case "not_directory" {
-                FileError.not_directory(path);
-            }
-            case "is_directory" {
-                FileError.is_directory(path);
-            }
-            case "invalid_data" {
-                FileError.invalid_text(path);
-            }
-            case "invalid_input", "already_closed" {
-                FileError.refused(path, failure.message());
-            }
-            else {
-                FileError.failed(path, failure.code(), failure.message());
-            }
+            case "not_found" { FileError.not_found(path); }
+            case "already_exists" { FileError.already_exists(path); }
+            case "permission_denied" { FileError.permission_denied(path); }
+            case "not_empty" { FileError.not_empty(path); }
+            case "not_directory" { FileError.not_directory(path); }
+            case "is_directory" { FileError.is_directory(path); }
+            case "invalid_data" { FileError.invalid_text(path); }
+            case "invalid_input", "already_closed" { FileError.refused(path, failure.message()); }
+            else { FileError.failed(path, failure.code(), failure.message()); }
         }
     }
 }
@@ -1644,9 +1451,7 @@ test "a for over an open file walks the lines that are left" {
     let input = file.opened();
     defer input.close();
     test.is(input.line(), Maybe.some("line"));
-    let seen is @string = input.map() -> line {
-        line;
-    };
+    let seen is @string = input.map() -> line { line; };
     test.is(seen.size(), 30000);
     test.is(seen[29999], "end");
     input.seek(0);
@@ -1874,12 +1679,8 @@ test "a lock keeps others out until it is let go, and never waits" {
     let lock is FileLock = one.lock(FileLockMode.exclusive) else panic "a free file locks";
     test.ok(one.locked(FileLockMode.exclusive) && !one.locked(FileLockMode.shared));
     test.ok(match two.lock(FileLockMode.shared) {
-        case Maybe.none {
-            true;
-        }
-        else {
-            false;
-        }
+        case Maybe.none { true; }
+        else { false; }
     });
     one.write("under the lock");
     lock.close();
@@ -2009,9 +1810,7 @@ test "replace: a new file and an old one, whole or not at all" {
         FileError.not_found(scratch.path().child("missing").string())
     );
     test.is(
-        scratch.entries().map() -> entry {
-            entry.name();
-        },
+        scratch.entries().map() -> entry { entry.name(); },
         ["config.txt", "folder", "link.txt"]
     );
 }
@@ -2062,11 +1861,13 @@ test "what stat tells: kind, size, times, permissions and which file it is" {
     defer scratch.close();
     let file = scratch.file("facts.txt");
     file.write("12345");
-    file.change_mode(PermissionMode(
-        owner: Permissions(readable: true, writable: true, executable: false),
-        group: Permissions(readable: true, writable: false, executable: true),
-        others: Permissions(readable: false, writable: false, executable: false)
-    ));
+    file.change_mode(
+        PermissionMode(
+            owner: Permissions(readable: true, writable: true, executable: false),
+            group: Permissions(readable: true, writable: false, executable: true),
+            others: Permissions(readable: false, writable: false, executable: false)
+        )
+    );
     let stat is FileStat = file.stat();
     test.is(stat::Shape::kind, FileKind.file);
     test.is(stat::Shape::size, 5);
@@ -2080,10 +1881,8 @@ test "what stat tells: kind, size, times, permissions and which file it is" {
     test.ok(stat.same(file.stat()));
     test.ok(!stat.same(File(scratch.path()).stat()));
     test.is(File(scratch.path()).stat()::Shape::kind, FileKind.directory);
-    test.ok(
-        stat::Identity::inode > 0
-            && stat::Identity::device == File(scratch.path()).stat()::Identity::device
-    );
+    test.ok(stat::Identity::inode > 0
+        && stat::Identity::device == File(scratch.path()).stat()::Identity::device);
     test.throws(InvalidArgument) {
         PermissionMode(4096);
     };
@@ -2098,12 +1897,8 @@ test "a file's times: whole nanoseconds, the creation where the file system keep
     test.is(stat.accessed(), Instant(Duration(1500000001.rat() / 1000000000.rat())));
     test.ok(stat.accessed() < stat.modified() && stat.modified() < stat.changed());
     test.ok(match stat.created() {
-        case Maybe.none {
-            true;
-        }
-        else {
-            false;
-        }
+        case Maybe.none { true; }
+        else { false; }
     });
     let made = FileStat([99, 0, 0, 0, 0, 0, 4000000000, 5, 78]);
     test.is(made.created() else panic "it is there", Instant(Duration(4.rat())));
@@ -2232,16 +2027,9 @@ test "entries come by name with their kinds; descendants come a directory before
     scratch.file("a/notes.txt").write("12");
     SymbolicLink(scratch.path().child("link")).create("a");
     let entries is @DirectoryEntry = scratch.entries();
+    test.is(entries.map() -> entry { entry.name(); }, ["a", "b", "c", "link"]);
     test.is(
-        entries.map() -> entry {
-            entry.name();
-        },
-        ["a", "b", "c", "link"]
-    );
-    test.is(
-        entries.map() -> entry {
-            entry.kind();
-        },
+        entries.map() -> entry { entry.kind(); },
         [FileKind.directory, FileKind.directory, FileKind.directory, FileKind.symbolic_link]
     );
     test.is(entries[3].stat()::Shape::kind, FileKind.symbolic_link);
@@ -2251,14 +2039,11 @@ test "entries come by name with their kinds; descendants come a directory before
     test.is(notes.stat()::Shape::size, 2);
     let root = Directory(scratch.path());
     let below = root.path().string().length() + 1;
-    let walked is @string = root.descendants().map() -> entry {
-        entry.path().string().slice(below, entry.path().string().length());
-    };
+    let walked is @string = root.descendants()
+        .map() -> entry { entry.path().string().slice(below, entry.path().string().length()); };
     test.is(walked, ["a", "a/notes.txt", "a/x", "a/x/deep", "a/y", "b", "c", "link"]);
     test.is(scratch.directory("b").entries(), []);
-    let nothing is @string = scratch.directory("b").descendants().map() -> entry {
-        entry.name();
-    };
+    let nothing is @string = scratch.directory("b").descendants().map() -> entry { entry.name(); };
     test.is(nothing, []);
     test.ok(try {
         scratch.directory("missing").entries();
@@ -2311,9 +2096,10 @@ test "a pattern matches inside a name and ** across directories; a bad one and a
         root.file(name).write();
     }
     let found = (pattern is string) is @string {
-        root.matching(pattern).map() -> path {
-            path.string().slice(root.path().string().length() + 1, path.string().length());
-        };
+        root.matching(pattern)
+            .map() -> path {
+                path.string().slice(root.path().string().length() + 1, path.string().length());
+            };
     };
     test.is(
         found("src/*.ok"),

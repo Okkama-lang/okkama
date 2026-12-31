@@ -29,14 +29,10 @@ object WebSocketOpened {
     }
 
     // The protocol.
-    protocol() is Maybe<string> {
-        protocol;
-    }
+    protocol() is Maybe<string> { protocol; }
 
     // The bytes.
-    rest() is @byte {
-        rest;
-    }
+    rest() is @byte { rest; }
 }
 
 // The client's request for a connection, sent once.
@@ -102,18 +98,14 @@ hidden object OpeningTestOutput does AsyncWriting {
         buffer = ByteBuffer();
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         buffer.write(bytes);
         self;
     }
 
-    bytes() is @byte {
-        buffer.content();
-    }
+    bytes() is @byte { buffer.content(); }
 }
 
 hidden object OpeningTesting {
@@ -131,10 +123,8 @@ hidden object OpeningTesting {
     }
 
     async opened(answer is string) is WebSocketOpened {
-        await self.opening().answer(
-            ByteBodyInput(AsciiEncoded(answer).bytes()),
-            OpeningTestOutput()
-        );
+        await self.opening()
+            .answer(ByteBodyInput(AsciiEncoded(answer).bytes()), OpeningTestOutput());
     }
 
     switching() is string {
@@ -153,9 +143,7 @@ async test "a client passes over what comes before the answer, and keeps what co
     test.throws(WebSocketError) {
         await testing.opened("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
     };
-    let early = (0..17).map() -> _count {
-        "HTTP/1.1 103 Early Hints\r\n\r\n";
-    }.join("");
+    let early = (0..17).map() -> _count { "HTTP/1.1 103 Early Hints\r\n\r\n"; }.join("");
     test.throws(WebSocketError) {
         await testing.opened(early + testing.switching());
     };

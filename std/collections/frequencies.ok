@@ -43,14 +43,10 @@ object Frequency<T> {
     }
 
     // The item.
-    item() is T {
-        origin;
-    }
+    item() is T { origin; }
 
     // How many times it occurred, at least once.
-    amount() is int {
-        quantity;
-    }
+    amount() is int { quantity; }
 }
 
 // How often each different map key occurs, in the order they first appear.
@@ -63,50 +59,36 @@ object Frequencies<T> does Iterating<Frequency<T>>, Sizing {
     }
 
     // Walks the counts in the order the items first appear.
-    cursor() is Cursor<Frequency<T>> {
-        self.appearing().cursor();
-    }
+    cursor() is Cursor<Frequency<T>> { self.appearing().cursor(); }
 
     // How many different items.
-    size() is int {
-        self.counts().size();
-    }
+    size() is int { self.counts().size(); }
 
     // How many times value occurred; 0 when never. Takes O(log n).
-    amount(value is T) is int {
-        self.counts()[value] else 0;
-    }
+    amount(value is T) is int { self.counts()[value] else 0; }
 
     // How many items were counted.
-    total() is int {
-        self.items().size();
-    }
+    total() is int { self.items().size(); }
 
     // The counts from the most frequent item to the least; items that occur
     // equally often stay in the order they first appear.
-    common() is @Frequency<T> {
-        Commonest(self.appearing()).frequencies();
-    }
+    common() is @Frequency<T> { Commonest(self.appearing()).frequencies(); }
 
     // Each different item with its count, in key order.
     counts() is %T:int {
-        once let counts is %T:int = self.items().reduce([:]) -> found, item {
-            found + [item: (found[item] else 0) + 1];
-        };
+        once let counts is %T:int = self.items()
+            .reduce([:]) -> found, item { found + [item: (found[item] else 0) + 1]; };
         counts;
     }
 
     hidden items() is @T {
-        once let items = source.map() -> item {
-            item;
-        };
+        once let items = source.map() -> item { item; };
         items;
     }
 
     hidden appearing() is @Frequency<T> {
-        once let frequencies = OrderedSet(self.items()).map() -> item {
-            Frequency(item, self.counts()[item]);
-        };
+        once let frequencies = OrderedSet(self.items())
+            .map() -> item { Frequency(item, self.counts()[item]); };
         frequencies;
     }
 }
@@ -122,14 +104,10 @@ object LinearFrequencies<T> does Iterating<Frequency<T>>, Sizing {
     }
 
     // Walks the counts in the order the items first appear.
-    cursor() is Cursor<Frequency<T>> {
-        self.appearing().cursor();
-    }
+    cursor() is Cursor<Frequency<T>> { self.appearing().cursor(); }
 
     // How many different items.
-    size() is int {
-        self.appearing().size();
-    }
+    size() is int { self.appearing().size(); }
 
     // How many times value occurred; 0 when never.
     amount(value is T) is int {
@@ -144,27 +122,20 @@ object LinearFrequencies<T> does Iterating<Frequency<T>>, Sizing {
     }
 
     // How many items were counted.
-    total() is int {
-        self.items().size();
-    }
+    total() is int { self.items().size(); }
 
     // The counts from the most frequent item to the least; items that occur
     // equally often stay in the order they first appear.
-    common() is @Frequency<T> {
-        Commonest(self.appearing()).frequencies();
-    }
+    common() is @Frequency<T> { Commonest(self.appearing()).frequencies(); }
 
     hidden items() is @T {
-        once let items = source.map() -> item {
-            item;
-        };
+        once let items = source.map() -> item { item; };
         items;
     }
 
     hidden appearing() is @Frequency<T> {
-        once let frequencies = LinearSet(self.items()).map() -> item {
-            Frequency(item, self.amount(item));
-        };
+        once let frequencies = LinearSet(self.items())
+            .map() -> item { Frequency(item, self.amount(item)); };
         frequencies;
     }
 }
@@ -179,9 +150,7 @@ hidden object Commonest<T> {
     frequencies() is @Frequency<T> {
         SortedBy(origin, (frequency is Frequency<T>) is int {
             -frequency.amount();
-        }).map() -> frequency {
-            frequency;
-        };
+        }).map() -> frequency { frequency; };
     }
 }
 
@@ -193,17 +162,15 @@ test "counts in the order of first appearance" {
     test.is(counts.amount("red"), 2);
     test.is(counts.amount("green"), 1);
     test.is(counts.amount("missing"), 0);
-    let order = counts.map() -> frequency {
-        frequency.item() + ":" + frequency.amount().string();
-    };
+    let order = counts.map() -> frequency { frequency.item() + ":" + frequency.amount().string(); };
     test.is(order, ["blue:3", "red:2", "green:1"]);
     test.ok(counts.counts() == ["blue": 3, "green": 1, "red": 2]);
 }
 
 test "the most common items come first" {
-    let common = Frequencies(["x", "b", "a", "b", "a", "y"]).common().map() -> frequency {
-        frequency.item() + ":" + frequency.amount().string();
-    };
+    let common = Frequencies(["x", "b", "a", "b", "a", "y"])
+        .common()
+        .map() -> frequency { frequency.item() + ":" + frequency.amount().string(); };
     test.is(common, ["b:2", "a:2", "x:1", "y:1"]);
 }
 

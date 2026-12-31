@@ -50,14 +50,10 @@ object HttpDate does Comparing<HttpDate> {
     }
 
     // The instant.
-    instant() is Instant {
-        origin;
-    }
+    instant() is Instant { origin; }
 
     // Earlier dates first.
-    order(other is HttpDate) is Order {
-        origin.order(other.instant());
-    }
+    order(other is HttpDate) is Order { origin.order(other.instant()); }
 
     // `Sun, 06 Nov 1994 08:49:37 GMT`.
     string() is string {
@@ -129,9 +125,7 @@ hidden object DateText {
     }
 
     // From 1; 13 for a name that is no month.
-    hidden month(name is string) is int {
-        (MONTHS.split(name)[0].length() / 3).int() + 1;
-    }
+    hidden month(name is string) is int { (MONTHS.split(name)[0].length() / 3).int() + 1; }
 
     // The second of a day whose name the text gives in its first three letters; the clock is at time.
     hidden moment(year is int, month is string, day is int, time is int) is Instant {
@@ -163,9 +157,7 @@ hidden object Digits {
     }
 
     at(start is int, end is int) is int {
-        (start..end).reduce(0) -> value, index {
-            value * 10 + bytes[index].int() - 48;
-        };
+        (start..end).reduce(0) -> value, index { value * 10 + bytes[index].int() - 48; };
     }
 }
 

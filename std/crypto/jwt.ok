@@ -84,24 +84,16 @@ object JwtKey {
     }
 
     // Its algorithm as a token names it: "HS256", "EdDSA".
-    algorithm() is string {
-        work.algorithm();
-    }
+    algorithm() is string { work.algorithm(); }
 
     // Its kid, "" when it has none.
-    id() is string {
-        id;
-    }
+    id() is string { id; }
 
     // The signature of input as a token has it; InvalidState for a public key.
-    signature(input is @byte) is @byte {
-        work.signature(input);
-    }
+    signature(input is @byte) is @byte { work.signature(input); }
 
     // Whether signature signs input.
-    verified(input is @byte, signature is @byte) is bool {
-        work.verified(input, signature);
-    }
+    verified(input is @byte, signature is @byte) is bool { work.verified(input, signature); }
 }
 
 // Several keys, one of which a token names by its kid: the present key and the former ones.
@@ -228,14 +220,10 @@ object JwtVerified {
     }
 
     // Its claims; JwtError when it is not to be trusted.
-    claims() is Json {
-        self.checked()[1];
-    }
+    claims() is Json { self.checked()[1]; }
 
     // Its header, checked too.
-    header() is Json {
-        self.checked()[0];
-    }
+    header() is Json { self.checked()[0]; }
 
     hidden checked() is @Json {
         once let all = self.read();
@@ -297,9 +285,8 @@ object JwtVerified {
         }
         let aud = claims.get("aud");
         if aud.kind() == JsonKind.array_value {
-            return aud.items().any() -> item {
-                item.kind() == JsonKind.string_value && item.text() == audience;
-            };
+            return aud.items()
+                .any() -> item { item.kind() == JsonKind.string_value && item.text() == audience; };
         }
         aud.kind() == JsonKind.string_value && aud.text() == audience;
     }
@@ -332,9 +319,7 @@ hidden object JwtNamedKey does JwtKeyChoice {
         self.keys = keys;
     }
 
-    get(id is string) is JwtKey {
-        keys.get(id);
-    }
+    get(id is string) is JwtKey { keys.get(id); }
 }
 
 // What a key does for tokens.
@@ -356,13 +341,9 @@ hidden object JwtSecret does JwtSigning {
         name = "HS" + (HostHash(hash).size() * 8).string();
     }
 
-    algorithm() is string {
-        name;
-    }
+    algorithm() is string { name; }
 
-    signature(input is @byte) is @byte {
-        Hmac(secret, input, hash).bytes();
-    }
+    signature(input is @byte) is @byte { Hmac(secret, input, hash).bytes(); }
 
     verified(input is @byte, signature is @byte) is bool {
         Hmac(secret, input, hash).matches(signature);
@@ -390,24 +371,18 @@ hidden object JwtPair does JwtSigning {
         width = match algorithm {
             case SignatureAlgorithm.ecdsa_p256: 32;
             case SignatureAlgorithm.ecdsa_p384: 48;
-            else {
-                0;
-            }
+            else { 0; }
         };
         let rsa = match algorithm {
             case SignatureAlgorithm.rsa_pkcs1(_hash): true;
             case SignatureAlgorithm.rsa_pss(_hash): true;
-            else {
-                false;
-            }
+            else { false; }
         };
         confirm !rsa || RsaPublicKey(public.bytes()).bits() >= 2048
             else throw InvalidArgument.because("an RSA key for tokens has 2048 bits or more");
     }
 
-    algorithm() is string {
-        name;
-    }
+    algorithm() is string { name; }
 
     signature(input is @byte) is @byte {
         match private {
@@ -419,9 +394,7 @@ hidden object JwtPair does JwtSigning {
                     JwtEcdsaRaw(der: key.signature(input), width: width).bytes();
                 }
             }
-            case Maybe.none {
-                throw InvalidState.because("a public key does not sign tokens");
-            }
+            case Maybe.none { throw InvalidState.because("a public key does not sign tokens"); }
         };
     }
 
@@ -482,9 +455,7 @@ hidden object JwtNow {
         self.clock = clock;
     }
 
-    seconds() is int {
-        clock.instant().unix_duration()::Span::seconds.int();
-    }
+    seconds() is int { clock.instant().unix_duration()::Span::seconds.int(); }
 }
 
 // A DER ECDSA signature as fixed-width R and S.
@@ -529,9 +500,7 @@ hidden object JwtEcdsaRaw {
         let trimmed = value.slice(first, value.size());
         confirm trimmed.size() <= width
             else throw CryptoError.invalid("the ECDSA key is on another curve");
-        let pad is @byte = (0..width - trimmed.size()).map() -> index {
-            byte(0);
-        };
+        let pad is @byte = (0..width - trimmed.size()).map() -> index { byte(0); };
         pad + trimmed;
     }
 }
@@ -661,10 +630,8 @@ hidden object JwtTestVectors {
     hs256_key() is JwtKey {
         JwtKey(
             SecretBytes(
-                HexDecoded(
-                    "0323354b2b0fa5bc837e0665777ba68f5ab328e6f054c928a90f84b2d2502ebf" +
-                        "d3fb5a92d20647ef968ab4c377623d223d2e2172052e4f08c0cd9af567d080a3"
-                ).bytes()
+                HexDecoded("0323354b2b0fa5bc837e0665777ba68f5ab328e6f054c928a90f84b2d2502ebf" +
+                    "d3fb5a92d20647ef968ab4c377623d223d2e2172052e4f08c0cd9af567d080a3").bytes()
             )
         );
     }
@@ -678,31 +645,24 @@ hidden object JwtTestVectors {
 
     es256_key_public() is EcdsaPublicKey {
         EcdsaPublicKey(
-            HexDecoded(
-                "3059301306072a8648ce3d020106082a8648ce3d030107034200" +
-                    "047fcdce2770f6c45d4183cbee6fdb4b7b580733357be9ef13bacf6e3c7bd15445" +
-                    "c7f144cd1bbd9b7e872cdfedb9eeb9f4b3695d6ea90b24ad8a4623288588e5ad"
-            ).bytes()
+            HexDecoded("3059301306072a8648ce3d020106082a8648ce3d030107034200" +
+                "047fcdce2770f6c45d4183cbee6fdb4b7b580733357be9ef13bacf6e3c7bd15445" +
+                "c7f144cd1bbd9b7e872cdfedb9eeb9f4b3695d6ea90b24ad8a4623288588e5ad").bytes()
         );
     }
 
-    es256_key() is JwtKey {
-        JwtKey(self.es256_key_public());
-    }
+    es256_key() is JwtKey { JwtKey(self.es256_key_public()); }
 
-    clock(seconds is int) is ManualClock {
-        ManualClock(Instant(Duration(seconds: seconds.rat())));
-    }
+    clock(seconds is int) is ManualClock { ManualClock(Instant(Duration(seconds: seconds.rat()))); }
 
-    secret() is SecretBytes {
-        SecretBytes("0123456789abcdef0123456789abcdef");
-    }
+    secret() is SecretBytes { SecretBytes("0123456789abcdef0123456789abcdef"); }
 
     // header and claims JSON texts, signed with key.
     forged(header is string, claims is string, key is JwtKey) is string {
         let input = JwtSegment(Utf8Encoded(header).bytes()).string() + "." + JwtSegment(
             Utf8Encoded(claims).bytes()
-        ).string();
+        )
+            .string();
         input + "." + JwtSegment(key.signature(Utf8Encoded(input).bytes())).string();
     }
 }
@@ -722,7 +682,9 @@ test "JWT verifies the RFC 7515 HS256 example" {
             key: v.hs256_key(),
             clock: v.clock(1300819385),
             leeway: Duration(seconds: 6.rat())
-        ).claims().int("exp"),
+        )
+            .claims()
+            .int("exp"),
         1300819380
     );
 }
@@ -730,9 +692,9 @@ test "JWT verifies the RFC 7515 HS256 example" {
 test "JWT verifies the RFC 7515 ES256 example" {
     let v = JwtTestVectors();
     test.is(
-        JwtVerified(token: v.es256(), key: v.es256_key(), clock: v.clock(1300819000)).claims().text(
-            "iss"
-        ),
+        JwtVerified(token: v.es256(), key: v.es256_key(), clock: v.clock(1300819000))
+            .claims()
+            .text("iss"),
         "joe"
     );
     test.throws(InvalidState) {
@@ -744,7 +706,8 @@ test "JWT verifies the RFC 7515 ES256 example" {
             token: parts[0] + "." + parts[1] + ".AAAA",
             key: v.es256_key(),
             clock: v.clock(1300819000)
-        ).claims();
+        )
+            .claims();
     };
 }
 
@@ -787,7 +750,8 @@ test "the key says the algorithm" {
             key,
             Duration(seconds: 900.rat()),
             v.clock(1700000000)
-        ).string();
+        )
+            .string();
         let verified = JwtVerified(token: token, key: key, clock: v.clock(1700000100));
         test.is(verified.header().text("alg"), name);
         test.is(verified.claims().text("sub"), "user-7");
@@ -827,10 +791,8 @@ test "ECDSA signatures have a fixed width" {
 test "a token cannot choose its algorithm" {
     let v = JwtTestVectors();
     let hs = JwtKey(v.secret());
-    let token = JwtToken(
-        Json(JsonField("a", 1)),
-        JwtKey(SecretBytes(64), "", SecureHash.sha512)
-    ).string();
+    let token = JwtToken(Json(JsonField("a", 1)), JwtKey(SecretBytes(64), "", SecureHash.sha512))
+        .string();
     test.is(
         test.throws(JwtError) {
             JwtVerified(token, hs).claims();
@@ -883,9 +845,7 @@ test "what is not a token is invalid" {
             JwtVerified(token, hs).claims();
         } {
             case JwtError.invalid(reason): test.ok(reason != "");
-            else {
-                test.ok(false);
-            }
+            else { test.ok(false); }
         }
     }
     test.throws(InvalidArgument) {
@@ -989,14 +949,12 @@ test "weak keys are refused" {
         JwtKey(SecretBytes(64), "", SecureHash.sha3_512);
     };
     let short = RsaPublicKey(
-        HexDecoded(
-            "30819f300d06092a864886f70d010101050003818d0030818902818100cc12ea" +
-                "0429ef8530581d3ef6a38befc635deff11e21f66e1d124e6940a3c6c6bc7fb85" +
-                "1bab78f2f27fc75b90c6494306909a784d431286effd55f09b48d8c7d2eed5bb" +
-                "83c9c73e1952da764bfa008c9903444c31b9f8599cb2fb06b96361be613d680c" +
-                "4beb27cc1b0bb17e25d8ebce9d8a6b1f732ac439bf4f2e3a7daa06c3c3020301" +
-                "0001"
-        ).bytes()
+        HexDecoded("30819f300d06092a864886f70d010101050003818d0030818902818100cc12ea" +
+            "0429ef8530581d3ef6a38befc635deff11e21f66e1d124e6940a3c6c6bc7fb85" +
+            "1bab78f2f27fc75b90c6494306909a784d431286effd55f09b48d8c7d2eed5bb" +
+            "83c9c73e1952da764bfa008c9903444c31b9f8599cb2fb06b96361be613d680c" +
+            "4beb27cc1b0bb17e25d8ebce9d8a6b1f732ac439bf4f2e3a7daa06c3c3020301" +
+            "0001").bytes()
     );
     test.throws(InvalidArgument) {
         JwtKey(RsaPkcs1Verifying(short));

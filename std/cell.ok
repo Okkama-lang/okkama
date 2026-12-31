@@ -39,14 +39,10 @@ object Cell<T> {
     }
 
     // The value now.
-    value() is T {
-        state.value();
-    }
+    value() is T { state.value(); }
 
     // Puts a new value in the cell.
-    replace(value is T) is void {
-        state.replace(value);
-    }
+    replace(value is T) is void { state.replace(value); }
 }
 
 test "a cell keeps the last value it was given" {

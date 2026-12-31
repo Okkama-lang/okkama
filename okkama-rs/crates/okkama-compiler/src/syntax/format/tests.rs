@@ -27,9 +27,7 @@ object A {
         z = [];
     }
 
-    size() is int {
-        z.size();
-    }
+    size() is int { z.size(); }
 }
 
 main() is int {
@@ -242,9 +240,7 @@ fn closures_hug_the_call_and_logical_chains_break_before_operators() {
         "module app v1.0.0;
 
 main() is int {
-    let all = xs.map() -> x {
-        x + 1;
-    };
+    let all = xs.map() -> x { x + 1; };
     confirm first_condition_value
         && second_condition_value
         && third_condition_value_that_is_long
@@ -273,18 +269,12 @@ fn match_cases_and_hidden_actions_are_laid_out() {
 object A {
     name() is string {
         match kind {
-            case 1, 2 {
-                \"a\";
-            }
-            else {
-                \"b\";
-            }
+            case 1, 2 { \"a\"; }
+            else { \"b\"; }
         }
     }
 
-    hidden helper() is int {
-        1;
-    }
+    hidden helper() is int { 1; }
 }
 "
     );
@@ -299,9 +289,7 @@ fn tests_among_hidden_actions_keep_their_place() {
 object A {
     A();
 
-    hidden helper() is int {
-        1;
-    }
+    hidden helper() is int { 1; }
 
     // checks
     test \"t\" {
@@ -312,9 +300,7 @@ object A {
         test.ok(true);
     }
 
-    last_one() is int {
-        2;
-    }
+    last_one() is int { 2; }
 }
 ";
     assert_eq!(fmt(text), formatted);
@@ -377,7 +363,7 @@ main() is int {
 /// written as one word stays canonical, and both forms are stable under a second pass.
 #[test]
 fn a_module_version_keeps_its_tokens() {
-    assert_eq!(fmt("module x v1.0 .0;\nmain() is int { 0; }\n"), "module x v1.0 .0;\n\nmain() is int {\n    0;\n}\n");
+    assert_eq!(fmt("module x v1.0 .0;\nmain() is int { 0; }\n"), "module x v1.0 .0;\n\nmain() is int { 0; }\n");
     assert_eq!(fmt("module x v1.0   .0;\n"), "module x v1.0 .0;\n");
     assert_eq!(fmt("module x v1.2.3;\n"), "module x v1.2.3;\n");
     let once = fmt("module x v1.0 .0;\nmain() is int { 0; }\n");
@@ -404,7 +390,7 @@ fn deeply_nested_calls_format_in_linear_time() {
 /// it; a truly empty body is still `{}`.
 #[test]
 fn comments_in_empty_bodies_stay_inside() {
-    let source = "module m v1.0.0;\nrole Marker {\n    // nothing yet\n}\nrole Empty {}\nrole Counter {\n    count() is int;\n    fake {\n        // no state\n    }\n}\nobject Thing {\n    Thing();\n    shows Extra {\n        // to be filled\n    }\n}\nobject Bare {\n    // only a note\n}\nmain() is int {\n    0;\n}\n";
+    let source = "module m v1.0.0;\nrole Marker {\n    // nothing yet\n}\nrole Empty {}\nrole Counter {\n    count() is int;\n    fake {\n        // no state\n    }\n}\nobject Thing {\n    Thing();\n    shows Extra {\n        // to be filled\n    }\n}\nobject Bare {\n    // only a note\n}\nmain() is int { 0; }\n";
     let out = fmt(source);
     assert!(out.contains("role Marker {\n    // nothing yet\n}"), "{out}");
     assert!(out.contains("role Empty {}"), "{out}");
@@ -431,9 +417,7 @@ object A /* object */ {
 
     A(:x) /* short */;
 
-    go(a is int) is int /* result */ {
-        a;
-    }
+    go(a is int) is int /* result */ { a; }
 
     empty() /* none */ is void {}
 
@@ -442,9 +426,7 @@ object A /* object */ {
     }
 
     shows Extra /* cap */ {
-        size is int /* field */ {
-            1;
-        }
+        size is int /* field */ { 1; }
     }
 }
 
@@ -508,9 +490,7 @@ role R {
 
 native host(a is int) is int; // host
 
-main() is int {
-    0;
-}
+main() is int { 0; }
 "
     );
 }
@@ -687,7 +667,7 @@ fn match_remainder_keeps_its_spelling() {
     assert_eq!(fmt(block), block);
     let compact = "module app;\n\nmain() is int {\n    let y = match x {\n        case 1: 10;\n        case _: 20;\n    };\n    y;\n}\n";
     assert_eq!(fmt(compact), compact);
-    let spelled_else = "module app;\n\nmain() is int {\n    let y = match x {\n        case 1: 10;\n        else {\n            20;\n        }\n    };\n    y;\n}\n";
+    let spelled_else = "module app;\n\nmain() is int {\n    let y = match x {\n        case 1: 10;\n        else { 20; }\n    };\n    y;\n}\n";
     assert_eq!(fmt(spelled_else), spelled_else);
 }
 
@@ -706,7 +686,7 @@ fn match_remainder_comments_are_placed_by_tokens_not_text() {
         // As in a case: the comments before the keyword lead the remainder (the first trails the
         // previous case's line), and one between the keyword and `{` opens the block.
         let expected = format!(
-            "module app;\n\nmain() is int {{\n    match 1 {{\n        case 1 {{\n            1;\n        }} // plain a\n        /* plain b */\n        {keyword} {{\n            /* plain c */\n            // plain d\n            2;\n        }}\n    }}\n    0;\n}}\n"
+            "module app;\n\nmain() is int {{\n    match 1 {{\n        case 1 {{ 1; }} // plain a\n        /* plain b */\n        {keyword} {{\n            /* plain c */\n            // plain d\n            2;\n        }}\n    }}\n    0;\n}}\n"
         );
         assert_eq!(fmt(&program(keyword, "plain")), expected, "{keyword}");
         for word in ["case", "else", "case _", "else {", "_ {"] {
@@ -731,17 +711,11 @@ fn match_remainder_case_block_is_laid_out() {
 
 main() is int {
     match x {
-        case 1 {
-            1;
-        }
+        case 1 { 1; }
         case _ {
             match y {
-                case 2 {
-                    2;
-                }
-                case _ {
-                    3;
-                }
+                case 2 { 2; }
+                case _ { 3; }
             }
         }
     }
@@ -752,14 +726,14 @@ main() is int {
 
 #[test]
 fn match_remainder_case_block_keeps_comments() {
-    let text = "module app;\n\nmain() is int {\n    match x {\n        case 1 {\n            1;\n        }\n        // the rest\n        case _ {\n            // inside\n            2; // trailing\n        }\n    }\n}\n";
+    let text = "module app;\n\nmain() is int {\n    match x {\n        case 1 { 1; }\n        // the rest\n        case _ {\n            // inside\n            2; // trailing\n        }\n    }\n}\n";
     assert_eq!(fmt(text), text);
 }
 
 /// Only remainder arms: `case _ { … }` is the first line of the match.
 #[test]
 fn match_with_only_a_case_remainder() {
-    let text = "module app;\n\nmain() is int {\n    match x {\n        case _ {\n            1;\n        }\n    }\n}\n";
+    let text = "module app;\n\nmain() is int {\n    match x {\n        case _ { 1; }\n    }\n}\n";
     assert_eq!(fmt(text), text);
 }
 
@@ -858,7 +832,7 @@ fn by_delegation_round_trip() {
 fn consecutive_delegations_stay_together() {
     let formatted = fmt("module app v1.0.0; object W { has origin is O; has lease is L; W(:origin, :lease); closed() is bool by origin; close() is void by lease; open() is bool { true; } accepting() is bool by origin; }");
     assert!(formatted.contains("    closed() is bool by origin;\n    close() is void by lease;\n\n    open() is bool {"));
-    assert!(formatted.contains("    }\n\n    accepting() is bool by origin;"));
+    assert!(formatted.contains("    open() is bool { true; }\n\n    accepting() is bool by origin;"));
     assert_eq!(fmt(&formatted), formatted);
 }
 
@@ -1013,3 +987,5 @@ fn interpolation_round_trip_keeps_whitespace_escapes_specs_and_inner_comments() 
     assert_eq!(output.matches("/* } */").count(), 1);
     assert_eq!(output.matches("// after").count(), 1);
 }
+
+mod layout;

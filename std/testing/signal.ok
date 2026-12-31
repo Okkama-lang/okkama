@@ -38,9 +38,7 @@ object ManualSignals does Signaling {
     }
 
     // The first signal raised, if one was.
-    arrived() is Maybe<CaughtSignal> {
-        first.value();
-    }
+    arrived() is Maybe<CaughtSignal> { first.value(); }
 
     // Waits until a signal is raised; the first one.
     async arrival() is CaughtSignal {
@@ -50,14 +48,10 @@ object ManualSignals does Signaling {
     }
 
     // Takes no more signals.
-    close() is void {
-        open.replace(false);
-    }
+    close() is void { open.replace(false); }
 
     // Whether it was closed.
-    closed() is bool {
-        !open.value();
-    }
+    closed() is bool { !open.value(); }
 }
 
 test "a raised signal stops a loop at its check, with the status of the signal" {

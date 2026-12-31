@@ -73,41 +73,25 @@ object SourcePosition {
 
     // Typed coordinates, without retaining the source text.
     position() is SyntaxPosition {
-        SyntaxPosition.at(
-            source_name,
-            known_line,
-            known_column,
-            offset,
-            include_chain
-        );
+        SyntaxPosition.at(source_name, known_line, known_column, offset, include_chain);
     }
 
     // One-based line/column, zero-based offset, source name and include trace.
     shows Location {
         // The original source's diagnostic name.
-        source is string {
-            source_name;
-        }
+        source is string { source_name; }
 
         // Offset in Unicode scalars.
-        offset is int {
-            offset;
-        }
+        offset is int { offset; }
 
         // One-based line number.
-        line is int {
-            known_line;
-        }
+        line is int { known_line; }
 
         // One-based Unicode scalar column.
-        column is int {
-            known_column;
-        }
+        column is int { known_column; }
 
         // Include names from the root to this source.
-        includes is @string {
-            include_chain;
-        }
+        includes is @string { include_chain; }
     }
 }
 
@@ -171,20 +155,13 @@ object QuotedTemplateString {
     }
 
     // Decoded string content, read and cached on the first question.
-    string() is string {
-        self.parsed()[0];
-    }
+    string() is string { self.parsed()[0]; }
 
     // Original source offset after the closing quote.
-    end() is int {
-        Number(self.parsed()[1]).int();
-    }
+    end() is int { Number(self.parsed()[1]).int(); }
 
     hidden failure(at is int, reason is string) is FilterSyntaxFailure {
-        FilterSyntaxFailure.at(
-            at,
-            reason
-        );
+        FilterSyntaxFailure.at(at, reason);
     }
 
     hidden parsed() is @string {
@@ -216,20 +193,16 @@ object QuotedTemplateString {
             last if i.value() >= source.length();
             let character = source.slice(i.value(), i.value() + 1);
             if character == "\"" {
-                let reversed is @string = output.value().prefix(
-                    source.slice(literal_start.value(), i.value())
-                ).map() -> piece {
-                    piece;
-                };
+                let reversed is @string = output.value()
+                    .prefix(source.slice(literal_start.value(), i.value()))
+                    .map() -> piece { piece; };
                 return [reversed.reversed().join(""), (i.value() + 1).string()];
             }
             if character != "\\" {
                 i.replace(i.value() + 1);
                 next;
             }
-            output.replace(
-                output.value().prefix(source.slice(literal_start.value(), i.value()))
-            );
+            output.replace(output.value().prefix(source.slice(literal_start.value(), i.value())));
             let escape = i.value();
             i.replace(i.value() + 1);
             confirm i.value() < source.length()
@@ -244,9 +217,8 @@ object QuotedTemplateString {
                 loop {
                     last if i.value() >= source.length()
                         || source.slice(i.value(), i.value() + 1) == "}";
-                    confirm "0123456789abcdefABCDEF".contains(
-                        source.slice(i.value(), i.value() + 1)
-                    )
+                    confirm "0123456789abcdefABCDEF"
+                        .contains(source.slice(i.value(), i.value() + 1))
                         else throw self.failure(i.value(), "invalid Unicode escape digit");
                     i.replace(i.value() + 1);
                 }
@@ -260,24 +232,12 @@ object QuotedTemplateString {
             }
             else {
                 match escaped {
-                    case "n" {
-                        output.replace(output.value().prefix("\n"));
-                    }
-                    case "r" {
-                        output.replace(output.value().prefix("\r"));
-                    }
-                    case "t" {
-                        output.replace(output.value().prefix("\t"));
-                    }
-                    case "\\" {
-                        output.replace(output.value().prefix("\\"));
-                    }
-                    case "\"" {
-                        output.replace(output.value().prefix("\""));
-                    }
-                    else {
-                        throw self.failure(escape, "unknown string escape");
-                    }
+                    case "n" { output.replace(output.value().prefix("\n")); }
+                    case "r" { output.replace(output.value().prefix("\r")); }
+                    case "t" { output.replace(output.value().prefix("\t")); }
+                    case "\\" { output.replace(output.value().prefix("\\")); }
+                    case "\"" { output.replace(output.value().prefix("\"")); }
+                    else { throw self.failure(escape, "unknown string escape"); }
                 };
             }
             literal_start.replace(i.value());
@@ -312,30 +272,20 @@ object FilterInvocation {
     // The statically parsed call, independent of any filter registry.
     shows Call {
         // Registered name.
-        name is string {
-            name;
-        }
+        name is string { name; }
 
         // Strings and decimal integer spellings, in order.
-        arguments is @string {
-            arguments;
-        }
+        arguments is @string { arguments; }
 
         // Original argument starts (opening quote or integer sign/digit).
-        argument_offsets is @int {
-            argument_offsets;
-        }
+        argument_offsets is @int { argument_offsets; }
 
         // Source offset after the invocation, before trailing whitespace.
-        end is int {
-            end;
-        }
+        end is int { end; }
     }
 
     // The filter name's source position.
-    position() is SyntaxPosition {
-        location.position();
-    }
+    position() is SyntaxPosition { location.position(); }
 }
 
 // Shared source-aware `expression | f("arg", 3) | g` parser. The expression
@@ -370,14 +320,10 @@ object FilterChain {
     }
 
     // The original expression without surrounding whitespace.
-    expression() is string {
-        self.parts()[0];
-    }
+    expression() is string { self.parts()[0]; }
 
     // The expression's first original scalar offset.
-    expression_offset() is int {
-        Number(self.parts()[1]).int();
-    }
+    expression_offset() is int { Number(self.parts()[1]).int(); }
 
     // Filter calls in application order; does not bind or validate a registry.
     filters() is @FilterInvocation {
@@ -495,9 +441,7 @@ object FilterChain {
                 else {
                     loop {
                         let at = i.value();
-                        argument_offsets.replace(
-                            argument_offsets.value() + [at]
-                        );
+                        argument_offsets.replace(argument_offsets.value() + [at]);
                         confirm at < self.stop()
                             else throw self.failure(at, "expected a filter argument");
                         if source.slice(at, at + 1) == "\""
@@ -520,16 +464,13 @@ object FilterChain {
                             let digits = i.value();
                             loop {
                                 last if i.value() >= self.stop()
-                                    || !"0123456789".contains(
-                                        source.slice(i.value(), i.value() + 1)
-                                    );
+                                    || !"0123456789"
+                                    .contains(source.slice(i.value(), i.value() + 1));
                                 i.replace(i.value() + 1);
                             }
                             confirm i.value() > digits
                                 else throw self.failure(at, "expected a string or decimal integer");
-                            arguments.replace(
-                                arguments.value() + [source.slice(at, i.value())]
-                            );
+                            arguments.replace(arguments.value() + [source.slice(at, i.value())]);
                         }
                         loop {
                             last if i.value() >= self.stop()
@@ -782,9 +723,8 @@ hidden object FilterRegex {
                     // escape any following scalar, including inside classes.
                     if cursor.value() < text.length()
                         && (command != "qw"
-                        || [open, close, "\\"].contains(
-                            text.slice(cursor.value(), cursor.value() + 1)
-                        )) {
+                        || [open, close, "\\"]
+                        .contains(text.slice(cursor.value(), cursor.value() + 1))) {
                         cursor.replace(cursor.value() + 1);
                     }
                     next;

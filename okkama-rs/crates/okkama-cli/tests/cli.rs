@@ -4742,7 +4742,7 @@ fn fmt_check_prints_what_would_change() {
              \\ No newline at end of file\n+}}\n"
         )
     );
-    let formatted = "module app v1.0.0;\n\nmain() is int {\n    0;\n}\n";
+    let formatted = "module app v1.0.0;\n\nmain() is int { 0; }\n";
     let clean = TempFile::new("fmt-check-clean.ok", formatted.as_bytes());
     let output = run(&["fmt", "--check", clean.path()]);
     assert_eq!((output.status.code(), stdout(&output).as_str()), (Some(0), ""), "{}", stderr(&output));
@@ -4751,7 +4751,7 @@ fn fmt_check_prints_what_would_change() {
     let text = stdout(&output);
     let headers: Vec<&str> = text.lines().filter(|line| line.starts_with("--- ")).collect();
     assert_eq!(headers, ["--- <stdin>".to_string(), format!("--- {name}")], "{text}");
-    assert!(text.starts_with("--- <stdin>\n+++ <stdin>\t(formatted)\n@@ -1,2 +1,5 @@\n module app v1.0.0;\n"), "{text}");
+    assert!(text.starts_with("--- <stdin>\n+++ <stdin>\t(formatted)\n@@ -1,2 +1,3 @@\n module app v1.0.0;\n"), "{text}");
 }
 
 /// #1296: a `match` whose remainder is `case _ { … }` is formatted, not

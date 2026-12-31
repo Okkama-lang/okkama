@@ -24,24 +24,12 @@ object JsonRepresentation does Representation, Fields, Items {
     // JSON numbers remain exact decimals.
     describe(output is Receiver) is void {
         match origin.kind() {
-            case JsonKind.null_value {
-                output.null_value();
-            }
-            case JsonKind.boolean_value {
-                output.boolean(origin.boolean());
-            }
-            case JsonKind.number_value {
-                output.decimal(origin.number());
-            }
-            case JsonKind.string_value {
-                output.text(origin.text());
-            }
-            case JsonKind.object_value {
-                output.record(self);
-            }
-            case JsonKind.array_value {
-                output.sequence(self);
-            }
+            case JsonKind.null_value { output.null_value(); }
+            case JsonKind.boolean_value { output.boolean(origin.boolean()); }
+            case JsonKind.number_value { output.decimal(origin.number()); }
+            case JsonKind.string_value { output.text(origin.text()); }
+            case JsonKind.object_value { output.record(self); }
+            case JsonKind.array_value { output.sequence(self); }
         }
     }
 
@@ -102,9 +90,8 @@ object RepresentationJson {
     // Incremental output. An error may leave a prefix in output. Does not
     // flush or close it, and does not retain input references after returning.
     write(output is WritingText) is void {
-        CheckedRepresentation(origin, depth, members).describe(
-            JsonDelivery(JsonOutput(output, output_limit))
-        );
+        CheckedRepresentation(origin, depth, members)
+            .describe(JsonDelivery(JsonOutput(output, output_limit)));
     }
 }
 
@@ -138,33 +125,21 @@ hidden object JsonDelivery does Receiver {
         self.output = output;
     }
 
-    null_value() is void {
-        output.write("null");
-    }
+    null_value() is void { output.write("null"); }
 
     boolean(value is bool) is void {
         output.write(if value: "true" else: "false");
     }
 
-    integer(value is int) is void {
-        output.write(Json(value).string());
-    }
+    integer(value is int) is void { output.write(Json(value).string()); }
 
-    floating(value is float) is void {
-        output.write(Json(value).string());
-    }
+    floating(value is float) is void { output.write(Json(value).string()); }
 
-    decimal(value is Decimal) is void {
-        output.write(Json(value).string());
-    }
+    decimal(value is Decimal) is void { output.write(Json(value).string()); }
 
-    text(value is string) is void {
-        output.quoted(value);
-    }
+    text(value is string) is void { output.quoted(value); }
 
-    bytes(value is @byte) is void {
-        throw RepresentationJsonError.bytes;
-    }
+    bytes(value is @byte) is void { throw RepresentationJsonError.bytes; }
 
     record(fields is Fields) is void {
         output.write("{");
@@ -232,9 +207,7 @@ hidden object JsonBytes does Representation {
         self.value = value;
     }
 
-    describe(output is Receiver) is void {
-        output.bytes(value);
-    }
+    describe(output is Receiver) is void { output.bytes(value); }
 }
 
 hidden object JsonResource does Representation {
@@ -261,13 +234,9 @@ hidden object JsonEphemeral does Representation, Fields {
         self.closed = closed;
     }
 
-    describe(output is Receiver) is void {
-        output.record(self);
-    }
+    describe(output is Receiver) is void { output.record(self); }
 
-    fields(output is FieldReceiver) is void {
-        output.field("value", JsonResource(closed));
-    }
+    fields(output is FieldReceiver) is void { output.field("value", JsonResource(closed)); }
 }
 
 test "direct JSON traversal consumes a callback-local resource before it closes" {

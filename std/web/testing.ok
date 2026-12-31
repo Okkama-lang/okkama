@@ -227,9 +227,7 @@ hidden object TestRequest {
                 && !typed.has("Transfer-Encoding") {
                 typed + Header(name: "Content-Length", value: length.string());
             }
-            else {
-                typed;
-            }
+            else { typed; }
         };
         Request(
             target: RequestTarget(target, method),
@@ -244,9 +242,7 @@ hidden object TestRequest {
 hidden object NoTestCookies does CookieStoring {
     NoTestCookies() {}
 
-    cookies(context is CookieContext) is Cookies {
-        Cookies();
-    }
+    cookies(context is CookieContext) is Cookies { Cookies(); }
 
     store(headers is Headers, context is CookieContext) is void {}
 
@@ -267,12 +263,8 @@ hidden object TestSessionSite {
 
     async me(request is WebRequest) is Responding {
         match await sessions.found(request) {
-            case Maybe.some(session) {
-                TextReply("hi " + session.text("user"));
-            }
-            else {
-                TextReply(text: "anonymous", status: Status.unauthorized);
-            }
+            case Maybe.some(session) { TextReply("hi " + session.text("user")); }
+            else { TextReply(text: "anonymous", status: Status.unauthorized); }
         }
     }
 
@@ -297,12 +289,8 @@ hidden object TestNotes {
 
     async me(request is WebRequest) is Responding {
         match request.cookies().maybe("sid").text() {
-            case Maybe.some(sid) {
-                TextReply("session " + sid);
-            }
-            else {
-                TextReply(text: "anonymous", status: Status.unauthorized);
-            }
+            case Maybe.some(sid) { TextReply("session " + sid); }
+            else { TextReply(text: "anonymous", status: Status.unauthorized); }
         }
     }
 
@@ -485,7 +473,8 @@ async test "a client with a jar carries the cookies replies set (#650)" {
         await (await browser.get(
             target: "/me",
             headers: Headers(Header(name: "Cookie", value: "sid=mine"))
-        )).text(),
+        ))
+            .text(),
         "session mine"
     );
     test.is(await (await browser.post("/logout", TextBody(""))).text(), "out");
@@ -503,13 +492,9 @@ hidden enum TestBreakage is Error = (database);
 hidden object TestFailures {
     TestFailures() {}
 
-    async broken(request is WebRequest) is Responding {
-        throw TestBreakage.database;
-    }
+    async broken(request is WebRequest) is Responding { throw TestBreakage.database; }
 
-    async gone(request is WebRequest) is Responding {
-        throw Exception.status(410, "gone");
-    }
+    async gone(request is WebRequest) is Responding { throw Exception.status(410, "gone"); }
 
     async cancelled(request is WebRequest) is Responding {
         let cancellation = Cancellation();
@@ -518,21 +503,13 @@ hidden object TestFailures {
         TextReply("not cancelled");
     }
 
-    async late(request is WebRequest) is Responding {
-        throw TimedOut.elapsed;
-    }
+    async late(request is WebRequest) is Responding { throw TimedOut.elapsed; }
 
-    async paused(request is WebRequest) is Responding {
-        throw HttpServerBodyTimedOut.elapsed;
-    }
+    async paused(request is WebRequest) is Responding { throw HttpServerBodyTimedOut.elapsed; }
 
-    async invalid(request is WebRequest) is Responding {
-        throw HttpError.message("bad chunk");
-    }
+    async invalid(request is WebRequest) is Responding { throw HttpError.message("bad chunk"); }
 
-    async large(request is WebRequest) is Responding {
-        throw HttpError.body_limit(9);
-    }
+    async large(request is WebRequest) is Responding { throw HttpError.body_limit(9); }
 }
 
 // An around that records what passes through it: the error, or the status.

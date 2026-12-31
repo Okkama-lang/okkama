@@ -81,9 +81,7 @@ object Within<T> {
     }
 
     // origin's outcome, or TimedOut when the limit stopped it.
-    async outcome() is T {
-        throw TimedOut.elapsed;
-    }
+    async outcome() is T { throw TimedOut.elapsed; }
 }
 
 // A future with a deadline: cancelled when the deadline passes, and TimedOut
@@ -101,9 +99,7 @@ object Before<T> {
     }
 
     // origin's outcome, or TimedOut when the deadline stopped it.
-    async outcome() is T {
-        throw TimedOut.elapsed;
-    }
+    async outcome() is T { throw TimedOut.elapsed; }
 }
 
 // Time ran out first.
@@ -144,8 +140,10 @@ async test "time wins over a future that never settles" {
 async test "a settled future wins and a negative limit is refused" {
     let clock = SystemClock();
     let long = Duration(seconds: 30.rat());
-    test.ok((await Within(origin: Event(ready: true).wait(), limit: long, clock: clock).outcome())
-        .ready());
+    test.ok(
+        (await Within(origin: Event(ready: true).wait(), limit: long, clock: clock).outcome())
+            .ready()
+    );
     test.is(
         try {
             let _refused is Within<Event> = Within(

@@ -69,24 +69,16 @@ object EmptyList<T> does List<T>, Iterating<T>, Sizing {
     }
 
     // 0.
-    size() is int {
-        0;
-    }
+    size() is int { 0; }
 
     // EmptySequence: an empty list has no first item.
-    first() is T {
-        throw EmptySequence.empty;
-    }
+    first() is T { throw EmptySequence.empty; }
 
     // EmptySequence: an empty list has no tail.
-    tail() is List<T> {
-        throw EmptySequence.empty;
-    }
+    tail() is List<T> { throw EmptySequence.empty; }
 
     // The list of value alone.
-    prefix(value is T) is List<T> {
-        LinkedList(value: value, following: self, size: 1);
-    }
+    prefix(value is T) is List<T> { LinkedList(value: value, following: self, size: 1); }
 }
 
 hidden object LinkedList<T> does List<T>, Iterating<T>, Sizing {
@@ -100,25 +92,15 @@ hidden object LinkedList<T> does List<T>, Iterating<T>, Sizing {
         amount = size;
     }
 
-    cursor() is Cursor<T> {
-        LinkedListCursor(value: origin, following: following);
-    }
+    cursor() is Cursor<T> { LinkedListCursor(value: origin, following: following); }
 
-    size() is int {
-        amount;
-    }
+    size() is int { amount; }
 
-    first() is T {
-        origin;
-    }
+    first() is T { origin; }
 
-    tail() is List<T> {
-        following;
-    }
+    tail() is List<T> { following; }
 
-    prefix(value is T) is List<T> {
-        LinkedList(value: value, following: self, size: amount + 1);
-    }
+    prefix(value is T) is List<T> { LinkedList(value: value, following: self, size: amount + 1); }
 }
 
 hidden object LinkedListCursor<T> does Cursor<T> {
@@ -130,17 +112,11 @@ hidden object LinkedListCursor<T> does Cursor<T> {
         self.following = following;
     }
 
-    available() is bool {
-        true;
-    }
+    available() is bool { true; }
 
-    item() is T {
-        origin;
-    }
+    item() is T { origin; }
 
-    successor() is Cursor<T> {
-        following.cursor();
-    }
+    successor() is Cursor<T> { following.cursor(); }
 }
 
 test "a list is built by prefixing and shares its tail" {
@@ -153,12 +129,7 @@ test "a list is built by prefixing and shares its tail" {
     test.is(two.first(), "two");
     test.is(two.tail().first(), "one");
     test.is(one.first(), "one");
-    test.is(
-        two.map() -> name {
-            name;
-        }.join(","),
-        "two,one"
-    );
+    test.is(two.map() -> name { name; }.join(","), "two,one");
     test.is(LinkedList(value: "x", following: empty, size: 1).first(), "x");
     test.is(
         try {

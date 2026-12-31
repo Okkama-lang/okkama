@@ -93,9 +93,7 @@ object HtmlFilter does TemplateFilter {
     HtmlFilter();
 
     // Its template name.
-    name() is string {
-        "html";
-    }
+    name() is string { "html"; }
 
     // No arguments are accepted.
     validate(arguments is @string) is void {
@@ -103,9 +101,7 @@ object HtmlFilter does TemplateFilter {
     }
 
     // Escapes references again, just like EscapedHtml.
-    apply(value is string, arguments is @string) is string {
-        EscapedHtml(value).string();
-    }
+    apply(value is string, arguments is @string) is string { EscapedHtml(value).string(); }
 }
 
 // One URL data component, preserving only RFC 3986 unreserved characters.
@@ -115,9 +111,7 @@ object UrlFilter does TemplateFilter {
     UrlFilter();
 
     // Its template name.
-    name() is string {
-        "url";
-    }
+    name() is string { "url"; }
 
     // No arguments are accepted.
     validate(arguments is @string) is void {
@@ -137,9 +131,7 @@ object JsonFilter does TemplateFilter {
     JsonFilter();
 
     // Its template name.
-    name() is string {
-        "json";
-    }
+    name() is string { "json"; }
 
     // No arguments are accepted.
     validate(arguments is @string) is void {
@@ -148,9 +140,14 @@ object JsonFilter does TemplateFilter {
 
     // Retains JSON's surrounding quotes and ordinary JSON escaping.
     apply(value is string, arguments is @string) is string {
-        Json(value).string().replace("<", "\\u003c").replace(">", "\\u003e")
-            .replace("&", "\\u0026").replace("'", "\\u0027")
-            .replace("\u{2028}", "\\u2028").replace("\u{2029}", "\\u2029");
+        Json(value)
+            .string()
+            .replace("<", "\\u003c")
+            .replace(">", "\\u003e")
+            .replace("&", "\\u0026")
+            .replace("'", "\\u0027")
+            .replace("\u{2028}", "\\u2028")
+            .replace("\u{2029}", "\\u2029");
     }
 }
 
@@ -161,9 +158,7 @@ object JsFilter does TemplateFilter {
     JsFilter();
 
     // Its template name.
-    name() is string {
-        "js";
-    }
+    name() is string { "js"; }
 
     // No arguments are accepted.
     validate(arguments is @string) is void {
@@ -230,9 +225,7 @@ object SafeUrlFilter does TemplateFilter {
     SafeUrlFilter();
 
     // Its template name.
-    name() is string {
-        "safe_url";
-    }
+    name() is string { "safe_url"; }
 
     // No arguments are accepted.
     validate(arguments is @string) is void {

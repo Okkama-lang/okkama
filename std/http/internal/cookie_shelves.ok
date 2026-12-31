@@ -36,23 +36,19 @@ object CookieShelves {
     sent(context is CookieContext, now is Instant) is @Cookie {
         let turn = self.turn();
         let empty is @KeptCookie = [];
-        let found is @KeptCookie = self.domains(context).reduce(empty) -> all, domain {
-            all + (shelves[domain] else empty).filter() -> cookie {
-                cookie.sent(context) && !cookie.expired(now);
+        let found is @KeptCookie = self.domains(context)
+            .reduce(empty) -> all, domain {
+                all + (shelves[domain] else empty)
+                    .filter() -> cookie { cookie.sent(context) && !cookie.expired(now); };
             };
-        };
         for found -> cookie {
             cookie.touch(turn);
         }
         if found.size() < 2 {
-            return found.map() -> cookie {
-                cookie.cookie();
-            };
+            return found.map() -> cookie { cookie.cookie(); };
         }
         let ordered is Sorted<KeptCookie> = Sorted(found);
-        (0..found.size()).map() -> index {
-            ordered.item(index).cookie();
-        };
+        (0..found.size()).map() -> index { ordered.item(index).cookie(); };
     }
 
     // With what the Set-Cookie value field of the response to the request of context sets at now.
@@ -61,9 +57,7 @@ object CookieShelves {
             case Maybe.some(cookie) if context::Target::secure || !self.hidden(cookie) {
                 self.holding(cookie, now);
             }
-            else {
-                self;
-            }
+            else { self; }
         }
     }
 
@@ -79,9 +73,7 @@ object CookieShelves {
         if cookie.expired(now) {
             return self.placed(domain, others);
         }
-        let old = shelf.find() -> kept {
-            kept.same(cookie);
-        };
+        let old = shelf.find() -> kept { kept.same(cookie); };
         let added = match old {
             case Maybe.some(before) if !before.expired(now): cookie.replacing(before);
             case _: cookie;
@@ -101,33 +93,25 @@ object CookieShelves {
     }
 
     // Without cookies.
-    cleared() is CookieShelves {
-        CookieShelves(total: total, per_domain: per_domain);
-    }
+    cleared() is CookieShelves { CookieShelves(total: total, per_domain: per_domain); }
 
     // How many cookies there are, expired ones too.
-    size() is int {
-        count;
-    }
+    size() is int { count; }
 
     // The cookies that have not expired at now.
     live(now is Instant) is @KeptCookie {
         let empty is @KeptCookie = [];
-        shelves.values().reduce(empty) -> all, shelf {
-            all + shelf.filter() -> cookie {
-                !cookie.expired(now);
+        shelves.values()
+            .reduce(empty) -> all, shelf {
+                all + shelf.filter() -> cookie { !cookie.expired(now); };
             };
-        };
     }
 
     // The cookies that outlast the program, as a text that SavedShelves reads.
     text(now is Instant) is string {
-        let lasting is @KeptCookie = self.live(now).filter() -> cookie {
-            cookie::Place::expires != Maybe<Instant>.none;
-        };
-        let rows is @string = lasting.map() -> cookie {
-            SavedRow(cookie).string() + "\n";
-        };
+        let lasting is @KeptCookie = self.live(now)
+            .filter() -> cookie { cookie::Place::expires != Maybe<Instant>.none; };
+        let rows is @string = lasting.map() -> cookie { SavedRow(cookie).string() + "\n"; };
         [
             "OKKAMA-COOKIE-JAR",
             "1",
@@ -135,7 +119,8 @@ object CookieShelves {
             total.string(),
             per_domain.string(),
             turns.value().string()
-        ].join("\t") + "\n" + rows.join("");
+        ]
+            .join("\t") + "\n" + rows.join("");
     }
 
     // The next turn.
@@ -341,28 +326,26 @@ hidden object SavedLine {
         catch InvalidArgument.because(reason) {
             throw self.damaged(reason);
         };
-        Maybe.some(
-            KeptCookie(
-                cookie: cookie,
-                domain: fields[2],
-                host_only: host_only,
-                path: fields[4],
-                partition: fields[5],
-                same_site: match fields[6] {
-                    case "strict": SameSite.strict;
-                    case "lax": SameSite.lax;
-                    case "cross_site": SameSite.cross_site;
-                    case "unspecified": SameSite.unspecified;
-                    case _: throw self.damaged("an unknown SameSite");
-                },
-                secure: self.flag(7),
-                http_only: self.flag(8),
-                expires: Maybe.some(self.instant(10)),
-                created: self.instant(11),
-                turn: SavedNumber(fields[12], number).int(),
-                used: SavedNumber(fields[13], number).int()
-            )
-        );
+        Maybe.some(KeptCookie(
+            cookie: cookie,
+            domain: fields[2],
+            host_only: host_only,
+            path: fields[4],
+            partition: fields[5],
+            same_site: match fields[6] {
+                case "strict": SameSite.strict;
+                case "lax": SameSite.lax;
+                case "cross_site": SameSite.cross_site;
+                case "unspecified": SameSite.unspecified;
+                case _: throw self.damaged("an unknown SameSite");
+            },
+            secure: self.flag(7),
+            http_only: self.flag(8),
+            expires: Maybe.some(self.instant(10)),
+            created: self.instant(11),
+            turn: SavedNumber(fields[12], number).int(),
+            used: SavedNumber(fields[13], number).int()
+        ));
     }
 
     // Whether the domain and the partition are still what the public suffix list takes them for.
@@ -430,9 +413,7 @@ hidden object Shelving {
         now = Instant(Duration(seconds: seconds.rat()));
     }
 
-    now() is Instant {
-        now;
-    }
+    now() is Instant { now; }
 
     // Shelves after responses of `URL field`.
     filled(shelves is CookieShelves, responses is @string) is CookieShelves {
@@ -448,9 +429,8 @@ hidden object Shelving {
 
     // What a request for url sends.
     sent(shelves is CookieShelves, url is string) is string {
-        let texts is @string = shelves.sent(CookieContext(url), now).map() -> cookie {
-            cookie.string();
-        };
+        let texts is @string = shelves.sent(CookieContext(url), now)
+            .map() -> cookie { cookie.string(); };
         texts.join("; ");
     }
 }
@@ -547,10 +527,7 @@ test "saved cookies come back, but for those of the session and expired ones" {
     let later = Shelving(200);
     let read = SavedShelves(text).shelves(later.now());
     test.is(read.size(), 3);
-    test.is(
-        later.sent(read, "https://www.example.com/docs"),
-        "b=\"caf\u{e9}\"; a=two words"
-    );
+    test.is(later.sent(read, "https://www.example.com/docs"), "b=\"caf\u{e9}\"; a=two words");
     test.is(later.sent(read, "https://[::1]/"), "e=5");
     test.is(later.sent(Shelving(701).filled(read, []), "https://b.example.com/"), "a=two words");
     // The fields of every cookie are the same after another round.

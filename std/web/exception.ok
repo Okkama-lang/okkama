@@ -61,18 +61,15 @@ object ProblemReply does Responding {
             media: "application/problem+json",
             content: Utf8Encoded(problem.string()).bytes(),
             headers: given
-        ).response();
+        )
+            .response();
     }
 
     // The status and detail.
     shows Problem {
-        status is Status {
-            code;
-        }
+        status is Status { code; }
 
-        detail is string {
-            message;
-        }
+        detail is string { message; }
     }
 }
 
@@ -93,7 +90,8 @@ test "problems name status, title and detail" {
         status: Status.unauthorized,
         detail: "token expired",
         headers: Headers(Header(name: "WWW-Authenticate", value: "Bearer"))
-    ).response();
+    )
+        .response();
     test.is(refused::Head::status, Status.unauthorized);
     test.is(refused::Head::headers.items().size(), 3);
 }

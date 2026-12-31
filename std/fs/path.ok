@@ -107,9 +107,7 @@ object Path does Comparing<Path> {
         else {
             origin;
         };
-        let parts is @string = unified.split("/").filter() -> part {
-            part != "";
-        };
+        let parts is @string = unified.split("/").filter() -> part { part != ""; };
         if parts.size() == 0 {
             "";
         }
@@ -119,9 +117,7 @@ object Path does Comparing<Path> {
     }
 
     // Whether the path starts at a root.
-    absolute() is bool {
-        path_absolute(origin, PathStyleCode(origin: path_style).code());
-    }
+    absolute() is bool { path_absolute(origin, PathStyleCode(origin: path_style).code()); }
 
     // The names of the path, after the root of an absolute one:
     // Path("/srv/app/a.log").parts() is ["/", "srv", "app", "a.log"], and
@@ -187,9 +183,7 @@ object Path does Comparing<Path> {
         else {
             self.stem() + "." + bare;
         };
-        let kept is @string = found.take(found.size() - 1).filter() -> part {
-            part != "";
-        };
+        let kept is @string = found.take(found.size() - 1).filter() -> part { part != ""; };
         Path(path_join(kept + [name], PathStyleCode(origin: path_style).code()), path_style);
     }
 
@@ -203,9 +197,8 @@ object Path does Comparing<Path> {
         let mine = self.anchored();
         let theirs = path_parts(base.string(), PathStyleCode(origin: path_style).code());
         let shared = theirs.size() <= mine.size()
-            && (0..theirs.size()).reduce(true) -> same, index {
-                same && mine[index] == theirs[index];
-            };
+            && (0..theirs.size())
+            .reduce(true) -> same, index { same && mine[index] == theirs[index]; };
         confirm shared
             else throw InvalidArgument.because(origin + " is not under " + base.string());
         let rest = mine.drop(theirs.size());
@@ -259,26 +252,18 @@ object Path does Comparing<Path> {
     }
 
     // The anchor ("" for a relative path), then the names.
-    hidden anchored() is @string {
-        path_parts(origin, PathStyleCode(origin: path_style).code());
-    }
+    hidden anchored() is @string { path_parts(origin, PathStyleCode(origin: path_style).code()); }
 
     // Orders paths by their text, for sorting.
-    order(other is Path) is Order {
-        origin.order(other.string());
-    }
+    order(other is Path) is Order { origin.order(other.string()); }
 
     // The path as text, with this path's separators.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 
     // The lexical grammar, without probing the host filesystem.
     shows Grammar {
         // The platform whose grammar it follows.
-        style is PathStyle {
-            path_style;
-        }
+        style is PathStyle { path_style; }
     }
 }
 

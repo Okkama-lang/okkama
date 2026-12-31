@@ -41,14 +41,10 @@ object HostAddresses {
     }
 
     // The host.
-    host() is HostName {
-        host;
-    }
+    host() is HostName { host; }
 
     // Its addresses.
-    addresses() is Sequencing<IpAddress> {
-        origin;
-    }
+    addresses() is Sequencing<IpAddress> { origin; }
 }
 
 // The name an address answers to.
@@ -63,14 +59,10 @@ object AddressName {
     }
 
     // The address.
-    address() is IpAddress {
-        address;
-    }
+    address() is IpAddress { address; }
 
     // The name.
-    name() is HostName {
-        name;
-    }
+    name() is HostName { name; }
 }
 
 // A resolver of fixed answers, for tests and pinned hosts.
@@ -101,9 +93,7 @@ object FixedResolution does Resolving {
         let hostnames = table.keys();
         let texts = table.values();
         let listed is @HostAddresses = (0..hostnames.size()).map() -> index {
-            let addresses is @IpAddress = texts[index].map() -> text {
-                IpAddress(text);
-            };
+            let addresses is @IpAddress = texts[index].map() -> text { IpAddress(text); };
             HostAddresses(host: HostName(hostnames[index]), addresses: addresses);
         };
         let empty is @AddressName = [];
@@ -124,9 +114,10 @@ object FixedResolution does Resolving {
         for hosts -> record {
             if record.host().order(origin.host()) == Order.equal {
                 let source = record.addresses();
-                let endpoints is @IpEndpoint = (0..source.size()).map() -> index {
-                    IpEndpoint(address: source.item(index), port: origin::Parts::port);
-                };
+                let endpoints is @IpEndpoint = (0..source.size())
+                    .map() -> index {
+                        IpEndpoint(address: source.item(index), port: origin::Parts::port);
+                    };
                 return endpoints;
             }
         }
@@ -214,18 +205,10 @@ hidden object DnsConfiguration {
         confirm forward >= 0 && reverse >= 0
             else throw InvalidArgument.because("negative DNS configuration size");
         confirm forward <= 256 && reverse <= 256 else throw ResolutionLimitExceeded.kind("records");
-        let h is @HostAddresses = (0..forward).map() -> index {
-            hosts.item(index);
-        };
-        let n is @AddressName = (0..reverse).map() -> index {
-            names.item(index);
-        };
-        let host_keys is @string = h.map() -> record {
-            record.host().ascii();
-        };
-        let address_keys is @string = n.map() -> record {
-            record.address().string();
-        };
+        let h is @HostAddresses = (0..forward).map() -> index { hosts.item(index); };
+        let n is @AddressName = (0..reverse).map() -> index { names.item(index); };
+        let host_keys is @string = h.map() -> record { record.host().ascii(); };
+        let address_keys is @string = n.map() -> record { record.address().string(); };
         let by_host = Sorted(host_keys);
         let by_address = Sorted(address_keys);
         for (0..forward) -> index {
@@ -244,13 +227,9 @@ hidden object DnsConfiguration {
         self.names = n;
     }
 
-    hosts() is @HostAddresses {
-        hosts;
-    }
+    hosts() is @HostAddresses { hosts; }
 
-    names() is @AddressName {
-        names;
-    }
+    names() is @AddressName { names; }
 }
 
 hidden object DnsAddressSnapshot {
@@ -260,33 +239,28 @@ hidden object DnsAddressSnapshot {
         let count = source.size();
         confirm count > 0 else throw InvalidArgument.because("DNS answer must contain addresses");
         confirm count <= 256 else throw ResolutionLimitExceeded.kind("addresses");
-        let indexed is @DnsIndexedAddress = (0..count).map() -> index {
-            DnsIndexedAddress(address: source.item(index), position: index);
-        };
+        let indexed is @DnsIndexedAddress = (0..count)
+            .map() -> index { DnsIndexedAddress(address: source.item(index), position: index); };
         let ordered = Sorted(indexed);
-        let positions is @int = (0..count).filter() -> index {
-            index == 0
-                || ordered.item(index).address().order(ordered.item(index - 1).address()) !=
-                Order.equal;
-        };
-        let kept is @DnsIndexedAddress = positions.map() -> index {
-            ordered.item(index);
-        };
+        let positions is @int = (0..count)
+            .filter() -> index {
+                index == 0
+                    || ordered.item(index).address().order(ordered.item(index - 1).address()) !=
+                    Order.equal;
+            };
+        let kept is @DnsIndexedAddress = positions.map() -> index { ordered.item(index); };
         let preserved is SortedBy<DnsIndexedAddress, int> = SortedBy(
             kept,
             (item is DnsIndexedAddress) is int {
                 item.position();
             }
         );
-        let values is @IpAddress = (0..preserved.size()).map() -> index {
-            preserved.item(index).address();
-        };
+        let values is @IpAddress = (0..preserved.size())
+            .map() -> index { preserved.item(index).address(); };
         origin = values;
     }
 
-    items() is @IpAddress {
-        origin;
-    }
+    items() is @IpAddress { origin; }
 }
 
 hidden object DnsIndexedAddress does Comparing<DnsIndexedAddress> {
@@ -298,17 +272,11 @@ hidden object DnsIndexedAddress does Comparing<DnsIndexedAddress> {
         self.position = position;
     }
 
-    address() is IpAddress {
-        address;
-    }
+    address() is IpAddress { address; }
 
-    position() is int {
-        position;
-    }
+    position() is int { position; }
 
-    order(other is DnsIndexedAddress) is Order {
-        address.order(other.address());
-    }
+    order(other is DnsIndexedAddress) is Order { address.order(other.address()); }
 }
 
 // The host has no addresses.
@@ -332,9 +300,8 @@ async test "fixed lookup preserves requested port without a system resolver" {
 }
 
 async test "system lookup cancellation before start launches no worker" {
-    let pending = SystemResolution().addresses(
-        HostEndpoint(host: HostName("unused.invalid"), port: 80)
-    );
+    let pending = SystemResolution()
+        .addresses(HostEndpoint(host: HostName("unused.invalid"), port: 80));
     pending.cancel();
     test.ok(try {
         await pending;

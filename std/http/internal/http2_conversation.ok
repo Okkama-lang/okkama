@@ -79,14 +79,10 @@ object Http2Conversation does HttpConversation, Closing, Http2Side {
     }
 
     // Whether it takes another request now; one more may have to wait until another one is over.
-    accepting() is bool {
-        connection.accepting() && places.value().size() < 256;
-    }
+    accepting() is bool { connection.accepting() && places.value().size() < 256; }
 
     // true.
-    multiplexed() is bool {
-        true;
-    }
+    multiplexed() is bool { true; }
 
     // How many requests it carries now.
     active() is int by connection;
@@ -176,9 +172,7 @@ object Http2Conversation does HttpConversation, Closing, Http2Side {
     broken(_stream is Http2Stream) is void {}
 
     // Waits without an end: the client has its own timeouts.
-    async more(input is Http2Input, _inside is bool) is bool {
-        await input.more();
-    }
+    async more(input is Http2Input, _inside is bool) is bool { await input.more(); }
 
     destroy {
         try {
@@ -211,9 +205,8 @@ object Http2Conversation does HttpConversation, Closing, Http2Side {
     }
 
     hidden leave(place is Http2Place) is void {
-        let rest is @Http2Place = places.value().filter() -> other {
-            other.number() != place.number();
-        };
+        let rest is @Http2Place = places.value()
+            .filter() -> other { other.number() != place.number(); };
         places.replace(rest);
         if rest.size() > 0 {
             rest[0].come();
@@ -308,9 +301,7 @@ hidden object Http2Answer {
         final = Atomic(nothing);
     }
 
-    method() is Method {
-        method;
-    }
+    method() is Method { method; }
 
     // An informational response came.
     inform(response is Response) is void {
@@ -320,18 +311,12 @@ hidden object Http2Answer {
     }
 
     // The informational responses.
-    information() is @Response {
-        before.value();
-    }
+    information() is @Response { before.value(); }
 
     // The head of the response came.
-    come(head is ResponseHead) is void {
-        final.replace(Maybe.some(head));
-    }
+    come(head is ResponseHead) is void { final.replace(Maybe.some(head)); }
 
-    head() is Maybe<ResponseHead> {
-        final.value();
-    }
+    head() is Maybe<ResponseHead> { final.value(); }
 }
 
 // A request's place among those that wait for a stream.
@@ -344,18 +329,12 @@ hidden object Http2Place {
         self.first = Event(ready: first);
     }
 
-    number() is int {
-        number;
-    }
+    number() is int { number; }
 
     // It is the first one now.
-    come() is void {
-        first.set();
-    }
+    come() is void { first.set(); }
 
-    async turn() is void {
-        await first.wait();
-    }
+    async turn() is void { await first.wait(); }
 }
 
 // The stream of an exchange, which ends with it.
@@ -368,9 +347,7 @@ hidden object Http2Lease does Closing {
         self.stream = stream;
     }
 
-    closed() is bool {
-        stream.failed() || (stream.heard() && stream.sent());
-    }
+    closed() is bool { stream.failed() || (stream.heard() && stream.sent()); }
 
     close() is void {
         connection.reset(stream, H2_CANCEL, InvalidState.because("the exchange is closed"));
@@ -408,9 +385,7 @@ hidden object ConversationPeer does AsyncReading, AsyncWriting, Closing {
         }
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         confirm !over.value() else throw NetworkClosed.closed;
@@ -420,9 +395,7 @@ hidden object ConversationPeer does AsyncReading, AsyncWriting, Closing {
         self;
     }
 
-    closed() is bool {
-        over.value();
-    }
+    closed() is bool { over.value(); }
 
     close() is void {
         over.replace(true);
@@ -433,20 +406,14 @@ hidden object ConversationPeer does AsyncReading, AsyncWriting, Closing {
     say(frames is ...Http2Frame) is void {
         let all is @Http2Frame = frames...;
         let empty is @byte = [];
-        given.replace(given.value() + [all.reduce(empty) -> sum, frame {
-            sum + frame.bytes();
-        }]);
+        given.replace(given.value() + [all.reduce(empty) -> sum, frame { sum + frame.bytes(); }]);
         changed.fire();
     }
 
     // Waits until something came.
-    async changed() is void {
-        await changed.wait();
-    }
+    async changed() is void { await changed.wait(); }
 
-    writes() is int {
-        writes.value();
-    }
+    writes() is int { writes.value(); }
 
     // The frames that came, after what a connection begins with.
     frames() is @Http2Frame {
@@ -458,14 +425,16 @@ hidden object ConversationPeer does AsyncReading, AsyncWriting, Closing {
             last if rest.size() < 9;
             let end = 9 + ((rest[0].int() << 16) | (rest[1].int() << 8) | rest[2].int());
             last if rest.size() < end;
-            all.replace(all.value() + [
-                Http2Frame(
-                    kind: rest[3].int(),
-                    stream: (rest[7].int() << 8) | rest[8].int(),
-                    payload: rest.slice(9, end),
-                    flags: rest[4].int()
-                )
-            ]);
+            all.replace(
+                all.value() + [
+                    Http2Frame(
+                        kind: rest[3].int(),
+                        stream: (rest[7].int() << 8) | rest[8].int(),
+                        payload: rest.slice(9, end),
+                        flags: rest[4].int()
+                    )
+                ]
+            );
             bytes.replace(rest.slice(end, rest.size()));
         }
         all.value();
@@ -514,13 +483,9 @@ hidden object ConversationTesting {
         log = Atomic([:]);
     }
 
-    peer() is ConversationPeer {
-        peer;
-    }
+    peer() is ConversationPeer { peer; }
 
-    conversation() is Http2Conversation {
-        conversation;
-    }
+    conversation() is Http2Conversation { conversation; }
 
     // The head of a response.
     head(stream is int, code is int, ending is bool, length is int = -1) is Http2Frame {
@@ -563,11 +528,7 @@ hidden object ConversationTesting {
         );
     }
 
-    bytes(size is int) is @byte {
-        (0..size).map() -> each {
-            (each % 251).byte();
-        };
-    }
+    bytes(size is int) is @byte { (0..size).map() -> each { (each % 251).byte(); }; }
 
     // A request, and in outcome(name) how it ended: the status and the size of the body, or the failure.
     async asked(
@@ -576,11 +537,9 @@ hidden object ConversationTesting {
         method is Method = Method.get
     ) is bool {
         let outcome = try {
-            let exchange = await conversation.exchange(Request(
-                url: "http://a.test/" + name,
-                method: method,
-                body: body
-            ));
+            let exchange = await conversation.exchange(
+                Request(url: "http://a.test/" + name, method: method, body: body)
+            );
             let response = exchange.response();
             let reading = response.body().reading();
             defer reading.close();
@@ -611,9 +570,7 @@ hidden object ConversationTesting {
         true;
     }
 
-    outcome(name is string) is string {
-        log.value()[name] else "";
-    }
+    outcome(name is string) is string { log.value()[name] else ""; }
 }
 
 async test "many requests are answered in any order, and leave nothing behind (#1291)" {
@@ -681,9 +638,7 @@ async test "a body goes as fast as the server takes it, and its last frame ends 
         last if peer.body(1) == 100000;
         await peer.changed();
     }
-    let frames = peer.frames().filter() -> frame {
-        frame::Frame::kind == H2_DATA;
-    };
+    let frames = peer.frames().filter() -> frame { frame::Frame::kind == H2_DATA; };
     test.ok(frames[frames.size() - 1].flagged(H2_END_STREAM));
     test.ok(frames[frames.size() - 1]::Frame::payload.size() > 0);
     peer.say(testing.head(1, 204, true));
@@ -723,12 +678,13 @@ async test "a connection that ends says whether the server read the request" {
     group.start(refused.asked("a"));
     group.start(refused.asked("b"));
     group.start(refused.asked("c"));
-    refused.peer().say(
-        refused.settings(),
-        refused.reset(1, H2_REFUSED_STREAM),
-        refused.left(3),
-        refused.head(3, 200, true)
-    );
+    refused.peer()
+        .say(
+            refused.settings(),
+            refused.reset(1, H2_REFUSED_STREAM),
+            refused.left(3),
+            refused.head(3, 200, true)
+        );
     await group.wait();
     test.is(refused.outcome("a"), "unprocessed");
     test.is(refused.outcome("b"), "200 0");
@@ -761,14 +717,15 @@ async test "a malformed response breaks its stream and not the connection" {
     for ["a", "b", "c", "d"] -> name {
         group.start(testing.asked(name));
     }
-    testing.peer().say(
-        testing.settings(),
-        testing.data(1, 3, true),
-        testing.head(3, 200, false, 2),
-        testing.data(3, 3, true),
-        testing.head(5, 101, true),
-        testing.head(7, 200, true)
-    );
+    testing.peer()
+        .say(
+            testing.settings(),
+            testing.data(1, 3, true),
+            testing.head(3, 200, false, 2),
+            testing.data(3, 3, true),
+            testing.head(5, 101, true),
+            testing.head(7, 200, true)
+        );
     await group.wait();
     test.is(testing.outcome("a"), "DATA before a head");
     test.is(testing.outcome("b"), "a body is longer than its Content-Length");
@@ -838,9 +795,7 @@ async test "a response that nobody reads is broken off, and gives its credit bac
         peer.say(testing.data(stream, 16384, true));
     }
     test.is(conversation.active(), 0);
-    let told = peer.frames().filter() -> frame {
-        frame::Frame::kind == H2_WINDOW_UPDATE;
-    };
+    let told = peer.frames().filter() -> frame { frame::Frame::kind == H2_WINDOW_UPDATE; };
     test.ok(told.size() >= 2);
 }
 
@@ -890,14 +845,15 @@ async test "a body over the limit is refused" {
     for ["a", "b", "c"] -> name {
         group.start(testing.asked(name));
     }
-    testing.peer().say(
-        testing.settings(),
-        testing.head(1, 200, false, 11),
-        testing.head(3, 200, false),
-        testing.data(3, 11, true),
-        testing.head(5, 200, false),
-        testing.data(5, 11, false)
-    );
+    testing.peer()
+        .say(
+            testing.settings(),
+            testing.head(1, 200, false, 11),
+            testing.head(3, 200, false),
+            testing.data(3, 11, true),
+            testing.head(5, 200, false),
+            testing.data(5, 11, false)
+        );
     await group.wait();
     for ["a", "b", "c"] -> name {
         test.is(testing.outcome(name), HttpError.body_limit(10).text());

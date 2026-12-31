@@ -83,9 +83,7 @@ object Http2Body does BodyReading {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        stopped.value();
-    }
+    closed() is bool { stopped.value(); }
 
     // Leaves the body where it is.
     close() is void {
@@ -176,9 +174,7 @@ object Http2Sending {
     // Sends the rest, and waits until it is written. Throws what the body, the stream or the connection broke for.
     async finish() is void {
         match body.contained() {
-            case Maybe.some(whole) {
-                await connection.send(stream, whole, at.value(), true);
-            }
+            case Maybe.some(whole) { await connection.send(stream, whole, at.value(), true); }
             case _ {
                 let reader = body.reading();
                 defer reader.close();
@@ -271,9 +267,7 @@ hidden object BodyWire does AsyncWriting, AsyncReading, Closing {
         over = Event();
     }
 
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     async write(bytes is @byte) is AsyncWriting {
         seen.replace(seen.value() + bytes);
@@ -285,13 +279,9 @@ hidden object BodyWire does AsyncWriting, AsyncReading, Closing {
         [];
     }
 
-    closed() is bool {
-        over.ready();
-    }
+    closed() is bool { over.ready(); }
 
-    close() is void {
-        over.set();
-    }
+    close() is void { over.set(); }
 
     // A client's connection over it.
     connection() is Http2Connection {
@@ -354,9 +344,7 @@ test "of a body in memory goes what the windows take" {
     let connection = BodyWire().connection();
     let head = [HpackField(":method", "POST")];
     let small = connection.open(head, false);
-    let bytes is @byte = (0..40000).map() -> _each {
-        1.byte();
-    };
+    let bytes is @byte = (0..40000).map() -> _each { 1.byte(); };
     let body = ByteBody(bytes);
     test.ok(Http2Sending(connection, small, body, Maybe.some(40000)).begin());
     test.ok(small.sent());

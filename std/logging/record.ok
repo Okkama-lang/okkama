@@ -55,33 +55,19 @@ object LogRecord {
 
     // Everything it says. fields is a JSON object, name the logger's name.
     shows Entry {
-        time is Instant {
-            time;
-        }
+        time is Instant { time; }
 
-        level is LogLevel {
-            level;
-        }
+        level is LogLevel { level; }
 
-        name is string {
-            name;
-        }
+        name is string { name; }
 
-        message is string {
-            message;
-        }
+        message is string { message; }
 
-        fields is Json {
-            fields;
-        }
+        fields is Json { fields; }
 
-        process is int {
-            process;
-        }
+        process is int { process; }
 
-        cause is Maybe<Error> {
-            cause;
-        }
+        cause is Maybe<Error> { cause; }
     }
 
     // A line for people, its time in zone:
@@ -268,9 +254,8 @@ test "text and JSON lines: levels, field kinds, controls, zones" {
 
 // The line against the same pieces put together by Json, Rfc3339 and json_quoted.
 test "a line is its pieces, whatever they are" {
-    let zones is @FixedZone = [0, 18000, -12600].map() -> seconds {
-        FixedZone(name: "zone", offset: Duration(seconds: seconds.rat()));
-    };
+    let zones is @FixedZone = [0, 18000, -12600]
+        .map() -> seconds { FixedZone(name: "zone", offset: Duration(seconds: seconds.rat())); };
     let fields = [
         Json(fields: []),
         Json(JsonField("ms", 900)),
@@ -332,16 +317,20 @@ test "times from year 1 to 9999, whole minutes, ids of any size" {
             level: LogLevel.info,
             name: "app",
             message: "m"
-        ).text_line();
+        )
+            .text_line();
         line.split(" ")[0];
     };
-    test.is(written, [
-        "0001-01-01T00:00:00Z",
-        "2262-04-11T23:47:16.854775807Z",
-        "2262-04-11T23:47:16.854775808Z",
-        "1677-09-21T00:12:43.145224193Z",
-        "9999-12-31T23:59:59Z"
-    ]);
+    test.is(
+        written,
+        [
+            "0001-01-01T00:00:00Z",
+            "2262-04-11T23:47:16.854775807Z",
+            "2262-04-11T23:47:16.854775808Z",
+            "1677-09-21T00:12:43.145224193Z",
+            "9999-12-31T23:59:59Z"
+        ]
+    );
     let late = LogRecord(
         time: Instant(Duration(seconds: 253402300800.rat())),
         level: LogLevel.info,

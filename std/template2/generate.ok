@@ -159,9 +159,8 @@ object GeneratedTemplate {
                     loop {
                         last if e.value() >= source.length()
                             || source.slice(e.value(), e.value() + 1) == "\n";
-                        let skipped = if source.slice(j.value() + 1, source.length()).starts_with(
-                            "%"
-                        )
+                        let skipped = if source.slice(j.value() + 1, source.length())
+                            .starts_with("%")
                             || source.slice(j.value() + 1, source.length()).starts_with("#") {
                             e.value();
                         }
@@ -172,10 +171,11 @@ object GeneratedTemplate {
                     }
                     let tail = source.slice(j.value() + 1, e.value());
                     if tail.starts_with("%") {
-                        result.replace(result.value() + [Piece.literal(
-                            source.slice(i.value(), j.value()) + "%",
-                            i.value()
-                        )]);
+                        result.replace(
+                            result.value() + [
+                                Piece.literal(source.slice(i.value(), j.value()) + "%", i.value())
+                            ]
+                        );
                         i.replace(j.value() + 2);
                         literal.replace(i.value());
                         next;
@@ -183,10 +183,11 @@ object GeneratedTemplate {
                     else {
                         if !tail.starts_with("#") {
                             if tail.starts_with("=") {
-                                result.replace(result.value() + [Piece.value(
-                                    tail.slice(1, tail.length()),
-                                    j.value() + 2
-                                )]);
+                                result.replace(
+                                    result.value() + [
+                                        Piece.value(tail.slice(1, tail.length()), j.value() + 2)
+                                    ]
+                                );
                             }
                             else {
                                 result.replace(result.value() + [Piece.code(tail, j.value() + 1)]);
@@ -653,9 +654,8 @@ object GeneratedTemplate {
                             if call.starts_with("include ") || call.starts_with("\"") {
                                 self.emit_call(
                                     emitter,
-                                    "        " + self.output(
-                                        wrappers.value().size()
-                                    ) + "." + place + "(",
+                                    "        " + self.output(wrappers.value().size()) + "." +
+                                        place + "(",
                                     call,
                                     o,
                                     true,
@@ -666,9 +666,8 @@ object GeneratedTemplate {
                             }
                             else {
                                 emitter.user(
-                                    "        " + self.output(
-                                        wrappers.value().size()
-                                    ) + "." + place + "(",
+                                    "        " + self.output(wrappers.value().size()) + "." +
+                                        place + "(",
                                     call.slice(0, call.length() - 1),
                                     self.content_separator(call) +
                                         "content: Html.trusted(template2_slot" + n.string() +
@@ -691,9 +690,7 @@ object GeneratedTemplate {
                                         "user brace cannot close wrapper or unmatched block"
                                     );
                                 }
-                                blocks.replace(
-                                    blocks.value().slice(0, blocks.value().size() - 1)
-                                );
+                                blocks.replace(blocks.value().slice(0, blocks.value().size() - 1));
                             }
                             else {
                                 blocks.replace(blocks.value() + [offset + i]);
@@ -721,11 +718,7 @@ object GeneratedTemplate {
                         expression.trim_start().length();
                     if value.ends_with(" begin")
                         && CodeScanner(text: value).positions().contains(value.length() - 1) {
-                        let call = self.resolve(
-                            value.slice(0, value.length() - 6).trim(),
-                            o,
-                            true
-                        );
+                        let call = self.resolve(value.slice(0, value.length() - 6).trim(), o, true);
                         if !call.ends_with(")") {
                             self.fail(offset, "wrapper requires a call");
                         }
@@ -837,9 +830,7 @@ object GeneratedTemplate {
             case "json": "JsonFilter";
             case "js": "JsFilter";
             case "safe_url": "SafeUrlFilter";
-            else {
-                "";
-            }
+            else { ""; }
         };
     }
 
@@ -903,9 +894,8 @@ object GeneratedTemplate {
                         let cursor = Cell(argument_offset);
                         loop {
                             last if cursor.value() >= end
-                                || !"-0123456789".contains(
-                                    source.slice(cursor.value(), cursor.value() + 1)
-                                );
+                                || !"-0123456789"
+                                .contains(source.slice(cursor.value(), cursor.value() + 1));
                             cursor.replace(cursor.value() + 1);
                         }
                         cursor.value();
@@ -999,9 +989,7 @@ object GeneratedTemplate {
     }
 
     hidden alias(path is string) is string {
-        "template2_" + path.characters().map() -> c {
-            c.code().string();
-        }.join("_");
+        "template2_" + path.characters().map() -> c { c.code().string(); }.join("_");
     }
 
     hidden resolve(value is string, offset is int, content is bool) is string {
@@ -1072,9 +1060,9 @@ object GeneratedTemplate {
 
     // Parsed parameter signatures in declaration order.
     parameter_groups() is @TemplateParameter {
-        CodeScanner(text: self.parameters()).groups().map() -> group {
-            TemplateParameter(text: group);
-        };
+        CodeScanner(text: self.parameters())
+            .groups()
+            .map() -> group { TemplateParameter(text: group); };
     }
 
     // The original parameter list, without the surrounding parentheses.
@@ -1271,9 +1259,7 @@ hidden object SourceEmitter {
         }
     }
 
-    line(text is string) is void {
-        self.emit(text, 0, 0, 0);
-    }
+    line(text is string) is void { self.emit(text, 0, 0, 0); }
 
     statement(text is string, offset is int) is void {
         self.line(text + " // " + file + ":" + source.slice(0, offset).split("\n").size().string());
@@ -1301,10 +1287,11 @@ hidden object SourceQuoted {
     SourceQuoted(:text);
 
     string() is string {
-        "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace(
-            "\r",
-            "\\r"
-        ).replace("\t", "\\t") + "\"";
+        "\"" + text.replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
+            .replace("\t", "\\t") + "\"";
     }
 }
 
@@ -1325,14 +1312,11 @@ hidden object CodeScanner {
     }
 
     identifier(i is int) is bool {
-        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_".contains(
-            text.slice(i, i + 1)
-        );
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+            .contains(text.slice(i, i + 1));
     }
 
-    skip(start is int) is int {
-        FilterCode(text: text, offset: offset).skip(start);
-    }
+    skip(start is int) is int { FilterCode(text: text, offset: offset).skip(start); }
 
     // Comments are trivia; a string literal is still an argument.
     empty() is bool {
@@ -1534,14 +1518,10 @@ object TemplateParameter {
     }
 
     // The unchanged parameter group for source mapping.
-    source() is string {
-        text;
-    }
+    source() is string { text; }
 
     // The first parameter identifier in this group.
-    name() is string {
-        CodeScanner(text: text).identifiers()[0];
-    }
+    name() is string { CodeScanner(text: text).identifiers()[0]; }
 
     // The offset after is, or -1 for a shared type in a later group.
     type_start() is int {
@@ -1632,19 +1612,13 @@ object TemplateImport {
     }
 
     // The original quoted import path.
-    path() is string {
-        import_path;
-    }
+    path() is string { import_path; }
 
     // Visible import identifiers, excluding comments and its path.
-    tokens() is @string {
-        import_tokens;
-    }
+    tokens() is @string { import_tokens; }
 
     // The unchanged import declaration.
-    string() is string {
-        text;
-    }
+    string() is string { text; }
 }
 
 hidden object TemplateRegistry {
@@ -1659,9 +1633,7 @@ hidden object TemplateRegistry {
         out.writeln("module template2;");
         out.writeln("import \"template2/html\" take Html, HtmlRendering;");
         let order = SortedBy(
-            origin: (0..names.size()).map() -> i {
-                i;
-            },
+            origin: (0..names.size()).map() -> i { i; },
             key: (i is int) is string {
                 names[i];
             }
@@ -1729,19 +1701,23 @@ hidden object TemplateRegistry {
         for (0..templates.size()) -> j {
             let i = order.item(j);
             let parameters = templates[i].parameters();
-            let fields = templates[i].parameter_groups().map() -> group {
-                ":" + group.name();
-            }.join(", ");
+            let fields = templates[i]
+                .parameter_groups()
+                .map() -> group { ":" + group.name(); }
+                .join(", ");
             let registry_parameters is Cell<@string> = Cell([]);
             let groups = templates[i].parameter_groups();
             for (0..groups.size()) -> k {
-                registry_parameters.replace(registry_parameters.value() + [
-                    groups[k].registry(
-                        names: aliases.value()[j],
-                        source: "template2_" + j.string(),
-                        index: k
-                    )
-                ]);
+                registry_parameters.replace(
+                    registry_parameters.value() + [
+                        groups[k]
+                            .registry(
+                                names: aliases.value()[j],
+                                source: "template2_" + j.string(),
+                                index: k
+                            )
+                    ]
+                );
             }
             out.writeln(
                 "    render(=> ",
@@ -1769,9 +1745,7 @@ main() is int {
         return 2;
     }
     let root = args[0];
-    let inputs = (0..int((args.size() - 1) / 2)).map() -> pair {
-        args[1 + pair * 2];
-    };
+    let inputs = (0..int((args.size() - 1) / 2)).map() -> pair { args[1 + pair * 2]; };
     let directories = inputs.map() -> input {
         input.split("/").slice(0, input.split("/").size() - 1);
     };
@@ -1799,9 +1773,7 @@ main() is int {
     else {
         common.value().join("/").length() + 1;
     };
-    let names = inputs.map() -> input {
-        input.slice(prefix, input.length() - 4);
-    };
+    let names = inputs.map() -> input { input.slice(prefix, input.length() - 4); };
     let modules = inputs.map() -> input {
         TemplateModule(input.slice(0, input.length() - 4)).string();
     };
@@ -1819,7 +1791,8 @@ main() is int {
                         source: source,
                         file: inputs[i],
                         module_name: inputs[i].slice(0, inputs[i].length() - 4)
-                    ).parameters()
+                    )
+                        .parameters()
                 ]
             );
         }
@@ -1849,9 +1822,8 @@ main() is int {
         }
     }
     try {
-        File(Path(root, "target/generated/template2.ok")).replace(
-            TemplateRegistry(templates: templates.value(), :names, :modules).string()
-        );
+        File(Path(root, "target/generated/template2.ok"))
+            .replace(TemplateRegistry(templates: templates.value(), :names, :modules).string());
     }
     catch GenerationError.at(line, column, message) {
         Stderr().writeln(inputs[0], ":", line.string(), ":", column.string(), ": ", message);
@@ -1865,7 +1837,8 @@ test "GeneratedTemplate emits typed expressions and a source map" {
         source: "% params (name is string);\n<p><%= name %></p>",
         file: "page.tok",
         module_name: "page"
-    ).string();
+    )
+        .string();
     test.ok(generated.contains("out.text( name );"));
     test.ok(generated.contains("// okkama-source-map v1 \"page.tok\""));
     test.ok(generated.contains("// page.tok:2"));
@@ -1895,11 +1868,14 @@ test "HTML contexts and changing markup impose no generation restrictions" {
         "% let captured = begin\n<b>\n% end",
         "<% match x { %><% case 1 { %><b><% } %><% case 2 { %><i><% } %><% } %>"
     ] -> body {
-        test.ok(GeneratedTemplate(
-            source: "% params ();\n" + body,
-            file: "page.tok",
-            module_name: "page"
-        ).string() != "");
+        test.ok(
+            GeneratedTemplate(
+                source: "% params ();\n" + body,
+                file: "page.tok",
+                module_name: "page"
+            )
+                .string() != ""
+        );
     }
 }
 
@@ -1940,15 +1916,16 @@ hidden object Trailing {
 test "comments, delimiters, nesting and positioned diagnostics" {
     let source = "%# ignored\n% params ();\n<%# comment %><p><%= Panel() begin %><%= Inner() begin %>text<% end %><% end %></p><%%";
     test.ok(
-        GeneratedTemplate(source: source, file: "p.tok", module_name: "p").string().contains(
-            ".write(\"<%\");"
-        )
+        GeneratedTemplate(source: source, file: "p.tok", module_name: "p")
+            .string()
+            .contains(".write(\"<%\");")
     );
     let safe = GeneratedTemplate(
         source: "% params ();\n<% let s = \"%>\"; %><p><%= Panel() begin %><%= Inner() begin %>text<% end %><% end %></p>",
         file: "p.tok",
         module_name: "p"
-    ).string();
+    )
+        .string();
     test.ok(safe.contains("template2_slot1"));
     test.ok(safe.contains("let s = \"%>\";"));
     test.is(
@@ -1957,7 +1934,8 @@ test "comments, delimiters, nesting and positioned diagnostics" {
                 source: "% params ();\n<script><%= x | missing %></script>",
                 file: "p.tok",
                 module_name: "p"
-            ).string();
+            )
+                .string();
             "none";
         }
         catch GenerationError.at(line, column, _) {
@@ -1972,7 +1950,8 @@ test "Mojo line forms, raw context, trimming and continuation" {
         source: "% params ();\n%= name\n%== name\n%% hello\n",
         file: "p.tok",
         module_name: "p"
-    ).string();
+    )
+        .string();
     test.ok(pieces.contains(".text( name);"));
     test.ok(pieces.contains(".raw( name);"));
     test.ok(pieces.contains(".write(\"%\");"));
@@ -1981,7 +1960,8 @@ test "Mojo line forms, raw context, trimming and continuation" {
         source: "% params ();\na \n<%# ignored =%> \n b",
         file: "p.tok",
         module_name: "p"
-    ).string();
+    )
+        .string();
     test.ok(trimmed.contains(".write(\"a\");"));
     test.ok(trimmed.contains(".write(\"b\");"));
     for [
@@ -1990,14 +1970,18 @@ test "Mojo line forms, raw context, trimming and continuation" {
         "<title><%== x %></title>",
         "<textarea><%== x %></textarea>"
     ] -> body {
-        test.ok(GeneratedTemplate(source: "% params ();\n" + body, file: "p.tok", module_name: "p")
-            .string().contains(".raw( x );"));
+        test.ok(
+            GeneratedTemplate(source: "% params ();\n" + body, file: "p.tok", module_name: "p")
+                .string()
+                .contains(".raw( x );")
+        );
     }
     let continued = GeneratedTemplate(
         source: "% params ();\na\\\nb",
         file: "p.tok",
         module_name: "p"
-    ).string();
+    )
+        .string();
     test.ok(continued.contains(".write(\"a\");"));
     test.ok(continued.contains(".write(\"b\");"));
 }
@@ -2026,7 +2010,8 @@ test "named includes refuse unknown names and missing or extra parameters" {
                 module_name: "page",
                 templates: ["card": "views/card"],
                 parameter_lists: ["card": "post is string"]
-            ).string();
+            )
+                .string();
             "";
         }
         catch GenerationError.at(_, _, message) {
@@ -2040,7 +2025,8 @@ test "named includes refuse unknown names and missing or extra parameters" {
         module_name: "page",
         templates: ["card": "views/card"],
         parameter_lists: ["card": "post is string"]
-    ).string();
+    )
+        .string();
     test.ok(included.contains(".Rendering(post: \"hello\")"));
 }
 
@@ -2059,12 +2045,14 @@ test "registry has one flat action per file in stable key order" {
         templates: [login, about],
         names: ["auth/login", "about"],
         modules: ["views/auth/login", "views/about"]
-    ).string();
+    )
+        .string();
     let reverse = TemplateRegistry(
         templates: [about, login],
         names: ["about", "auth/login"],
         modules: ["views/about", "views/auth/login"]
-    ).string();
+    )
+        .string();
     test.is(forward, reverse);
     test.ok(
         forward.contains("render(=> \"auth/login\", email, password is string) is HtmlRendering")
@@ -2094,7 +2082,8 @@ test "named partial and layout arguments have source spans" {
             file: "p.tok",
             module_name: "p",
             templates: ["panel": "panel"]
-        ).string();
+        )
+            .string();
         test.ok(text.split("// okkama-source-map v1")[1].trim().split(" ").size() > 1);
     }
 }
@@ -2110,10 +2099,10 @@ hidden object TemplateModule {
     string() is string {
         path.split("/").map() -> part {
             if part != ""
-                && part.characters().all() -> c {
-                    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789".contains(
-                        c.string()
-                    );
+                && part.characters()
+                .all() -> c {
+                    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789"
+                        .contains(c.string());
                 }
                 && "abcdefghijklmnopqrstuvwxyz_".contains(part.slice(0, 1))
                 && part != "template2"
@@ -2121,9 +2110,7 @@ hidden object TemplateModule {
                 part;
             }
             else {
-                "template2_" + part.characters().map() -> c {
-                    c.code().string();
-                }.join("_");
+                "template2_" + part.characters().map() -> c { c.code().string(); }.join("_");
             }
         }.join("/");
     }
@@ -2135,7 +2122,8 @@ test "empty parameter groups report their source position" {
             source: "% params (a is string,, b is string);",
             file: "page.tok",
             module_name: "page"
-        ).string();
+        )
+            .string();
         test.ok(false);
     }
     catch GenerationError.at(line, column, message) {
@@ -2164,7 +2152,8 @@ test "shared pipeline handles builtins custom declarations and lexical islands" 
         source: "% import \"app/filters\" as filters;\n% filter slug = filters.Slug();\n<%= x | slug(\"a|%>\", 3) | html %>\n%= 42 | url\n%== x | json\n<%= x | js | safe_url %>",
         file: "p.tok",
         module_name: "p"
-    ).string();
+    )
+        .string();
     for [
         "is template2_filters.TemplateFilter = filters.Slug()",
         "HtmlFilter()",
@@ -2193,7 +2182,8 @@ test "shared pipeline handles builtins custom declarations and lexical islands" 
                 file: "p.tok",
                 module_name: "p"
             )
-                .string().contains(expression)
+                .string()
+                .contains(expression)
         );
     }
     for [
@@ -2254,9 +2244,9 @@ test "emitter preserves every scalar in multiline tokens including empty lines" 
         emitter.line("}");
         test.ok(emitter.string().starts_with("{\n    out.text(" + literal + "); // p.tok:1\n}\n"));
         test.ok(
-            GeneratedTemplate(source: source, file: "p.tok", module_name: "p").string().contains(
-                literal
-            )
+            GeneratedTemplate(source: source, file: "p.tok", module_name: "p")
+                .string()
+                .contains(literal)
         );
     }
 }

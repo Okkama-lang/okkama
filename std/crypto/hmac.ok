@@ -36,24 +36,16 @@ object Hmac does Digesting {
     }
 
     // The tag.
-    bytes() is @byte {
-        digest_value(fed);
-    }
+    bytes() is @byte { digest_value(fed); }
 
     // The tag as lowercase hex.
-    hex() is string {
-        digest_hex(fed);
-    }
+    hex() is string { digest_hex(fed); }
 
     // Whether tag is the right one.
-    matches(tag is @byte) is bool {
-        ConstantTimeEqual(self.bytes(), tag).matches();
-    }
+    matches(tag is @byte) is bool { ConstantTimeEqual(self.bytes(), tag).matches(); }
 
     // The same with a tag in lowercase hex, as webhooks send it.
-    matches(hex is string) is bool {
-        ConstantTimeEqual(self.hex(), hex).matches();
-    }
+    matches(hex is string) is bool { ConstantTimeEqual(self.hex(), hex).matches(); }
 
     // The tag of the message so far and then origin; this one stays as it is.
     state(origin is @byte) is ^Hmac {

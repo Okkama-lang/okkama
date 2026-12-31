@@ -30,19 +30,13 @@ object LocalDateTime does Comparing<LocalDateTime> {
     }
 
     // The date.
-    date() is Date {
-        date_value;
-    }
+    date() is Date { date_value; }
 
     // The time of day.
-    time() is TimeOfDay {
-        time_value;
-    }
+    time() is TimeOfDay { time_value; }
 
     // ISO 8601: "2026-08-11T12:30:45.125".
-    string() is string {
-        date_value.string() + "T" + time_value.string();
-    }
+    string() is string { date_value.string() + "T" + time_value.string(); }
 
     // duration later, by the calendar.
     plus(duration is Duration) is LocalDateTime {

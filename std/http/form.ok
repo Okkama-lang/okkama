@@ -69,25 +69,15 @@ object FormLimits {
 
     // The limits.
     shows Limits {
-        fields is int {
-            fields;
-        }
+        fields is int { fields; }
 
-        files is int {
-            files;
-        }
+        files is int { files; }
 
-        field_bytes is int {
-            field_bytes;
-        }
+        field_bytes is int { field_bytes; }
 
-        file_bytes is int {
-            file_bytes;
-        }
+        file_bytes is int { file_bytes; }
 
-        total_bytes is int {
-            total_bytes;
-        }
+        total_bytes is int { total_bytes; }
     }
 }
 
@@ -111,19 +101,13 @@ object MultipartForm {
     }
 
     // The next part, or none after the last. What was not read of the part before is skipped.
-    async next() is Maybe<FormPart> {
-        await source.part();
-    }
+    async next() is Maybe<FormPart> { await source.part(); }
 
     // Whether the form was read to its end or closed.
-    closed() is bool {
-        source.closed();
-    }
+    closed() is bool { source.closed(); }
 
     // Stops reading; the rest of the body is dropped.
-    close() is void {
-        source.close();
-    }
+    close() is void { source.close(); }
 
     destroy {
         source.close();
@@ -154,24 +138,16 @@ object FormPart {
 
     // The name of the field, and that of the file when the part is one.
     shows Part {
-        name is string {
-            name;
-        }
+        name is string { name; }
 
-        filename is Maybe<string> {
-            filename;
-        }
+        filename is Maybe<string> { filename; }
     }
 
     // The part's own header fields, such as the Content-Type that the client gives a file.
-    headers() is Headers {
-        fields;
-    }
+    headers() is Headers { fields; }
 
     // The content as it comes, to read in pieces.
-    body() is BodyReading {
-        self.reading();
-    }
+    body() is BodyReading { self.reading(); }
 
     // The whole content.
     async bytes() is @byte {
@@ -184,12 +160,8 @@ object FormPart {
     // send the text in the encoding of the page.
     async text(charset is string = "UTF-8") is string {
         let named = match fields.maybe("Content-Type").text() {
-            case Maybe.some(type) {
-                MediaType(type).parameter("charset") else charset;
-            }
-            else {
-                charset;
-            }
+            case Maybe.some(type) { MediaType(type).parameter("charset") else charset; }
+            else { charset; }
         };
         let content = await self.bytes();
         try {
@@ -232,9 +204,7 @@ hidden object FormContent does AsyncReading {
         self.body = body;
     }
 
-    async bytes(limit is int) is @byte {
-        await body.bytes(limit);
-    }
+    async bytes(limit is int) is @byte { await body.bytes(limit); }
 }
 
 // Closes a file unless it is to be kept.
@@ -247,9 +217,7 @@ hidden object FormFile {
         kept = Atomic(false);
     }
 
-    keep() is void {
-        kept.replace(true);
-    }
+    keep() is void { kept.replace(true); }
 
     close() is void {
         if !kept.value() {
@@ -295,13 +263,9 @@ hidden object FormPartReading does BodyReading {
         Headers();
     }
 
-    closed() is bool {
-        stopped.value();
-    }
+    closed() is bool { stopped.value(); }
 
-    close() is void {
-        stopped.replace(true);
-    }
+    close() is void { stopped.replace(true); }
 }
 
 // The body as it is read: the bytes that came and were not given out, and what is known about them.
@@ -338,9 +302,7 @@ hidden object FormSource {
         busy = Atomic(false);
     }
 
-    closed() is bool {
-        stopped.value() || ended.value();
-    }
+    closed() is bool { stopped.value() || ended.value(); }
 
     close() is void {
         if !stopped.value() {
@@ -531,9 +493,7 @@ hidden object FormTurn {
         whole = Atomic(false);
     }
 
-    done() is void {
-        whole.replace(true);
-    }
+    done() is void { whole.replace(true); }
 
     close() is void {
         busy.replace(false);
@@ -567,9 +527,7 @@ hidden object FormBoundary {
         self.text = text;
     }
 
-    string() is string {
-        text;
-    }
+    string() is string { text; }
 }
 
 // The Content-Disposition of a part: `form-data; name="photo"; filename="cat.jpg"`. Browsers write the names in the encoding of
@@ -607,13 +565,9 @@ hidden object FormDisposition {
         };
     }
 
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
-    filename() is Maybe<string> {
-        filename;
-    }
+    filename() is Maybe<string> { filename; }
 }
 
 // A name as the bytes of the body have it, one character for each.
@@ -648,12 +602,8 @@ hidden object FormShown {
         try {
             for await form -> part {
                 let file = match part::Part::filename {
-                    case Maybe.some(name) {
-                        "[" + name + "]";
-                    }
-                    else {
-                        "";
-                    }
+                    case Maybe.some(name) { "[" + name + "]"; }
+                    else { ""; }
                 };
                 shown.replace(
                     shown.value() + part::Part::name + file + "=" + await part.text() + ";"
@@ -689,17 +639,11 @@ hidden object SlowBody does BodyReading {
         bytes.slice(start, end);
     }
 
-    trailers() is Headers {
-        Headers();
-    }
+    trailers() is Headers { Headers(); }
 
-    closed() is bool {
-        stopped.value();
-    }
+    closed() is bool { stopped.value(); }
 
-    close() is void {
-        stopped.replace(true);
-    }
+    close() is void { stopped.replace(true); }
 }
 
 hidden object FormWire {
@@ -713,9 +657,7 @@ hidden object FormWire {
         } + "--b--\r\n";
     }
 
-    string() is string {
-        text;
-    }
+    string() is string { text; }
 
     // The form, in pieces of size bytes.
     form(size is int = 65536, limits is FormLimits = FormLimits()) is MultipartForm {
@@ -757,9 +699,8 @@ async test "a request says that it carries a form, and where its parts end" {
             method: Method.post,
             headers: Headers(Header("Content-Type", type)),
             body: ByteBody(
-                Utf8Encoded(
-                    "--a b\r\nContent-Disposition: form-data; name=n\r\n\r\nv\r\n--a b--"
-                ).bytes()
+                Utf8Encoded("--a b\r\nContent-Disposition: form-data; name=n\r\n\r\nv\r\n--a b--")
+                    .bytes()
             )
         );
     };
@@ -777,11 +718,8 @@ async test "a request says that it carries a form, and where its parts end" {
 }
 
 async test "what a program does not read of a part is skipped, and a part is read once and in its turn" {
-    let form = FormWire(
-        "name=a\r\n\r\n12345",
-        "name=b\r\n\r\n67890",
-        "name=c\r\n\r\n!"
-    ).form(size: 8);
+    let form = FormWire("name=a\r\n\r\n12345", "name=b\r\n\r\n67890", "name=c\r\n\r\n!")
+        .form(size: 8);
     let first = (await form.next()) else throw InvalidState.because("no part");
     let body = first.body();
     test.is(Utf8Decoded(await body.bytes(2)).string(), "12");
@@ -809,9 +747,7 @@ async test "what a program does not read of a part is skipped, and a part is rea
 }
 
 async test "a file of a form is saved to a temporary file" {
-    let content = (0..20000).map() -> _at {
-        "0123456789";
-    }.join("");
+    let content = (0..20000).map() -> _at { "0123456789"; }.join("");
     let form = FormWire("name=f; filename=\"\"\r\n\r\n" + content).form(size: 5000);
     let part = (await form.next()) else throw InvalidState.because("no part");
     test.is(part::Part::filename, Maybe.some(""));

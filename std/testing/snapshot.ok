@@ -36,14 +36,10 @@ object SnapshotFile {
     }
 
     // The directory.
-    root() is Path {
-        root;
-    }
+    root() is Path { root; }
 
     // The file name.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 }
 
 // Text as snapshot bytes.
@@ -58,9 +54,7 @@ object TextSnapshot does ByteSource {
     }
 
     // Its UTF-8 bytes.
-    bytes() is @byte {
-        content;
-    }
+    bytes() is @byte { content; }
 }
 
 // JSON as snapshot bytes: its text and a newline.
@@ -74,9 +68,7 @@ object JsonSnapshot does ByteSource {
     }
 
     // The JSON.
-    bytes() is @byte {
-        content;
-    }
+    bytes() is @byte { content; }
 }
 
 // Bytes as they are.
@@ -90,9 +82,7 @@ object RawSnapshot does ByteSource {
     }
 
     // The bytes.
-    bytes() is @byte {
-        content;
-    }
+    bytes() is @byte { content; }
 }
 
 // Output that must match its snapshot.

@@ -35,19 +35,13 @@ object HostName does Comparing<HostName> {
     }
 
     // The ASCII form, with punycode labels: what goes on the wire.
-    ascii() is string {
-        ascii;
-    }
+    ascii() is string { ascii; }
 
     // The Unicode form: what people read.
-    unicode() is string {
-        unicode;
-    }
+    unicode() is string { unicode; }
 
     // Orders by the ASCII form.
-    order(other is HostName) is Order {
-        ascii.order(other.ascii());
-    }
+    order(other is HostName) is Order { ascii.order(other.ascii()); }
 }
 
 // A host name and a port.
@@ -70,20 +64,14 @@ object HostEndpoint {
     }
 
     // The host.
-    host() is HostName {
-        host;
-    }
+    host() is HostName { host; }
 
     // `host:port`.
-    string() is string {
-        host.ascii() + ":" + port.string();
-    }
+    string() is string { host.ascii() + ":" + port.string(); }
 
     // The port.
     shows Parts {
-        port is int {
-            port;
-        }
+        port is int { port; }
     }
 }
 
@@ -121,11 +109,13 @@ object IpEndpoint {
         confirm port >= 0 && port <= 65535 else throw InvalidPort.port(port);
         confirm zone == "" || address.version() == IpVersion.v6
             else throw InvalidIpv6Zone.origin(zone);
-        let valid = (0..zone.length()).reduce(true) -> valid, index {
-            valid
-                && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~"
-                .split(zone.slice(index, index + 1)).size() == 2;
-        };
+        let valid = (0..zone.length())
+            .reduce(true) -> valid, index {
+                valid
+                    && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~"
+                    .split(zone.slice(index, index + 1))
+                    .size() == 2;
+            };
         confirm valid else throw InvalidIpv6Zone.origin(zone);
         origin = address;
         number = port;
@@ -133,9 +123,7 @@ object IpEndpoint {
     }
 
     // The address.
-    address() is IpAddress {
-        origin;
-    }
+    address() is IpAddress { origin; }
 
     // `1.2.3.4:80` or `[::1]:80`.
     string() is string {
@@ -157,13 +145,9 @@ object IpEndpoint {
 
     // The port and the IPv6 zone ("" when absent).
     shows Parts {
-        port is int {
-            number;
-        }
+        port is int { number; }
 
-        zone is string {
-            scope;
-        }
+        zone is string { scope; }
     }
 }
 

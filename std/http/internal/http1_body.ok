@@ -91,14 +91,10 @@ object Http1Body does BodyReading {
     }
 
     // Whether its end was read.
-    finished() is bool {
-        finished.value();
-    }
+    finished() is bool { finished.value(); }
 
     // Whether it was closed.
-    closed() is bool {
-        stopped.value();
-    }
+    closed() is bool { stopped.value(); }
 
     // Leaves the body where it is.
     close() is void {
@@ -203,9 +199,8 @@ object Http1Body does BodyReading {
         if lines.value().size() == 0 {
             return Headers();
         }
-        Http1Trailers(head).checked(Headers(lines.value().map() -> line {
-            Http1FieldLine(line).header();
-        }));
+        Http1Trailers(head)
+            .checked(Headers(lines.value().map() -> line { Http1FieldLine(line).header(); }));
     }
 }
 
@@ -264,9 +259,7 @@ object Http1Trailers {
 
     // fields; HttpError.message when one of them belongs into the head.
     checked(fields is Headers) is Headers {
-        let nominated is @string = head.list("Connection").map() -> name {
-            name.lower();
-        };
+        let nominated is @string = head.list("Connection").map() -> name { name.lower(); };
         let rules = HttpTrailerRules(nominated);
         for fields.items() -> field {
             rules.check(field);
@@ -296,9 +289,7 @@ hidden object BodyTesting {
     }
 
     // How bodies ended, a word for each.
-    ends() is string {
-        ends.value();
-    }
+    ends() is string { ends.value(); }
 
     note(whole is bool) is void {
         ends.replace(ends.value() + if whole: "whole " else: "broken ");
@@ -316,9 +307,7 @@ hidden object BodyTesting {
         Latin1Decoded(whole.value()).string();
     }
 
-    async rest() is string {
-        Latin1Decoded(await input.bytes(1024)).string();
-    }
+    async rest() is string { Latin1Decoded(await input.bytes(1024)).string(); }
 }
 
 async test "a body of a length ends there" {

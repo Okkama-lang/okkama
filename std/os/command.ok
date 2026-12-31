@@ -73,24 +73,16 @@ object Command does Commanding {
     }
 
     // The program.
-    program() is Path {
-        command_program;
-    }
+    program() is Path { command_program; }
 
     // The arguments.
-    arguments() is @string {
-        command_arguments;
-    }
+    arguments() is @string { command_arguments; }
 
     // The environment given.
-    environment() is Environment {
-        command_environment;
-    }
+    environment() is Environment { command_environment; }
 
     // The directory given.
-    directory() is DirectoryLocating {
-        command_directory;
-    }
+    directory() is DirectoryLocating { command_directory; }
 
     // The program and arguments, for logs.
     string() is string {
@@ -103,9 +95,7 @@ object Command does Commanding {
             ")";
     }
 
-    hidden rendered_arguments() is string {
-        self.rendered_arguments_from(0);
-    }
+    hidden rendered_arguments() is string { self.rendered_arguments_from(0); }
 
     hidden rendered_arguments_from(index is int) is string {
         if index >= command_arguments.size() {
@@ -124,8 +114,7 @@ object Command does Commanding {
 
     hidden quoted(origin is string) is string {
         "\"" +
-            origin
-            .replace("\\", "\\\\")
+            origin.replace("\\", "\\\\")
             .replace("\"", "\\\"")
             .replace("\n", "\\n")
             .replace("\r", "\\r")
@@ -149,24 +138,16 @@ object InheritedCommand does Commanding {
     }
 
     // The program.
-    program() is Path {
-        command_program;
-    }
+    program() is Path { command_program; }
 
     // The arguments.
-    arguments() is @string {
-        command_arguments;
-    }
+    arguments() is @string { command_arguments; }
 
     // The process environment, read when asked.
-    environment() is Environment {
-        Environment();
-    }
+    environment() is Environment { Environment(); }
 
     // The working directory of the process.
-    directory() is DirectoryLocating {
-        WorkingDirectory();
-    }
+    directory() is DirectoryLocating { WorkingDirectory(); }
 
     // The program and arguments, for logs.
     string() is string {
@@ -179,9 +160,7 @@ object InheritedCommand does Commanding {
             ")";
     }
 
-    hidden rendered_arguments() is string {
-        self.rendered_arguments_from(0);
-    }
+    hidden rendered_arguments() is string { self.rendered_arguments_from(0); }
 
     hidden rendered_arguments_from(index is int) is string {
         if index >= command_arguments.size() {
@@ -200,8 +179,7 @@ object InheritedCommand does Commanding {
 
     hidden quoted(origin is string) is string {
         "\"" +
-            origin
-            .replace("\\", "\\\\")
+            origin.replace("\\", "\\\\")
             .replace("\"", "\\\"")
             .replace("\n", "\\n")
             .replace("\r", "\\r")

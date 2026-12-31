@@ -28,19 +28,13 @@ object ImapUid does Comparing<ImapUid> {
     }
 
     // The number.
-    number() is int {
-        value;
-    }
+    number() is int { value; }
 
     // Its decimal text.
-    string() is string {
-        value.string();
-    }
+    string() is string { value.string(); }
 
     // Smaller first.
-    order(other is ImapUid) is Order {
-        value.order(other.number());
-    }
+    order(other is ImapUid) is Order { value.order(other.number()); }
 }
 
 // A UIDVALIDITY value: 1 to 2³²−1.
@@ -54,19 +48,13 @@ object ImapUidValidity does Comparing<ImapUidValidity> {
     }
 
     // The number.
-    number() is int {
-        value;
-    }
+    number() is int { value; }
 
     // Its decimal text.
-    string() is string {
-        value.string();
-    }
+    string() is string { value.string(); }
 
     // Smaller first.
-    order(other is ImapUidValidity) is Order {
-        value.order(other.number());
-    }
+    order(other is ImapUidValidity) is Order { value.order(other.number()); }
 }
 
 // A message sequence number: 1 to 2³²−1.
@@ -81,19 +69,13 @@ object ImapSequence does Comparing<ImapSequence> {
     }
 
     // The number.
-    number() is int {
-        value;
-    }
+    number() is int { value; }
 
     // Its decimal text.
-    string() is string {
-        value.string();
-    }
+    string() is string { value.string(); }
 
     // Smaller first.
-    order(other is ImapSequence) is Order {
-        value.order(other.number());
-    }
+    order(other is ImapSequence) is Order { value.order(other.number()); }
 }
 
 // How large a UID set may be.
@@ -116,13 +98,9 @@ object ImapUidSetLimits {
 
     // UIDs and argument bytes.
     shows Limits {
-        entries is int {
-            entries;
-        }
+        entries is int { entries; }
 
-        wire_bytes is int {
-            wire_bytes;
-        }
+        wire_bytes is int { wire_bytes; }
     }
 }
 
@@ -147,14 +125,10 @@ object ImapUidSet {
     }
 
     // The UIDs.
-    entries() is Sequencing<ImapUid> {
-        value.entries();
-    }
+    entries() is Sequencing<ImapUid> { value.entries(); }
 
     // Whether it has none.
-    empty() is bool {
-        value.entries().size() == 0;
-    }
+    empty() is bool { value.entries().size() == 0; }
 
     // The set as a command argument; InvalidImapIdentifier when empty.
     argument() is string {
@@ -197,24 +171,16 @@ object MailboxUids {
     }
 
     // The mailbox.
-    mailbox() is ImapMailboxName {
-        name;
-    }
+    mailbox() is ImapMailboxName { name; }
 
     // Its UIDVALIDITY.
-    validity() is ImapUidValidity {
-        epoch;
-    }
+    validity() is ImapUidValidity { epoch; }
 
     // The UIDs.
-    uids() is ImapUidSet {
-        value;
-    }
+    uids() is ImapUidSet { value; }
 
     // The account, "" for none.
-    account() is string {
-        account;
-    }
+    account() is string { account; }
 
     // The UIDs if mailbox and validity are theirs; StaleImapUids otherwise.
     checked(mailbox is ImapMailboxName, validity is ImapUidValidity) is ImapUidSet {
@@ -299,13 +265,9 @@ hidden object ImapUidSnapshot {
         wire = texts.entries().join(",");
     }
 
-    entries() is @ImapUid {
-        entries;
-    }
+    entries() is @ImapUid { entries; }
 
-    string() is string {
-        wire;
-    }
+    string() is string { wire; }
 }
 
 hidden object ImapUidSeen {
@@ -316,9 +278,7 @@ hidden object ImapUidSeen {
         value = OrderedSet(empty);
     }
 
-    membership(origin is string) is bool {
-        value.membership(origin);
-    }
+    membership(origin is string) is bool { value.membership(origin); }
 
     addition(origin is string) is ^ImapUidSeen {
         let extended = value + origin;

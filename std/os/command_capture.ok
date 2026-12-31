@@ -117,18 +117,10 @@ object CommandCapture {
         }
         else {
             match status["code"] {
-                case 1 {
-                    ExitKind.terminated;
-                }
-                case 2 {
-                    ExitKind.killed;
-                }
-                case 3 {
-                    ExitKind.interrupted;
-                }
-                else {
-                    ExitKind.other;
-                }
+                case 1 { ExitKind.terminated; }
+                case 2 { ExitKind.killed; }
+                case 3 { ExitKind.interrupted; }
+                else { ExitKind.other; }
             }
         }
     }
@@ -148,31 +140,21 @@ object CompletedCommand {
     }
 
     // How it ended.
-    exit() is Exit {
-        completed_exit;
-    }
+    exit() is Exit { completed_exit; }
 
     // What the process wrote to stdout and stderr, as UTF-8 text. Output that
     // is not UTF-8 throws EncodingError here; ::Bytes keeps it exact.
     shows Captured {
-        output is string {
-            Utf8Decoded(captured_output).string();
-        }
+        output is string { Utf8Decoded(captured_output).string(); }
 
-        errors is string {
-            Utf8Decoded(captured_errors).string();
-        }
+        errors is string { Utf8Decoded(captured_errors).string(); }
     }
 
     // The exact bytes of stdout and stderr.
     shows Bytes {
-        output is @byte {
-            captured_output;
-        }
+        output is @byte { captured_output; }
 
-        errors is @byte {
-            captured_errors;
-        }
+        errors is @byte { captured_errors; }
     }
 }
 

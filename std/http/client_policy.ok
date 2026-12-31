@@ -40,17 +40,11 @@ object HttpLimits {
 
     // The limits. Of a compressed answer that the client decodes, body_bytes counts the decoded bytes.
     shows Limits {
-        header_bytes is int {
-            header_bytes;
-        }
+        header_bytes is int { header_bytes; }
 
-        line_bytes is int {
-            line_bytes;
-        }
+        line_bytes is int { line_bytes; }
 
-        body_bytes is int {
-            body_bytes;
-        }
+        body_bytes is int { body_bytes; }
     }
 }
 
@@ -76,17 +70,11 @@ object ClientTimeouts {
 
     // The timeouts.
     shows Timeouts {
-        connection is Duration {
-            connection;
-        }
+        connection is Duration { connection; }
 
-        headers is Duration {
-            headers;
-        }
+        headers is Duration { headers; }
 
-        body_idle is Duration {
-            body_idle;
-        }
+        body_idle is Duration { body_idle; }
     }
 }
 
@@ -121,25 +109,15 @@ object ClientPolicy {
 
     // The parts.
     shows Policy {
-        protocols is HttpProtocols {
-            protocols;
-        }
+        protocols is HttpProtocols { protocols; }
 
-        limits is HttpLimits {
-            limits;
-        }
+        limits is HttpLimits { limits; }
 
-        timeouts is ClientTimeouts {
-            timeouts;
-        }
+        timeouts is ClientTimeouts { timeouts; }
 
-        connections is int {
-            connections;
-        }
+        connections is int { connections; }
 
-        endpoints is EndpointAllowing {
-            endpoints;
-        }
+        endpoints is EndpointAllowing { endpoints; }
     }
 }
 

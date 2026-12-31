@@ -85,25 +85,15 @@ object PoolOptions {
 
     // What was asked for.
     shows Settings {
-        minimum is int {
-            minimum;
-        }
+        minimum is int { minimum; }
 
-        maximum is int {
-            maximum;
-        }
+        maximum is int { maximum; }
 
-        idle_timeout is Duration {
-            idle_timeout;
-        }
+        idle_timeout is Duration { idle_timeout; }
 
-        lifetime is Duration {
-            lifetime;
-        }
+        lifetime is Duration { lifetime; }
 
-        acquisition_timeout is Duration {
-            acquisition_timeout;
-        }
+        acquisition_timeout is Duration { acquisition_timeout; }
     }
 }
 
@@ -116,21 +106,13 @@ object PoolSnapshot {
 
     // Connections lent and idle, requests that wait for one, and the maximum.
     shows Counts {
-        leased is int {
-            leased;
-        }
+        leased is int { leased; }
 
-        idle is int {
-            idle;
-        }
+        idle is int { idle; }
 
-        waiting is int {
-            waiting;
-        }
+        waiting is int { waiting; }
 
-        capacity is int {
-            capacity;
-        }
+        capacity is int { capacity; }
     }
 }
 
@@ -143,9 +125,7 @@ role DbChecking {
 hidden object OpenConnections does DbChecking {
     OpenConnections();
 
-    async healthy(origin is DbConnection) is bool {
-        !origin.closed();
-    }
+    async healthy(origin is DbConnection) is bool { !origin.closed(); }
 }
 
 // A pool of the connections of one database.
@@ -164,14 +144,10 @@ object DbPool does DbConnecting, DbExecuting, DbRowSource, Closing {
 
     // A connection from the pool, to be closed when it is done with; TimedOut
     // when none comes free in time, DbError.closed once the pool is closed.
-    async connection() is DbConnection {
-        await owner.connection();
-    }
+    async connection() is DbConnection { await owner.connection(); }
 
     // The same, as any DbConnecting.
-    async opened() is DbConnection {
-        await owner.connection();
-    }
+    async opened() is DbConnection { await owner.connection(); }
 
     // Runs one statement that gives no rows.
     async execution(sql is string, values is ...DbValue) is Execution {
@@ -193,9 +169,7 @@ object DbPool does DbConnecting, DbExecuting, DbRowSource, Closing {
     }
 
     // The same with a Statement.
-    query(statement is Statement) is Query {
-        Query(origin: self, statement: statement);
-    }
+    query(statement is Statement) is Query { Query(origin: self, statement: statement); }
 
     // Runs a statement for its rows, which keep a connection until they end;
     // what a Query asks for.
@@ -205,24 +179,16 @@ object DbPool does DbConnecting, DbExecuting, DbRowSource, Closing {
     }
 
     // What it is doing now.
-    snapshot() is PoolSnapshot {
-        owner.snapshot();
-    }
+    snapshot() is PoolSnapshot { owner.snapshot(); }
 
     // Whether it was closed.
-    closed() is bool {
-        owner.closed();
-    }
+    closed() is bool { owner.closed(); }
 
     // Closes it: idle connections close and every lease is revoked.
-    close() is void {
-        owner.close();
-    }
+    close() is void { owner.close(); }
 
     // Waits until no connection is being returned or closed.
-    async settled() is bool {
-        await owner.settled();
-    }
+    async settled() is bool { await owner.settled(); }
 
     destroy {
         owner.close();
@@ -245,13 +211,9 @@ hidden object DbLeasedRows does RowReading, Closing {
         rows;
     }
 
-    columns() is @Column {
-        origin.columns();
-    }
+    columns() is @Column { origin.columns(); }
 
-    closed() is bool {
-        lease.closed();
-    }
+    closed() is bool { lease.closed(); }
 
     close() is void {
         origin.close();
@@ -374,14 +336,16 @@ hidden object DbKeeper {
             failure.replace([e]);
         }
         catch e is NativeFailure {
-            failure.replace([
-                DbError.failed(
-                    DbFailureKind.connection,
-                    DbOperation.closing,
-                    e.code(),
-                    "database pool cleanup failed"
-                )
-            ]);
+            failure.replace(
+                [
+                    DbError.failed(
+                        DbFailureKind.connection,
+                        DbOperation.closing,
+                        e.code(),
+                        "database pool cleanup failed"
+                    )
+                ]
+            );
         }
     }
 
@@ -411,14 +375,10 @@ hidden object DbKeeper {
         opened[0];
     }
 
-    serial() is int {
-        serial;
-    }
+    serial() is int { serial; }
 
     // Whether it holds an open connection nobody uses.
-    idle() is bool {
-        state.value() == DbKeeping.idle && !stopped.ready();
-    }
+    idle() is bool { state.value() == DbKeeping.idle && !stopped.ready(); }
 
     // Whether it is on its way to another state by itself.
     busy() is bool {
@@ -428,13 +388,9 @@ hidden object DbKeeper {
             || state.value() == DbKeeping.closing);
     }
 
-    ended() is bool {
-        ended.ready();
-    }
+    ended() is bool { ended.ready(); }
 
-    failure() is @Error {
-        failure.value();
-    }
+    failure() is @Error { failure.value(); }
 
     // Whether it has been idle for limit or open for lifetime at now; 0 is no limit.
     expired(now is MonotonicInstant, limit is Duration, lifetime is Duration) is bool {
@@ -446,9 +402,7 @@ hidden object DbKeeper {
     }
 
     // Takes the idle connection for a lease.
-    take() is void {
-        state.replace(DbKeeping.taken);
-    }
+    take() is void { state.replace(DbKeeping.taken); }
 
     // Leaves a connection that was opened but not lent idle since now.
     rest(now is MonotonicInstant) is void {
@@ -505,9 +459,7 @@ hidden object DbTaken {
         used = Event();
     }
 
-    use() is void {
-        used.set();
-    }
+    use() is void { used.set(); }
 
     close() is void {
         if !used.ready() {
@@ -560,15 +512,11 @@ hidden object DbPoolState {
     }
 
     // Whether it is closed.
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
     // Its counts.
     snapshot() is PoolSnapshot {
-        let idle is @DbKeeper = records.value().filter() -> keeper {
-            keeper.idle();
-        };
+        let idle is @DbKeeper = records.value().filter() -> keeper { keeper.idle(); };
         PoolSnapshot(
             leased: leases.value().size(),
             idle: idle.size(),
@@ -614,15 +562,11 @@ hidden object DbPoolState {
         defer guard.close();
         loop {
             confirm !self.closed() else throw DbError.closed;
-            let candidates is @DbKeeper = self.live().filter() -> keeper {
-                keeper.idle();
-            };
+            let candidates is @DbKeeper = self.live().filter() -> keeper { keeper.idle(); };
             if candidates.size() == 0 && self.live().size() >= options::Settings::maximum {
                 // Every connection exists and at most maximum - 1 are lent:
                 // one is being reset or closed.
-                let busy is @DbKeeper = self.live().filter() -> keeper {
-                    keeper.busy();
-                };
+                let busy is @DbKeeper = self.live().filter() -> keeper { keeper.busy(); };
                 confirm busy.size() > 0 else panic ("a pool lent more connections than it has");
                 await busy[0].calm();
                 next;
@@ -688,9 +632,7 @@ hidden object DbPoolState {
     // The keepers that have not ended; the failures of the others are recorded.
     hidden live() is @DbKeeper {
         let all = records.value();
-        let kept is @DbKeeper = all.filter() -> keeper {
-            !keeper.ended();
-        };
+        let kept is @DbKeeper = all.filter() -> keeper { !keeper.ended(); };
         if kept.size() < all.size() {
             for all -> keeper {
                 if keeper.ended() {
@@ -727,27 +669,21 @@ hidden object DbPoolState {
 
     // Takes back lease.
     release(lease is PooledConnection) is void {
-        let kept is @PooledConnection = leases.value().filter() -> entry {
-            entry.serial() != lease.serial();
-        };
+        let kept is @PooledConnection = leases.value()
+            .filter() -> entry { entry.serial() != lease.serial(); };
         leases.replace(kept);
         let now = clock.monotonic_instant();
-        let others is @DbKeeper = records.value().filter() -> keeper {
-            keeper.serial() != lease.serial();
-        };
+        let others is @DbKeeper = records.value()
+            .filter() -> keeper { keeper.serial() != lease.serial(); };
         for records.value() -> keeper {
             if keeper.serial() == lease.serial() {
                 records.replace(others + [keeper]);
-                keeper.give_back(
-                    lease: lease,
-                    now: now,
-                    reusable: !self.closed()
-                        && !keeper.expired(
-                            now,
-                            options::Settings::idle_timeout,
-                            options::Settings::lifetime
-                        )
-                );
+                keeper.give_back(lease: lease, now: now, reusable: !self.closed()
+                    && !keeper.expired(
+                        now,
+                        options::Settings::idle_timeout,
+                        options::Settings::lifetime
+                    ));
             }
         }
     }
@@ -766,16 +702,12 @@ hidden object DbPoolState {
     }
 
     // Lets go of connections still closing when nobody waited for them.
-    leave() is void {
-        keepers.cancel();
-    }
+    leave() is void { keepers.cancel(); }
 
     // Waits until every connection has closed.
     async settled() is bool {
         loop {
-            let busy is @DbKeeper = self.live().filter() -> keeper {
-                keeper.busy();
-            };
+            let busy is @DbKeeper = self.live().filter() -> keeper { keeper.busy(); };
             if busy.size() == 0 {
                 last;
             }
@@ -821,9 +753,7 @@ hidden object PooledConnection does DbConnection, DbExecuting, DbRowSource, Clos
         statements = Atomic(no_statements);
     }
 
-    serial() is int {
-        serial;
-    }
+    serial() is int { serial; }
 
     async execution(sql is string, values is ...DbValue) is Execution {
         let bound = values...;
@@ -840,9 +770,7 @@ hidden object PooledConnection does DbConnection, DbExecuting, DbRowSource, Clos
         Query(origin: self, statement: Statement(sql, bound...));
     }
 
-    query(statement is Statement) is Query {
-        Query(origin: self, statement: statement);
-    }
+    query(statement is Statement) is Query { Query(origin: self, statement: statement); }
 
     async reading(statement is Statement) is RowReading {
         self.check();
@@ -858,16 +786,12 @@ hidden object PooledConnection does DbConnection, DbExecuting, DbRowSource, Clos
             statement.close();
             throw DbError.closed;
         }
-        let open is @PreparedStatement = statements.value().filter() -> entry {
-            !entry.closed();
-        };
+        let open is @PreparedStatement = statements.value().filter() -> entry { !entry.closed(); };
         statements.replace(open + [statement]);
         PooledPrepared(text: sql, origin: statement, lease_closed: stopped, readers: readers);
     }
 
-    async transaction() is Transaction {
-        await self.transaction(TransactionOptions());
-    }
+    async transaction() is Transaction { await self.transaction(TransactionOptions()); }
 
     async transaction(options is TransactionOptions) is Transaction {
         self.check();
@@ -876,9 +800,7 @@ hidden object PooledConnection does DbConnection, DbExecuting, DbRowSource, Clos
         PooledTransaction(origin: transaction, lease_closed: stopped, readers: readers);
     }
 
-    closed() is bool {
-        stopped.ready() || owner.closed() || origin.closed();
-    }
+    closed() is bool { stopped.ready() || owner.closed() || origin.closed(); }
 
     // Returns it to the pool.
     close() is void {
@@ -928,9 +850,7 @@ hidden object PooledConnection does DbConnection, DbExecuting, DbRowSource, Clos
         healthy;
     }
 
-    async settled() is bool {
-        await owner.settled();
-    }
+    async settled() is bool { await owner.settled(); }
 
     destroy {
         self.close();
@@ -952,17 +872,11 @@ hidden object PooledRows does RowReading, Closing {
         await origin.batch();
     }
 
-    columns() is @Column {
-        origin.columns();
-    }
+    columns() is @Column { origin.columns(); }
 
-    closed() is bool {
-        lease_closed.ready();
-    }
+    closed() is bool { lease_closed.ready(); }
 
-    close() is void {
-        origin.close();
-    }
+    close() is void { origin.close(); }
 
     destroy {
         origin.close();
@@ -991,9 +905,7 @@ hidden object PooledTransaction does Transaction, DbExecuting, DbRowSource {
         Query(origin: self, statement: Statement(sql, bound...));
     }
 
-    query(statement is Statement) is Query {
-        Query(origin: self, statement: statement);
-    }
+    query(statement is Statement) is Query { Query(origin: self, statement: statement); }
 
     async reading(statement is Statement) is RowReading {
         self.check();
@@ -1022,9 +934,7 @@ hidden object PooledTransaction does Transaction, DbExecuting, DbRowSource {
         await origin.rollback();
     }
 
-    active() is bool {
-        !lease_closed.ready() && origin.active();
-    }
+    active() is bool { !lease_closed.ready() && origin.active(); }
 
     hidden check() is void {
         confirm self.active() else throw DbError.ended;
@@ -1057,13 +967,9 @@ hidden object PooledPrepared does PreparedStatement, DbRowSource, Closing {
         PooledRows(origin: rows, lease_closed: lease_closed);
     }
 
-    closed() is bool {
-        lease_closed.ready() || origin.closed();
-    }
+    closed() is bool { lease_closed.ready() || origin.closed(); }
 
-    close() is void {
-        origin.close();
-    }
+    close() is void { origin.close(); }
 
     destroy {
         origin.close();
@@ -1194,38 +1100,24 @@ hidden object ProbeConnection does DbConnection, DbExecuting, DbRowSource {
         await self.execution(Statement(sql, bound...));
     }
 
-    async execution(statement is Statement) is Execution {
-        Execution(affected: Maybe<int>.none);
-    }
+    async execution(statement is Statement) is Execution { Execution(affected: Maybe<int>.none); }
 
     query(sql is string, values is ...DbValue) is Query {
         let bound = values...;
         Query(origin: self, statement: Statement(sql, bound...));
     }
 
-    query(statement is Statement) is Query {
-        Query(origin: self, statement: statement);
-    }
+    query(statement is Statement) is Query { Query(origin: self, statement: statement); }
 
-    async reading(statement is Statement) is RowReading {
-        ProbeRows();
-    }
+    async reading(statement is Statement) is RowReading { ProbeRows(); }
 
-    async prepared(sql is string) is PreparedStatement {
-        throw DbError.closed;
-    }
+    async prepared(sql is string) is PreparedStatement { throw DbError.closed; }
 
-    async transaction() is Transaction {
-        throw DbError.closed;
-    }
+    async transaction() is Transaction { throw DbError.closed; }
 
-    async transaction(options is TransactionOptions) is Transaction {
-        throw DbError.closed;
-    }
+    async transaction(options is TransactionOptions) is Transaction { throw DbError.closed; }
 
-    closed() is bool {
-        over.ready();
-    }
+    closed() is bool { over.ready(); }
 
     close() is void {
         if !over.ready() {
@@ -1260,9 +1152,7 @@ hidden object ProbeRows does RowReading {
         [Row(names: ["left"], values: [DbInteger(left.value())])];
     }
 
-    columns() is @Column {
-        [Column(index: 0, name: "left", declaration: "")];
-    }
+    columns() is @Column { [Column(index: 0, name: "left", declaration: "")]; }
 
     close() is void {}
 }
@@ -1401,11 +1291,8 @@ async test "refused and expired connections close and are replaced" {
     test.is(driver.counts(), "3 opened, 0 open");
 
     let aging = ProbeDriver();
-    let pool = ProbePool(aging).pool(
-        minimum: 0,
-        maximum: 1,
-        lifetime: Duration(seconds: rat(1, 1000))
-    );
+    let pool = ProbePool(aging)
+        .pool(minimum: 0, maximum: 1, lifetime: Duration(seconds: rat(1, 1000)));
     for 0..3 -> _i {
         let db = await pool.connection();
         await SystemClock().wait(Duration(seconds: rat(3, 1000)));
@@ -1418,11 +1305,8 @@ async test "refused and expired connections close and are replaced" {
 
     // Shorter than the opening itself: each request still gets a connection.
     let slow = ProbeDriver(opening: [Duration(seconds: rat(2, 1000))]);
-    let brief = ProbePool(slow).pool(
-        minimum: 0,
-        maximum: 1,
-        lifetime: Duration(seconds: rat(1, 1000))
-    );
+    let brief = ProbePool(slow)
+        .pool(minimum: 0, maximum: 1, lifetime: Duration(seconds: rat(1, 1000)));
     await ProbeUser(brief).leases(2);
     brief.close();
     await brief.settled();
@@ -1448,11 +1332,8 @@ async test "a request that leaves while its connection opens gives its place bac
 
 async test "a request waits for a connection as long as the pool says" {
     let driver = ProbeDriver(gate: Event());
-    let pool = ProbePool(driver).pool(
-        minimum: 0,
-        maximum: 1,
-        acquisition: Duration(seconds: rat(20, 1000))
-    );
+    let pool = ProbePool(driver)
+        .pool(minimum: 0, maximum: 1, acquisition: Duration(seconds: rat(20, 1000)));
     defer await pool.settled();
     defer pool.close();
     test.throws(TimedOut) {

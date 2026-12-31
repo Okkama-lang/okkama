@@ -61,7 +61,8 @@ object Hkdf {
             HostOperation(
                 "hkdf-" + HostHash(hash).name(),
                 [input.bytes(), salt, info, HostInt(size).bytes()]
-            ).bytes()
+            )
+                .bytes()
         );
     }
 }
@@ -98,21 +99,16 @@ object Pbkdf2 {
             HostOperation(
                 "pbkdf2-" + HostHash(hash).name(),
                 [password.bytes(), salt, HostInt(rounds).bytes(), HostInt(size).bytes()]
-            ).bytes()
+            )
+                .bytes()
         );
     }
 }
 
 test "HKDF matches RFC 5869 test cases 1 and 3" {
-    let input = SecretBytes((0..22).map() -> i {
-        11.byte();
-    });
-    let salt is @byte = (0..13).map() -> i {
-        i.byte();
-    };
-    let info is @byte = (0..10).map() -> i {
-        (240 + i).byte();
-    };
+    let input = SecretBytes((0..22).map() -> i { 11.byte(); });
+    let salt is @byte = (0..13).map() -> i { i.byte(); };
+    let info is @byte = (0..10).map() -> i { (240 + i).byte(); };
     test.is(
         HexEncoded(Hkdf(input, info, salt, 42).secret().bytes()).string(),
         "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"

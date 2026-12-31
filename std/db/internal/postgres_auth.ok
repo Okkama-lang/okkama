@@ -41,9 +41,7 @@ object ScramExchange {
     }
 
     // The client-first message.
-    first() is string {
-        "n,," + self.bare();
-    }
+    first() is string { "n,," + self.bare(); }
 
     // The answer to the server's first message; ScramFailure for a bad one.
     answer(server_first is string) is ScramAnswer {
@@ -57,9 +55,7 @@ object ScramExchange {
     }
 
     // The client-first message without its GS2 header.
-    hidden bare() is string {
-        "n=" + user + ",r=" + nonce;
-    }
+    hidden bare() is string { "n=" + user + ",r=" + nonce; }
 }
 
 // The client's proof and the check of the server's.
@@ -76,9 +72,7 @@ object ScramAnswer {
     message() is string {
         let key = Hmac(salted, "Client Key").bytes();
         let signature = Hmac(SecretBytes(Sha256(key).bytes()), signed).bytes();
-        let proof is @byte = (0..32).map() -> index {
-            key[index] ^ signature[index];
-        };
+        let proof is @byte = (0..32).map() -> index { key[index] ^ signature[index]; };
         without + ",p=" + Base64Encoded(proof).string();
     }
 
@@ -86,9 +80,8 @@ object ScramAnswer {
     verifies(server_final is string) is bool {
         confirm server_final.length() > 2 && server_final.starts_with("v=")
             else throw ScramFailure.because("server final message has no verifier");
-        Hmac(SecretBytes(Hmac(salted, "Server Key").bytes()), signed).matches(
-            Base64Decoded(server_final.slice(2, server_final.length())).bytes()
-        );
+        Hmac(SecretBytes(Hmac(salted, "Server Key").bytes()), signed)
+            .matches(Base64Decoded(server_final.slice(2, server_final.length())).bytes());
     }
 }
 
@@ -103,9 +96,8 @@ hidden object ScramServerFirst {
     }
 
     attribute(name is string) is string {
-        let matches is @string = origin.split(",").filter() -> part {
-            part.length() >= 2 && part.slice(0, 2) == name + "=";
-        };
+        let matches is @string = origin.split(",")
+            .filter() -> part { part.length() >= 2 && part.slice(0, 2) == name + "="; };
         confirm matches.size() == 1
             else throw ScramFailure.because("server first message lacks " + name);
         matches[0].slice(2, matches[0].length());
@@ -118,9 +110,7 @@ hidden object ScramServerFirst {
         value;
     }
 
-    salt() is @byte {
-        Base64Decoded(self.attribute("s")).bytes();
-    }
+    salt() is @byte { Base64Decoded(self.attribute("s")).bytes(); }
 
     iterations() is int {
         let count = Number(self.attribute("i")).int();
@@ -148,7 +138,8 @@ object Md5Password {
     string() is string {
         let inner = HexEncoded(
             Md5(@byte(password.bytes()..., Utf8Encoded(user).bytes()...)).bytes()
-        ).string();
+        )
+            .string();
         "md5" + HexEncoded(Md5(@byte(Utf8Encoded(inner).bytes()..., salt...)).bytes()).string();
     }
 }
@@ -169,12 +160,8 @@ test "SCRAM-SHA-256 matches RFC 7677 section 3" {
         answer.message(),
         "c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ="
     );
-    test.ok(
-        answer.verifies("v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=")
-    );
-    test.ok(
-        !answer.verifies("v=7rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=")
-    );
+    test.ok(answer.verifies("v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4="));
+    test.ok(!answer.verifies("v=7rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4="));
     test.throws(ScramFailure) {
         answer.verifies("e=other-error");
     };
@@ -191,6 +178,7 @@ test "MD5 password response matches the PostgreSQL formula" {
         user: "postgres",
         password: SecretBytes("secret"),
         salt: [1.byte(), 2.byte(), 3.byte(), 4.byte()]
-    ).string();
+    )
+        .string();
     test.is(response, "md5bb41a296aab6baccb36ff243a562abff");
 }

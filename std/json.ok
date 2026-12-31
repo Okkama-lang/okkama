@@ -82,9 +82,7 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
     // The runtime node of any Json, for building arrays and objects of them.
     shows Node {
         // The immutable runtime node; it remains owned by this Json value.
-        state is JsonNodeState {
-            node;
-        }
+        state is JsonNodeState { node; }
     }
 
     // null
@@ -131,9 +129,7 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
 
     // An object; repeated names are JsonError.duplicate_member. Json(fields: []) is {}.
     Json(fields is @JsonField) {
-        let names is @string = fields.map() -> field {
-            field::Member::name;
-        };
+        let names is @string = fields.map() -> field { field::Member::name; };
         let values is @JsonNodeState = fields.map() -> field {
             let value = field::Member::value;
             value::Node::state;
@@ -147,9 +143,7 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
     // Json(JsonField("id", 7), JsonField("state", "new")).
     Json(members is ...JsonField) {
         let fields is @JsonField = members...;
-        let names is @string = fields.map() -> field {
-            field::Member::name;
-        };
+        let names is @string = fields.map() -> field { field::Member::name; };
         let values is @JsonNodeState = fields.map() -> field {
             let value = field::Member::value;
             value::Node::state;
@@ -161,9 +155,7 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
 
     // An array. Json(items: []) is [].
     Json(items is @Json) {
-        let values is @JsonNodeState = items.map() -> item {
-            item::Node::state;
-        };
+        let values is @JsonNodeState = items.map() -> item { item::Node::state; };
         let made = json_array_node(values);
         node = made;
         root = made;
@@ -171,45 +163,35 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
 
     // An array of strings: Json(["new", "vip"]).
     Json(strings is @string) {
-        let made = json_array_node(strings.map() -> value {
-            json_text_node(value);
-        });
+        let made = json_array_node(strings.map() -> value { json_text_node(value); });
         node = made;
         root = made;
     }
 
     // An array of ints.
     Json(ints is @int) {
-        let made = json_array_node(ints.map() -> value {
-            json_number_node(value.string());
-        });
+        let made = json_array_node(ints.map() -> value { json_number_node(value.string()); });
         node = made;
         root = made;
     }
 
     // An array of floats, each written as its shortest exact decimal.
     Json(floats is @float) {
-        let made = json_array_node(floats.map() -> value {
-            json_number_node(value.string());
-        });
+        let made = json_array_node(floats.map() -> value { json_number_node(value.string()); });
         node = made;
         root = made;
     }
 
     // An array of exact decimals.
     Json(decimals is @Decimal) {
-        let made = json_array_node(decimals.map() -> value {
-            json_number_node(value.string());
-        });
+        let made = json_array_node(decimals.map() -> value { json_number_node(value.string()); });
         node = made;
         root = made;
     }
 
     // An array of true and false.
     Json(booleans is @bool) {
-        let made = json_array_node(booleans.map() -> value {
-            json_boolean_node(value);
-        });
+        let made = json_array_node(booleans.map() -> value { json_boolean_node(value); });
         node = made;
         root = made;
     }
@@ -229,33 +211,19 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
     // Which kind of value this is.
     kind() is JsonKind {
         match json_node_kind(node) {
-            case 0 {
-                JsonKind.null_value;
-            }
-            case 1 {
-                JsonKind.boolean_value;
-            }
-            case 2 {
-                JsonKind.number_value;
-            }
-            case 3 {
-                JsonKind.string_value;
-            }
-            case 4 {
-                JsonKind.array_value;
-            }
-            else {
-                JsonKind.object_value;
-            }
+            case 0 { JsonKind.null_value; }
+            case 1 { JsonKind.boolean_value; }
+            case 2 { JsonKind.number_value; }
+            case 3 { JsonKind.string_value; }
+            case 4 { JsonKind.array_value; }
+            else { JsonKind.object_value; }
         }
     }
 
     // The RFC 6901 pointer of this value in its document ("" for the root),
     // found only when asked; a value present twice in a built document is at
     // its first place.
-    pointer() is string {
-        json_node_pointer(root, node);
-    }
+    pointer() is string { json_node_pointer(root, node); }
 
     // This string; JsonError.wrong_kind for anything else.
     text() is string {
@@ -268,9 +236,7 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
     }
 
     // This number, exactly.
-    number() is Decimal {
-        Decimal(self.spelling());
-    }
+    number() is Decimal { Decimal(self.spelling()); }
 
     // This true or false.
     boolean() is bool {
@@ -328,9 +294,7 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
         catch failure is NativeFailure {
             throw self.wrong(JsonKind.array_value);
         };
-        let items is @Json = nodes.map() -> item {
-            Json(item, root);
-        };
+        let items is @Json = nodes.map() -> item { Json(item, root); };
         items;
     }
 
@@ -352,9 +316,7 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
         catch failure is NativeFailure {
             throw self.wrong(JsonKind.object_value);
         };
-        let values is @Json = nodes.map() -> value {
-            Json(value, root);
-        };
+        let values is @Json = nodes.map() -> value { Json(value, root); };
         values;
     }
 
@@ -363,16 +325,12 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
     fields() is @JsonField {
         let names = self.names();
         let values = self.values();
-        (0..names.size()).map() -> index {
-            JsonField(names[index], values[index]);
-        };
+        (0..names.size()).map() -> index { JsonField(names[index], values[index]); };
     }
 
     // This object with the member: a new one is the last, one of the same
     // name is replaced in its place.
-    plus(other is JsonField) is Json {
-        self.merged(Json(other));
-    }
+    plus(other is JsonField) is Json { self.merged(Json(other)); }
 
     // This object without the member called name; the same when it has none.
     minus(name is string) is Json {
@@ -394,17 +352,13 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
     }
 
     // Whether this object has the member, even when it is null.
-    has(name is string) is bool {
-        self.position(name) >= 0;
-    }
+    has(name is string) is bool { self.position(name) >= 0; }
 
     // The member called name; JsonError.missing when there is none.
     get(name is string) is Json {
         let position = self.position(name);
         confirm position >= 0
-            else throw JsonError.missing(
-                self.pointer() + "/" + JsonPointerToken(name).string()
-            );
+            else throw JsonError.missing(self.pointer() + "/" + JsonPointerToken(name).string());
         Json(json_member_value(node, position), root);
     }
 
@@ -476,19 +430,13 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
     }
 
     // The member's array items: `order.list("items").map() -> line { … }`.
-    list(name is string) is @Json {
-        self.get(name).items();
-    }
+    list(name is string) is @Json { self.get(name).items(); }
 
     // Compact JSON text.
-    string() is string {
-        json_node_write(node, -1);
-    }
+    string() is string { json_node_write(node, -1); }
 
     // The compact text as UTF-8, so that a value goes wherever bytes are written.
-    bytes() is @byte {
-        Utf8Encoded(json_node_write(node, -1)).bytes();
-    }
+    bytes() is @byte { Utf8Encoded(json_node_write(node, -1)).bytes(); }
 
     // Indented JSON text: one member or item per line, indentation spaces
     // per level, ": " after names, no final line break.
@@ -633,14 +581,10 @@ object JsonField {
     // The member, as Json.fields() gives it.
     shows Member {
         // The unescaped JSON member name.
-        name is string {
-            member;
-        }
+        name is string { member; }
 
         // The member's immutable JSON value.
-        value is Json {
-            content;
-        }
+        value is Json { content; }
     }
 }
 
@@ -944,15 +888,11 @@ object JsonMaybeReader {
     }
 
     // There and not null.
-    present() is bool {
-        beyond.size() == 0 && json_member_kind(owner::Node::state, name) > 0;
-    }
+    present() is bool { beyond.size() == 0 && json_member_kind(owner::Node::state, name) > 0; }
 
     // The pointer of the member, for errors; it is searched for when asked (#1687).
     pointer() is string {
-        let steps = ([name] + beyond).map() -> step {
-            "/" + JsonPointerToken(step).string();
-        };
+        let steps = ([name] + beyond).map() -> step { "/" + JsonPointerToken(step).string(); };
         owner.pointer() + steps.join("");
     }
 
@@ -1033,9 +973,7 @@ object JsonPointerToken {
     }
 
     // The step with `~` and `/` escaped.
-    string() is string {
-        origin.replace("~", "~0").replace("/", "~1");
-    }
+    string() is string { origin.replace("~", "~0").replace("/", "~1"); }
 }
 
 test "511 exact int JSON preserves large values presence and bounded reads" {
@@ -1118,24 +1056,12 @@ object JsonKindName {
     // "string", "number", "object" and so on.
     string() is string {
         match origin {
-            case JsonKind.null_value {
-                "null";
-            }
-            case JsonKind.boolean_value {
-                "boolean";
-            }
-            case JsonKind.number_value {
-                "number";
-            }
-            case JsonKind.string_value {
-                "string";
-            }
-            case JsonKind.array_value {
-                "array";
-            }
-            else {
-                "object";
-            }
+            case JsonKind.null_value { "null"; }
+            case JsonKind.boolean_value { "boolean"; }
+            case JsonKind.number_value { "number"; }
+            case JsonKind.string_value { "string"; }
+            case JsonKind.array_value { "array"; }
+            else { "object"; }
         }
     }
 }
@@ -1251,13 +1177,7 @@ test "values built in code are written compact and pretty" {
 test "repeated names are rejected when built and when parsed" {
     test.is(
         try {
-            Json(
-                [
-                    JsonField("a", 1),
-                    JsonField("b", 2),
-                    JsonField("a", 3)
-                ]
-            );
+            Json([JsonField("a", 1), JsonField("b", 2), JsonField("a", 3)]);
             "";
         }
         catch JsonError.duplicate_member(name) {
@@ -1267,12 +1187,7 @@ test "repeated names are rejected when built and when parsed" {
     );
     test.is(
         try {
-            Json(
-                [
-                    JsonField("x", 1),
-                    JsonField("x", 2)
-                ]
-            );
+            Json([JsonField("x", 1), JsonField("x", 2)]);
             false;
         }
         catch JsonError.duplicate_member_at(_, _, _, _) {
@@ -1312,9 +1227,8 @@ test "repeated names are rejected when built and when parsed" {
         "deep"
     );
     // Большой объект: повтор ищется не перебором, а по множеству имён.
-    let names is @string = (0..20).map() -> index {
-        "\"m" + index.string() + "\":" + index.string();
-    };
+    let names is @string = (0..20)
+        .map() -> index { "\"m" + index.string() + "\":" + index.string(); };
     let wide = "{" + names.join(",") + ",\"m3\":0}";
     test.is(
         try {
@@ -1335,7 +1249,8 @@ test "repeated names are rejected when built and when parsed" {
 test "reads check kinds and name the pointer" {
     let doc = ParsedJson(
         "{\"a/b\":{\"~\":[1,-2,0.5,1e2,123456789012345678,1234567890123456789,9223372036854775808]},\"s\":\"x\",\"t\":true,\"n\":null,\"o\":{\"k\":\"v\"}}"
-    ).root();
+    )
+        .root();
     let numbers = doc.get("a/b").list("~");
     test.is(numbers[0].int() + numbers[1].int(), -1);
     test.is(numbers[3].int(), 100);
@@ -1400,9 +1315,10 @@ test "reads check kinds and name the pointer" {
         "JsonError.wrong_kind(\"\", JsonKind.string_value, JsonKind.object_value)"
     );
     test.is(doc.names(), ["a/b", "s", "t", "n", "o"]);
-    let kinds = Json(doc.names().map() -> name {
-        JsonField(name, Json(JsonKindName(doc.get(name).kind()).string()));
-    });
+    let kinds = Json(
+        doc.names()
+            .map() -> name { JsonField(name, Json(JsonKindName(doc.get(name).kind()).string())); }
+    );
     test.is(
         kinds.string(),
         "{\"a/b\":\"object\",\"s\":\"string\",\"t\":\"boolean\",\"n\":\"null\",\"o\":\"object\"}"
@@ -1418,14 +1334,15 @@ test "objects are walked by name and merged" {
     test.is(other.merged(doc).string(), "{\"c\":null,\"d\":[4],\"a\":1,\"b\":\"x\"}");
     test.is(doc.merged(Json(fields: [])).string(), doc.string());
     test.is(
-        Json(doc.names().map() -> name {
-            JsonField(name, Json(name + ":" + doc.get(name).string()));
-        }).string(),
+        Json(
+            doc.names()
+                .map() -> name { JsonField(name, Json(name + ":" + doc.get(name).string())); }
+        )
+            .string(),
         "{\"a\":\"a:1\",\"b\":\"b:\\\"x\\\"\",\"c\":\"c:null\"}"
     );
-    let seen = doc.names().reduce("") -> walked, name {
-        walked + name + "=" + doc.get(name).string() + ";";
-    };
+    let seen = doc.names()
+        .reduce("") -> walked, name { walked + name + "=" + doc.get(name).string() + ";"; };
     test.is(seen, "a=1;b=\"x\";c=null;");
     test.is(
         try {
@@ -1442,7 +1359,8 @@ test "objects are walked by name and merged" {
 test "presence distinguishes missing null and non-null members" {
     let doc = ParsedJson(
         "{\"null\":null,\"empty\":\"\",\"zero\":0,\"false\":false,\"array\":[],\"object\":{},\"a/b\":{\"~\":\"Anton\"}}"
-    ).root();
+    )
+        .root();
     test.is(
         match doc.presence("missing").node() {
             case Presence.missing: true;
@@ -1529,7 +1447,8 @@ test "presence distinguishes missing null and non-null members" {
 test "maybe members read as the given fallback when absent or null" {
     let doc = ParsedJson(
         "{\"name\":\"Ada\",\"nick\":null,\"age\":36,\"tags\":[\"a\"],\"address\":{\"city\":\"Oslo\",\"zip\":null},\"empty\":null}"
-    ).root();
+    )
+        .root();
     test.is(doc.maybe("name").text() else "anonymous", "Ada");
     test.is(doc.maybe("nick").text() else "anonymous", "anonymous");
     test.is(doc.maybe("missing").text() else "anonymous", "anonymous");
@@ -1590,7 +1509,8 @@ test "parsed text is written back exactly" {
 test "typed member readers preserve absence and reject invalid values" {
     let doc = ParsedJson(
         "{\"nil\":null,\"empty\":\"\",\"zero\":0,\"flag\":false,\"decimal\":1.25,\"big\":9223372036854775808,\"items\":[],\"object\":{}}"
-    ).root();
+    )
+        .root();
     test.is(
         match doc.presence("absent").node() {
             case Presence.missing: true;
@@ -2063,9 +1983,7 @@ hidden object JsonTestOutput does AsyncWriting {
         self;
     }
 
-    text() is string {
-        Utf8Decoded(written.value()).string();
-    }
+    text() is string { Utf8Decoded(written.value()).string(); }
 }
 
 async test "items stream from an array or from lines (#136)" {
@@ -2153,7 +2071,8 @@ test "arrays of scalars need no Json around each (#1778)" {
 test "a float is read from any number (#1778)" {
     let doc = ParsedJson(
         "{\"a\":0.1,\"b\":-3,\"c\":1e400,\"d\":\"1\",\"e\":[2.5E+1,1e-400],\"f\":null}"
-    ).root();
+    )
+        .root();
     test.is(doc.float("a"), 0.1);
     test.is(doc.float("b"), -3.0);
     test.is(doc.float("c"), Decimal("1e400").float());
@@ -2222,9 +2141,7 @@ test "a value is written wherever bytes are (#1778)" {
     let buffer = ByteBuffer();
     buffer <- Json(JsonField("name", "Zoë")) <- "\n" <- Json([1]) <- "\n";
     test.is(Utf8Decoded(buffer.content()).string(), "{\"name\":\"Zoë\"}\n[1]\n");
-    let names = JsonItems(ByteBuffer("{\"n\":1} {\"n\":2}\n3")).map() -> item {
-        item.string();
-    };
+    let names = JsonItems(ByteBuffer("{\"n\":1} {\"n\":2}\n3")).map() -> item { item.string(); };
     test.is(names.join(" "), "{\"n\":1} {\"n\":2} 3");
 }
 

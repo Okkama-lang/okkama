@@ -26,7 +26,8 @@ hidden object WebSocketAccept {
     string() is string {
         Base64Encoded(
             Sha1(AsciiEncoded(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").bytes()).bytes()
-        ).string();
+        )
+            .string();
     }
 }
 
@@ -42,9 +43,9 @@ hidden object WebSocketSwitch {
         let protocols = headers.list("Upgrade");
         protocols.size() == 1
             && protocols[0].lower() == "websocket"
-            && headers.list("Connection").filter() -> option {
-                option.lower() == "upgrade";
-            }.size() > 0;
+            && headers.list("Connection")
+            .filter() -> option { option.lower() == "upgrade"; }
+            .size() > 0;
     }
 }
 
@@ -112,9 +113,7 @@ object WebSocketClientHandshake {
     }
 
     // The request.
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 
     // The protocol that the server chose. WebSocketError.refused when response is not 101, WebSocketError.handshake when it is
     // not an answer to this request.
@@ -265,9 +264,8 @@ hidden object HandshakeTesting {
 }
 
 test "the two sides agree on a protocol" {
-    let client is WebSocketClientHandshake = HandshakeTesting().client(
-        "ws://example.test:8080/chat?room=1"
-    );
+    let client is WebSocketClientHandshake = HandshakeTesting()
+        .client("ws://example.test:8080/chat?room=1");
     let request = client.request();
     test.is(request::Head::target.string(), "/chat?room=1");
     test.is(request::Head::headers.text("Host"), "example.test:8080");
@@ -296,7 +294,8 @@ test "a client does not take another answer for a connection" {
     let good = WebSocketServerHandshake(
         request: client.request(),
         protocols: WebSocketProtocols("v1")
-    ).response();
+    )
+        .response();
     for [
         good::Head::headers - "Upgrade",
         good::Head::headers - "Connection",
@@ -327,10 +326,8 @@ test "a URL that is no WebSocket, and a field of the handshake, are refused" {
         };
     }
     test.throws(InvalidArgument) {
-        HandshakeTesting().client(
-            "ws://example.test/",
-            Headers(Header(name: "connection", value: "close"))
-        );
+        HandshakeTesting()
+            .client("ws://example.test/", Headers(Header(name: "connection", value: "close")));
     };
 }
 
@@ -340,9 +337,7 @@ test "a request that opens no connection is told why" {
     let headers = good::Head::headers;
     test.is(testing.status(good), Status.switching_protocols);
     let changed = (headers is Headers) is Status {
-        testing.status(
-            Request(method: Method.get, target: good::Head::target, headers: headers)
-        );
+        testing.status(Request(method: Method.get, target: good::Head::target, headers: headers));
     };
     test.is(changed(headers), Status.switching_protocols);
     test.is(changed(Headers()), Status.upgrade_required);

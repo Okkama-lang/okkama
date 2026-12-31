@@ -45,7 +45,8 @@ object ContentDisposition {
                 origin: origin,
                 maximum_parameters: maximum_parameters,
                 maximum_bytes: maximum_bytes
-            ).disposition();
+            )
+                .disposition();
         }
         catch InvalidMediaType.located(offset, reason) {
             throw InvalidContentDisposition.located(offset, reason);
@@ -55,9 +56,7 @@ object ContentDisposition {
     }
 
     // Its parameters.
-    parameters() is MimeParameters {
-        entries;
-    }
+    parameters() is MimeParameters { entries; }
 
     // The value as a header writes it.
     string() is string {
@@ -71,9 +70,7 @@ object ContentDisposition {
 
     // `inline`, `attachment` or another kind.
     shows Disposition {
-        kind is string {
-            token;
-        }
+        kind is string { token; }
     }
 }
 

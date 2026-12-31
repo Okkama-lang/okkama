@@ -54,14 +54,10 @@ object Cookie {
     }
 
     // Its name.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 
     // Its value.
-    value() is string {
-        value;
-    }
+    value() is string { value; }
 
     // `name=value`, or the value alone without a name.
     string() is string {
@@ -69,9 +65,7 @@ object Cookie {
     }
 
     // `cookie name=<redacted>`, for logs.
-    diagnostic() is string {
-        "cookie " + name + "=<redacted>";
-    }
+    diagnostic() is string { "cookie " + name + "=<redacted>"; }
 }
 
 // Cookies by name: those a request brought, those a jar has for a URL, or those to send. As a field it is `Cookie: a=1; b=2`.
@@ -92,34 +86,25 @@ object Cookies does HeaderField {
     // These cookies, in order.
     Cookies(cookies is ...Cookie) {
         let given is @Cookie = cookies...;
-        lines = given.map() -> cookie {
-            cookie.string();
-        };
+        lines = given.map() -> cookie { cookie.string(); };
     }
 
     // Every cookie, in order.
     items() is @Cookie {
         let pairs = self.pairs();
-        (0..(pairs.size() / 2).int()).map() -> index {
-            Cookie(name: pairs[index * 2], value: pairs[index * 2 + 1]);
-        };
+        (0..(pairs.size() / 2).int())
+            .map() -> index { Cookie(name: pairs[index * 2], value: pairs[index * 2 + 1]); };
     }
 
     // Whether there is a cookie of the name.
-    has(name is string) is bool {
-        self.position(name) >= 0;
-    }
+    has(name is string) is bool { self.position(name) >= 0; }
 
     // The value of a cookie; CookieError.missing when there is none. With one name twice it is the first, since browsers
     // send the one with the longer path first.
-    text(name is string) is string {
-        self.maybe(name).text() else throw CookieError.missing(name);
-    }
+    text(name is string) is string { self.maybe(name).text() else throw CookieError.missing(name); }
 
     // The value as a decimal integer; CookieError.value for another form.
-    int(name is string) is int {
-        self.maybe(name).int() else throw CookieError.missing(name);
-    }
+    int(name is string) is int { self.maybe(name).int() else throw CookieError.missing(name); }
 
     // A cookie that may be absent: cookies.maybe("theme").text() else "light".
     maybe(name is string) is CookieMaybeReader {
@@ -133,23 +118,16 @@ object Cookies does HeaderField {
     // Every value of the name, in order; [] when there is none.
     list(name is string) is @string {
         let pairs = self.pairs();
-        let names is @int = (0..pairs.size()).filter() -> index {
-            index % 2 == 0 && pairs[index] == name;
-        };
-        names.map() -> index {
-            pairs[index + 1];
-        };
+        let names is @int = (0..pairs.size())
+            .filter() -> index { index % 2 == 0 && pairs[index] == name; };
+        names.map() -> index { pairs[index + 1]; };
     }
 
     // `a=1; b=2` as it goes on the wire, "" without cookies.
-    string() is string {
-        lines.join("; ");
-    }
+    string() is string { lines.join("; "); }
 
     // The Cookie field.
-    header() is Header {
-        Header(name: "Cookie", value: self.string());
-    }
+    header() is Header { Header(name: "Cookie", value: self.string()); }
 
     hidden position(name is string) is int {
         let pairs = self.pairs();
@@ -198,9 +176,7 @@ object CookieMaybeReader {
     }
 
     // The value, or none.
-    text() is Maybe<string> {
-        value;
-    }
+    text() is Maybe<string> { value; }
 
     // The value as a decimal integer, or none; CookieError.value for another form.
     int() is Maybe<int> {
@@ -213,9 +189,7 @@ object CookieMaybeReader {
                     throw CookieError.value(name, "a decimal integer is required");
                 }
             }
-            else {
-                Maybe<int>.none;
-            }
+            else { Maybe<int>.none; }
         };
     }
 }
@@ -306,9 +280,7 @@ object SetCookie does HeaderField {
     }
 
     // The Set-Cookie field.
-    header() is Header {
-        Header(name: "Set-Cookie", value: pair + attributes.string() + lifetime);
-    }
+    header() is Header { Header(name: "Set-Cookie", value: pair + attributes.string() + lifetime); }
 }
 
 // Makes a browser forget a cookie. A cookie is known by its name, domain and path, so they are those that it was set with.
@@ -347,9 +319,7 @@ hidden object CookiePair {
         self.value = value;
     }
 
-    string() is string {
-        name + "=" + value;
-    }
+    string() is string { name + "=" + value; }
 }
 
 // What follows the pair in Set-Cookie, but for the lifetime.
@@ -468,9 +438,7 @@ test "the cookies of a request are read by name" {
     test.is(cookies.maybe("count").int() else 0, 7);
     test.is(cookies.list("flag"), []);
     test.ok(cookies.has("theme") && !cookies.has("flag") && !cookies.has("abc123"));
-    let texts is @string = cookies.items().map() -> cookie {
-        cookie.string();
-    };
+    let texts is @string = cookies.items().map() -> cookie { cookie.string(); };
     test.is(
         texts,
         ["sid=abc123", "theme=dark", "count=7", "a=b=c", "sid=older", "city=\u{d1}\u{85}"]
@@ -519,7 +487,9 @@ test "Set-Cookie is safe unless told otherwise" {
             same_site: SameSite.unspecified,
             secure: false,
             http_only: false
-        ).header().value(),
+        )
+            .header()
+            .value(),
         "theme=\"dark\"; Domain=example.com; Expires=Sun, 06 Nov 1994 08:49:37 GMT"
     );
     test.is(
@@ -529,7 +499,9 @@ test "Set-Cookie is safe unless told otherwise" {
             same_site: SameSite.cross_site,
             http_only: false,
             partitioned: true
-        ).header().value(),
+        )
+            .header()
+            .value(),
         "__Host-id=1; Path=/; SameSite=None; Secure; Partitioned"
     );
     test.is(

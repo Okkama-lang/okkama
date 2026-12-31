@@ -33,24 +33,16 @@ object Preference {
     }
 
     // The name, a range such as `text/*`, or `*`.
-    value() is string {
-        value;
-    }
+    value() is string { value; }
 
     // From 0 to 1.
-    quality() is float {
-        thousandths.float() / 1000.0;
-    }
+    quality() is float { thousandths.float() / 1000.0; }
 
     // `gzip`, or `gzip;q=0.5`.
     string() is string {
         match thousandths {
-            case 1000 {
-                value;
-            }
-            case 0 {
-                value + ";q=0";
-            }
+            case 1000 { value; }
+            case 0 { value + ";q=0"; }
             else {
                 let digits = (1000 + thousandths).string().slice(1, 4);
                 value + ";q=0." + (digits =~ s/0+$//);
@@ -80,42 +72,28 @@ object AcceptedMediaTypes {
     AcceptedMediaTypes(items is ...Preference) {
         let given is @Preference = items...;
         sent = given.size() > 0;
-        rules = given.map() -> item {
-            MediaRule(item, MediaType(item.value()));
-        };
+        rules = given.map() -> item { MediaRule(item, MediaType(item.value())); };
     }
 
     // How much a type is wanted, from 0 to 1. The most exact of the ranges that include it decides.
-    quality(name is string) is float {
-        Rank(self.rank(name)).quality();
-    }
+    quality(name is string) is float { Rank(self.rank(name)).quality(); }
 
     // Whether a type is wanted at all.
-    accepts(name is string) is bool {
-        Rank(self.rank(name)).quality() > 0.0;
-    }
+    accepts(name is string) is bool { Rank(self.rank(name)).quality() > 0.0; }
 
     // The type wanted most, or none when no type is wanted.
     preferred(types is ...string) is Maybe<string> {
         let names is @string = types...;
-        let ranks is @int = names.map() -> name {
-            self.rank(name);
-        };
+        let ranks is @int = names.map() -> name { self.rank(name); };
         Choice(names, ranks).best();
     }
 
     // What the field lists, in its order.
-    items() is @Preference {
-        rules.map() -> rule {
-            rule.item();
-        };
-    }
+    items() is @Preference { rules.map() -> rule { rule.item(); }; }
 
     // The value of the field.
     string() is string {
-        let written is @string = self.items().map() -> item {
-            item.string();
-        };
+        let written is @string = self.items().map() -> item { item.string(); };
         written.join(", ");
     }
 
@@ -132,15 +110,9 @@ object AcceptedMediaTypes {
                 best;
             }
         };
-        match rules.find() -> rule {
-            rule.detail() == found && rule.includes(type);
-        } {
-            case Maybe.some(rule) {
-                RankOf(rule.item(), rule.detail(), 0).int();
-            }
-            else {
-                0;
-            }
+        match rules.find() -> rule { rule.detail() == found && rule.includes(type); } {
+            case Maybe.some(rule) { RankOf(rule.item(), rule.detail(), 0).int(); }
+            else { 0; }
         }
     }
 }
@@ -171,34 +143,24 @@ object AcceptedCodings {
 
     // How much a coding is wanted, from 0 to 1.
     // `identity`, a body without a coding, is wanted least of what the client lists, unless it is refused.
-    quality(name is string) is float {
-        Rank(self.rank(name)).quality();
-    }
+    quality(name is string) is float { Rank(self.rank(name)).quality(); }
 
     // Whether a coding is wanted at all.
-    accepts(name is string) is bool {
-        Rank(self.rank(name)).quality() > 0.0;
-    }
+    accepts(name is string) is bool { Rank(self.rank(name)).quality() > 0.0; }
 
     // The coding wanted most, or none when no coding is wanted. When the field was not sent, `identity` goes before the others.
     preferred(codings is ...string) is Maybe<string> {
         let names is @string = codings...;
-        let ranks is @int = names.map() -> name {
-            self.rank(name);
-        };
+        let ranks is @int = names.map() -> name { self.rank(name); };
         Choice(names, ranks).best();
     }
 
     // What the field lists, in its order.
-    items() is @Preference {
-        rules;
-    }
+    items() is @Preference { rules; }
 
     // The value of the field.
     string() is string {
-        let written is @string = self.items().map() -> item {
-            item.string();
-        };
+        let written is @string = self.items().map() -> item { item.string(); };
         written.join(", ");
     }
 
@@ -216,22 +178,16 @@ object AcceptedCodings {
             ).int();
         }
         let word = name.lower();
-        let exact = rules.find() -> item {
-            item.value() == word;
-        };
+        let exact = rules.find() -> item { item.value() == word; };
         match exact {
             case Maybe.some(item) {
                 return RankOf(item, 1, 0).int();
             }
             else {}
         }
-        let any = rules.find() -> item {
-            item.value() == "*";
-        };
+        let any = rules.find() -> item { item.value() == "*"; };
         match any {
-            case Maybe.some(item) {
-                RankOf(item, 0, 0).int();
-            }
+            case Maybe.some(item) { RankOf(item, 0, 0).int(); }
             else {
                 if word == "identity" {
                     self.plain();
@@ -283,34 +239,24 @@ object AcceptedLanguages {
 
     // How much a language is wanted, from 0 to 1. `de` covers `de-CH`, and the longest range
     // that covers a language decides.
-    quality(name is string) is float {
-        Rank(self.rank(name)).quality();
-    }
+    quality(name is string) is float { Rank(self.rank(name)).quality(); }
 
     // Whether a language is wanted at all.
-    accepts(name is string) is bool {
-        Rank(self.rank(name)).quality() > 0.0;
-    }
+    accepts(name is string) is bool { Rank(self.rank(name)).quality() > 0.0; }
 
     // The language wanted most, or none when no language is wanted. Of languages with one quality the client's first is taken.
     preferred(languages is ...string) is Maybe<string> {
         let names is @string = languages...;
-        let ranks is @int = names.map() -> name {
-            self.rank(name);
-        };
+        let ranks is @int = names.map() -> name { self.rank(name); };
         Choice(names, ranks).best();
     }
 
     // What the field lists, in its order.
-    items() is @Preference {
-        rules;
-    }
+    items() is @Preference { rules; }
 
     // The value of the field.
     string() is string {
-        let written is @string = self.items().map() -> item {
-            item.string();
-        };
+        let written is @string = self.items().map() -> item { item.string(); };
         written.join(", ");
     }
 
@@ -374,34 +320,24 @@ object AcceptedCharsets {
     }
 
     // How much a charset is wanted, from 0 to 1.
-    quality(name is string) is float {
-        Rank(self.rank(name)).quality();
-    }
+    quality(name is string) is float { Rank(self.rank(name)).quality(); }
 
     // Whether a charset is wanted at all.
-    accepts(name is string) is bool {
-        Rank(self.rank(name)).quality() > 0.0;
-    }
+    accepts(name is string) is bool { Rank(self.rank(name)).quality() > 0.0; }
 
     // The charset wanted most, or none when no charset is wanted.
     preferred(charsets is ...string) is Maybe<string> {
         let names is @string = charsets...;
-        let ranks is @int = names.map() -> name {
-            self.rank(name);
-        };
+        let ranks is @int = names.map() -> name { self.rank(name); };
         Choice(names, ranks).best();
     }
 
     // What the field lists, in its order.
-    items() is @Preference {
-        rules;
-    }
+    items() is @Preference { rules; }
 
     // The value of the field.
     string() is string {
-        let written is @string = self.items().map() -> item {
-            item.string();
-        };
+        let written is @string = self.items().map() -> item { item.string(); };
         written.join(", ");
     }
 
@@ -410,25 +346,17 @@ object AcceptedCharsets {
             return RankOf(1000, 0, 0).int();
         }
         let word = name.lower();
-        let exact = rules.find() -> item {
-            item.value() == word;
-        };
+        let exact = rules.find() -> item { item.value() == word; };
         match exact {
             case Maybe.some(item) {
                 return RankOf(item, 1, 0).int();
             }
             else {}
         }
-        let any = rules.find() -> item {
-            item.value() == "*";
-        };
+        let any = rules.find() -> item { item.value() == "*"; };
         match any {
-            case Maybe.some(item) {
-                RankOf(item, 0, 0).int();
-            }
-            else {
-                0;
-            }
+            case Maybe.some(item) { RankOf(item, 0, 0).int(); }
+            else { 0; }
         }
     }
 }
@@ -467,9 +395,7 @@ hidden object Rank {
         self.origin = origin;
     }
 
-    quality() is float {
-        (origin / 100000000).int().float() / 1000.0;
-    }
+    quality() is float { (origin / 100000000).int().float() / 1000.0; }
 }
 
 // The first name of the highest rank.
@@ -514,9 +440,7 @@ hidden object FieldMembers {
     }
 
     items() is @string {
-        let length = headers.values(field).reduce(0) -> sum, line {
-            sum + line.length();
-        };
+        let length = headers.values(field).reduce(0) -> sum, line { sum + line.length(); };
         confirm length <= 8192 else throw HttpError.too_many(field);
         headers.list(field);
     }
@@ -537,12 +461,8 @@ hidden object WeightedWords {
             confirm member =~ m/^(?<word>[A-Za-z0-9!#$%&'*+.^_`|~-]+)(?:[ \t]*;[ \t]*[qQ]=(?<weight>[0-9.]+))?$/
                 else throw HttpError.field(field, "no name with a quality: " + member);
             match weight {
-                case Maybe.some(text) {
-                    Preference(word.lower(), Weight(field, text).quality());
-                }
-                else {
-                    Preference(word.lower());
-                }
+                case Maybe.some(text) { Preference(word.lower(), Weight(field, text).quality()); }
+                else { Preference(word.lower()); }
             };
         };
     }
@@ -594,18 +514,12 @@ hidden object MediaRule {
         };
     }
 
-    item() is Preference {
-        item;
-    }
+    item() is Preference { item; }
 
     // How exact the range is.
-    detail() is int {
-        detail;
-    }
+    detail() is int { detail; }
 
-    includes(type is MediaType) is bool {
-        range.includes(type);
-    }
+    includes(type is MediaType) is bool { range.includes(type); }
 }
 
 // The ranges of Accept.
@@ -625,9 +539,7 @@ hidden object MediaRules {
                     let range = MediaType(given::Type::name, parameters - ["q": parameters["q"]]);
                     MediaRule(Preference(range.string(), Weight("Accept", text).quality()), range);
                 }
-                else {
-                    MediaRule(Preference(given.string()), given);
-                }
+                else { MediaRule(Preference(given.string()), given); }
             };
         };
     }

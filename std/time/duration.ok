@@ -58,41 +58,27 @@ object Duration does Comparing<Duration>, Adding<Duration, Duration>,
 
     // The exact length in seconds.
     shows Span {
-        seconds is rat {
-            origin;
-        }
+        seconds is rat { origin; }
     }
 
     // The length in nanoseconds.
-    nanoseconds() is int {
-        (origin * 1000000000.rat()).numerator();
-    }
+    nanoseconds() is int { (origin * 1000000000.rat()).numerator(); }
 
     // The sum.
-    plus(other is Duration) is Duration {
-        Duration(seconds: origin + other::Span::seconds);
-    }
+    plus(other is Duration) is Duration { Duration(seconds: origin + other::Span::seconds); }
 
     // The difference.
-    minus(other is Duration) is Duration {
-        Duration(seconds: origin - other::Span::seconds);
-    }
+    minus(other is Duration) is Duration { Duration(seconds: origin - other::Span::seconds); }
 
     // -a
-    negated() is Duration {
-        Duration(seconds: -origin);
-    }
+    negated() is Duration { Duration(seconds: -origin); }
 
     // This duration scaled by `factor`; InvalidDuration when the result is not
     // a whole number of nanoseconds.
-    times(factor is rat) is Duration {
-        Duration(seconds: origin * factor);
-    }
+    times(factor is rat) is Duration { Duration(seconds: origin * factor); }
 
     // Shorter durations come first.
-    order(other is Duration) is Order {
-        origin.order(other::Span::seconds);
-    }
+    order(other is Duration) is Order { origin.order(other::Span::seconds); }
 }
 
 // A duration as exact text in seconds: "3/2s".
@@ -105,9 +91,7 @@ object DurationString {
     }
 
     // The seconds as an exact rat, then `s`.
-    string() is string {
-        origin::Span::seconds.string() + "s";
-    }
+    string() is string { origin::Span::seconds.string() + "s"; }
 }
 
 // A duration that is not whole nanoseconds.

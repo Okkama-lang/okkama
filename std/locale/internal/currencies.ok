@@ -42,17 +42,14 @@ object CldrCurrencies {
 
     // Standard, accounting and alphabetic-boundary patterns, unit patterns
     // by plural category, and the currency decimal and group symbols.
-    fields(profile is int) is @string {
-        cldr_fields("currencies.fields", profile.string());
-    }
+    fields(profile is int) is @string { cldr_fields("currencies.fields", profile.string()); }
 
     // Compact patterns by "exponent:category" and "exponent:category:alpha".
     compact(profile is int) is %string:string {
         let pairs = cldr_fields("currencies.compact", profile.string());
         let empty is %string:string = [:];
-        (0..(pairs.size() / 2).int()).reduce(empty) -> kept, index {
-            kept + [pairs[index * 2]: pairs[index * 2 + 1]];
-        };
+        (0..(pairs.size() / 2).int())
+            .reduce(empty) -> kept, index { kept + [pairs[index * 2]: pairs[index * 2 + 1]]; };
     }
 
     // Display name, the names by plural category, symbol and narrow symbol

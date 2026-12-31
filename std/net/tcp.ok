@@ -54,14 +54,10 @@ object TcpOptions {
     }
 
     // Whether idle connections are probed.
-    keep_alive() is bool {
-        keep;
-    }
+    keep_alive() is bool { keep; }
 
     // Whether small writes go out at once (Nagle off).
-    no_delay() is bool {
-        immediate;
-    }
+    no_delay() is bool { immediate; }
 }
 
 // Immutable listener request, to be applied before bind by the future listener.
@@ -95,19 +91,13 @@ object TcpListeningOptions {
     }
 
     // Whether the address may be reused at once.
-    address_reuse() is bool {
-        reuse;
-    }
+    address_reuse() is bool { reuse; }
 
     // Whether an IPv6 listener takes IPv4 too.
-    dual_stack() is bool {
-        dual;
-    }
+    dual_stack() is bool { dual; }
 
     // How many connections may wait to be accepted.
-    backlog() is int {
-        queued;
-    }
+    backlog() is int { queued; }
 }
 
 // An open TCP connection.
@@ -120,29 +110,19 @@ object TcpConnection does Closing {
     }
 
     // The reading side.
-    input() is StreamReading {
-        origin.input();
-    }
+    input() is StreamReading { origin.input(); }
 
     // The writing side.
-    output() is StreamWriting {
-        origin.output();
-    }
+    output() is StreamWriting { origin.output(); }
 
     // Its two ends.
-    endpoints() is ConnectionEndpoints<IpEndpoint> {
-        origin.endpoints();
-    }
+    endpoints() is ConnectionEndpoints<IpEndpoint> { origin.endpoints(); }
 
     // Whether the connection is closed.
-    closed() is bool {
-        origin.closed();
-    }
+    closed() is bool { origin.closed(); }
 
     // Closes the connection; closing again does nothing.
-    close() is void {
-        origin.close();
-    }
+    close() is void { origin.close(); }
 }
 
 // A connection to be made.
@@ -232,7 +212,8 @@ object TcpConnecting {
             options: options,
             delay: Duration(seconds: rat(250, 1000)),
             clock: clock[0]
-        ).connection();
+        )
+            .connection();
     }
 
     hidden async direct(remote is IpEndpoint) is TcpConnection {
@@ -374,14 +355,10 @@ object TcpListener does Closing {
     }
 
     // Where it listens.
-    local_endpoint() is IpEndpoint {
-        local;
-    }
+    local_endpoint() is IpEndpoint { local; }
 
     // Whether the listener is closed.
-    closed() is bool {
-        network.tcp_listener_closed(state);
-    }
+    closed() is bool { network.tcp_listener_closed(state); }
 
     // Closes the listener; closing again does nothing.
     close() is void {
@@ -425,9 +402,7 @@ object TcpListener does Closing {
 
     // The port it listens on, also when 0 asked the system to pick.
     shows Local {
-        port is int {
-            local::Parts::port;
-        }
+        port is int { local::Parts::port; }
     }
 }
 
@@ -531,12 +506,8 @@ hidden object TcpRaceEndpoints {
             endpoint;
         };
         let family = source[0].address().version();
-        let first = source.filter() -> endpoint {
-            endpoint.address().version() == family;
-        };
-        let second = source.filter() -> endpoint {
-            endpoint.address().version() != family;
-        };
+        let first = source.filter() -> endpoint { endpoint.address().version() == family; };
+        let second = source.filter() -> endpoint { endpoint.address().version() != family; };
         let pairs = if first.size() < second.size() {
             first.size();
         }
@@ -564,9 +535,7 @@ hidden object TcpRaceEndpoints {
         ordered = merged;
     }
 
-    items() is Sequencing<IpEndpoint> {
-        ordered;
-    }
+    items() is Sequencing<IpEndpoint> { ordered; }
 }
 
 // The racing engine behind TcpRacing (net/tcp_racing) and
@@ -602,12 +571,8 @@ object TcpEndpointRace {
 
     // The first connection made; the others are closed.
     async connection() is TcpConnection {
-        let started is @Event = (0..endpoints.size()).map() -> index {
-            Event();
-        };
-        let failed is @Event = (0..endpoints.size()).map() -> index {
-            Event();
-        };
+        let started is @Event = (0..endpoints.size()).map() -> index { Event(); };
+        let failed is @Event = (0..endpoints.size()).map() -> index { Event(); };
         let attempts is @TcpRaceAttempt = (0..endpoints.size()).map() -> index {
             let prior_started = if index == 0 {
                 Event(true);
@@ -671,13 +636,9 @@ hidden object TcpRaceWin {
         self.connection = connection;
     }
 
-    position() is int {
-        position;
-    }
+    position() is int { position; }
 
-    connection() is TcpConnection {
-        connection;
-    }
+    connection() is TcpConnection { connection; }
 }
 
 hidden object TcpRaceAttempt {
@@ -894,7 +855,8 @@ async test "a listener on a port; connections by address and by host name" {
         address: IpAddress("127.0.0.1"),
         port: port,
         no_delay: true
-    ).connection();
+    )
+        .connection();
     defer by_address.close();
     let served = await first;
     defer served.close();
@@ -930,13 +892,9 @@ hidden object TcpTestClock does Timing {
         asked = Atomic(empty);
     }
 
-    instant() is Instant {
-        origin.instant();
-    }
+    instant() is Instant { origin.instant(); }
 
-    monotonic_instant() is MonotonicInstant {
-        origin.monotonic_instant();
-    }
+    monotonic_instant() is MonotonicInstant { origin.monotonic_instant(); }
 
     async wait(duration is Duration) is void {
         asked.replace(asked.value() + [duration]);
@@ -944,9 +902,7 @@ hidden object TcpTestClock does Timing {
     }
 
     // The waits asked for so far.
-    waits() is @Duration {
-        asked.value();
-    }
+    waits() is @Duration { asked.value(); }
 }
 
 // #1460: the attempts on a host's addresses are staggered on the caller's

@@ -76,9 +76,7 @@ object MailMessage does ByteSource {
         clock is Timing = SystemClock(),
         random is Randomizing = SecureRandom()
     ) {
-        let addresses is @string = (0..to.size()).map() -> index {
-            to.item(index);
-        };
+        let addresses is @string = (0..to.size()).map() -> index { to.item(index); };
         confirm addresses.size() > 0
             else throw InvalidArgument.because("a message needs a recipient");
         let parts = from.split("@");
@@ -88,9 +86,9 @@ object MailMessage does ByteSource {
         else {
             "localhost";
         };
-        let ascii = Utf8Encoded(subject).bytes().reduce(true) -> plain, octet {
-            plain && octet.int() < 128;
-        };
+        let ascii = Utf8Encoded(subject)
+            .bytes()
+            .reduce(true) -> plain, octet { plain && octet.int() < 128; };
         let title = if ascii {
             subject;
         }
@@ -115,7 +113,8 @@ object MailMessage does ByteSource {
                 name: MessageHeaderName("Date"),
                 value: MailDate(
                     ZonedDateTime(instant: Instant(Duration(seconds: whole.rat())), zone: utc)
-                ).string()
+                )
+                    .string()
             ),
             MessageHeader(
                 name: MessageHeaderName("Message-ID"),
@@ -128,9 +127,9 @@ object MailMessage does ByteSource {
                 value: "text/plain; charset=utf-8"
             ),
         );
-        let unaccented = Utf8Encoded(text).bytes().reduce(true) -> seven, octet {
-            seven && octet.int() < 128;
-        };
+        let unaccented = Utf8Encoded(text)
+            .bytes()
+            .reduce(true) -> seven, octet { seven && octet.int() < 128; };
         // A 7bit line holds at most 998 octets before its CRLF (RFC 5322 2.1.1).
         let short = text.split("\n").reduce(true) -> fits, line {
             let ending = if line.ends_with("\r") {
@@ -162,35 +161,23 @@ object MailMessage does ByteSource {
     }
 
     // The message as a MIME part.
-    part() is MimePart {
-        content;
-    }
+    part() is MimePart { content; }
 
     // Its header fields.
-    headers() is MessageHeaders {
-        content.headers();
-    }
+    headers() is MessageHeaders { content.headers(); }
 
     // Its body.
-    body() is MimeBody {
-        content.body();
-    }
+    body() is MimeBody { content.body(); }
 
     // Its MIME limits.
-    limits() is MimeLimits {
-        bounds;
-    }
+    limits() is MimeLimits { bounds; }
 
     // The message on the wire: RFC 5322 bytes with CRLF.
-    bytes() is @byte {
-        content.bytes();
-    }
+    bytes() is @byte { content.bytes(); }
 
     // The message to read: headers and body as text, each line ending in
     // "\n". bytes() is the wire form, with CRLF.
-    string() is string {
-        Utf8Decoded(content.bytes()).string().split("\r\n").join("\n");
-    }
+    string() is string { Utf8Decoded(content.bytes()).string().split("\r\n").join("\n"); }
 }
 
 // A message read from bytes.
@@ -235,17 +222,17 @@ object DeliveredMail does ByteSource {
     bytes() is @byte {
         let entries = content.headers().entries();
         let size = entries.size();
-        let fields is @MessageHeader = (0..size).map() -> index {
-            entries.item(index);
-        };
+        let fields is @MessageHeader = (0..size).map() -> index { entries.item(index); };
         let public_fields is @MessageHeader = fields.filter() -> field {
             field.name().order(MessageHeaderName("Bcc")) != Order.equal
                 && field.name().order(MessageHeaderName("Resent-Bcc")) != Order.equal;
         };
-        content.part().headers(
-            MessageHeaders(entries: public_fields, maximum_entries: size),
-            content.limits()
-        ).bytes();
+        content.part()
+            .headers(
+                MessageHeaders(entries: public_fields, maximum_entries: size),
+                content.limits()
+            )
+            .bytes();
     }
 }
 
@@ -260,9 +247,7 @@ object MessageId {
     }
 
     // The id.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // A message that is not valid; offset and reason say where and why.
@@ -283,9 +268,7 @@ object MailDate {
     }
 
     // `Thu, 13 Nov 2026 10:00:00 +0100`.
-    string() is string {
-        text;
-    }
+    string() is string { text; }
 }
 
 // A Date field read.
@@ -344,9 +327,8 @@ hidden object MailDatePrinting {
         confirm known || seconds == 0
             else throw InvalidMail.located(0, "unknown mail offset must have zero displacement");
         let local = try {
-            LocalDateTime(date: Date(1970, 1, 1), time: TimeOfDay(0, 0, 0, 0)).plus(
-                elapsed.plus(offset)
-            );
+            LocalDateTime(date: Date(1970, 1, 1), time: TimeOfDay(0, 0, 0, 0))
+                .plus(elapsed.plus(offset));
         }
         catch failure is InvalidDate {
             throw InvalidMail.located(0, "mail date outside supported calendar");
@@ -400,9 +382,7 @@ hidden object MailParsedDate {
         ZonedDateTime(instant: zone.instant(local, Fold.earlier), zone: zone);
     }
 
-    offset_known() is bool {
-        offset.known();
-    }
+    offset_known() is bool { offset.known(); }
 }
 
 hidden object MailDateOffset {
@@ -414,13 +394,9 @@ hidden object MailDateOffset {
         recognized = known;
     }
 
-    seconds() is int {
-        displacement;
-    }
+    seconds() is int { displacement; }
 
-    known() is bool {
-        recognized;
-    }
+    known() is bool { recognized; }
 }
 
 hidden object MailDateParsing {
@@ -514,36 +490,16 @@ hidden object MailDateParsing {
             );
         }
         let hours = match name {
-            case "ut", "gmt" {
-                0;
-            }
-            case "est" {
-                -5;
-            }
-            case "edt" {
-                -4;
-            }
-            case "cst" {
-                -6;
-            }
-            case "cdt" {
-                -5;
-            }
-            case "mst" {
-                -7;
-            }
-            case "mdt" {
-                -6;
-            }
-            case "pst" {
-                -8;
-            }
-            case "pdt" {
-                -7;
-            }
-            else {
-                100;
-            }
+            case "ut", "gmt" { 0; }
+            case "est" { -5; }
+            case "edt" { -4; }
+            case "cst" { -6; }
+            case "cdt" { -5; }
+            case "mst" { -7; }
+            case "mdt" { -6; }
+            case "pst" { -8; }
+            case "pdt" { -7; }
+            else { 100; }
         };
         if hours != 100 {
             return MailDateOffset(seconds: hours * 3600, known: true);
@@ -714,27 +670,13 @@ hidden object MailCalendar {
 
     weekday(day is Weekday) is string {
         match day {
-            case Weekday.monday {
-                "Mon";
-            }
-            case Weekday.tuesday {
-                "Tue";
-            }
-            case Weekday.wednesday {
-                "Wed";
-            }
-            case Weekday.thursday {
-                "Thu";
-            }
-            case Weekday.friday {
-                "Fri";
-            }
-            case Weekday.saturday {
-                "Sat";
-            }
-            case Weekday.sunday {
-                "Sun";
-            }
+            case Weekday.monday { "Mon"; }
+            case Weekday.tuesday { "Tue"; }
+            case Weekday.wednesday { "Wed"; }
+            case Weekday.thursday { "Thu"; }
+            case Weekday.friday { "Fri"; }
+            case Weekday.saturday { "Sat"; }
+            case Weekday.sunday { "Sun"; }
         }
     }
 }
@@ -887,9 +829,7 @@ test "a text beyond ASCII goes out quoted-printable and comes back whole (#935)"
         "quoted-printable"
     );
     let wire = message.bytes();
-    test.ok(wire.reduce(true) -> seven, octet {
-        seven && octet.int() < 128;
-    });
+    test.ok(wire.reduce(true) -> seven, octet { seven && octet.int() < 128; });
     test.ok(message.string().contains("\n\nCaf=C3=A9 =C3=A0 midi? =3D oui\n"));
     let back = ParsedMail(wire).message();
     test.is(Utf8Decoded(back.body().bytes()).string(), text);
@@ -1001,7 +941,8 @@ test "mail date tokens and message identifiers are read by position" {
         MailDateTokens(
             origin: " Thu,(day (nested \\) x)) 12\tNov\r\n 2026(c)20:26:19 +0500 (UTC) ",
             maximum: 998
-        ).values(),
+        )
+            .values(),
         ["Thu,", "12", "Nov", "2026", "20:26:19", "+0500"]
     );
     test.is(MailDateTokens(origin: "a\\b  c\r\n\t", maximum: 99).values(), ["a\\b", "c"]);

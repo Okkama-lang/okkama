@@ -40,14 +40,10 @@ object Lock {
 
     // Waits for the lock; close the guard to let it go: `let guard = await
     // lock.guard(); defer guard.close();`.
-    async guard() is LockGuard {
-        panic "Lock.guard is a VM intrinsic";
-    }
+    async guard() is LockGuard { panic "Lock.guard is a VM intrinsic"; }
 
     // Whether someone holds it.
-    locked() is bool {
-        panic "Lock.locked is a VM intrinsic";
-    }
+    locked() is bool { panic "Lock.locked is a VM intrinsic"; }
 }
 
 // The held lock.
@@ -58,14 +54,10 @@ object LockGuard does Closing {
     }
 
     // Whether the lock is closed.
-    closed() is bool {
-        panic "LockGuard.closed is a VM intrinsic";
-    }
+    closed() is bool { panic "LockGuard.closed is a VM intrinsic"; }
 
     // Closes the lock; closing again does nothing.
-    close() is void {
-        panic "LockGuard.close is a VM intrinsic";
-    }
+    close() is void { panic "LockGuard.close is a VM intrinsic"; }
 }
 
 async test "a lock admits one guard at a time" {

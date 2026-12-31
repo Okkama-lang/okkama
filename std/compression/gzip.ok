@@ -44,9 +44,7 @@ object GzipCompressed {
     }
 
     // The compressed bytes.
-    bytes() is @byte {
-        NativeCompressed(origin, "gzip", level).bytes();
-    }
+    bytes() is @byte { NativeCompressed(origin, "gzip", level).bytes(); }
 }
 
 // Compressed bytes decompressed whole.
@@ -63,14 +61,10 @@ object GzipDecompressed {
     // The decompressed bytes. CompressionError.over_limit when there are more
     // than the limit, CompressionError.damaged when origin is not gzip, is
     // damaged or cut short, or has something else after its end.
-    bytes() is @byte {
-        NativeDecompressed(origin, "gzip", limit).bytes();
-    }
+    bytes() is @byte { NativeDecompressed(origin, "gzip", limit).bytes(); }
 
     // The same as text; CompressionError.not_text when it is not UTF-8.
-    text() is string {
-        NativeDecompressed(origin, "gzip", limit).text();
-    }
+    text() is string { NativeDecompressed(origin, "gzip", limit).text(); }
 }
 
 // Compresses a stream piece by piece.
@@ -83,14 +77,10 @@ object GzipCompressor does Coding {
     }
 
     // Takes the next piece and gives the output that is ready, maybe none.
-    write(piece is @byte) is @byte {
-        codec.write(piece);
-    }
+    write(piece is @byte) is @byte { codec.write(piece); }
 
     // Ends the input and gives the last of the output.
-    finish() is @byte {
-        codec.finish();
-    }
+    finish() is @byte { codec.finish(); }
 }
 
 // Decompresses a stream piece by piece.
@@ -103,19 +93,13 @@ object GzipDecompressor does Coding {
     }
 
     // Takes the next piece and gives the output that is ready, maybe none.
-    write(piece is @byte) is @byte {
-        codec.write(piece);
-    }
+    write(piece is @byte) is @byte { codec.write(piece); }
 
     // Ends the input; CompressionError.damaged when the stream is cut short.
-    finish() is @byte {
-        codec.finish();
-    }
+    finish() is @byte { codec.finish(); }
 
     // The bytes that came after the end of the compressed stream.
-    remainder() is @byte {
-        codec.remainder();
-    }
+    remainder() is @byte { codec.remainder(); }
 }
 
 test "gzip packs text and bytes whole and gives them back" {
@@ -243,9 +227,8 @@ test "gzip reads what another implementation wrote" {
         0,
         0,
         0
-    ].map() -> value {
-        value.byte();
-    };
+    ]
+        .map() -> value { value.byte(); };
     test.is(GzipDecompressed(packed, 64).text(), "hello, world");
 }
 
@@ -254,9 +237,7 @@ test "a gzip file of several streams is read as one" {
         GzipCompressed("two").bytes();
     test.is(GzipDecompressed(file).text(), "one, two");
     let codec = GzipDecompressor();
-    let output = file.reduce(@byte()) -> output, one {
-        output + codec.write([one]);
-    };
+    let output = file.reduce(@byte()) -> output, one { output + codec.write([one]); };
     test.is(output + codec.finish(), utf8_encode("one, two"));
     test.throws(CompressionError) {
         GzipDecompressed(file + [byte(31)]).bytes();

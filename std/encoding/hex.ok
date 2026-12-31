@@ -23,9 +23,7 @@ object HexEncoded {
     }
 
     // The text.
-    string() is string {
-        hex_encode(origin);
-    }
+    string() is string { hex_encode(origin); }
 }
 
 // Hexadecimal text back to bytes.

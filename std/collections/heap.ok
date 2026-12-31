@@ -38,29 +38,19 @@ object Heap<T: Comparing<T>> does Iterating<T>, Sizing, Adding<T, Heap<T>> {
     }
 
     // Walks the items from the least to the greatest.
-    cursor() is Cursor<T> {
-        HeapCursor(self.items());
-    }
+    cursor() is Cursor<T> { HeapCursor(self.items()); }
 
     // How many items.
-    size() is int {
-        self.items().size();
-    }
+    size() is int { self.items().size(); }
 
     // The least item; EmptySequence when there is none.
-    first() is T {
-        self.items().first();
-    }
+    first() is T { self.items().first(); }
 
     // This heap without its least item; EmptySequence when there is none.
-    tail() is Heap<T> {
-        self.holding(self.items().tail());
-    }
+    tail() is Heap<T> { self.holding(self.items().tail()); }
 
     // This heap with other in it: `heap + item`.
-    plus(other is T) is Heap<T> {
-        self.holding(self.items().joined(other));
-    }
+    plus(other is T) is Heap<T> { self.holding(self.items().joined(other)); }
 
     hidden holding(items is HeapItems<T>) is ^Heap<T> {
         ^changed = Maybe.some(items);
@@ -75,18 +65,14 @@ object Heap<T: Comparing<T>> does Iterating<T>, Sizing, Adding<T, Heap<T>> {
 
     hidden sorted() is HeapItems<T> {
         once let items = HeapItems(
-            sorted: Sorted(source).map() -> item {
-                item;
-            },
+            sorted: Sorted(source).map() -> item { item; },
             added: self.bare(),
             amount: 0,
         );
         items;
     }
 
-    hidden bare() is Tree<T> {
-        NoTree();
-    }
+    hidden bare() is Tree<T> { NoTree(); }
 }
 
 hidden object HeapCursor<T: Comparing<T>> does Cursor<T> {
@@ -96,9 +82,7 @@ hidden object HeapCursor<T: Comparing<T>> does Cursor<T> {
         self.items = items;
     }
 
-    available() is bool {
-        items.size() > 0;
-    }
+    available() is bool { items.size() > 0; }
 
     item() is T {
         confirm items.size() > 0 else throw IterationEnded.ended;
@@ -119,9 +103,7 @@ hidden object HeapItems<T: Comparing<T>> {
 
     HeapItems(:sorted, :added, :amount);
 
-    size() is int {
-        sorted.size() + amount;
-    }
+    size() is int { sorted.size() + amount; }
 
     first() is T {
         if self.begins_sorted() {
@@ -177,21 +159,13 @@ hidden role Tree<T> {
 hidden object NoTree<T> does Tree<T> {
     NoTree();
 
-    depth() is int {
-        0;
-    }
+    depth() is int { 0; }
 
-    top() is T {
-        throw EmptySequence.empty;
-    }
+    top() is T { throw EmptySequence.empty; }
 
-    rest() is Tree<T> {
-        throw EmptySequence.empty;
-    }
+    rest() is Tree<T> { throw EmptySequence.empty; }
 
-    merged(other is Tree<T>) is Tree<T> {
-        other;
-    }
+    merged(other is Tree<T>) is Tree<T> { other; }
 }
 
 hidden object Branch<T: Comparing<T>> does Tree<T> {
@@ -207,17 +181,11 @@ hidden object Branch<T: Comparing<T>> does Tree<T> {
         depth = right.depth() + 1;
     }
 
-    depth() is int {
-        depth;
-    }
+    depth() is int { depth; }
 
-    top() is T {
-        item;
-    }
+    top() is T { item; }
 
-    rest() is Tree<T> {
-        left.merged(right);
-    }
+    rest() is Tree<T> { left.merged(right); }
 
     merged(other is Tree<T>) is Tree<T> {
         if other.depth() == 0 {
@@ -278,22 +246,12 @@ test "a heap gives its least item and stays as it was" {
 
 test "walking a heap goes from the least to the greatest" {
     let texts = (heap is Heap<int>) is string {
-        heap.map() -> item {
-            item.string();
-        }.join(" ");
+        heap.map() -> item { item.string(); }.join(" ");
     };
     let source = Heap([5, 3, 9, 1, 3, 8]);
     test.is(texts(source), "1 3 3 5 8 9");
     test.is(texts(source + 4 + 0 + 10 + 3), "0 1 3 3 3 4 5 8 9 10");
     let nothing is @int = [];
-    let grown = (0..100).reduce(Heap(nothing)) -> heap, n {
-        heap + (n * 37) % 100;
-    };
-    test.ok(
-        grown.map() -> item {
-            item;
-        } == (0..100).map() -> n {
-            n;
-        }
-    );
+    let grown = (0..100).reduce(Heap(nothing)) -> heap, n { heap + (n * 37) % 100; };
+    test.ok(grown.map() -> item { item; } == (0..100).map() -> n { n; });
 }

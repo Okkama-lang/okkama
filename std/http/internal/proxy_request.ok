@@ -26,9 +26,7 @@ object HttpForwardRequest {
     }
 
     // The request in absolute form.
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 }
 
 // A CONNECT request for a tunnel.
@@ -50,14 +48,13 @@ object HttpConnectRequest {
             headers: ProxyFields(
                 Headers(Header(name: "Host", value: authority.authority())),
                 fields
-            ).headers()
+            )
+                .headers()
         );
     }
 
     // The request.
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 }
 
 hidden object ProxyFields {
@@ -68,11 +65,7 @@ hidden object ProxyFields {
         self.fields = fields;
     }
 
-    headers() is Headers {
-        fields.items().reduce(origin) -> all, field {
-            all + field;
-        };
-    }
+    headers() is Headers { fields.items().reduce(origin) -> all, field { all + field; }; }
 }
 
 test "a request for a proxy keeps the whole URL and takes the fields of the proxy" {

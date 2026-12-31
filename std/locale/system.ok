@@ -39,9 +39,7 @@ object SystemLocales {
     }
 
     // Them, best first; none when nothing is set, or `C`, which is no language.
-    items() is @Locale {
-        all;
-    }
+    items() is @Locale { all; }
 
     // The best one.
     first() is Maybe<Locale> {
@@ -58,12 +56,9 @@ hidden object VariableLocales {
     }
 
     items() is @Locale {
-        let written is @string = ["LC_ALL", "LC_MESSAGES", "LANG"].map() -> name {
-            self.text(name);
-        };
-        let given is @string = written.filter() -> text {
-            text != "";
-        };
+        let written is @string = ["LC_ALL", "LC_MESSAGES", "LANG"]
+            .map() -> name { self.text(name); };
+        let given is @string = written.filter() -> text { text != ""; };
         if given.size() > 0 && given[0] =~ m/^(?:C|POSIX)(?:[.@]|$)/ {
             return [];
         }
@@ -71,9 +66,7 @@ hidden object VariableLocales {
         if listed.size() > 0: listed else: WrittenLocales(given).items().take(1);
     }
 
-    hidden text(name is string) is string {
-        variables.maybe(name).text() else "";
-    }
+    hidden text(name is string) is string { variables.maybe(name).text() else ""; }
 }
 
 // Locales as tags or as POSIX names; what is neither is left out, and so is what comes again.
@@ -90,9 +83,7 @@ hidden object WrittenLocales {
                 case Maybe.some(locale) {
                     if found.contains(locale): found else: found + [locale];
                 }
-                case Maybe.none {
-                    found;
-                }
+                case Maybe.none { found; }
             }
         };
     }
@@ -130,9 +121,7 @@ test "the variables give what the user wants as gettext reads them" {
     let wanted = (variables is %string:string) is string {
         let found is @string = SystemLocales(Environment(values: variables))
             .items()
-            .map() -> locale {
-                locale.string();
-            };
+            .map() -> locale { locale.string(); };
         found.join(" ");
     };
     test.is(wanted([:]), "");

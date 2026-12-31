@@ -70,14 +70,10 @@ object HttpConversationAcquisition {
     }
 
     // The conversation.
-    session() is HttpConversation {
-        session;
-    }
+    session() is HttpConversation { session; }
 
     // How it connected.
-    details() is ExchangeDetails {
-        details;
-    }
+    details() is ExchangeDetails { details; }
 }
 
 // One request on a conversation and its response.
@@ -101,29 +97,19 @@ object HttpConversationExchange does Closing {
     }
 
     // The request.
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 
     // The final response.
-    response() is Response {
-        response;
-    }
+    response() is Response { response; }
 
     // The 1xx responses before it.
-    informational() is Sequencing<Response> {
-        information;
-    }
+    informational() is Sequencing<Response> { information; }
 
     // Whether it was closed.
-    closed() is bool {
-        lease.closed();
-    }
+    closed() is bool { lease.closed(); }
 
     // Releases the connection for the next request.
-    close() is void {
-        lease.close();
-    }
+    close() is void { lease.close(); }
 }
 
 // Closes a conversation nobody took.
@@ -132,9 +118,7 @@ object HttpConversationAcquisitionDisposal {
     HttpConversationAcquisitionDisposal();
 
     // Closes acquired.
-    release(acquired is HttpConversationAcquisition) is void {
-        acquired.session().close();
-    }
+    release(acquired is HttpConversationAcquisition) is void { acquired.session().close(); }
 }
 
 hidden object IdleConversation does HttpConversation {
@@ -144,25 +128,15 @@ hidden object IdleConversation does HttpConversation {
         over = Event();
     }
 
-    closed() is bool {
-        over.ready();
-    }
+    closed() is bool { over.ready(); }
 
-    close() is void {
-        over.set();
-    }
+    close() is void { over.set(); }
 
-    accepting() is bool {
-        !over.ready();
-    }
+    accepting() is bool { !over.ready(); }
 
-    multiplexed() is bool {
-        false;
-    }
+    multiplexed() is bool { false; }
 
-    async settled() is bool {
-        true;
-    }
+    async settled() is bool { true; }
 
     async exchange(_request is Request) is HttpConversationExchange {
         throw InvalidState.because("an idle conversation");

@@ -102,9 +102,7 @@ object Cbor {
     // The runtime node of any Cbor, for building arrays, maps and tags of them.
     shows Node {
         // The immutable runtime node; values share it.
-        state is CborNodeState {
-            node;
-        }
+        state is CborNodeState { node; }
     }
 
     // null.
@@ -151,42 +149,32 @@ object Cbor {
 
     // An array. Cbor(items: []) is [].
     Cbor(items is @Cbor) {
-        let nodes is @CborNodeState = items.map() -> item {
-            item::Node::state;
-        };
+        let nodes is @CborNodeState = items.map() -> item { item::Node::state; };
         node = cbor_array_node(nodes);
         root = self.node;
     }
 
     // An array of text strings: Cbor(["new", "vip"]).
     Cbor(strings is @string) {
-        node = cbor_array_node(strings.map() -> value {
-            cbor_text_node(value);
-        });
+        node = cbor_array_node(strings.map() -> value { cbor_text_node(value); });
         root = self.node;
     }
 
     // An array of integers.
     Cbor(ints is @int) {
-        node = cbor_array_node(ints.map() -> value {
-            cbor_int_node(value);
-        });
+        node = cbor_array_node(ints.map() -> value { cbor_int_node(value); });
         root = self.node;
     }
 
     // An array of floats.
     Cbor(floats is @float) {
-        node = cbor_array_node(floats.map() -> value {
-            cbor_float_node(value);
-        });
+        node = cbor_array_node(floats.map() -> value { cbor_float_node(value); });
         root = self.node;
     }
 
     // An array of true and false.
     Cbor(booleans is @bool) {
-        node = cbor_array_node(booleans.map() -> value {
-            cbor_boolean_node(value);
-        });
+        node = cbor_array_node(booleans.map() -> value { cbor_boolean_node(value); });
         root = self.node;
     }
 
@@ -236,42 +224,18 @@ object Cbor {
     // Which kind of value this is.
     kind() is CborKind {
         match cbor_kind(node) {
-            case 0 {
-                CborKind.int_value;
-            }
-            case 1 {
-                CborKind.float_value;
-            }
-            case 2 {
-                CborKind.rat_value;
-            }
-            case 3 {
-                CborKind.text_value;
-            }
-            case 4 {
-                CborKind.bytes_value;
-            }
-            case 5 {
-                CborKind.boolean_value;
-            }
-            case 6 {
-                CborKind.null_value;
-            }
-            case 7 {
-                CborKind.undefined_value;
-            }
-            case 8 {
-                CborKind.simple_value;
-            }
-            case 9 {
-                CborKind.array_value;
-            }
-            case 10 {
-                CborKind.map_value;
-            }
-            else {
-                CborKind.tagged_value;
-            }
+            case 0 { CborKind.int_value; }
+            case 1 { CborKind.float_value; }
+            case 2 { CborKind.rat_value; }
+            case 3 { CborKind.text_value; }
+            case 4 { CborKind.bytes_value; }
+            case 5 { CborKind.boolean_value; }
+            case 6 { CborKind.null_value; }
+            case 7 { CborKind.undefined_value; }
+            case 8 { CborKind.simple_value; }
+            case 9 { CborKind.array_value; }
+            case 10 { CborKind.map_value; }
+            else { CborKind.tagged_value; }
         }
     }
 
@@ -279,9 +243,7 @@ object Cbor {
     // pointer ("" for the root), found only when asked. A key that is no text
     // stands in diagnostic notation; a tag is no step; a value present twice in
     // a built document is at its first place.
-    pointer() is string {
-        cbor_pointer(root, node);
-    }
+    pointer() is string { cbor_pointer(root, node); }
 
     // This integer, of any size; CborError.wrong_kind for anything else.
     int() is int {
@@ -388,9 +350,7 @@ object Cbor {
         catch failure is NativeFailure {
             throw self.wrong(CborKind.array_value);
         };
-        let items is @Cbor = nodes.map() -> item {
-            Cbor(item, root);
-        };
+        let items is @Cbor = nodes.map() -> item { Cbor(item, root); };
         items;
     }
 
@@ -402,9 +362,7 @@ object Cbor {
         catch failure is NativeFailure {
             throw self.wrong(CborKind.map_value);
         };
-        let keys is @Cbor = nodes.map() -> key {
-            Cbor(key);
-        };
+        let keys is @Cbor = nodes.map() -> key { Cbor(key); };
         keys;
     }
 
@@ -416,26 +374,18 @@ object Cbor {
         catch failure is NativeFailure {
             throw self.wrong(CborKind.map_value);
         };
-        let values is @Cbor = nodes.map() -> value {
-            Cbor(value, root);
-        };
+        let values is @Cbor = nodes.map() -> value { Cbor(value, root); };
         values;
     }
 
     // Whether this map has the text key.
-    has(key is string) is bool {
-        self.text_position(key) >= 0;
-    }
+    has(key is string) is bool { self.text_position(key) >= 0; }
 
     // Whether this map has the integer key.
-    has(key is int) is bool {
-        self.int_position(key) >= 0;
-    }
+    has(key is int) is bool { self.int_position(key) >= 0; }
 
     // Whether this map has a key equal to key.
-    has(key is Cbor) is bool {
-        self.position(key) >= 0;
-    }
+    has(key is Cbor) is bool { self.position(key) >= 0; }
 
     // The value of the text key; CborError.missing when there is none.
     get(key is string) is Cbor {
@@ -472,9 +422,7 @@ object Cbor {
     }
 
     // The value of the integer key as an integer.
-    int(key is int) is int {
-        self.get(key).int();
-    }
+    int(key is int) is int { self.get(key).int(); }
 
     // The value of the text key as a float.
     float(key is string) is float {
@@ -487,19 +435,13 @@ object Cbor {
     }
 
     // The value of the integer key as a float.
-    float(key is int) is float {
-        self.get(key).float();
-    }
+    float(key is int) is float { self.get(key).float(); }
 
     // The value of the text key as a rational number.
-    rat(key is string) is rat {
-        self.get(key).rat();
-    }
+    rat(key is string) is rat { self.get(key).rat(); }
 
     // The value of the integer key as a rational number.
-    rat(key is int) is rat {
-        self.get(key).rat();
-    }
+    rat(key is int) is rat { self.get(key).rat(); }
 
     // The value of the text key as a text string.
     text(key is string) is string {
@@ -512,19 +454,13 @@ object Cbor {
     }
 
     // The value of the integer key as a text string.
-    text(key is int) is string {
-        self.get(key).text();
-    }
+    text(key is int) is string { self.get(key).text(); }
 
     // The value of the text key as a byte string.
-    bytes(key is string) is @byte {
-        self.get(key).bytes();
-    }
+    bytes(key is string) is @byte { self.get(key).bytes(); }
 
     // The value of the integer key as a byte string.
-    bytes(key is int) is @byte {
-        self.get(key).bytes();
-    }
+    bytes(key is int) is @byte { self.get(key).bytes(); }
 
     // The value of the text key as true or false.
     boolean(key is string) is bool {
@@ -537,19 +473,13 @@ object Cbor {
     }
 
     // The value of the integer key as true or false.
-    boolean(key is int) is bool {
-        self.get(key).boolean();
-    }
+    boolean(key is int) is bool { self.get(key).boolean(); }
 
     // The array items of the text key: `order.list("lines").map() -> line { … }`.
-    list(key is string) is @Cbor {
-        self.get(key).items();
-    }
+    list(key is string) is @Cbor { self.get(key).items(); }
 
     // The array items of the integer key.
-    list(key is int) is @Cbor {
-        self.get(key).items();
-    }
+    list(key is int) is @Cbor { self.get(key).items(); }
 
     // This value, absent when it is null or undefined: reads give Maybe, so a
     // fallback is `value.maybe().text() else ""`.
@@ -588,21 +518,15 @@ object Cbor {
 
     // The CBOR bytes in preferred serialization (RFC 8949 4.1): shortest
     // forms, definite lengths, maps in their order.
-    encoding() is @byte {
-        cbor_encode(node, false);
-    }
+    encoding() is @byte { cbor_encode(node, false); }
 
     // The CBOR bytes in core deterministic encoding (RFC 8949 4.2.1): as
     // encoding(), with every map's keys sorted by their encoded bytes. Equal
     // values give equal bytes, the form to hash or sign.
-    canonical_encoding() is @byte {
-        cbor_encode(node, true);
-    }
+    canonical_encoding() is @byte { cbor_encode(node, true); }
 
     // Diagnostic notation (RFC 8949 8): `{"id": 7, "tags": [1.5, h'00ff']}`.
-    string() is string {
-        cbor_diagnostic(node);
-    }
+    string() is string { cbor_diagnostic(node); }
 
     hidden expect(expected is CborKind) is void {
         let actual = self.kind();
@@ -779,14 +703,10 @@ object CborEntry {
     // Read by Cbor(entries), which builds the map.
     shows Entry {
         // The entry's key.
-        key is Cbor {
-            entry_key;
-        }
+        key is Cbor { entry_key; }
 
         // The entry's value.
-        value is Cbor {
-            entry_value;
-        }
+        value is Cbor { entry_value; }
     }
 }
 
@@ -932,9 +852,7 @@ object CborMaybeReader {
     }
 
     // The value of any kind.
-    node() is Maybe<Cbor> {
-        found;
-    }
+    node() is Maybe<Cbor> { found; }
 
     // The value as an integer.
     int() is Maybe<int> {
@@ -1279,9 +1197,7 @@ test "maps are looked up by text, integer and any key" {
     let keyed = ParsedCbor(HexDecoded("a1c24101f5").bytes()).root();
     test.ok(keyed.get(1).boolean());
     // A big map finds keys through an index.
-    let entries is @CborEntry = (0..40).map() -> n {
-        CborEntry("k" + n.string(), n);
-    };
+    let entries is @CborEntry = (0..40).map() -> n { CborEntry("k" + n.string(), n); };
     let wide = Cbor(entries: entries);
     test.is(wide.get("k33").int(), 33);
     test.ok(!wide.has("k40"));
@@ -1415,7 +1331,8 @@ test "members are read by their key in one step" {
         CborEntry("paid", true),
         CborEntry("blob", [byte(1), byte(2)]),
         CborEntry("lines", Cbor(["a", "b"]))
-    ).encoding();
+    )
+        .encoding();
     let order = ParsedCbor(bytes).root();
     test.is(order.int("id"), 7);
     test.is(order.int("big"), (2).pow(80));
@@ -1462,8 +1379,10 @@ test "an error names the place of the value" {
                 )
             ),
             CborEntry(-7, Cbor(tag: 32, content: Cbor(items: [Cbor()])))
-        ).encoding()
-    ).root();
+        )
+            .encoding()
+    )
+        .root();
     let place = (read is () is int) is string {
         try {
             read();

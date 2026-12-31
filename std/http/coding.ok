@@ -49,9 +49,7 @@ object EncodedBody does BodyOpening {
     }
 
     // Whether origin is.
-    replayable() is bool {
-        origin.replayable();
-    }
+    replayable() is bool { origin.replayable(); }
 
     // Starts reading origin.
     reading() is BodyReading {
@@ -70,9 +68,7 @@ object EncodedBody does BodyOpening {
                 let codec = self.codec();
                 Maybe.some(codec.write(bytes) + codec.finish());
             }
-            else {
-                origin.contained();
-            }
+            else { origin.contained(); }
         }
     }
 
@@ -111,9 +107,7 @@ object DecodedBody does BodyOpening {
     }
 
     // Whether origin is.
-    replayable() is bool {
-        origin.replayable();
-    }
+    replayable() is bool { origin.replayable(); }
 
     // Starts reading origin.
     reading() is BodyReading {
@@ -199,13 +193,9 @@ hidden object CodedBodyReading does BodyReading {
         }
     }
 
-    trailers() is Headers {
-        origin.trailers();
-    }
+    trailers() is Headers { origin.trailers(); }
 
-    closed() is bool {
-        shut.value();
-    }
+    closed() is bool { shut.value(); }
 
     close() is void {
         if !shut.value() {

@@ -178,7 +178,8 @@ object WebSocketConnecting {
                 headers: headers,
                 nonce: random.bytes(16)
             )
-        ).answer(input, output);
+        )
+            .answer(input, output);
         let session = WebSocketSession(
             input: WebSocketPrefixedInput(input, opened.rest()),
             output: output,
@@ -228,9 +229,7 @@ hidden object WebSocketTime {
         self.duration = duration;
     }
 
-    duration() is Duration {
-        duration;
-    }
+    duration() is Duration { duration; }
 }
 
 // Answers text in capitals and bytes twice, or refuses.
@@ -272,7 +271,8 @@ async test "a client talks to a server over loopback and closes" {
         listener: listener,
         handling: ShoutingEcho(),
         url: ParsedUrl("http://" + host + "/").parts()
-    ).started();
+    )
+        .started();
     let page = Headers(Header(name: "Origin", value: "http://pages.test"));
     let connecting = WebSocketConnecting(
         url: "ws://" + host + "/echo",
@@ -298,7 +298,8 @@ async test "a client talks to a server over loopback and closes" {
                 url: "ws://" + host + path,
                 headers: headers,
                 endpoints: LoopbackEndpoints()
-            ).connection();
+            )
+                .connection();
             Status.ok;
         }
         catch WebSocketError.refused(status) {
@@ -324,20 +325,19 @@ async test "a client speaks TLS to a wss address, and checks the server" {
         listener: listener,
         handling: ShoutingEcho(),
         tls: TlsServerPolicy(
-            identity: TlsIdentity(
-                certificates: WEBSOCKET_TEST_CERTIFICATE,
-                key: WEBSOCKET_TEST_KEY
-            )
+            identity: TlsIdentity(certificates: WEBSOCKET_TEST_CERTIFICATE, key: WEBSOCKET_TEST_KEY)
         ),
         url: ParsedUrl("https://" + host + "/").parts()
-    ).started();
+    )
+        .started();
     let page = Headers(Header(name: "Origin", value: "http://pages.test"));
     let connection = await WebSocketConnecting(
         url: "wss://" + host + "/echo",
         headers: page,
         trust: TrustedCertificates(WEBSOCKET_TEST_CA),
         endpoints: LoopbackEndpoints()
-    ).connection();
+    )
+        .connection();
     await connection.send("hello");
     test.is((await connection.message()).text(), "HELLO");
     await connection.close();
@@ -346,7 +346,8 @@ async test "a client speaks TLS to a wss address, and checks the server" {
             url: "wss://" + host + "/echo",
             headers: page,
             endpoints: LoopbackEndpoints()
-        ).connection();
+        )
+            .connection();
     };
     await server.drain(limit: Duration(seconds: 5.rat()));
 }
@@ -364,7 +365,8 @@ async test "a server that keeps silent is not waited for" {
             url: "ws://127.0.0.1:" + listener::Local::port.string() + "/",
             endpoints: LoopbackEndpoints(),
             opening: Duration(seconds: rat(1, 20))
-        ).connection();
+        )
+            .connection();
     };
 }
 

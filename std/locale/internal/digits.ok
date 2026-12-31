@@ -44,21 +44,13 @@ object LocaleDigits {
     // What the tables of CLDR are asked with: the system of digits, the profiles of the signs and of the patterns, and how many
     // digits stand before the first separator at least.
     shows Keys {
-        system is string {
-            system;
-        }
+        system is string { system; }
 
-        signs is int {
-            signs;
-        }
+        signs is int { signs; }
 
-        patterns is int {
-            patterns;
-        }
+        patterns is int { patterns; }
 
-        threshold is int {
-            threshold;
-        }
+        threshold is int { threshold; }
     }
 
     // The text with its digits 0 to 9 in the digits of the locale.
@@ -79,9 +71,10 @@ object LocaleDigits {
         if digits == "0123456789" {
             return text;
         }
-        (0..10).reduce(text) -> read, digit {
-            read.replace(digits.slice(digit, digit + 1), digit.string());
-        };
+        (0..10)
+            .reduce(text) -> read, digit {
+                read.replace(digits.slice(digit, digit + 1), digit.string());
+            };
     }
 }
 
@@ -93,9 +86,7 @@ hidden object NumberRow {
         self.values = values;
     }
 
-    available() is bool {
-        values.size() > 0;
-    }
+    available() is bool { values.size() > 0; }
 
     // The system that a word of the keyword `nu` means.
     system(word is string) is string {
@@ -109,9 +100,7 @@ hidden object NumberRow {
         if named == "": values[0] else: named;
     }
 
-    threshold() is int {
-        Number(values[4]).int();
-    }
+    threshold() is int { Number(values[4]).int(); }
 
     // The number of the profile of a system, or -1.
     profile(system is string) is int {

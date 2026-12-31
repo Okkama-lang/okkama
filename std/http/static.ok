@@ -90,35 +90,21 @@ object StaticPolicy {
     }
 
     // The index file names, tried in order.
-    indexes() is @string {
-        indexes;
-    }
+    indexes() is @string { indexes; }
 
     // Listing, companions, ranges, names, Cache-Control and ETags.
     shows Settings {
-        listing is bool {
-            listing;
-        }
+        listing is bool { listing; }
 
-        precompressed is bool {
-            precompressed;
-        }
+        precompressed is bool { precompressed; }
 
-        ranges is int {
-            ranges;
-        }
+        ranges is int { ranges; }
 
-        names is int {
-            names;
-        }
+        names is int { names; }
 
-        cache is string {
-            cache;
-        }
+        cache is string { cache; }
 
-        tags is FileTags {
-            tags;
-        }
+        tags is FileTags { tags; }
     }
 }
 
@@ -191,19 +177,13 @@ hidden object StaticPath {
     }
 
     // Whether the request can mean a directory, and a file.
-    fits(directory is bool) is bool {
-        chosen || wire.ends_with("/") == directory;
-    }
+    fits(directory is bool) is bool { chosen || wire.ends_with("/") == directory; }
 
     // The same path as a directory.
     redirect() is string {
         match query {
-            case Maybe.some(text) {
-                wire + "/?" + text;
-            }
-            else {
-                wire + "/";
-            }
+            case Maybe.some(text) { wire + "/?" + text; }
+            else { wire + "/"; }
         }
     }
 }
@@ -259,9 +239,7 @@ object StaticFiles does Handling {
     }
 
     // The answer to a GET or HEAD of the file that request names: 404 when it is not there, 400 for a path that cannot be.
-    response(request is Request) is Response {
-        self.answered(request, Maybe<string>.none, false);
-    }
+    response(request is Request) is Response { self.answered(request, Maybe<string>.none, false); }
 
     // The same for the file at path below root: request has the validators and the ranges (#82).
     response(request is Request, path is string) is Response {
@@ -359,9 +337,7 @@ object StaticFiles does Handling {
         };
         if policy::Settings::precompressed {
             // The smaller ones first; without Accept-Encoding the file itself.
-            let codings is @string = companions.map() -> row {
-                row.coding();
-            };
+            let codings is @string = companions.map() -> row { row.coding(); };
             let selected = accepted.preferred(
                 (codings + ["identity"])...
             ) else throw StaticRefusal.unacceptable;
@@ -436,7 +412,8 @@ object StaticFiles does Handling {
                 headers: request::Head::headers,
                 size: size,
                 maximum: policy::Settings::ranges
-            ).ranges();
+            )
+                .ranges();
         }
         else {
             Maybe<@ByteRange>.none;
@@ -457,18 +434,15 @@ object StaticFiles does Handling {
         let parts is @StaticPiece = if ranges.size() > 1 {
             let boundary = "okkama-" + HexEncoded(random.bytes(24)).string();
             headers.replace(
-                headers.value().replaced(
-                    Header("Content-Type", "multipart/byteranges; boundary=" + boundary)
-                )
+                headers.value()
+                    .replaced(Header("Content-Type", "multipart/byteranges; boundary=" + boundary))
             );
             let empty is @StaticPiece = [];
             ranges.reduce(empty) -> pieces, range {
                 pieces + [
-                    StaticPiece(
-                        "--" + boundary + "\r\nContent-Type: " + type +
-                            "\r\nContent-Range: bytes " + range.string() + "/" + size.string() +
-                            "\r\n\r\n"
-                    ),
+                    StaticPiece("--" + boundary + "\r\nContent-Type: " + type +
+                        "\r\nContent-Range: bytes " + range.string() + "/" + size.string() +
+                        "\r\n\r\n"),
                     StaticPiece(range::Bounds::start, range::Bounds::size),
                     StaticPiece("\r\n")
                 ];
@@ -476,18 +450,17 @@ object StaticFiles does Handling {
         }
         else if ranges.size() == 1 {
             headers.replace(
-                headers.value().replaced(
-                    Header("Content-Range", "bytes " + ranges[0].string() + "/" + size.string())
-                )
+                headers.value()
+                    .replaced(
+                        Header("Content-Range", "bytes " + ranges[0].string() + "/" + size.string())
+                    )
             );
             [StaticPiece(ranges[0]::Bounds::start, ranges[0]::Bounds::size)];
         }
         else {
             [StaticPiece(0, size)];
         };
-        let length = parts.reduce(0) -> used, piece {
-            used + piece.size();
-        };
+        let length = parts.reduce(0) -> used, piece { used + piece.size(); };
         let body = StaticBody(entry: file, pieces: parts);
         headers.replace(
             headers.value().replaced(Header(name: "Content-Length", value: length.string()))
@@ -552,9 +525,7 @@ object StaticFiles does Handling {
                 }
                 same;
             };
-            kept + found.map() -> entry {
-                StaticRepresentation(entry: entry, coding: coding[0]);
-            };
+            kept + found.map() -> entry { StaticRepresentation(entry: entry, coding: coding[0]); };
         };
     }
 
@@ -605,21 +576,13 @@ hidden object StaticSelection {
         claimed = Event();
     }
 
-    entry() is RootedEntry {
-        current.value();
-    }
+    entry() is RootedEntry { current.value(); }
 
-    coding() is string {
-        encoding.value();
-    }
+    coding() is string { encoding.value(); }
 
-    name() is string {
-        name.value();
-    }
+    name() is string { name.value(); }
 
-    name(value is string) is void {
-        name.replace(value);
-    }
+    name(value is string) is void { name.replace(value); }
 
     replace(entry is RootedEntry, coding is string, name is string) is void {
         current.value().close();
@@ -628,9 +591,7 @@ hidden object StaticSelection {
         self.name.replace(name);
     }
 
-    claim() is void {
-        claimed.set();
-    }
+    claim() is void { claimed.set(); }
 
     close_unclaimed() is void {
         if !claimed.ready() {
@@ -651,14 +612,10 @@ hidden object StaticIndexFile {
     }
 
     // The file.
-    entry() is RootedEntry {
-        entry;
-    }
+    entry() is RootedEntry { entry; }
 
     // Its name.
-    name() is string {
-        name;
-    }
+    name() is string { name; }
 }
 
 // A file or one of its precompressed companions.
@@ -673,14 +630,10 @@ hidden object StaticRepresentation {
     }
 
     // The file.
-    entry() is RootedEntry {
-        entry;
-    }
+    entry() is RootedEntry { entry; }
 
     // Its content coding.
-    coding() is string {
-        coding;
-    }
+    coding() is string { coding; }
 }
 
 hidden object StaticRepresentations {
@@ -692,9 +645,7 @@ hidden object StaticRepresentations {
         claimed = Atomic("");
     }
 
-    claim(coding is string) is void {
-        claimed.replace(coding);
-    }
+    claim(coding is string) is void { claimed.replace(coding); }
 
     close() is void {
         for rows -> row {
@@ -724,9 +675,7 @@ hidden object StaticValidator {
         tag = EntityTag(value: value, weak: true);
     }
 
-    tag() is EntityTag {
-        tag;
-    }
+    tag() is EntityTag { tag; }
 }
 
 // The ranges that a request asks for in a file of size bytes.
@@ -779,21 +728,13 @@ hidden object StaticPiece {
         file = true;
     }
 
-    size() is int {
-        size;
-    }
+    size() is int { size; }
 
-    file() is bool {
-        file;
-    }
+    file() is bool { file; }
 
-    start() is int {
-        start;
-    }
+    start() is int { start; }
 
-    bytes(start is int, size is int) is @byte {
-        data.slice(start, start + size);
-    }
+    bytes(start is int, size is int) is @byte { data.slice(start, start + size); }
 }
 
 hidden object StaticBody does BodyOpening {
@@ -802,25 +743,17 @@ hidden object StaticBody does BodyOpening {
     has opened is Atomic<bool>;
 
     StaticBody(entry is RootedEntry, pieces is @StaticPiece) {
-        size = pieces.reduce(0) -> used, piece {
-            used + piece.size();
-        };
+        size = pieces.reduce(0) -> used, piece { used + piece.size(); };
         reading = StaticBodyReading(entry: entry, pieces: pieces);
         opened = Atomic(false);
     }
 
-    length() is Maybe<int> {
-        Maybe.some(size);
-    }
+    length() is Maybe<int> { Maybe.some(size); }
 
-    replayable() is bool {
-        false;
-    }
+    replayable() is bool { false; }
 
     // The whole body when it is already in memory (#115).
-    contained() is Maybe<@byte> {
-        Maybe<@byte>.none;
-    }
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
 
     reading() is BodyReading {
         confirm opened.compare_and_replace(false, true)
@@ -850,9 +783,7 @@ hidden object StaticBodyReading does BodyReading {
         finished = Event();
     }
 
-    closed() is bool {
-        stopped.ready();
-    }
+    closed() is bool { stopped.ready(); }
 
     close() is void {
         if !stopped.ready() {
@@ -1234,9 +1165,8 @@ async test "a directory is its index, a listing or 403, and a compressed compani
     test.is(packed::Head::headers.text("Content-Type"), "text/plain");
     test.is(await StaticText(packed).text(), "packed");
     test.is(await StaticText(get("/bare/a%20&%20b.txt", Headers())).text(), "plain");
-    let shown = StaticFiles(root: root, policy: StaticPolicy(listing: true)).response(
-        Request(target: RequestTarget("/bare/"))
-    );
+    let shown = StaticFiles(root: root, policy: StaticPolicy(listing: true))
+        .response(Request(target: RequestTarget("/bare/")));
     test.ok(
         (await StaticText(shown).text()).contains("<a href=\"./a%20%26%20b.txt\">a &amp; b.txt</a>")
     );

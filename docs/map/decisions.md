@@ -1,5 +1,13 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## Compact expression layout (#1812, 2026-12-31)
+
+Share the short-body rule from #1806 with functional calls and braced arms.
+Measure a statement in one pass with nested candidates inline. The enclosing
+line fit can still open the body for trailing punctuation. Pack call arguments
+before splitting chains. Cache widths separately for each layout mode.
+Keep the std whitespace update in its own commit for review (#1006).
+
 The newest entries are at the top of each section. Each one gives its date, who decided, and where the details
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.

@@ -27,9 +27,7 @@ object IsoDate {
     }
 
     // `YYYY-MM-DD`.
-    string() is string {
-        origin.string();
-    }
+    string() is string { origin.string(); }
 }
 
 // A local date-time as ISO 8601 text: `2026-11-13T10:00:00`.
@@ -42,9 +40,7 @@ object IsoLocalDateTime {
     }
 
     // `YYYY-MM-DDTHH:MM:SS`, with a fraction when there is one.
-    string() is string {
-        origin.string();
-    }
+    string() is string { origin.string(); }
 }
 
 // Text in ISO 8601, read as a calendar date or a local date-time.

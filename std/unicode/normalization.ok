@@ -36,24 +36,14 @@ object Normalized {
     }
 
     // The normalized text.
-    string() is string {
-        normalized_text(origin, self.form_name());
-    }
+    string() is string { normalized_text(origin, self.form_name()); }
 
     hidden form_name() is string {
         match form {
-            case NormalizationForm.nfc {
-                "NFC";
-            }
-            case NormalizationForm.nfd {
-                "NFD";
-            }
-            case NormalizationForm.nfkc {
-                "NFKC";
-            }
-            case NormalizationForm.nfkd {
-                "NFKD";
-            }
+            case NormalizationForm.nfc { "NFC"; }
+            case NormalizationForm.nfd { "NFD"; }
+            case NormalizationForm.nfkc { "NFKC"; }
+            case NormalizationForm.nfkd { "NFKD"; }
         }
     }
 }

@@ -46,14 +46,10 @@ object Pair<A, B> {
     }
 
     // The first value.
-    first() is A {
-        left;
-    }
+    first() is A { left; }
 
     // The second value.
-    second() is B {
-        right;
-    }
+    second() is B { right; }
 }
 
 // Items of left and right taken in pairs, stopping with the shorter one.
@@ -68,9 +64,7 @@ object Zipped<A, B> does Iterating<Pair<A, B>> {
     }
 
     // Walks the items.
-    cursor() is Cursor<Pair<A, B>> {
-        ZippedCursor(left: left.cursor(), right: right.cursor());
-    }
+    cursor() is Cursor<Pair<A, B>> { ZippedCursor(left: left.cursor(), right: right.cursor()); }
 }
 
 hidden object ZippedCursor<A, B> does Cursor<Pair<A, B>> {
@@ -79,9 +73,7 @@ hidden object ZippedCursor<A, B> does Cursor<Pair<A, B>> {
 
     ZippedCursor(:left, :right);
 
-    available() is bool {
-        left.available() && right.available();
-    }
+    available() is bool { left.available() && right.available(); }
 
     item() is Pair<A, B> {
         confirm self.available() else throw IterationEnded.ended;
@@ -165,9 +157,7 @@ object Chained<T> does Iterating<T> {
     }
 
     // Walks the items.
-    cursor() is Cursor<T> {
-        Flattened(origin: parts).cursor();
-    }
+    cursor() is Cursor<T> { Flattened(origin: parts).cursor(); }
 }
 
 // The items of each inner collection of origin, one level down.
@@ -193,13 +183,9 @@ hidden object FlattenedCursor<T> does Cursor<T> {
 
     FlattenedCursor(:current, :parts);
 
-    available() is bool {
-        current.available();
-    }
+    available() is bool { current.available(); }
 
-    item() is T {
-        current.item();
-    }
+    item() is T { current.item(); }
 
     successor() is Cursor<T> {
         FlattenedCursor(current: current.successor(), parts: parts).settled();
@@ -216,9 +202,7 @@ hidden object FlattenedCursor<T> does Cursor<T> {
     }
 
     // Whether this part is done and there is another one.
-    spent() is bool {
-        !current.available() && parts.available();
-    }
+    spent() is bool { !current.available() && parts.available(); }
 
     // The beginning of the next part.
     opened() is ^FlattenedCursor<T> {
@@ -237,22 +221,20 @@ test "zipped stops at the shorter side, strictly zipped refuses it" {
     let names = ["a", "b", "c"];
     let scores = [1, 2];
     test.is(
-        Zipped(left: names, right: scores).map() -> pair {
-            pair.first() + pair.second().string();
-        }.join(","),
+        Zipped(left: names, right: scores)
+            .map() -> pair { pair.first() + pair.second().string(); }
+            .join(","),
         "a1,b2"
     );
     test.is(
-        StrictlyZipped(left: ["a", "b"], right: scores).map() -> pair {
-            pair.first() + pair.second().string();
-        }.join(","),
+        StrictlyZipped(left: ["a", "b"], right: scores)
+            .map() -> pair { pair.first() + pair.second().string(); }
+            .join(","),
         "a1,b2"
     );
     test.is(
         try {
-            StrictlyZipped(left: names, right: scores).map() -> pair {
-                pair.first();
-            }.join("");
+            StrictlyZipped(left: names, right: scores).map() -> pair { pair.first(); }.join("");
         }
         catch error is UnequalSizes {
             "unequal";
@@ -267,22 +249,7 @@ test "chained joins sources one level deep and skips empty ones" {
     let empty is Iterating<string> = nothing;
     let final is Iterating<string> = ["c"];
     let sources is @Iterating<string> = [empty, first, empty, empty, final, empty];
-    test.is(
-        Flattened(sources).map() -> letter {
-            letter;
-        }.join(""),
-        "abc"
-    );
-    test.is(
-        Chained(empty, first, ["c"]).map() -> letter {
-            letter;
-        }.join(""),
-        "abc"
-    );
-    test.is(
-        Chained(empty, empty).map() -> letter {
-            letter;
-        }.join(""),
-        ""
-    );
+    test.is(Flattened(sources).map() -> letter { letter; }.join(""), "abc");
+    test.is(Chained(empty, first, ["c"]).map() -> letter { letter; }.join(""), "abc");
+    test.is(Chained(empty, empty).map() -> letter { letter; }.join(""), "");
 }

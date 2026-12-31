@@ -87,9 +87,11 @@ object Redirecting does Exchanging {
                     base: sent::Head::target.url(),
                     location: candidates[0],
                     https_downgrade: https_downgrade
-                ).url(),
+                )
+                    .url(),
                 status: status
-            ).request();
+            )
+                .request();
             cleanup.close();
             state = state.following(
                 following,
@@ -110,17 +112,11 @@ hidden object RedirectState {
         followed = 0;
     }
 
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 
-    history() is @ExchangeHop {
-        history;
-    }
+    history() is @ExchangeHop { history; }
 
-    followed() is int {
-        followed;
-    }
+    followed() is int { followed; }
 
     following(request is Request, history is @ExchangeHop) is ^RedirectState {
         ^request = request;
@@ -160,9 +156,7 @@ hidden object RedirectDestination {
         );
     }
 
-    url() is UrlParts {
-        url;
-    }
+    url() is UrlParts { url; }
 }
 
 hidden object RedirectRequest {
@@ -195,9 +189,8 @@ hidden object RedirectRequest {
         else {
             without_host;
         };
-        let fields = if UrlOrigin(origin::Head::target.url()).string() != UrlOrigin(
-            destination
-        ).string() {
+        let fields = if UrlOrigin(origin::Head::target.url()).string() != UrlOrigin(destination)
+            .string() {
             payload_fields - "Authorization" - "Cookie" - "Proxy-Authorization";
         }
         else {
@@ -212,9 +205,7 @@ hidden object RedirectRequest {
         );
     }
 
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 }
 
 // Answers from a list of redirects, "status Location" by path, and keeps what it was asked.
@@ -242,9 +233,7 @@ hidden object RedirectSite does Exchanging {
         let path = url::Parts::path;
         let again = path + " again";
         let key = if answers.has(again)
-            && asked.value().filter() -> line {
-                line.contains(path);
-            }.size() > 1: again else: path;
+            && asked.value().filter() -> line { line.contains(path); }.size() > 1: again else: path;
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
             local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000),
             remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80)
@@ -266,9 +255,7 @@ hidden object RedirectSite does Exchanging {
         );
     }
 
-    asked() is @string {
-        asked.value();
-    }
+    asked() is @string { asked.value(); }
 }
 
 hidden object RedirectTesting {

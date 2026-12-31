@@ -135,9 +135,14 @@ object IniSettings does SettingSource {
             else {
                 section::Section::name + ".";
             };
-            all + section.entries().map() -> entry {
-                Setting(key: start + entry::Entry::name, value: entry::Entry::value, source: name);
-            };
+            all + section.entries()
+                .map() -> entry {
+                    Setting(
+                        key: start + entry::Entry::name,
+                        value: entry::Entry::value,
+                        source: name
+                    );
+                };
         };
     }
 
@@ -175,9 +180,10 @@ hidden object JsonWalk {
             key + ".";
         };
         let nothing is @Setting = [];
-        (0..names.size()).reduce(nothing) -> all, at {
-            all + JsonWalk(key: start + names[at], source: source).settings(values[at]);
-        };
+        (0..names.size())
+            .reduce(nothing) -> all, at {
+                all + JsonWalk(key: start + names[at], source: source).settings(values[at]);
+            };
     }
 
     settings(value is Json) is @Setting {
@@ -188,16 +194,12 @@ hidden object JsonWalk {
                 [
                     Setting(
                         key: key,
-                        values: value.items().map() -> item {
-                            self.scalar(item);
-                        },
+                        values: value.items().map() -> item { self.scalar(item); },
                         source: source
                     )
                 ];
             }
-            else {
-                [Setting(key: key, value: self.scalar(value), source: source)];
-            }
+            else { [Setting(key: key, value: self.scalar(value), source: source)]; }
         }
     }
 
@@ -229,21 +231,15 @@ hidden object TomlWalk does TomlVisitor {
         found = Atomic(nothing);
     }
 
-    settings() is @Setting {
-        found.value();
-    }
+    settings() is @Setting { found.value(); }
 
     text(value is string) is void {
         found.replace([Setting(key: key, value: value, source: source)]);
     }
 
-    integer(value is int) is void {
-        self.text(value.string());
-    }
+    integer(value is int) is void { self.text(value.string()); }
 
-    real(value is float) is void {
-        self.text(value.string());
-    }
+    real(value is float) is void { self.text(value.string()); }
 
     infinity(negative is bool) is void {
         self.text(if negative {
@@ -254,29 +250,17 @@ hidden object TomlWalk does TomlVisitor {
         });
     }
 
-    not_a_number() is void {
-        self.text("nan");
-    }
+    not_a_number() is void { self.text("nan"); }
 
-    boolean(value is bool) is void {
-        self.text(value.string());
-    }
+    boolean(value is bool) is void { self.text(value.string()); }
 
-    local_date(value is TomlLocalDate) is void {
-        self.text(value.string());
-    }
+    local_date(value is TomlLocalDate) is void { self.text(value.string()); }
 
-    local_time(value is TomlLocalTime) is void {
-        self.text(value.string());
-    }
+    local_time(value is TomlLocalTime) is void { self.text(value.string()); }
 
-    local_datetime(value is TomlLocalDateTime) is void {
-        self.text(value.string());
-    }
+    local_datetime(value is TomlLocalDateTime) is void { self.text(value.string()); }
 
-    offset_datetime(value is TomlOffsetDateTime) is void {
-        self.text(value.string());
-    }
+    offset_datetime(value is TomlOffsetDateTime) is void { self.text(value.string()); }
 
     elements(values is Sequencing<TomlValue>) is void {
         let texts is @string = values.map() -> value {
@@ -295,13 +279,11 @@ hidden object TomlWalk does TomlVisitor {
             key + ".";
         };
         let nothing is @Setting = [];
-        found.replace(
-            members.reduce(nothing) -> all, member {
-                let below = TomlWalk(key: start + member.name(), source: source);
-                member.value().accept(below);
-                all + below.settings();
-            }
-        );
+        found.replace(members.reduce(nothing) -> all, member {
+            let below = TomlWalk(key: start + member.name(), source: source);
+            member.value().accept(below);
+            all + below.settings();
+        });
     }
 }
 
@@ -316,21 +298,13 @@ hidden object TomlScalar does TomlVisitor {
         found = Atomic("");
     }
 
-    string() is string {
-        found.value();
-    }
+    string() is string { found.value(); }
 
-    text(value is string) is void {
-        found.replace(value);
-    }
+    text(value is string) is void { found.replace(value); }
 
-    integer(value is int) is void {
-        found.replace(value.string());
-    }
+    integer(value is int) is void { found.replace(value.string()); }
 
-    real(value is float) is void {
-        found.replace(value.string());
-    }
+    real(value is float) is void { found.replace(value.string()); }
 
     infinity(negative is bool) is void {
         found.replace(if negative {
@@ -341,37 +315,21 @@ hidden object TomlScalar does TomlVisitor {
         });
     }
 
-    not_a_number() is void {
-        found.replace("nan");
-    }
+    not_a_number() is void { found.replace("nan"); }
 
-    boolean(value is bool) is void {
-        found.replace(value.string());
-    }
+    boolean(value is bool) is void { found.replace(value.string()); }
 
-    local_date(value is TomlLocalDate) is void {
-        found.replace(value.string());
-    }
+    local_date(value is TomlLocalDate) is void { found.replace(value.string()); }
 
-    local_time(value is TomlLocalTime) is void {
-        found.replace(value.string());
-    }
+    local_time(value is TomlLocalTime) is void { found.replace(value.string()); }
 
-    local_datetime(value is TomlLocalDateTime) is void {
-        found.replace(value.string());
-    }
+    local_datetime(value is TomlLocalDateTime) is void { found.replace(value.string()); }
 
-    offset_datetime(value is TomlOffsetDateTime) is void {
-        found.replace(value.string());
-    }
+    offset_datetime(value is TomlOffsetDateTime) is void { found.replace(value.string()); }
 
-    elements(values is Sequencing<TomlValue>) is void {
-        throw self.refusal();
-    }
+    elements(values is Sequencing<TomlValue>) is void { throw self.refusal(); }
 
-    members(members is Sequencing<TomlMember>) is void {
-        throw self.refusal();
-    }
+    members(members is Sequencing<TomlMember>) is void { throw self.refusal(); }
 
     hidden refusal() is SettingError {
         SettingError.unsupported(
@@ -434,15 +392,11 @@ test "a document that cannot be read names itself and the place" {
             test.is(source, "app.toml");
             test.is(line, 2);
         }
-        else {
-            test.ok(false);
-        }
+        else { test.ok(false); }
     }
     match failure(JsonSettings("{\"a\": }", "app.json")) {
         case SettingError.invalid(source, line, column, message): test.is(source, "app.json");
-        else {
-            test.ok(false);
-        }
+        else { test.ok(false); }
     }
     test.is(
         failure(JsonSettings("{\"a\": 1, \"a\": 2}", "app.json")),

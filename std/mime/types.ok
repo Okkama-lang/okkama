@@ -40,9 +40,9 @@ object MediaTypeExtension {
             confirm part != "" else throw InvalidMediaExtension.extension(extension);
         }
         for (0..extension.length()) -> index {
-            confirm "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_+-.".split(
-                extension.slice(index, index + 1)
-            ).size() == 2
+            confirm "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_+-."
+                .split(extension.slice(index, index + 1))
+                .size() == 2
                 else throw InvalidMediaExtension.extension(extension);
         }
         suffix = MediaAsciiLower(extension).string();
@@ -50,15 +50,11 @@ object MediaTypeExtension {
     }
 
     // The type.
-    type() is MediaType {
-        value;
-    }
+    type() is MediaType { value; }
 
     // The extension, without the dot.
     shows Extension {
-        extension is string {
-            suffix;
-        }
+        extension is string { suffix; }
     }
 }
 
@@ -142,14 +138,10 @@ object StandardMediaTypes does MediaIdentifying {
     }
 
     // The type of the extension.
-    type(path is Path) is MediaType {
-        table.type(path);
-    }
+    type(path is Path) is MediaType { table.type(path); }
 
     // The extensions of the type.
-    extensions(type is MediaType) is Sequencing<string> {
-        table.extensions(type);
-    }
+    extensions(type is MediaType) is Sequencing<string> { table.extensions(type); }
 }
 
 // The host's mime.types files, over a fallback.
@@ -192,14 +184,10 @@ object SystemMediaTypes does MediaIdentifying {
     }
 
     // The type from the files, else from fallback.
-    type(path is Path) is MediaType {
-        table.type(path);
-    }
+    type(path is Path) is MediaType { table.type(path); }
 
     // The extensions from the files, else from fallback.
-    extensions(type is MediaType) is Sequencing<string> {
-        table.extensions(type);
-    }
+    extensions(type is MediaType) is Sequencing<string> { table.extensions(type); }
 }
 
 // How much of the mime.types files is read.
@@ -223,19 +211,13 @@ object MediaTypeFileLimits {
     }
 
     // How many files.
-    files() is int {
-        maximum_files;
-    }
+    files() is int { maximum_files; }
 
     // How many bytes per file.
-    bytes() is int {
-        maximum_bytes;
-    }
+    bytes() is int { maximum_bytes; }
 
     // How many entries in all.
-    entries() is int {
-        maximum_entries;
-    }
+    entries() is int { maximum_entries; }
 }
 
 // No type is known for the path.
@@ -256,9 +238,7 @@ object EmptyMediaTypes does MediaIdentifying {
     EmptyMediaTypes() {}
 
     // UnknownMediaType.
-    type(path is Path) is MediaType {
-        throw UnknownMediaType.path(path.string());
-    }
+    type(path is Path) is MediaType { throw UnknownMediaType.path(path.string()); }
 
     // None.
     extensions(type is MediaType) is Sequencing<string> {
@@ -356,9 +336,7 @@ hidden object MediaTypeKey {
         self.origin = origin;
     }
 
-    string() is string {
-        origin::Type::type + "/" + origin::Type::subtype;
-    }
+    string() is string { origin::Type::type + "/" + origin::Type::subtype; }
 }
 
 hidden object MediaMappingSnapshot {
@@ -371,15 +349,11 @@ hidden object MediaMappingSnapshot {
         confirm size >= 0
             else throw InvalidArgument.because("media entry source size must be nonnegative");
         confirm size <= maximum else throw MediaTypeLimitExceeded.kind("entries");
-        let snapshot is @MediaTypeExtension = (0..size).map() -> index {
-            entries.item(index);
-        };
+        let snapshot is @MediaTypeExtension = (0..size).map() -> index { entries.item(index); };
         values = snapshot;
     }
 
-    entries() is @MediaTypeExtension {
-        values;
-    }
+    entries() is @MediaTypeExtension { values; }
 }
 
 hidden object MediaAliases {
@@ -393,9 +367,7 @@ hidden object MediaAliases {
     }
 
     membership(value is string) is bool {
-        reversed.reduce(false) -> found, entry {
-            found || entry == value;
-        };
+        reversed.reduce(false) -> found, entry { found || entry == value; };
     }
 
     addition(value is string) is ^MediaAliases {
@@ -404,12 +376,9 @@ hidden object MediaAliases {
     }
 
     entries() is @string {
-        let reverse is @string = reversed.map() -> entry {
-            entry;
-        };
-        let values is @string = (0..reverse.size()).map() -> index {
-            reverse[reverse.size() - index - 1];
-        };
+        let reverse is @string = reversed.map() -> entry { entry; };
+        let values is @string = (0..reverse.size())
+            .map() -> index { reverse[reverse.size() - index - 1]; };
         values;
     }
 }
@@ -422,9 +391,7 @@ hidden object SystemMediaSnapshot {
         confirm size >= 0
             else throw InvalidArgument.because("media file source size must be nonnegative");
         confirm size <= limits.files() else throw MediaTypeLimitExceeded.kind("files");
-        let paths is @Path = (0..size).map() -> index {
-            files.item(index);
-        };
+        let paths is @Path = (0..size).map() -> index { files.item(index); };
         let count = MimePosition(0);
         let output is MimeItems<MediaTypeExtension> = MimeItems();
         for paths -> path {
@@ -434,7 +401,8 @@ hidden object SystemMediaSnapshot {
             let entries = MediaDatabaseEntries(
                 origin: bytes,
                 maximum: limits.entries() - output.size()
-            ).entries();
+            )
+                .entries();
             for entries -> entry {
                 output = output.following(entry);
             }
@@ -442,9 +410,7 @@ hidden object SystemMediaSnapshot {
         values = output.entries();
     }
 
-    entries() is @MediaTypeExtension {
-        values;
-    }
+    entries() is @MediaTypeExtension { values; }
 }
 
 hidden object OptionalMediaFile {
@@ -514,9 +480,9 @@ hidden object MediaDatabaseEntries {
             confirm !line.contains("\r")
                 else throw InvalidMediaTypeDatabase.located(index + 1, "bare CR");
             let content = line.split("#")[0];
-            let fields is @string = content.replace("\t", " ").split(" ").filter() -> field {
-                field != "";
-            };
+            let fields is @string = content.replace("\t", " ")
+                .split(" ")
+                .filter() -> field { field != ""; };
             if fields.size() > 0 {
                 let type = try {
                     MediaType(fields[0]);

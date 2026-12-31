@@ -41,14 +41,10 @@ object UnixAddress {
     }
 
     // Its path.
-    path() is Path {
-        origin;
-    }
+    path() is Path { origin; }
 
     // Its path as text.
-    string() is string {
-        origin.string();
-    }
+    string() is string { origin.string(); }
 }
 
 // This platform has no Unix sockets.
@@ -69,9 +65,7 @@ object UnixEndpoint {
     }
 
     // Whether it has an address.
-    named() is bool {
-        addresses.size() > 0;
-    }
+    named() is bool { addresses.size() > 0; }
 
     // Its address; InvalidArgument when it is unnamed.
     address() is UnixAddress {
@@ -92,9 +86,7 @@ object UnixError {
     }
 
     // Whether it is a Unix socket failure.
-    applicable() is bool {
-        NetworkError(operation: operation, failure: failure).applicable();
-    }
+    applicable() is bool { NetworkError(operation: operation, failure: failure).applicable(); }
 
     // The error.
     error() is Error {
@@ -156,24 +148,16 @@ object UnixConnection {
     }
 
     // Its two ends.
-    endpoints() is ConnectionEndpoints<UnixEndpoint> {
-        ends;
-    }
+    endpoints() is ConnectionEndpoints<UnixEndpoint> { ends; }
 
     // The reading side.
-    input() is AsyncReading {
-        UnixReading(self);
-    }
+    input() is AsyncReading { UnixReading(self); }
 
     // The writing side.
-    output() is AsyncWriting {
-        UnixWriting(self);
-    }
+    output() is AsyncWriting { UnixWriting(self); }
 
     // Whether the connection is closed.
-    closed() is bool {
-        network.closed(state);
-    }
+    closed() is bool { network.closed(state); }
 
     // Closes the connection; closing again does nothing.
     close() is void {
@@ -236,9 +220,7 @@ object UnixReading does AsyncReading {
     }
 
     // At most limit bytes; [] at the end.
-    async bytes(limit is int) is @byte {
-        await owner.read_bytes(limit);
-    }
+    async bytes(limit is int) is @byte { await owner.read_bytes(limit); }
 }
 
 // The writing side of a Unix connection.
@@ -275,14 +257,10 @@ object UnixPair {
     }
 
     // One end.
-    first() is UnixConnection {
-        left;
-    }
+    first() is UnixConnection { left; }
 
     // The other end.
-    second() is UnixConnection {
-        right;
-    }
+    second() is UnixConnection { right; }
 }
 
 // A pair of connected Unix sockets, for talking to a child or within a test.
@@ -393,14 +371,10 @@ object UnixListener {
     }
 
     // Where it listens.
-    local_address() is UnixAddress {
-        local;
-    }
+    local_address() is UnixAddress { local; }
 
     // Whether the listener is closed.
-    closed() is bool {
-        network.unix_listener_closed(state);
-    }
+    closed() is bool { network.unix_listener_closed(state); }
 
     // Closes the listener; closing again does nothing.
     close() is void {

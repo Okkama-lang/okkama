@@ -101,29 +101,17 @@ role ArchiveEntry {
 
     // An empty file at `entry`.
     fake {
-        path() is string {
-            "entry";
-        }
+        path() is string { "entry"; }
 
-        kind() is ArchiveKind {
-            ArchiveKind.file;
-        }
+        kind() is ArchiveKind { ArchiveKind.file; }
 
-        metadata() is ArchiveMetadata {
-            ArchiveMetadata();
-        }
+        metadata() is ArchiveMetadata { ArchiveMetadata(); }
 
-        size() is int {
-            0;
-        }
+        size() is int { 0; }
 
-        bytes() is @byte {
-            [];
-        }
+        bytes() is @byte { []; }
 
-        text() is string {
-            "";
-        }
+        text() is string { ""; }
 
         target() is string {
             throw ArchiveError.wrong_kind("entry", ArchiveKind.symbolic_link, ArchiveKind.file);
@@ -152,13 +140,9 @@ role ArchiveWriting {
             confirm !stopped.value() else throw InvalidState.because("the archive is closed");
         }
 
-        close() is void {
-            stopped.replace(true);
-        }
+        close() is void { stopped.replace(true); }
 
-        closed() is bool {
-            stopped.value();
-        }
+        closed() is bool { stopped.value(); }
     }
 }
 
@@ -185,34 +169,22 @@ object ArchiveFile does ArchiveEntry {
     }
 
     // Its path in the archive.
-    path() is string {
-        place;
-    }
+    path() is string { place; }
 
     // ArchiveKind.file.
-    kind() is ArchiveKind {
-        ArchiveKind.file;
-    }
+    kind() is ArchiveKind { ArchiveKind.file; }
 
     // Its mode, time, owner and comment.
-    metadata() is ArchiveMetadata {
-        attributes;
-    }
+    metadata() is ArchiveMetadata { attributes; }
 
     // How many bytes it holds.
-    size() is int {
-        content.size();
-    }
+    size() is int { content.size(); }
 
     // Its bytes.
-    bytes() is @byte {
-        content;
-    }
+    bytes() is @byte { content; }
 
     // Its text; ArchiveError.not_text when it is not UTF-8.
-    text() is string {
-        ArchiveText(path: place, bytes: content).string();
-    }
+    text() is string { ArchiveText(path: place, bytes: content).string(); }
 
     // ArchiveError.wrong_kind: a file points nowhere.
     target() is string {
@@ -257,24 +229,16 @@ object ArchiveDirectory does ArchiveEntry {
     }
 
     // Its path in the archive, with no `/` at the end.
-    path() is string {
-        place;
-    }
+    path() is string { place; }
 
     // ArchiveKind.directory.
-    kind() is ArchiveKind {
-        ArchiveKind.directory;
-    }
+    kind() is ArchiveKind { ArchiveKind.directory; }
 
     // Its mode, time, owner and comment.
-    metadata() is ArchiveMetadata {
-        attributes;
-    }
+    metadata() is ArchiveMetadata { attributes; }
 
     // 0.
-    size() is int {
-        0;
-    }
+    size() is int { 0; }
 
     // ArchiveError.wrong_kind: a directory holds no bytes.
     bytes() is @byte {
@@ -330,39 +294,25 @@ object ArchiveLink does ArchiveEntry {
     }
 
     // Its path in the archive.
-    path() is string {
-        place;
-    }
+    path() is string { place; }
 
     // ArchiveKind.symbolic_link or ArchiveKind.hard_link.
-    kind() is ArchiveKind {
-        form;
-    }
+    kind() is ArchiveKind { form; }
 
     // Its mode, time, owner and comment.
-    metadata() is ArchiveMetadata {
-        attributes;
-    }
+    metadata() is ArchiveMetadata { attributes; }
 
     // 0.
-    size() is int {
-        0;
-    }
+    size() is int { 0; }
 
     // ArchiveError.wrong_kind: a link holds no bytes of its own.
-    bytes() is @byte {
-        throw ArchiveError.wrong_kind(place, ArchiveKind.file, form);
-    }
+    bytes() is @byte { throw ArchiveError.wrong_kind(place, ArchiveKind.file, form); }
 
     // ArchiveError.wrong_kind: a link holds no text of its own.
-    text() is string {
-        throw ArchiveError.wrong_kind(place, ArchiveKind.file, form);
-    }
+    text() is string { throw ArchiveError.wrong_kind(place, ArchiveKind.file, form); }
 
     // Where it points; ArchiveError.unsafe_path when that is no safe path.
-    target() is string {
-        ArchivePath(RecordedPath(destination).string()).string();
-    }
+    target() is string { ArchivePath(RecordedPath(destination).string()).string(); }
 
     // ArchiveError.wrong_kind: a link is not a device.
     device() is ArchiveDevice {
@@ -383,34 +333,22 @@ object ArchiveFifo does ArchiveEntry {
     }
 
     // Its path in the archive.
-    path() is string {
-        place;
-    }
+    path() is string { place; }
 
     // ArchiveKind.fifo.
-    kind() is ArchiveKind {
-        ArchiveKind.fifo;
-    }
+    kind() is ArchiveKind { ArchiveKind.fifo; }
 
     // Its mode, time, owner and comment.
-    metadata() is ArchiveMetadata {
-        attributes;
-    }
+    metadata() is ArchiveMetadata { attributes; }
 
     // 0.
-    size() is int {
-        0;
-    }
+    size() is int { 0; }
 
     // ArchiveError.wrong_kind: a pipe holds no bytes in an archive.
-    bytes() is @byte {
-        throw ArchiveError.wrong_kind(place, ArchiveKind.file, ArchiveKind.fifo);
-    }
+    bytes() is @byte { throw ArchiveError.wrong_kind(place, ArchiveKind.file, ArchiveKind.fifo); }
 
     // ArchiveError.wrong_kind: a pipe holds no text in an archive.
-    text() is string {
-        throw ArchiveError.wrong_kind(place, ArchiveKind.file, ArchiveKind.fifo);
-    }
+    text() is string { throw ArchiveError.wrong_kind(place, ArchiveKind.file, ArchiveKind.fifo); }
 
     // ArchiveError.wrong_kind: a pipe points nowhere.
     target() is string {
@@ -451,54 +389,34 @@ object ArchiveDevice does ArchiveEntry {
     }
 
     // Its path in the archive.
-    path() is string {
-        place;
-    }
+    path() is string { place; }
 
     // ArchiveKind.character_device or ArchiveKind.block_device.
-    kind() is ArchiveKind {
-        form;
-    }
+    kind() is ArchiveKind { form; }
 
     // Its mode, time, owner and comment.
-    metadata() is ArchiveMetadata {
-        attributes;
-    }
+    metadata() is ArchiveMetadata { attributes; }
 
     // 0.
-    size() is int {
-        0;
-    }
+    size() is int { 0; }
 
     // ArchiveError.wrong_kind: a device holds no bytes in an archive.
-    bytes() is @byte {
-        throw ArchiveError.wrong_kind(place, ArchiveKind.file, form);
-    }
+    bytes() is @byte { throw ArchiveError.wrong_kind(place, ArchiveKind.file, form); }
 
     // ArchiveError.wrong_kind: a device holds no text in an archive.
-    text() is string {
-        throw ArchiveError.wrong_kind(place, ArchiveKind.file, form);
-    }
+    text() is string { throw ArchiveError.wrong_kind(place, ArchiveKind.file, form); }
 
     // ArchiveError.wrong_kind: a device points nowhere.
-    target() is string {
-        throw ArchiveError.wrong_kind(place, ArchiveKind.symbolic_link, form);
-    }
+    target() is string { throw ArchiveError.wrong_kind(place, ArchiveKind.symbolic_link, form); }
 
     // This device.
-    device() is ArchiveDevice {
-        self;
-    }
+    device() is ArchiveDevice { self; }
 
     // The major number.
-    major() is int {
-        major_number;
-    }
+    major() is int { major_number; }
 
     // The minor number.
-    minor() is int {
-        minor_number;
-    }
+    minor() is int { minor_number; }
 }
 
 // What an archive records about an entry besides its content. Everything has a default: no mode and no owner of its
@@ -560,24 +478,16 @@ object ArchiveMetadata {
 
     // The permissions, when the archive records them. A writer that is given none writes 0755 for a directory and 0644
     // for anything else.
-    mode() is Maybe<PermissionMode> {
-        permission;
-    }
+    mode() is Maybe<PermissionMode> { permission; }
 
     // The owner, when the archive records one. ZIP never does.
-    owner() is Maybe<ArchiveOwner> {
-        holder;
-    }
+    owner() is Maybe<ArchiveOwner> { holder; }
 
     // When the entry was last changed. TAR keeps nanoseconds, ZIP whole seconds.
-    modified() is Instant {
-        moment;
-    }
+    modified() is Instant { moment; }
 
     // The comment, "" when there is none.
-    comment() is string {
-        note;
-    }
+    comment() is string { note; }
 }
 
 // Who owns an entry: names, ids or both, `ArchiveOwner(user: "web", user_id: 1000)`.
@@ -601,24 +511,16 @@ object ArchiveOwner {
     }
 
     // The user name.
-    user() is string {
-        user_name;
-    }
+    user() is string { user_name; }
 
     // The group name.
-    group() is string {
-        group_name;
-    }
+    group() is string { group_name; }
 
     // The user id.
-    user_id() is int {
-        user_number;
-    }
+    user_id() is int { user_number; }
 
     // The group id.
-    group_id() is int {
-        group_number;
-    }
+    group_id() is int { group_number; }
 }
 
 // A path inside an archive, held to the one form that is safe to unpack: relative, `/`-separated, with no empty, `.`
@@ -655,19 +557,13 @@ object ArchivePath {
     }
 
     // The path as given.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 
     // Its parts.
-    segments() is @string {
-        origin.split("/");
-    }
+    segments() is @string { origin.split("/"); }
 
     // The last part.
-    name() is string {
-        origin.split("/").last();
-    }
+    name() is string { origin.split("/").last(); }
 
     // The path without its last part; none for a path of one part.
     parent() is Maybe<ArchivePath> {
@@ -745,34 +641,22 @@ object ArchiveLimits {
     // The limits as given.
     shows Limits {
         // How many entries there may be.
-        entries is int {
-            most_entries;
-        }
+        entries is int { most_entries; }
 
         // Bytes in one of them.
-        entry_size is int {
-            most_entry_size;
-        }
+        entry_size is int { most_entry_size; }
 
         // Bytes in all of them.
-        total_size is int {
-            most_total_size;
-        }
+        total_size is int { most_total_size; }
 
         // Characters in a path or a target.
-        path_length is int {
-            most_path_length;
-        }
+        path_length is int { most_path_length; }
 
         // How many extension headers there may be.
-        extensions is int {
-            most_extensions;
-        }
+        extensions is int { most_extensions; }
 
         // Bytes in all of those.
-        extensions_size is int {
-            most_extensions_size;
-        }
+        extensions_size is int { most_extensions_size; }
     }
 
     // The path of an entry from the name an archive records for it: without the `./` that `tar -C dir -c .` puts
@@ -789,9 +673,7 @@ object ArchiveLimits {
     }
 
     // Everything these limits allow, unspent.
-    budget() is ArchiveBudget {
-        ArchiveBudget(self);
-    }
+    budget() is ArchiveBudget { ArchiveBudget(self); }
 }
 
 // What is left of the limits while an archive is read, for the readers of std and of any other format. An entry is
@@ -833,14 +715,10 @@ object ArchiveBudget {
     }
 
     // How many entries were admitted.
-    entries() is int {
-        entries;
-    }
+    entries() is int { entries; }
 
     // How many bytes they hold together.
-    size() is int {
-        size;
-    }
+    size() is int { size; }
 
     // After one more extension header with size bytes.
     extended(size is int) is ^ArchiveBudget {
@@ -1072,7 +950,9 @@ test "a budget is spent entry by entry" {
         total_size: 15,
         extensions: 2,
         extensions_size: 5
-    ).budget().admitted("a", 10);
+    )
+        .budget()
+        .admitted("a", 10);
     let admitted = (path is string, size is int) is string {
         refused(() is ArchiveBudget {
             budget.admitted(path, size);

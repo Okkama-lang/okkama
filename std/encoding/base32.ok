@@ -29,9 +29,7 @@ object Base32Encoded {
     }
 
     // The text.
-    string() is string {
-        base32_text(origin, padding);
-    }
+    string() is string { base32_text(origin, padding); }
 }
 
 // Base32 text back to bytes.

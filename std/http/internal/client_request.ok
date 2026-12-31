@@ -55,15 +55,11 @@ object HttpDirectRequest {
     }
 
     // The URL it goes to.
-    url() is UrlParts {
-        url;
-    }
+    url() is UrlParts { url; }
 
     // The request with its Host; ClientError.request when it is not a direct
     // HTTP/1.1 request.
-    request() is Request {
-        request;
-    }
+    request() is Request { request; }
 }
 
 // The fields with framing for a body they leave unframed.
@@ -82,15 +78,11 @@ hidden object Http1OutgoingFraming {
             return origin;
         }
         match body.length() {
-            case Maybe.some(0) {
-                origin;
-            }
+            case Maybe.some(0) { origin; }
             case Maybe.some(length) {
                 origin + Header(name: "Content-Length", value: length.string());
             }
-            else {
-                origin + Header(name: "Transfer-Encoding", value: "chunked");
-            }
+            else { origin + Header(name: "Transfer-Encoding", value: "chunked"); }
         };
     }
 }
@@ -101,10 +93,8 @@ test "direct route adds Host and a slash without adding optional client features
         target: RequestTarget(url: ParsedUrl("http://example.test").parts())
     );
     let wire = HttpDirectRequest(request).request();
-    test.ok(
-        wire::Head::target.string() == "/"
-            && wire::Head::headers.text("Host") == "example.test"
-    );
+    test.ok(wire::Head::target.string() == "/"
+        && wire::Head::headers.text("Host") == "example.test");
     test.ok(!wire::Head::headers.has("User-Agent"));
 }
 
@@ -112,7 +102,8 @@ test "an unframed body is framed for HTTP/1.1: a known length, chunked when unkn
     let url = "http://example.test/upload";
     let sized = HttpDirectRequest(
         Request(url: url, method: Method.post, body: ByteBody([byte(1), byte(2), byte(3)]))
-    ).request();
+    )
+        .request();
     test.is(sized::Head::headers.text("Content-Length"), "3");
     test.ok(!sized::Head::headers.has("Transfer-Encoding"));
     let stream = ByteBodyInput([byte(1)]);
@@ -122,14 +113,13 @@ test "an unframed body is framed for HTTP/1.1: a known length, chunked when unkn
             method: Method.post,
             body: OneShotBody(StreamBodyReading(input: stream, owner: stream, trailers: Headers()))
         )
-    ).request();
+    )
+        .request();
     test.is(unknown::Head::headers.text("Transfer-Encoding"), "chunked");
     test.ok(!unknown::Head::headers.has("Content-Length"));
     let empty = HttpDirectRequest(Request(url: url)).request();
-    test.ok(
-        !empty::Head::headers.has("Content-Length")
-            && !empty::Head::headers.has("Transfer-Encoding")
-    );
+    test.ok(!empty::Head::headers.has("Content-Length")
+        && !empty::Head::headers.has("Transfer-Encoding"));
     let declared = HttpDirectRequest(
         Request(
             url: url,
@@ -140,7 +130,8 @@ test "an unframed body is framed for HTTP/1.1: a known length, chunked when unkn
             ),
             body: ByteBody([byte(1)])
         )
-    ).request();
+    )
+        .request();
     test.ok(!declared::Head::headers.has("Content-Length"));
     test.is(declared::Head::headers.values("Transfer-Encoding").size(), 1);
     test.is(declared::Head::headers.text("Authorization"), "Bearer token");

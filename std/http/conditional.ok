@@ -56,13 +56,9 @@ object EntityTag does HeaderField {
 
     // The value without quotes, and whether the tag is weak.
     shows Tag {
-        value is string {
-            value;
-        }
+        value is string { value; }
 
-        weak is bool {
-            weak;
-        }
+        weak is bool { weak; }
     }
 
     // Whether both are strong and equal: the bytes are the same.
@@ -71,14 +67,10 @@ object EntityTag does HeaderField {
     }
 
     // Whether both have one value: the content means the same.
-    weak_matches(other is EntityTag) is bool {
-        value == other::Tag::value;
-    }
+    weak_matches(other is EntityTag) is bool { value == other::Tag::value; }
 
     // The field ETag.
-    header() is Header {
-        Header("ETag", self.string());
-    }
+    header() is Header { Header("ETag", self.string()); }
 
     // `"v42"`, or `W/"v42"`.
     string() is string {
@@ -115,29 +107,21 @@ object EntityTags {
     }
 
     // Whether it is `*`.
-    any() is bool {
-        any;
-    }
+    any() is bool { any; }
 
     // The tags, in their order; none for `*`.
-    items() is @EntityTag {
-        tags;
-    }
+    items() is @EntityTag { tags; }
 
     // Whether it is `*`, or one of the tags matches other as a strong one.
     strong_matches(other is EntityTag) is bool {
         any
-            || tags.any() -> tag {
-                tag.strong_matches(other);
-            };
+            || tags.any() -> tag { tag.strong_matches(other); };
     }
 
     // Whether it is `*`, or one of the tags matches other as a weak one.
     weak_matches(other is EntityTag) is bool {
         any
-            || tags.any() -> tag {
-                tag.weak_matches(other);
-            };
+            || tags.any() -> tag { tag.weak_matches(other); };
     }
 
     // `*`, or the tags with commas between them.
@@ -145,9 +129,7 @@ object EntityTags {
         if any {
             return "*";
         }
-        let written is @string = tags.map() -> tag {
-            tag.string();
-        };
+        let written is @string = tags.map() -> tag { tag.string(); };
         written.join(", ");
     }
 }
@@ -168,23 +150,15 @@ object ByteRange {
 
     // The first byte, the last one, and how many there are.
     shows Bounds {
-        start is int {
-            start;
-        }
+        start is int { start; }
 
-        end is int {
-            end;
-        }
+        end is int { end; }
 
-        size is int {
-            end - start + 1;
-        }
+        size is int { end - start + 1; }
     }
 
     // `0-99`.
-    string() is string {
-        start.string() + "-" + end.string();
-    }
+    string() is string { start.string() + "-" + end.string(); }
 }
 
 // The parts of a content that a request asks for: the field Range.
@@ -196,11 +170,9 @@ object ByteRanges does HeaderField {
     ByteRanges(text is string, maximum is int = 128) {
         confirm text =~ m/^[ 	]*bytes=(?<list>.*)$/i
             else throw HttpError.field("Range", "not a range of bytes: " + text);
-        let members is @string = list.split(",").map() -> member {
-            OptionalSpace(member).removed();
-        }.filter() -> member {
-            member != "";
-        };
+        let members is @string = list.split(",")
+            .map() -> member { OptionalSpace(member).removed(); }
+            .filter() -> member { member != ""; };
         confirm members.size() > 0 else throw HttpError.field("Range", "no range: " + text);
         confirm members.size() <= maximum else throw HttpError.too_many("ranges");
         parts = members.map() -> member {
@@ -216,24 +188,19 @@ object ByteRanges does HeaderField {
     // These ranges.
     ByteRanges(range is ByteRange, others is ...ByteRange) {
         let more is @ByteRange = others...;
-        parts = ([range] + more).map() -> each {
-            RangePart(each::Bounds::start.string(), each::Bounds::end.string());
-        };
+        parts = ([range] + more)
+            .map() -> each { RangePart(each::Bounds::start.string(), each::Bounds::end.string()); };
     }
 
     // What there is of the ranges in a content of size bytes: in ascending order, those that touch made into one. Nothing when
     // the content has none of them, which is the answer 416 unless `satisfiable(size)`.
     within(size is int) is @ByteRange {
         confirm size >= 0 else throw InvalidArgument.because("a size is not negative");
-        let found is @RangePart = parts.filter() -> part {
-            size > 0 && part.satisfiable(size);
-        };
+        let found is @RangePart = parts.filter() -> part { size > 0 && part.satisfiable(size); };
         if found.size() == 1 {
             return [found[0].range(size)];
         }
-        let ranges is @ByteRange = found.map() -> part {
-            part.range(size);
-        };
+        let ranges is @ByteRange = found.map() -> part { part.range(size); };
         let sorted is SortedBy<ByteRange, int> = SortedBy(ranges, (range is ByteRange) is int {
             range::Bounds::start;
         });
@@ -260,22 +227,14 @@ object ByteRanges does HeaderField {
     }
 
     // Whether a content of size bytes can answer them. The last bytes of an empty content are satisfiable, though there are none.
-    satisfiable(size is int) is bool {
-        parts.any() -> part {
-            part.satisfiable(size);
-        };
-    }
+    satisfiable(size is int) is bool { parts.any() -> part { part.satisfiable(size); }; }
 
     // The field Range.
-    header() is Header {
-        Header("Range", self.string());
-    }
+    header() is Header { Header("Range", self.string()); }
 
     // `bytes=0-99, -50`.
     string() is string {
-        let written is @string = parts.map() -> part {
-            part.string();
-        };
+        let written is @string = parts.map() -> part { part.string(); };
         "bytes=" + written.join(", ");
     }
 }
@@ -290,9 +249,7 @@ hidden object RangePart {
         self.end = end;
     }
 
-    ordered() is bool {
-        start == "" || end == "" || Number(start).int() <= Number(end).int();
-    }
+    ordered() is bool { start == "" || end == "" || Number(start).int() <= Number(end).int(); }
 
     satisfiable(size is int) is bool {
         if start == "" {
@@ -313,9 +270,7 @@ hidden object RangePart {
         ByteRange(Number(start).int(), if given < size: given else: size - 1);
     }
 
-    string() is string {
-        start + "-" + end;
-    }
+    string() is string { start + "-" + end; }
 }
 
 // What a request demands of the version that the server has: If-Match, If-None-Match, If-Modified-Since, If-Unmodified-Since and
@@ -330,9 +285,7 @@ object Preconditions {
 
     // The status that answers the request at once when the version is tag: 304 when the client has it already, 412 when the
     // client did not mean it. None when the request goes on.
-    status(tag is EntityTag) is Maybe<Status> {
-        self.answer(Maybe.some(tag), Maybe<Instant>.none);
-    }
+    status(tag is EntityTag) is Maybe<Status> { self.answer(Maybe.some(tag), Maybe<Instant>.none); }
 
     // The same for a version known by the time it was modified at, to the second.
     status(modified is Instant) is Maybe<Status> {
@@ -361,11 +314,7 @@ object Preconditions {
         fields.size() == 0
             || fields.size() == 1
             && fields[0].contains("\"")
-            && self.listed(
-                "If-Range",
-                Maybe.some(tag),
-                true
-            );
+            && self.listed("If-Range", Maybe.some(tag), true);
     }
 
     // RFC 9110 13.2.2.
@@ -403,9 +352,7 @@ object Preconditions {
             case Maybe.some(version) {
                 if strong: tags.strong_matches(version) else: tags.weak_matches(version);
             }
-            else {
-                tags.any();
-            }
+            else { tags.any(); }
         }
     }
 
@@ -423,9 +370,7 @@ object Preconditions {
                     Maybe<bool>.none;
                 };
             }
-            else {
-                Maybe<bool>.none;
-            }
+            else { Maybe<bool>.none; }
         }
     }
 }
@@ -486,9 +431,7 @@ test "a list of tags is read with its commas, spaces and empty members" {
 
 test "ranges are read, cut to the content, sorted and joined" {
     let shown = (text is string, size is int) is string {
-        let ranges is @string = ByteRanges(text).within(size).map() -> range {
-            range.string();
-        };
+        let ranges is @string = ByteRanges(text).within(size).map() -> range { range.string(); };
         ranges.join(" ");
     };
     test.is(shown("bytes=0-99, -100", 1000), "0-99 900-999");

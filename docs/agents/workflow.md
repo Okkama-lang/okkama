@@ -72,6 +72,13 @@ Rewrites the files in the one canonical layout (4-space indentation, one stateme
 nothing and prints a unified diff of what `-w` would change (exit status 1 if anything would): the form for a review and
 for CI.
 
+The editor and `okkama fmt` use the same 100-column limit. The count includes
+indentation and the final semicolon. A short action, computed view field or collection
+block can fit on one line, as in `values.map() -> value { value * 2; }`. Longer
+chains break before a call's dot. A `match` keeps its arms on separate lines and
+preserves each arm's colon or braces. A short arm can read `else { throw InputError.duplicate; }`.
+Internal comments, multiline literals and nested control flow keep a body expanded.
+
 ## 3. `okkama lint FILE.ok…`
 
 The checks of `check` plus lint rules. Output is `file:line:column: severity[rule]: message` (severity `error`,

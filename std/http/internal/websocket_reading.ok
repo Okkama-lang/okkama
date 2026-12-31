@@ -72,9 +72,7 @@ object WebSocketFrameReading {
         );
     }
 
-    hidden available() is int {
-        held.value().size() - offset.value();
-    }
+    hidden available() is int { held.value().size() - offset.value(); }
 
     // Reads until size bytes are held.
     hidden async hold(size is int) is void {
@@ -161,9 +159,7 @@ hidden object SlowInput does AsyncReading {
 
 async test "frames are cut from the stream however it comes, and unmasked" {
     let mask = [1.byte(), 2.byte(), 3.byte(), 4.byte()];
-    let long is @byte = (0..70000).map() -> index {
-        (index % 251).byte();
-    };
+    let long is @byte = (0..70000).map() -> index { (index % 251).byte(); };
     let sent = WebSocketFrame(1, true, Utf8Encoded("hi").bytes()).bytes(mask) +
         WebSocketFrame(2, false, long.slice(0, 300)).bytes(mask) +
         WebSocketFrame(0, true, long).bytes(mask) + WebSocketFrame(9, true, []).bytes(mask);
@@ -206,11 +202,8 @@ async test "a frame that breaks the rules or the limit is refused, and a cut one
     let ten = WebSocketFrame(1, true, Utf8Encoded("0123456789").bytes());
     let code = async (sent is @byte, maximum is int) is int {
         try {
-            await WebSocketFrameReading(
-                origin: ByteBodyInput(sent),
-                masked: true,
-                maximum: maximum
-            ).frame();
+            await WebSocketFrameReading(origin: ByteBodyInput(sent), masked: true, maximum: maximum)
+                .frame();
             0;
         }
         catch WebSocketError.violation(code, _) {

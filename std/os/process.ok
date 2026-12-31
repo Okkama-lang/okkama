@@ -57,9 +57,7 @@ object Exit {
 
     // How the process ended.
     shows Status {
-        kind is ExitKind {
-            classification;
-        }
+        kind is ExitKind { classification; }
     }
 
     // The exit code; MissingExitCode when a signal stopped the process.
@@ -69,9 +67,7 @@ object Exit {
     }
 
     // Whether it exited with code 0.
-    success() is bool {
-        classification == ExitKind.exited && exit_code == 0;
-    }
+    success() is bool { classification == ExitKind.exited && exit_code == 0; }
 }
 
 // A child process; it starts when first used, not when made.
@@ -86,20 +82,14 @@ object Process {
     }
 
     // Its stdin, stdout and stderr: process.input().write("text\n").
-    input() is ProcessInput {
-        ProcessInput(origin: self);
-    }
+    input() is ProcessInput { ProcessInput(origin: self); }
 
     // Its standard output, read blocking; streams() reads it without blocking
     // other tasks.
-    output() is ProcessOutput {
-        ProcessOutput(origin: self);
-    }
+    output() is ProcessOutput { ProcessOutput(origin: self); }
 
     // Its standard error, read blocking.
-    errors() is ProcessErrors {
-        ProcessErrors(origin: self);
-    }
+    errors() is ProcessErrors { ProcessErrors(origin: self); }
 
     // The child's standard streams, asynchronous (#196): reading its output or
     // writing its input waits without holding up other tasks.
@@ -154,18 +144,10 @@ object Process {
         }
         else {
             match status["code"] {
-                case 1 {
-                    ExitKind.terminated;
-                }
-                case 2 {
-                    ExitKind.killed;
-                }
-                case 3 {
-                    ExitKind.interrupted;
-                }
-                else {
-                    ExitKind.other;
-                }
+                case 1 { ExitKind.terminated; }
+                case 2 { ExitKind.killed; }
+                case 3 { ExitKind.interrupted; }
+                else { ExitKind.other; }
             }
         };
         Exit(kind: kind, code: status["code"]);
@@ -318,14 +300,10 @@ object ProcessInput does Writing, WritingText, Closing {
     }
 
     // Writes the bytes of source.
-    write(source is ByteSource) is void {
-        owner.input_write(source.bytes());
-    }
+    write(source is ByteSource) is void { owner.input_write(source.bytes()); }
 
     // Writes the bytes.
-    write(bytes is @byte) is void {
-        owner.input_write(bytes);
-    }
+    write(bytes is @byte) is void { owner.input_write(bytes); }
 
     // Text, as UTF-8.
     write(values is ...string) is void {
@@ -340,19 +318,13 @@ object ProcessInput does Writing, WritingText, Closing {
     }
 
     // Sends written bytes on.
-    flush() is void {
-        owner.input_flush();
-    }
+    flush() is void { owner.input_flush(); }
 
     // Whether it is closed.
-    closed() is bool {
-        owner.input_closed();
-    }
+    closed() is bool { owner.input_closed(); }
 
     // Closes it, so the process sees the end of its input; it keeps running.
-    close() is void {
-        owner.input_close();
-    }
+    close() is void { owner.input_close(); }
 }
 
 // The standard output of a process, read blocking.
@@ -365,9 +337,7 @@ object ProcessOutput does Reading {
     }
 
     // At most limit bytes; [] at the end.
-    bytes(limit is int) is @byte {
-        owner.output_bytes(limit);
-    }
+    bytes(limit is int) is @byte { owner.output_bytes(limit); }
 
     // Everything up to the end of the stream as UTF-8 text, at most limit
     // bytes; more throws OutputLimitExceeded.
@@ -386,9 +356,7 @@ object ProcessErrors does Reading {
     }
 
     // At most limit bytes; [] at the end.
-    bytes(limit is int) is @byte {
-        owner.error_bytes(limit);
-    }
+    bytes(limit is int) is @byte { owner.error_bytes(limit); }
 
     // Everything up to the end of the stream as UTF-8 text, at most limit bytes.
     text(limit is int) is string {
@@ -406,19 +374,13 @@ object ProcessStreams {
     }
 
     // Its standard input, written asynchronously.
-    input() is ProcessStreamInput {
-        ProcessStreamInput(state);
-    }
+    input() is ProcessStreamInput { ProcessStreamInput(state); }
 
     // Its standard output, read asynchronously.
-    output() is ProcessStreamOutput {
-        ProcessStreamOutput(state: state, errors: false);
-    }
+    output() is ProcessStreamOutput { ProcessStreamOutput(state: state, errors: false); }
 
     // Its standard error, read asynchronously.
-    errors() is ProcessStreamOutput {
-        ProcessStreamOutput(state: state, errors: true);
-    }
+    errors() is ProcessStreamOutput { ProcessStreamOutput(state: state, errors: true); }
 }
 
 // Standard input of a process, written asynchronously.
@@ -431,9 +393,7 @@ object ProcessStreamInput does AsyncWriting, Closing {
     }
 
     // Writes the bytes of source once the process takes them.
-    async write(source is ByteSource) is AsyncWriting {
-        await self.write(source.bytes());
-    }
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
 
     // Writes the bytes once the process takes them.
     async write(bytes is @byte) is AsyncWriting {
@@ -510,9 +470,7 @@ object ProcessStreamOutput does AsyncReading {
 
     // The lines as they come, UTF-8, without their line ends; a line may be
     // 1 MiB. for await child.streams().output().lines() -> line { … }
-    lines() is ProcessLines {
-        ProcessLines(ByteInput(self));
-    }
+    lines() is ProcessLines { ProcessLines(ByteInput(self)); }
 
     // Everything up to the end as UTF-8 text, at most limit bytes; more is
     // OutputLimitExceeded.
@@ -547,9 +505,7 @@ object ProcessLines {
                     text;
                 });
             }
-            else {
-                Maybe<string>.none;
-            }
+            else { Maybe<string>.none; }
         }
     }
 }

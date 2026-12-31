@@ -51,17 +51,11 @@ object SmtpDataLimits {
 
     // Message bytes, wire bytes and line bytes.
     shows Limits {
-        message_bytes is int {
-            message_bytes;
-        }
+        message_bytes is int { message_bytes; }
 
-        wire_bytes is int {
-            wire_bytes;
-        }
+        wire_bytes is int { wire_bytes; }
 
-        line_bytes is int {
-            line_bytes;
-        }
+        line_bytes is int { line_bytes; }
     }
 }
 
@@ -85,19 +79,13 @@ object PreparedSmtpData does ByteSource {
     }
 
     // The DATA bytes, dot-stuffed and terminated.
-    bytes() is @byte {
-        value.bytes();
-    }
+    bytes() is @byte { value.bytes(); }
 
     // The message size for SIZE, without the stuffing and terminator.
-    message_size() is int {
-        value.message_size();
-    }
+    message_size() is int { value.message_size(); }
 
     // Whether the message needs 8BITMIME.
-    body_mode() is SmtpBodyMode {
-        value.body_mode();
-    }
+    body_mode() is SmtpBodyMode { value.body_mode(); }
 }
 
 // A message that cannot be sent as DATA; offset and reason say where and why.
@@ -163,12 +151,9 @@ hidden object SmtpDataValue {
         else {
             rendered;
         };
-        let declared = SmtpDataMime(mime).requires_eight_bit(
-            ParsedMime(origin: content, limits: mime).node()
-        );
-        let high = content.reduce(false) -> found, octet {
-            found || octet.int() > 127;
-        };
+        let declared = SmtpDataMime(mime)
+            .requires_eight_bit(ParsedMime(origin: content, limits: mime).node());
+        let high = content.reduce(false) -> found, octet { found || octet.int() > 127; };
         let eight = declared || high;
         confirm !eight || capabilities.features().membership(SmtpFeature.eight_bit_mime)
             else throw MissingSmtpExtension.name("8BITMIME");
@@ -188,13 +173,12 @@ hidden object SmtpDataValue {
                 origin: content,
                 start: start.index(),
                 maximum: limits::Limits::line_bytes
-            ).end();
+            )
+                .end();
             if content[start.index()].int() == 46 {
                 output.write([46.byte()]);
             }
-            let line is @byte = (start.index()..end + 2).map() -> index {
-                content[index];
-            };
+            let line is @byte = (start.index()..end + 2).map() -> index { content[index]; };
             output.write(line);
             start = start.following(end + 2);
         }
@@ -209,17 +193,11 @@ hidden object SmtpDataValue {
         };
     }
 
-    bytes() is @byte {
-        wire;
-    }
+    bytes() is @byte { wire; }
 
-    message_size() is int {
-        size;
-    }
+    message_size() is int { size; }
 
-    body_mode() is SmtpBodyMode {
-        mode;
-    }
+    body_mode() is SmtpBodyMode { mode; }
 }
 
 hidden object SmtpDataMime {
@@ -254,7 +232,8 @@ hidden object SmtpDataMime {
             depth: 0,
             remaining_parts: limits::Limits::parts - 1,
             remaining_bytes: limits::Limits::body_bytes
-        ).multipart();
+        )
+            .multipart();
         let nested = parsed.children().reduce(false) -> found, child {
             let required = self.requires_eight_bit(child);
             found || required;

@@ -41,21 +41,11 @@ object Platform {
             panic "System provider could not identify the operating system";
         };
         match platform {
-            case "linux" {
-                OperatingSystem.linux;
-            }
-            case "macos" {
-                OperatingSystem.macos;
-            }
-            case "windows" {
-                OperatingSystem.windows;
-            }
-            case "freebsd" {
-                OperatingSystem.freebsd;
-            }
-            else {
-                OperatingSystem.other;
-            }
+            case "linux" { OperatingSystem.linux; }
+            case "macos" { OperatingSystem.macos; }
+            case "windows" { OperatingSystem.windows; }
+            case "freebsd" { OperatingSystem.freebsd; }
+            else { OperatingSystem.other; }
         }
     }
 
@@ -79,15 +69,9 @@ object Platform {
             panic "System provider could not identify native byte order";
         };
         match byte_order {
-            case "big" {
-                ByteOrder.big;
-            }
-            case "little" {
-                ByteOrder.little;
-            }
-            else {
-                panic "System provider returned an invalid native byte order";
-            }
+            case "big" { ByteOrder.big; }
+            case "little" { ByteOrder.little; }
+            else { panic "System provider returned an invalid native byte order"; }
         }
     }
 }

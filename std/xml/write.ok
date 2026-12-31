@@ -41,10 +41,7 @@ object EscapedXml {
         let escaped = origin.replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")
-            .replace(
-                "\r",
-                "&#13;"
-            );
+            .replace("\r", "&#13;");
         let text = if attribute {
             escaped.replace("\"", "&quot;").replace("\t", "&#9;").replace("\n", "&#10;");
         }

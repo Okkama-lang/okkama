@@ -48,17 +48,11 @@ object ImapSearchLimits {
 
     // Nodes, depth and bytes.
     shows Limits {
-        nodes is int {
-            nodes;
-        }
+        nodes is int { nodes; }
 
-        depth is int {
-            depth;
-        }
+        depth is int { depth; }
 
-        wire_bytes is int {
-            wire_bytes;
-        }
+        wire_bytes is int { wire_bytes; }
     }
 }
 
@@ -158,24 +152,16 @@ object ImapSearchKey does ByteSource {
     }
 
     // The key as SEARCH writes it.
-    string() is string {
-        value;
-    }
+    string() is string { value; }
 
     // The same as bytes.
-    bytes() is @byte {
-        Utf8Encoded(value).bytes();
-    }
+    bytes() is @byte { Utf8Encoded(value).bytes(); }
 
     // How many nodes.
-    nodes() is int {
-        count;
-    }
+    nodes() is int { count; }
 
     // How deep it goes.
-    depth() is int {
-        height;
-    }
+    depth() is int { height; }
 }
 
 // Every message.
@@ -184,9 +170,7 @@ object AllMail does MailMatching {
     AllMail();
 
     // ALL.
-    key() is ImapSearchKey {
-        ImapSearchKey(atom: ImapSearchAtom.all, limits: ImapSearchLimits());
-    }
+    key() is ImapSearchKey { ImapSearchKey(atom: ImapSearchAtom.all, limits: ImapSearchLimits()); }
 }
 
 // Messages without \Seen.
@@ -210,9 +194,7 @@ object SinceMail does MailMatching {
     }
 
     // SINCE the day.
-    key() is ImapSearchKey {
-        ImapSearchKey(date: origin, limits: ImapSearchLimits());
-    }
+    key() is ImapSearchKey { ImapSearchKey(date: origin, limits: ImapSearchLimits()); }
 }
 
 // Messages both match.
@@ -238,9 +220,7 @@ object AndMail does MailMatching {
     }
 
     // The two keys together.
-    key() is ImapSearchKey {
-        value;
-    }
+    key() is ImapSearchKey { value; }
 }
 
 // Messages either matches.
@@ -266,9 +246,7 @@ object OrMail does MailMatching {
     }
 
     // OR of the two keys.
-    key() is ImapSearchKey {
-        value;
-    }
+    key() is ImapSearchKey { value; }
 }
 
 // Messages that do not match.
@@ -294,9 +272,7 @@ object NotMail does MailMatching {
     }
 
     // NOT of the key.
-    key() is ImapSearchKey {
-        value;
-    }
+    key() is ImapSearchKey { value; }
 }
 
 hidden object ImapSearchBound {

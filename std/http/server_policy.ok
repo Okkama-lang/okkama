@@ -45,21 +45,13 @@ object ServerTimeouts {
 
     // The timeouts.
     shows Timeouts {
-        headers is Duration {
-            headers;
-        }
+        headers is Duration { headers; }
 
-        body_idle is Duration {
-            body_idle;
-        }
+        body_idle is Duration { body_idle; }
 
-        keep_alive is Duration {
-            keep_alive;
-        }
+        keep_alive is Duration { keep_alive; }
 
-        handling is Duration {
-            handling;
-        }
+        handling is Duration { handling; }
     }
 }
 
@@ -88,21 +80,13 @@ object ServerPolicy {
 
     // The parts.
     shows Policy {
-        protocols is HttpProtocols {
-            protocols;
-        }
+        protocols is HttpProtocols { protocols; }
 
-        limits is HttpLimits {
-            limits;
-        }
+        limits is HttpLimits { limits; }
 
-        timeouts is ServerTimeouts {
-            timeouts;
-        }
+        timeouts is ServerTimeouts { timeouts; }
 
-        connections is int {
-            connections;
-        }
+        connections is int { connections; }
     }
 }
 

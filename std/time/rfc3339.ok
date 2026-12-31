@@ -80,9 +80,7 @@ object Rfc3339 {
             date: Date(year: 1970, month: 1, day: 1),
             time: TimeOfDay(hour: 0, minute: 0, second: 0, nanosecond: 0),
         );
-        let local is LocalDateTime = epoch
-            .plus(origin.unix_duration())
-            .plus(offset);
+        let local is LocalDateTime = epoch.plus(origin.unix_duration()).plus(offset);
         let seconds is int = offset::Span::seconds.int();
         let suffix is string = if seconds == 0 {
             "Z";
@@ -265,6 +263,7 @@ test "RFC 3339 text is the calendar's local date and time with the offset" {
         Rfc3339(
             origin: Instant(Duration(seconds: (-62135596800).rat())),
             offset: Duration(seconds: (-60).rat())
-        ).string();
+        )
+            .string();
     };
 }

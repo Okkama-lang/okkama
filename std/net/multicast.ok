@@ -40,14 +40,10 @@ object MulticastOptions {
     }
 
     // How many routers a datagram may cross.
-    hop_limit() is int {
-        hops;
-    }
+    hop_limit() is int { hops; }
 
     // Whether this host hears its own sends.
-    loopback() is bool {
-        local_delivery;
-    }
+    loopback() is bool { local_delivery; }
 }
 
 // An address that is not a multicast group.
@@ -125,24 +121,16 @@ object MulticastMembership does UdpMembership {
     }
 
     // The group.
-    group() is IpAddress {
-        joined;
-    }
+    group() is IpAddress { joined; }
 
     // The interface.
-    interface() is NetworkInterface {
-        device;
-    }
+    interface() is NetworkInterface { device; }
 
     // Whether the membership is closed.
-    closed() is bool {
-        lease.closed();
-    }
+    closed() is bool { lease.closed(); }
 
     // Closes the membership; closing again does nothing.
-    close() is void {
-        lease.close();
-    }
+    close() is void { lease.close(); }
 
     destroy {
         self.close();

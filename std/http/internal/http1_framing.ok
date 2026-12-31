@@ -52,14 +52,10 @@ object Http1Framing {
     }
 
     // How the body ends.
-    ending() is Http1Ending {
-        ending;
-    }
+    ending() is Http1Ending { ending; }
 
     // Whether the connection carries another message once the body is over.
-    persistent() is bool {
-        persistent;
-    }
+    persistent() is bool { persistent; }
 
     // The length of the body when the head says it.
     length() is Maybe<int> {
@@ -107,9 +103,7 @@ hidden object Http1FramingFields {
         if options.size() == 0 {
             return version == HttpVersion.http_1_1;
         }
-        let words is @string = options.map() -> option {
-            option.lower();
-        };
+        let words is @string = options.map() -> option { option.lower(); };
         !words.contains("close")
             && (version == HttpVersion.http_1_1 || words.contains("keep-alive"));
     }
@@ -133,9 +127,7 @@ hidden object FramingTesting {
     }
 
     hidden text(lines is @string) is string {
-        let whole is @string = lines.map() -> line {
-            line + "\r\n";
-        };
+        let whole is @string = lines.map() -> line { line + "\r\n"; };
         whole.join("");
     }
 }
@@ -215,10 +207,14 @@ test "a connection stays by its version and its options" {
     let length = "Content-Length: 0";
     test.ok(testing.response("HTTP/1.1 200 OK", Method.get, length).persistent());
     test.ok(!testing.response("HTTP/1.1 200 OK", Method.get).persistent());
-    test.ok(!testing.response("HTTP/1.1 200 OK", Method.get, length, "Connection: x, Close")
-        .persistent());
+    test.ok(
+        !testing.response("HTTP/1.1 200 OK", Method.get, length, "Connection: x, Close")
+            .persistent()
+    );
     test.ok(!testing.response("HTTP/1.0 200 OK", Method.get, length).persistent());
-    test.ok(testing.response("HTTP/1.0 200 OK", Method.get, length, "Connection: Keep-Alive")
-        .persistent());
+    test.ok(
+        testing.response("HTTP/1.0 200 OK", Method.get, length, "Connection: Keep-Alive")
+            .persistent()
+    );
     test.ok(!testing.response("HTTP/1.1 101 Switching Protocols", Method.get).persistent());
 }

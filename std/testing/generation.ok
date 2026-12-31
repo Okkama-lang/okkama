@@ -44,17 +44,11 @@ hidden object ReductionEntry<T> {
         self.generated = generated;
     }
 
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 
-    text() is string {
-        text;
-    }
+    text() is string { text; }
 
-    generated() is Generated<T> {
-        generated;
-    }
+    generated() is Generated<T> { generated; }
 }
 
 hidden object DistinctReductions<T> does Sequencing<Generated<T>> {
@@ -94,40 +88,27 @@ hidden object DistinctReductions<T> does Sequencing<Generated<T>> {
             }
             previous.replace(entry.text());
         }
-        let selected is @ReductionEntry<T> = chosen.value().map() -> entry {
-            entry;
-        };
+        let selected is @ReductionEntry<T> = chosen.value().map() -> entry { entry; };
         let ordered is SortedBy<ReductionEntry<T>, int> = SortedBy(
             origin: selected,
             key: (entry is ReductionEntry<T>) is int {
                 entry.index();
             }
         );
-        let values is @Generated<T> = (0..ordered.size()).map() -> index {
-            ordered.item(index).generated();
-        };
+        let values is @Generated<T> = (0..ordered.size())
+            .map() -> index { ordered.item(index).generated(); };
         self.values = values;
     }
 
-    size() is int {
-        values.size();
-    }
+    size() is int { values.size(); }
 
-    item(index is int) is Generated<T> {
-        values[index];
-    }
+    item(index is int) is Generated<T> { values[index]; }
 
-    first() is Generated<T> {
-        values.first();
-    }
+    first() is Generated<T> { values.first(); }
 
-    last() is Generated<T> {
-        values.last();
-    }
+    last() is Generated<T> { values.last(); }
 
-    cursor() is Cursor<Generated<T>> {
-        values.cursor();
-    }
+    cursor() is Cursor<Generated<T>> { values.cursor(); }
 }
 
 // A checked generation size.
@@ -152,14 +133,10 @@ object GeneratedElement<T> does Generated<T> {
     }
 
     // The value.
-    value() is T {
-        origin;
-    }
+    value() is T { origin; }
 
     // Its text.
-    string() is string {
-        representation;
-    }
+    string() is string { representation; }
 
     // None.
     reductions() is Sequencing<Generated<T>> {
@@ -187,9 +164,7 @@ hidden object GeneratedBoolean does Generated<bool> {
         self.origin = origin;
     }
 
-    value() is bool {
-        origin;
-    }
+    value() is bool { origin; }
 
     string() is string {
         if origin {
@@ -266,13 +241,9 @@ hidden object GeneratedInteger does Generated<int> {
         self.target = target;
     }
 
-    value() is int {
-        origin;
-    }
+    value() is int { origin; }
 
-    string() is string {
-        origin.string();
-    }
+    string() is string { origin.string(); }
 
     reductions() is Sequencing<Generated<int>> {
         if origin == target {
@@ -354,13 +325,9 @@ hidden object GeneratedFloat does Generated<float> {
         self.target = target;
     }
 
-    value() is float {
-        origin;
-    }
+    value() is float { origin; }
 
-    string() is string {
-        origin.string();
-    }
+    string() is string { origin.string(); }
 
     reductions() is Sequencing<Generated<float>> {
         if origin == target {
@@ -389,9 +356,7 @@ object ElementGeneration<T> does Generation<T> {
         let size = values.size();
         confirm size > 0 && size <= 4096
             else throw InvalidGeneration.because("expected 1..4096 elements");
-        let snapshot is @GeneratedElement<T> = (0..size).map() -> index {
-            values.item(index);
-        };
+        let snapshot is @GeneratedElement<T> = (0..size).map() -> index { values.item(index); };
         origin = snapshot;
     }
 
@@ -413,13 +378,9 @@ hidden object GeneratedChoice<T> does Generated<T> {
         self.position = position;
     }
 
-    value() is T {
-        origin[position].value();
-    }
+    value() is T { origin[position].value(); }
 
-    string() is string {
-        origin[position].string();
-    }
+    string() is string { origin[position].string(); }
 
     reductions() is Sequencing<Generated<T>> {
         if position == 0 {
@@ -469,13 +430,9 @@ hidden object FilteredGenerated<T> does Generated<T> {
         self.condition = condition;
     }
 
-    value() is T {
-        origin.value();
-    }
+    value() is T { origin.value(); }
 
-    string() is string {
-        origin.string();
-    }
+    string() is string { origin.string(); }
 
     reductions() is Sequencing<Generated<T>> {
         let source is DistinctReductions<T> = DistinctReductions(
@@ -483,9 +440,7 @@ hidden object FilteredGenerated<T> does Generated<T> {
             parent: origin.string()
         );
         let size = source.size();
-        let values is @Generated<T> = (0..size).map() -> index {
-            source.item(index);
-        };
+        let values is @Generated<T> = (0..size).map() -> index { source.item(index); };
         let allowed is @Generated<T> = values.filter() -> candidate {
             condition(candidate.value());
         };
@@ -523,9 +478,7 @@ object SequenceGeneration<T> does Generation<Sequencing<T>> {
             maximum - minimum;
         };
         let count = random.integer(minimum, minimum + growth + 1);
-        let items is @Generated<T> = (0..count).map() -> index {
-            origin.sample(random, size);
-        };
+        let items is @Generated<T> = (0..count).map() -> index { origin.sample(random, size); };
         let generated is GeneratedSequence<T> = GeneratedSequence(origin: items, minimum: minimum);
         generated;
     }
@@ -555,23 +508,15 @@ hidden object GeneratedSequence<T> does Generated<Sequencing<T>> {
         confirm length + origin.size() + 2 <= 65536
             else throw InvalidGeneration.because("sequence reproduction length");
         representations = texts;
-        let parts is @string = texts.map() -> text {
-            text.length().string() + ":" + text;
-        };
+        let parts is @string = texts.map() -> text { text.length().string() + ":" + text; };
         representation = "[" + parts.join(",") + "]";
-        let snapshot is @T = origin.map() -> item {
-            item.value();
-        };
+        let snapshot is @T = origin.map() -> item { item.value(); };
         values = snapshot;
     }
 
-    value() is Sequencing<T> {
-        values;
-    }
+    value() is Sequencing<T> { values; }
 
-    string() is string {
-        representation;
-    }
+    string() is string { representation; }
 
     reductions() is Sequencing<Generated<Sequencing<T>>> {
         let count = origin.size();
@@ -639,17 +584,11 @@ hidden object SequenceElementReduction<T> {
         self.replacements = replacements;
     }
 
-    available() is bool {
-        replacements.size() != 0;
-    }
+    available() is bool { replacements.size() != 0; }
 
-    index() is int {
-        index;
-    }
+    index() is int { index; }
 
-    generated() is Generated<T> {
-        replacements.first();
-    }
+    generated() is Generated<T> { replacements.first(); }
 }
 
 // Plans retain O(n) state. A requested candidate alone copies O(n) elements;
@@ -672,17 +611,13 @@ hidden object SequenceReductions<T> does Sequencing<Generated<Sequencing<T>>> {
         self.replacements = replacements;
     }
 
-    size() is int {
-        lengths.size() + replacements.size();
-    }
+    size() is int { lengths.size() + replacements.size(); }
 
     item(index is int) is Generated<Sequencing<T>> {
         confirm index >= 0 && index < self.size()
             else throw InvalidGeneration.because("sequence reduction index");
         let items is @Generated<T> = if index < lengths.size() {
-            (0..lengths[index]).map() -> at {
-                origin[at];
-            };
+            (0..lengths[index]).map() -> at { origin[at]; };
         }
         else {
             let change = replacements[index - lengths.size()];
@@ -699,13 +634,9 @@ hidden object SequenceReductions<T> does Sequencing<Generated<Sequencing<T>>> {
         generated;
     }
 
-    first() is Generated<Sequencing<T>> {
-        self.item(0);
-    }
+    first() is Generated<Sequencing<T>> { self.item(0); }
 
-    last() is Generated<Sequencing<T>> {
-        self.item(self.size() - 1);
-    }
+    last() is Generated<Sequencing<T>> { self.item(self.size() - 1); }
 
     cursor() is Cursor<Generated<Sequencing<T>>> {
         let cursor is SequenceReductionCursor<T> = SequenceReductionCursor(
@@ -725,9 +656,7 @@ hidden object SequenceReductionCursor<T> does Cursor<Generated<Sequencing<T>>> {
         self.position = position;
     }
 
-    available() is bool {
-        position < origin.size();
-    }
+    available() is bool { position < origin.size(); }
 
     item() is Generated<Sequencing<T>> {
         confirm self.available() else throw IterationEnded.ended;

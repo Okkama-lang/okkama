@@ -24,9 +24,9 @@ object ContentLengthField {
         if values.size() == 1 && first =~ m/^[0-9]{1,1024}$/ {
             return Number(first).int();
         }
-        let members is @string = values.join(",").split(",").map() -> member {
-            OptionalSpace(member).removed();
-        };
+        let members is @string = values.join(",")
+            .split(",")
+            .map() -> member { OptionalSpace(member).removed(); };
         for members -> member {
             confirm member == members[0]
                 else throw HttpError.message("two lengths for one body");

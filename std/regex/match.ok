@@ -62,9 +62,7 @@ object RegexMatch does RegexMatching {
     }
 
     // The matched text.
-    text() is string {
-        regex_match_capture_text(state, 0, source);
-    }
+    text() is string { regex_match_capture_text(state, 0, source); }
 
     // Where the match is in the input.
     range() is RegexRange {
@@ -97,30 +95,22 @@ object RegexMatch does RegexMatching {
     // Every capture group, in order.
     captures() is @RegexCapture {
         let count = regex_match_capture_count(state);
-        let values is @RegexCapture = (1..count + 1).map() -> index {
-            self.capture(index);
-        };
+        let values is @RegexCapture = (1..count + 1).map() -> index { self.capture(index); };
         values;
     }
 
     // The text of a named group: found.text("month"). A name the pattern does
     // not have is MissingRegexGroup; a group that took no part in the match is
     // UnmatchedRegexCapture.
-    text(name is string) is string {
-        self.group(name).text();
-    }
+    text(name is string) is string { self.group(name).text(); }
 
     // A named group as an integer: found.int("year"). Text that is not one is
     // InvalidRegexGroupValue, naming the group and the text.
     int(name is string) is int {
         let capture = self.group(name);
         match self.maybe(name).int() {
-            case Maybe.some(found) {
-                found;
-            }
-            else {
-                throw UnmatchedRegexCapture.index(capture::Group::index);
-            }
+            case Maybe.some(found) { found; }
+            else { throw UnmatchedRegexCapture.index(capture::Group::index); }
         }
     }
 
@@ -154,9 +144,7 @@ object RegexMaybeValue {
     }
 
     // The group's text, or none.
-    text() is Maybe<string> {
-        value;
-    }
+    text() is Maybe<string> { value; }
 
     // The group's text as an int, or none.
     int() is Maybe<int> {
@@ -169,9 +157,7 @@ object RegexMaybeValue {
                     throw InvalidRegexGroupValue.named(name, text, "an integer");
                 });
             }
-            else {
-                Maybe<int>.none;
-            }
+            else { Maybe<int>.none; }
         }
     }
 }
@@ -198,19 +184,13 @@ object RegexCapture {
 
     // Its index and name ("" for an unnamed group).
     shows Group {
-        index is int {
-            position;
-        }
+        index is int { position; }
 
-        name is string {
-            label;
-        }
+        name is string { label; }
     }
 
     // Whether the group took part in the match.
-    matched() is bool {
-        regex_match_capture_start(state, position) >= 0;
-    }
+    matched() is bool { regex_match_capture_start(state, position) >= 0; }
 
     // Its text; UnmatchedRegexCapture when it did not take part.
     text() is string {

@@ -47,9 +47,7 @@ object KeptFields {
             "Content-Length" -
             "Content-Encoding" -
             "Content-Range";
-        let rest = (origin - "Age").items().filter() -> field {
-            !news.has(field.name());
-        };
+        let rest = (origin - "Age").items().filter() -> field { !news.has(field.name()); };
         Headers(fields: rest + news.items(), limits: origin.limits());
     }
 }
@@ -89,24 +87,16 @@ object ResponseLife {
     }
 
     // Whether it may be kept at all.
-    storable() is bool {
-        !forbidden;
-    }
+    storable() is bool { !forbidden; }
 
     // Whether it may answer a request without a question to its server.
-    reusable() is bool {
-        !forbidden && !checked;
-    }
+    reusable() is bool { !forbidden && !checked; }
 
     // Whether it lasts for some time.
-    lasting() is bool {
-        lifetime > 0;
-    }
+    lasting() is bool { lifetime > 0; }
 
     // Its age at now in whole seconds: the field Age.
-    seconds(now is Instant) is int {
-        (self.age(now) / 1000000000).int();
-    }
+    seconds(now is Instant) is int { (self.age(now) / 1000000000).int(); }
 
     // Whether it may answer at now a request with these fields, whose Cache-Control may want a younger one or take a stale one.
     // Not when the clock was set back since: nobody knows how old it is.
@@ -150,9 +140,7 @@ object ResponseLife {
         }
     }
 
-    hidden age(now is Instant) is int {
-        initial + now.minus(received).nanoseconds();
-    }
+    hidden age(now is Instant) is int { initial + now.minus(received).nanoseconds(); }
 }
 
 // The time in a field that is there once, or none when there is no such time.
@@ -230,9 +218,7 @@ object Revalidation {
     }
 
     // Whether there is something to ask with.
-    possible() is bool {
-        kept.has("ETag") || kept.has("Last-Modified");
-    }
+    possible() is bool { kept.has("ETag") || kept.has("Last-Modified"); }
 
     // The fields of a request with the question added.
     asked(origin is Headers) is Headers {
@@ -258,9 +244,7 @@ object Revalidation {
             || updated.text("Last-Modified") == kept.text("Last-Modified");
     }
 
-    hidden bare(tag is string) is string {
-        tag =~ s/^W\///;
-    }
+    hidden bare(tag is string) is string { tag =~ s/^W\///; }
 }
 
 test "fields of the connection are not kept, and a response without a Date gets one" {
@@ -273,7 +257,8 @@ test "fields of the connection are not kept, and a response without a Date gets 
             Header("X-Kept", "2")
         ),
         received
-    ).headers();
+    )
+        .headers();
     test.is(kept.items().size(), 2);
     test.is(kept.text("X-Kept"), "2");
     test.is(kept.text("Date"), "Sun, 27 Dec 2026 10:00:00 GMT");
@@ -308,9 +293,7 @@ hidden object LifeTesting {
         );
     }
 
-    later(seconds is int) is Instant {
-        received + Duration(seconds: seconds.rat());
-    }
+    later(seconds is int) is Instant { received + Duration(seconds: seconds.rat()); }
 }
 
 test "a response lasts for max-age, or until Expires, counted from its Date" {
@@ -377,11 +360,9 @@ test "a kept response is asked about by its tag and its date, and a 304 has to b
     let tagged = (text is string) is Headers {
         Headers(Header("ETag", text));
     };
-    test.ok(
-        both.confirmed(Headers())
-            && both.confirmed(tagged("\"v1\""))
-            && both.confirmed(tagged("W/\"v1\""))
-    );
+    test.ok(both.confirmed(Headers())
+        && both.confirmed(tagged("\"v1\""))
+        && both.confirmed(tagged("W/\"v1\"")));
     test.ok(!both.confirmed(tagged("\"v2\"")));
     // A strong tag says more than the weak one that is kept.
     test.ok(!Revalidation(tagged("W/\"v1\"")).confirmed(tagged("\"v1\"")));

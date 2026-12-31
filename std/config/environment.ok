@@ -39,22 +39,27 @@ object EnvironmentSettings does SettingSource {
         }
         else {
             let nothing is %string:string = [:];
-            self.settings(environment.variables().keys().filter() -> name {
-                name.starts_with(prefix) && name != prefix;
-            }.reduce(nothing) -> found, name {
-                found + [
-                    name: name.slice(prefix.length(), name.length()).lower().replace("__", ".")
-                ];
-            });
+            self.settings(
+                environment.variables()
+                    .keys()
+                    .filter() -> name { name.starts_with(prefix) && name != prefix; }
+                    .reduce(nothing) -> found, name {
+                        found + [
+                            name: name.slice(prefix.length(), name.length())
+                                .lower()
+                                .replace("__", ".")
+                        ];
+                    }
+            );
         }
     }
 
     hidden settings(keys is %string:string) is @Setting {
-        keys.keys().filter() -> name {
-            environment.membership(name);
-        }.map() -> name {
-            Setting(key: keys[name], value: environment.text(name), source: "$" + name);
-        };
+        keys.keys()
+            .filter() -> name { environment.membership(name); }
+            .map() -> name {
+                Setting(key: keys[name], value: environment.text(name), source: "$" + name);
+            };
     }
 }
 
@@ -106,7 +111,8 @@ test "two variables under one key are refused when both are set" {
         test.throws(SettingError) {
             Settings(
                 EnvironmentSettings(names, Environment(values: ["PORT": "80", "APP_PORT": "81"]))
-            ).int("port");
+            )
+                .int("port");
         },
         SettingError.duplicate("port", "$PORT")
     );

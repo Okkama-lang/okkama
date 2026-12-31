@@ -68,9 +68,7 @@ object AnyOriginWebSockets does WebSocketAllowing {
     AnyOriginWebSockets();
 
     // true.
-    allowed(request is Request, url is UrlParts) is bool {
-        true;
-    }
+    allowed(request is Request, url is UrlParts) is bool { true; }
 }
 
 // The Origin of a request.
@@ -124,9 +122,7 @@ hidden object OriginTesting {
         );
     }
 
-    site() is UrlParts {
-        ParsedUrl("https://chat.example.com/socket").parts();
-    }
+    site() is UrlParts { ParsedUrl("https://chat.example.com/socket").parts(); }
 }
 
 test "a WebSocket opens only from the server's own site" {

@@ -67,9 +67,7 @@ object ProcessSignals does Signaling, Closing {
     // Takes signals, interrupt and terminate unless told; at least one.
     ProcessSignals(signals is @CaughtSignal = [CaughtSignal.interrupt, CaughtSignal.terminate]) {
         confirm signals.size() > 0 else throw InvalidArgument.because("no signal to take");
-        let names is @string = signals.map() -> signal {
-            SignalName(signal).string();
-        };
+        let names is @string = signals.map() -> signal { SignalName(signal).string(); };
         watch = signal_watch(names);
         open = Atomic(true);
     }
@@ -79,9 +77,7 @@ object ProcessSignals does Signaling, Closing {
     }
 
     // The first signal that came, if one did.
-    arrived() is Maybe<CaughtSignal> {
-        SignalFromName(signal_arrived(watch)).signal();
-    }
+    arrived() is Maybe<CaughtSignal> { SignalFromName(signal_arrived(watch)).signal(); }
 
     // Waits until a signal comes; the first one.
     async arrival() is CaughtSignal {
@@ -97,9 +93,7 @@ object ProcessSignals does Signaling, Closing {
     }
 
     // Whether it was closed.
-    closed() is bool {
-        !open.value();
-    }
+    closed() is bool { !open.value(); }
 }
 
 // The first signal of a source, seen where the program looks for it.
@@ -121,14 +115,10 @@ object Interruption does Closing {
     }
 
     // The signal that came, if one did.
-    signal() is Maybe<CaughtSignal> {
-        source.arrived();
-    }
+    signal() is Maybe<CaughtSignal> { source.arrived(); }
 
     // Whether a signal came.
-    interrupted() is bool {
-        source.arrived() != Maybe<CaughtSignal>.none;
-    }
+    interrupted() is bool { source.arrived() != Maybe<CaughtSignal>.none; }
 
     // Throws Interrupted.signal(signal) once a signal came; call it where
     // stopping is safe.
@@ -158,14 +148,10 @@ object Interruption does Closing {
     }
 
     // Stops taking signals; again does nothing.
-    close() is void {
-        source.close();
-    }
+    close() is void { source.close(); }
 
     // Whether it was closed.
-    closed() is bool {
-        source.closed();
-    }
+    closed() is bool { source.closed(); }
 }
 
 // A signal's name in the runtime, and its number.
@@ -178,29 +164,17 @@ hidden object SignalName {
 
     string() is string {
         match signal {
-            case CaughtSignal.interrupt {
-                "INT";
-            }
-            case CaughtSignal.terminate {
-                "TERM";
-            }
-            else {
-                "HUP";
-            }
+            case CaughtSignal.interrupt { "INT"; }
+            case CaughtSignal.terminate { "TERM"; }
+            else { "HUP"; }
         }
     }
 
     number() is int {
         match signal {
-            case CaughtSignal.interrupt {
-                2;
-            }
-            case CaughtSignal.terminate {
-                15;
-            }
-            else {
-                1;
-            }
+            case CaughtSignal.interrupt { 2; }
+            case CaughtSignal.terminate { 15; }
+            else { 1; }
         }
     }
 }

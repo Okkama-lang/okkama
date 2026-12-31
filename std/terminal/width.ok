@@ -27,9 +27,7 @@ object DisplayWidth {
         let invalid = display_invalid_index(origin);
         confirm invalid < 0
             else throw InvalidDisplayText.detailed(invalid, "control character in display text");
-        display_widths(origin).reduce(0) -> width, cluster {
-            width + cluster;
-        };
+        display_widths(origin).reduce(0) -> width, cluster { width + cluster; };
     }
 }
 
@@ -58,9 +56,10 @@ object TruncatedDisplay {
         else {
             let clusters = display_clusters(origin);
             let sizes = display_widths(origin);
-            let prefix = (0..clusters.size()).reduce(DisplayPrefix(width - ending)) -> old, index {
-                old.added(clusters[index], sizes[index]);
-            };
+            let prefix = (0..clusters.size())
+                .reduce(DisplayPrefix(width - ending)) -> old, index {
+                    old.added(clusters[index], sizes[index]);
+                };
             prefix.string() + ellipsis;
         }
     }
@@ -89,9 +88,7 @@ object DisplayPrefix {
     }
 
     // The prefix.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 // Text with a character that has no width; index and reason say which.
@@ -118,9 +115,10 @@ object WrappedDisplay {
             DisplayWidth(line).columns();
             let clusters = display_clusters(line);
             let sizes = display_widths(line);
-            let wrapped = (0..clusters.size()).reduce(DisplayLines(width)) -> old, index {
-                old.added(clusters[index], sizes[index]);
-            };
+            let wrapped = (0..clusters.size())
+                .reduce(DisplayLines(width)) -> old, index {
+                    old.added(clusters[index], sizes[index]);
+                };
             wrapped.string();
         }.join("\n");
     }
@@ -156,9 +154,7 @@ object DisplayLines {
     }
 
     // The lines joined.
-    string() is string {
-        origin;
-    }
+    string() is string { origin; }
 }
 
 test "display coordinates preserve joined emoji and combining clusters" {
