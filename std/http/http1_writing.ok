@@ -2,9 +2,11 @@ module http/http1_writing v1.0.0;
 
 // Writing HTTP/1.1 heads: checked and bounded before a single write.
 
-import "http/status" take StatusCode;
+import "http/status" take Status, StatusClass, StatusCode;
 import "http/http1_head" take Http1RequestHead, Http1ResponseHead, Http1Limits, Http1LimitExceeded;
-import "http/http1_framing" take Http1RequestFraming, Http1ResponseFraming, Http1BodyPlan;
+import "http/http1_framing" take Http1RequestFraming, Http1ResponseFraming, Http1BodyPlan,
+    Http1FramingFields;
+import "http/message" take InvalidHttpMessage;
 import "http/header" take Headers;
 import "http/method" take Method, MethodName;
 import "http/version" take Http1VersionText;
@@ -77,7 +79,7 @@ object Http1ResponseHeadWire {
 
     // Its body plan.
     plan() is Http1BodyPlan {
-        once let plan = Http1ResponseFraming(head: head, method: method, limits: limits).plan();
+        once let plan = Http1OutgoingFraming(head: head, method: method, limits: limits).plan();
         plan;
     }
 
@@ -110,6 +112,35 @@ object Http1ResponseHeadWriting {
     // Writes the head; the future gives the writer back when done.
     output() is Future<AsyncWriting> {
         pending;
+    }
+}
+
+// The body plan of a response that goes out. A client takes a 204 with a
+// Content-Length, but nobody may send one (RFC 9110, 8.6).
+hidden object Http1OutgoingFraming {
+    has head is Http1ResponseHead;
+    has method is Method;
+    has limits is Http1Limits;
+
+    Http1OutgoingFraming(head is Http1ResponseHead, method is Method, limits is Http1Limits) {
+        self.head = head;
+        self.method = method;
+        self.limits = limits;
+    }
+
+    plan() is Http1BodyPlan {
+        let status = head::Head::status;
+        if status == Status.no_content
+            || StatusCode(status).class() == StatusClass.informational {
+            let fields = Http1FramingFields(
+                origin: head.headers(),
+                version: head::Head::version,
+                limits: limits
+            );
+            confirm fields.length().size() == 0 && fields.codings().size() == 0
+                else throw InvalidHttpMessage.because("framing field on body-forbidden status");
+        }
+        Http1ResponseFraming(head: head, method: method, limits: limits).plan();
     }
 }
 
@@ -150,7 +181,7 @@ hidden object Http1HeadOutput {
     }
 
     response_wire(head is Http1ResponseHead, method is Method, limits is Http1Limits) is @byte {
-        Http1ResponseFraming(head: head, method: method, limits: limits).plan();
+        Http1OutgoingFraming(head: head, method: method, limits: limits).plan();
         self.response_bytes(head, limits);
     }
 

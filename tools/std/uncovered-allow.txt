@@ -77,7 +77,6 @@ http/header/ReplacedHeader
 http/http1_body/Http1IncomingBody
 http/http1_continue/Http1RequestStart
 http/http1_framing/Http1BodyPlan
-http/http1_framing/Http1ResponseFraming
 http/http1_head/Http1Limits
 http/http1_head/Http1RequestHead
 http/http1_head/Http1ResponseHead
@@ -277,8 +276,6 @@ json/JsonPointerToken
 json/JsonPresenceReader
 locale/collation/CollationDataVersion
 locale/currency/CurrencyDataVersion
-locale/currency/CurrencyFormat
-locale/currency/LocalizedCurrency
 locale/data/LocaleDataKey
 locale/data/LocaleDataVersion
 locale/date_time/DateTimeStyle
@@ -407,7 +404,6 @@ mail/imap_uid/ImapSequence
 mail/imap_uid/ImapUidSetLimits
 mail/imap_uid/ImapUidValidity
 mail/imap_uid/MailboxUids
-mail/mailbox/ChangedMaildirFlags
 mail/mailbox/MaildirLimits
 mail/mbox/MboxLimits
 mail/mbox_store/MboxSession

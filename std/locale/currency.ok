@@ -16,6 +16,7 @@ import "locale/number" take NumberPrecision, NumberFormat, NumberNotation, Numbe
     NumberSign, NumberPattern, NumberLocaleData, NumberRenderingData, NumberCompactData,
     NumberPrinting, DecimalNumberMagnitude, NumberRendered, InvalidLocalizedNumber;
 import "math/decimal" take Decimal;
+import "math/rounding" take Rounding;
 import "strings/parse" take Number;
 import "compare" take Comparing, Order;
 import "i18n/plural" take PluralNumber, PluralCategory, PluralCategoryOf, PluralKind;
@@ -222,7 +223,14 @@ hidden object CurrencyLocaleData {
             chosen;
         }
         else {
-            fields[37];
+            // Some locales have no pattern of their own; this is the one of
+            // the root locale (#1782).
+            if fields[37] != "" {
+                fields[37];
+            }
+            else {
+                "{0} {1}";
+            }
         }
     }
 
@@ -569,4 +577,33 @@ object LocalizedCurrency {
 
 test "currency identity never comes from a locale" {
     test.is(Currency("USD").digits(), 2);
+}
+
+test "a locale without a unit pattern of its own takes the one of the root locale" {
+    let numbers = NumberFormat(
+        notation: NumberNotation.standard,
+        grouping: NumberGrouping.automatic,
+        sign: NumberSign.automatic,
+        precision: NumberPrecision(
+            minimum_integer: 1,
+            minimum_fraction: 0,
+            maximum_fraction: 2,
+            rounding: Rounding.half_even
+        )
+    );
+    let format = CurrencyFormat(
+        numbers: numbers,
+        display: CurrencyDisplay.name,
+        accounting: false,
+        currency_digits: false
+    );
+    let texts is @string = ["ckb", "ckb-IR", "en"].map() -> tag {
+        LocalizedCurrency(
+            amount: Decimal("5"),
+            currency: Currency("USD"),
+            locale: Locale(tag),
+            format: format
+        ).string();
+    };
+    test.is(texts, ["٥ USD", "٥ USD", "5 US dollars"]);
 }

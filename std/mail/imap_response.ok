@@ -14,13 +14,14 @@ module mail/imap_response v1.0.0;
 // This frames responses; it does not interpret them (imap_data does). Literals
 // `{n}` and `~{n}` are recognized in the responses std knows; an unknown
 // response name is refused, since its grammar may differ. By default a line has
-// 8 KiB, a literal 16 MiB, a response 32 MiB and 100 literals.
+// 1 MiB, a literal 16 MiB, a response 32 MiB and 100 literals. The text of a
+// status may be in any language.
 
 import "collections/sequence" take Sequencing;
 import "collections/list" take List, EmptyList;
 import "mime/media_type" take MimeItems, MimePosition;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "encoding/single_byte" take AsciiDecoded;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
+import "encoding/single_byte" take Latin1Decoded;
 import "io/stream" take ByteSource;
 import "io/buffer" take ByteBuffer;
 import "io/decorators" take ByteSnapshot;
@@ -36,9 +37,9 @@ enum ImapResponsePartKind = (text, literal, literal8);
 object ImapResponseLimits {
     has line_bytes, literal_bytes, wire_bytes, literals is int;
 
-    // 8 KiB per line, 16 MiB per literal, 32 MiB in all, 100 literals.
+    // 1 MiB per line, 16 MiB per literal, 32 MiB in all, 100 literals.
     ImapResponseLimits() {
-        line_bytes = 8192;
+        line_bytes = 1048576;
         literal_bytes = 16777216;
         wire_bytes = 33554432;
         literals = 100;
@@ -393,7 +394,7 @@ object ImapResponseProgress {
             let bytes is @byte = (0..reversed.size()).map() -> index {
                 reversed[reversed.size() - index - 1];
             };
-            let text = AsciiDecoded(bytes).string();
+            let text = ImapLineText(bytes).string();
             let line = text.slice(0, text.length() - 1);
             let initial = if first == "" {
                 line;
@@ -402,6 +403,8 @@ object ImapResponseProgress {
                 first;
             };
             let header = ImapResponseHeader(initial);
+            confirm !header.structured() || text.length() == bytes.size()
+                else throw InvalidImapResponse.located(used, "invalid ASCII response byte");
             let start = used - pending.size();
             let marker = ImapResponseLine(
                 origin: line,
@@ -442,7 +445,7 @@ object ImapResponseProgress {
             ^first = initial;
         }
         else {
-            confirm code == 13 || code == 9 || (code >= 32 && code <= 126)
+            confirm code == 13 || code == 9 || (code >= 32 && code != 127)
                 else throw InvalidImapResponse.located(used, "invalid ASCII response byte");
             ^pending = pending.prefix(octet);
         }
@@ -589,6 +592,24 @@ object ImapResponseHeader {
     }
 }
 
+// A line as text: UTF-8, or else Latin-1.
+hidden object ImapLineText {
+    has origin is @byte;
+
+    ImapLineText(origin is @byte) {
+        self.origin = origin;
+    }
+
+    string() is string {
+        try {
+            Utf8Decoded(origin).string();
+        }
+        catch failure is InvalidUtf8 {
+            Latin1Decoded(origin).string();
+        }
+    }
+}
+
 hidden object ImapResponseText {
     has origin is string;
     has offset is int;
@@ -609,7 +630,8 @@ hidden object ImapResponseText {
         for (1..origin.length()) -> index {
             let char = origin.slice(index, index + 1);
             if !quote.quoted() && char == "]" {
-                confirm index + 1 < origin.length() && origin.slice(index + 1, index + 2) == " "
+                // Gmail sends `* OK [HIGHESTMODSEQ 1234]` without a text (#1822).
+                confirm index + 1 == origin.length() || origin.slice(index + 1, index + 2) == " "
                     else throw InvalidImapResponse.located(
                         offset + index,
                         "response code requires following space"
@@ -822,4 +844,18 @@ test "response line assembly retains ASCII and fragmented CRLF" {
     test.throws(InvalidImapResponse) {
         ParsedImapResponse(Utf8Encoded("* OK x\rX").bytes()).response();
     };
+}
+
+test "a status of a real server is read" {
+    for ["* OK [HIGHESTMODSEQ 1234]", "* OK Привет", "A1 OK [READ-WRITE]"] -> line {
+        test.is(ParsedImapResponse(Utf8Encoded(line + "\r\n").bytes()).response().name(), "OK");
+    }
+    test.throws(InvalidImapResponse) {
+        ParsedImapResponse(Utf8Encoded("* LIST () \"/\" Входящие\r\n").bytes()).response();
+    };
+    let found is @string = (1..4000).map() -> number {
+        number.string();
+    };
+    let line = "* SEARCH " + found.join(" ") + "\r\n";
+    test.is(ParsedImapResponse(Utf8Encoded(line).bytes()).response().name(), "SEARCH");
 }

@@ -89,10 +89,22 @@ fn function_keys(functions: &[Function]) -> Vec<(String, usize)> {
     }).collect()
 }
 
+/// Objects by name. The cases of an error enum with data are objects that all have the enum's name, which messages
+/// show, so each of them is known by its case too (#1779).
+fn object_keys(program: &Program) -> Vec<String> {
+    let mut keys: Vec<String> = program.objects.iter().map(|o| o.name.clone()).collect();
+    for variant in &program.variants {
+        for (case, object) in &variant.cases {
+            keys[object.0 as usize] = format!("{}.{case}", program.objects[object.0 as usize].name);
+        }
+    }
+    keys
+}
+
 /// Extend `published` with what `fresh` adds, in `published`'s numbering.
 pub fn extend(published: &Program, fresh: &Program) -> Result<Program, SessionError> {
     let mut maps = Maps {
-        objects: by_key(&published.objects, &fresh.objects, "object", |o| o.name.clone())?,
+        objects: by_key(&object_keys(published), &object_keys(fresh), "object", Clone::clone)?,
         roles: by_key(&published.roles, &fresh.roles, "role", |r| r.name.clone())?,
         enums: by_key(&published.enums, &fresh.enums, "enum", |e| e.name.clone())?,
         variants: by_key(&published.variants, &fresh.variants, "variant", |v| v.name.clone())?,

@@ -13,7 +13,9 @@ module mail/mailbox v1.0.0;
 // A Maildir keeps one message per file in new/ and cur/ and delivers through
 // tmp/, so a reader never sees half a message. Operations take
 // `.okkama-maildir.lock` (shared to read, exclusive to change). Flags D, F, R,
-// S and T are kept in file names; Recent is not stored. By default a Maildir
+// S and T are kept in file names; Recent is not stored. Letters of other
+// programs, such as P and Dovecot's a to z, are no flags here and stay in the
+// name. By default a Maildir
 // reads at most 1000 messages and 64 MiB.
 
 import "compare" take Comparing, Order;
@@ -21,6 +23,7 @@ import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "collections/set" take Set;
 import "collections/sequence" take Sequencing;
 import "collections/iteration" take Cursor, Iterating;
+import "collections/ordering" take Sorted;
 import "mime/media_type" take MimeItems, MimePosition;
 import "mime/part" take MimePart, MimeLimits, MimeLimitFailure;
 import "mail/message" take MailMessage, ParsedMail;
@@ -494,6 +497,7 @@ hidden object MaildirName {
     has origin, identifier is string;
     has current is bool;
     has marks is MailFlags;
+    has foreign is string;
 
     MaildirName(origin is string) {
         confirm origin.length() > 0 && origin.length() <= 255
@@ -510,6 +514,7 @@ hidden object MaildirName {
         confirm parts.size() <= 2 && parts[0].length() > 0
             else throw InvalidMailbox.located(0, "invalid maildir info separator");
         let flags is MimeItems<MailFlag> = MimeItems();
+        let others is MimeItems<string> = MimeItems();
         if parts.size() == 2 {
             let suffix = parts[1];
             confirm suffix.starts_with("2,")
@@ -518,43 +523,35 @@ hidden object MaildirName {
                     "unsupported maildir info version"
                 );
             // The suffix is ASCII here: flag letters are read by code (#174).
+            // A letter without a flag is another program's (#1818).
             let letters = suffix.characters();
             for (2..letters.size()) -> index {
-                let code = letters[index].code();
-                let repeated = (2..index).reduce(false) -> found, prior {
-                    found || letters[prior].code() == code;
-                };
-                confirm !repeated
-                    else throw InvalidMailbox.located(
-                        parts[0].length() + 1 + index,
-                        "duplicate maildir flag"
-                    );
-                let kind = match code {
+                match letters[index].code() {
                     case 68 {
-                        SystemMailFlag.draft;
+                        flags = flags.following(SystemFlag(SystemMailFlag.draft));
                     }
                     case 70 {
-                        SystemMailFlag.flagged;
+                        flags = flags.following(SystemFlag(SystemMailFlag.flagged));
                     }
                     case 82 {
-                        SystemMailFlag.answered;
+                        flags = flags.following(SystemFlag(SystemMailFlag.answered));
                     }
                     case 83 {
-                        SystemMailFlag.seen;
+                        flags = flags.following(SystemFlag(SystemMailFlag.seen));
                     }
                     case 84 {
-                        SystemMailFlag.deleted;
+                        flags = flags.following(SystemFlag(SystemMailFlag.deleted));
                     }
                     else {
-                        throw InvalidMailbox.located(
-                            parts[0].length() + 1 + index,
-                            "unsupported maildir flag"
-                        );
+                        let letter = suffix.slice(index, index + 1);
+                        if !others.entries().contains(letter) {
+                            others = others.following(letter);
+                        }
                     }
-                };
-                flags = flags.following(SystemFlag(kind));
+                }
             }
         }
+        foreign = others.entries().join("");
         self.origin = origin;
         identifier = parts[0];
         current = parts.size() == 2;
@@ -571,6 +568,11 @@ hidden object MaildirName {
 
     current() is bool {
         current;
+    }
+
+    // The letters of other programs.
+    foreign() is string {
+        foreign;
     }
 
     flags() is Set<MailFlag> {
@@ -835,7 +837,10 @@ object ChangedMaildirFlags {
                     flags: marks,
                     limits: limits.mime()
                 );
-                let destination = origin.path().child("cur").child(name.string());
+                // Letters come in alphabetical order, so those of others go first or last.
+                let destination = origin.path().child("cur").child(
+                    MaildirLetters(name.string(), entry.name().foreign()).name()
+                );
                 if entry.path().string() != destination.string() {
                     FileEntry(entry.path()).move(destination);
                 }
@@ -844,6 +849,28 @@ object ChangedMaildirFlags {
             }
         }
         throw MissingStoredMail.identifier(identifier);
+    }
+}
+
+// The name of a file with its own letters and those of other programs, in the
+// order of the alphabet as the Maildir format asks.
+hidden object MaildirLetters {
+    has origin, foreign is string;
+
+    MaildirLetters(origin is string, foreign is string) {
+        self.origin = origin;
+        self.foreign = foreign;
+    }
+
+    name() is string {
+        if foreign == "" {
+            return origin;
+        }
+        let parts = origin.split(":2,");
+        let letters is @string = Sorted((parts[1] + foreign).characters()).map() -> letter {
+            letter.string();
+        };
+        parts[0] + ":2," + letters.join("");
     }
 }
 
@@ -988,7 +1015,8 @@ hidden object MaildirEntries {
                     confirm entries.size() < maximum
                         else throw MailboxLimitExceeded.kind("messages");
                     let name = MaildirName(text);
-                    confirm name.current() == (child == "cur")
+                    // A file in cur/ without a suffix has no flags.
+                    confirm !name.current() || child == "cur"
                         else throw InvalidMailbox.located(
                             0,
                             "maildir info suffix differs from entry directory"
@@ -1172,7 +1200,7 @@ test "mailbox names take ASCII characters only, by position" {
             at;
         }
     };
-    test.is(names, [-1, 1, 1, 6, 6, 3, 0, -1, 0, 0, 7]);
+    test.is(names, [-1, 1, 1, -1, -1, 3, 0, -1, 0, 0, -1]);
     let all = MaildirName("id:2,TDSRF").flags();
     test.is(all.size(), 5);
     test.ok(all.membership(SystemFlag(SystemMailFlag.deleted)));
@@ -1187,4 +1215,28 @@ test "mailbox names take ASCII characters only, by position" {
     test.is(MaildirFlagName(identifier: "id", marks: marks).name().string(), "id:2,DFRST");
     let empty is @MailFlag = [];
     test.is(MaildirFlagName(identifier: "id", marks: MailFlags(empty)).name().string(), "id:2,");
+}
+
+test "a Maildir of another program is read, and its letters stay" {
+    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "maildir-test-");
+    let box = Maildir(scratch.path().child("inbox")).created();
+    let current = scratch.path().child("inbox").child("cur");
+    for ["1:2,PSab", "2", "3:2,SS"] -> name {
+        let file = File(path: current.child(name), mode: FileMode.writing);
+        file.text().write("Subject: x\r\n\r\nbody\r\n");
+        file.close();
+    }
+    let sizes is @int = box.messages().map() -> stored {
+        stored.flags().size();
+    };
+    test.is(
+        sizes.reduce(0) -> sum, size {
+            sum + size;
+        },
+        2
+    );
+    let flags = MailFlags(SystemFlag(SystemMailFlag.flagged));
+    ChangedMaildirFlags(origin: box, identifier: "1", flags: flags).mail();
+    test.ok(File(path: current.child("1:2,FPab")).text().content().contains("body"));
+    scratch.close();
 }

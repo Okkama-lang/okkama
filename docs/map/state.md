@@ -1,5 +1,16 @@
 # State (update at the end of every task)
 
+## 0.12.7: fix release (2027-01-01; #1774, #1779, #1782, #1786–#1788, #1814, #1817, #1818, #1822, #1823)
+
+Branch `release/0127` from main; the defects were found by the std revision in develop.
+
+- std: `http/http1_{framing,writing}.ok` (#1774), `locale/currency.ok` (#1782), `logging/{rotation,queue,redact}.ok`
+  (#1786–#1788), `mail/{smtp,smtp_reply}.ok` (#1817), `mail/{mailbox,mbox}.ok` (#1818), `mail/imap_response.ok` (#1822). In develop
+  these modules are rewritten (#1771, #1781, #1785, #1815–#1821) and have the fixes: a merge keeps develop's files.
+- #1779 and #1814 come from develop (a11da1b83, e06f67f4d); a merge keeps develop's Rust and takes the test of caps out.
+- #1823: `analysis/check/variants.rs` `foreign_variant_pattern`, called by `match_body`; test
+  `a_variant_pattern_on_a_value_of_another_type_names_the_type`. Only here: a merge takes it.
+
 ## 0.12.6: fix release (2026-12-27; #1753, #1758, #1760, #1762, #1763, #1765, #1766, #1769, #1770, #1772)
 
 Branch `release/0126` from main; the defects were found by the std revision in develop.

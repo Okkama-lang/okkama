@@ -13,7 +13,7 @@ module http/http1_framing v1.0.0;
 import "http/method" take Method;
 import "http/status" take StatusCode, Status, StatusClass;
 import "http/http1_head" take Http1RequestHead, Http1ResponseHead, Http1Limits, Http1LimitExceeded,
-    ParsedHttp1RequestHead;
+    ParsedHttp1RequestHead, ParsedHttp1ResponseHead;
 import "http/message" take InvalidHttpMessage;
 import "http/header" take Headers, Header, HeaderName, HttpAsciiLowercase;
 import "http/token" take HttpToken, InvalidToken;
@@ -138,29 +138,25 @@ object Http1ResponseFraming {
             version: head::Head::version,
             limits: limits
         );
+        if status == Status.switching_protocols {
+            return Http1BodyPlan(kind: Http1BodyKind.upgrade, count: 0, reusable: false);
+        }
+        // These end with their head, whatever its fields say (RFC 9112, 6.3).
+        // Many servers send `Content-Length: 0` with a 204 (#1774).
+        if class == StatusClass.informational
+            || status == Status.no_content
+            || status == Status.not_modified
+            || method == Method.head {
+            return Http1BodyPlan(
+                kind: Http1BodyKind.empty,
+                count: 0,
+                reusable: fields.reusable()
+            );
+        }
         let length = fields.length();
         let codings = fields.codings();
         confirm length.size() == 0 || codings.size() == 0
             else throw InvalidHttpMessage.because("Transfer-Encoding with Content-Length");
-        if class == StatusClass.informational || status == Status.no_content {
-            confirm length.size() == 0 && codings.size() == 0
-                else throw InvalidHttpMessage.because("framing field on body-forbidden status");
-            if status == Status.switching_protocols {
-                return Http1BodyPlan(kind: Http1BodyKind.upgrade, count: 0, reusable: false);
-            }
-            return Http1BodyPlan(
-                kind: Http1BodyKind.empty,
-                count: 0,
-                reusable: fields.reusable()
-            );
-        }
-        if method == Method.head || status == Status.not_modified {
-            return Http1BodyPlan(
-                kind: Http1BodyKind.empty,
-                count: 0,
-                reusable: fields.reusable()
-            );
-        }
         if codings.size() > 0 {
             fields.supported(codings);
             return Http1BodyPlan(
@@ -365,4 +361,24 @@ test "511 HTTP lengths retain exact int values and reject invalid grammar" {
             true;
         });
     }
+}
+
+test "a response that cannot have a body ends with its head" {
+    for ["100 Continue", "204 No Content", "304 Not Modified"] -> status {
+        for [
+            "Content-Length: 0",
+            "Content-Length: 12",
+            "Transfer-Encoding: chunked",
+            "Transfer-Encoding: chunked\r\nContent-Length: 5"
+        ] -> field {
+            let head = ParsedHttp1ResponseHead("HTTP/1.1 " + status + "\r\n" + field + "\r\n\r\n")
+                .head();
+            let plan = Http1ResponseFraming(head: head, method: Method.get).plan();
+            test.ok(plan::Plan::kind == Http1BodyKind.empty && plan::Plan::reuse_after_eof);
+        }
+    }
+    let answered = ParsedHttp1ResponseHead("HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n").head();
+    let plan = Http1ResponseFraming(head: answered, method: Method.head).plan();
+    test.ok(plan::Plan::kind == Http1BodyKind.empty);
+    test.is(Http1ResponseFraming(head: answered, method: Method.get).plan().length(), 12);
 }
