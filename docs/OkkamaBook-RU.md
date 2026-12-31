@@ -5738,7 +5738,9 @@ Multipart("mixed", MimePart("See the menu."), Attachment("menu.pdf", bytes))`
 вместо `text:` отправляет файлы. `ParsedMail(bytes).message()` читает письмо
 обратно: `subject()`, `addresses("From")[0].address()`, `date()`, `text()`,
 `html()` и `attachments()`.
-`Maildir(path).created()` и `Mbox(path)` хранят письма на диске. `await SmtpConnecting(host:, login: MailLogin("ada", "secret"))
+`Maildir(path).created()` и `Mbox(path)` хранят письма на диске: `add(message)`,
+`messages()`, `flag(kept, MailFlags(MailFlag.seen))` и `remove(kept)`, где `kept` —
+одно из `messages()`, у него есть `kept.message()` и `kept::Kept::flags`. `await SmtpConnecting(host:, login: MailLogin("ada", "secret"))
 .submission(message)` отправляет всем из To, Cc и Bcc: соединяется со STARTTLS
 (`security: MailSecurity.implicit_tls` — TLS на 465), входит, отправляет и
 прощается. `MailToken(user, token)` входит по OAuth. Результат говорит, каких

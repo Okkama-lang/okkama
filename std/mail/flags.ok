@@ -1,0 +1,205 @@
+module mail/flags v1.0.0;
+
+// What a mailbox says of a message: read, answered, to be deleted.
+//
+//     let flags = MailFlags(MailFlag.seen, MailFlag.keyword("$Forwarded"));
+//     MailFlag.seen in flags;                  // true
+//     flags + MailFlag.flagged - MailFlag.seen;
+//     flags.string();                          // `$Forwarded \Seen`, as IMAP writes them
+//
+// Maildir of `mail/mailbox`, Mbox of `mail/mbox` and `mail/imap` have them.
+
+import "collections/iteration" take Cursor, Iterating;
+import "error" take InvalidArgument;
+import "operators" take Adding, Membership, Subtracting;
+import "size" take Sizing;
+
+// One flag.
+enum MailFlag = (
+    // The message was answered.
+    answered,
+    // It is important.
+    flagged,
+    // It is to be removed.
+    deleted,
+    // It was read.
+    seen,
+    // It is not finished.
+    draft,
+    // An IMAP server tells of it for the first time. Nobody can set it.
+    recent,
+    // A flag that a program made up, such as `$Forwarded`.
+    keyword(name is string)
+);
+
+// Flags of a message, each once, in the order of their names. Capitals and small letters in a keyword are the same.
+object MailFlags does Iterating<MailFlag>, Sizing, Membership<MailFlag>,
+    Adding<MailFlag, MailFlags>, Subtracting<MailFlag, MailFlags> {
+    has flags is @MailFlag;
+
+    // These flags. InvalidArgument for a keyword that is not one word of ASCII without `( ) { % * " \ ]`.
+    MailFlags(flags is ...MailFlag) {
+        let given is @MailFlag = flags...;
+        self.flags = DistinctFlags(given).items();
+    }
+
+    // The same, from an array.
+    MailFlags(flags is @MailFlag) {
+        self.flags = DistinctFlags(flags).items();
+    }
+
+    // Reads what string() writes: `\Seen $Forwarded`. A word with `\` that IMAP does not name is a keyword.
+    MailFlags(text is string) {
+        let words is @string = text.split(" ").filter() -> word { word != ""; };
+        let named is @MailFlag = words.map() -> word { FlagName(word).flag(); };
+        flags = DistinctFlags(named).items();
+    }
+
+    // The flags.
+    items() is @MailFlag { flags; }
+
+    // Walks them.
+    cursor() is Cursor<MailFlag> { flags.cursor(); }
+
+    // How many.
+    size() is int { flags.size(); }
+
+    // Whether flag is one of them: `flag in flags`.
+    membership(flag is MailFlag) is bool {
+        let key = FlagName(flag).key();
+        flags.any() -> known { FlagName(known).key() == key; };
+    }
+
+    // These and flag: `flags + flag`.
+    plus(flag is MailFlag) is MailFlags { MailFlags(flags + [flag]); }
+
+    // These without flag: `flags - flag`.
+    minus(flag is MailFlag) is MailFlags {
+        let key = FlagName(flag).key();
+        MailFlags(flags.filter() -> known { FlagName(known).key() != key; });
+    }
+
+    // As IMAP writes them, a space between two.
+    string() is string { flags.map() -> flag { FlagName(flag).string(); }.join(" "); }
+}
+
+// A flag as IMAP writes it.
+hidden object FlagName {
+    has text is string;
+
+    FlagName(text is string) {
+        self.text = text;
+    }
+
+    FlagName(flag is MailFlag) {
+        text = match flag {
+            case MailFlag.answered: "\\Answered";
+            case MailFlag.flagged: "\\Flagged";
+            case MailFlag.deleted: "\\Deleted";
+            case MailFlag.seen: "\\Seen";
+            case MailFlag.draft: "\\Draft";
+            case MailFlag.recent: "\\Recent";
+            case MailFlag.keyword(name): name;
+        };
+    }
+
+    string() is string { text; }
+
+    // What two spellings of one flag share.
+    key() is string { text.lower(); }
+
+    // The flag; InvalidArgument when it is no name of one.
+    flag() is MailFlag {
+        match text.lower() {
+            case "\\answered": MailFlag.answered;
+            case "\\flagged": MailFlag.flagged;
+            case "\\deleted": MailFlag.deleted;
+            case "\\seen": MailFlag.seen;
+            case "\\draft": MailFlag.draft;
+            case "\\recent": MailFlag.recent;
+            else {
+                confirm text =~ m/^\\?[^\x{0}-\x{20}\x{7f}-\x{10ffff}()\{%*\x{22}\\\]]+$/
+                    else throw InvalidArgument.because("`" + text + "` is not a flag of a message");
+                MailFlag.keyword(text);
+            }
+        }
+    }
+}
+
+// Flags without repeats, by name; of two spellings the first stays.
+hidden object DistinctFlags {
+    has flags is @MailFlag;
+
+    DistinctFlags(flags is @MailFlag) {
+        self.flags = flags;
+    }
+
+    items() is @MailFlag {
+        let empty is @MailFlag = [];
+        flags.reduce(empty) -> known, given {
+            let name = FlagName(given);
+            let key = name.key();
+            let before = known.filter() -> flag { FlagName(flag).key().less(key); };
+            let after = known.drop(before.size());
+            if after.size() > 0 && FlagName(after[0]).key() == key {
+                known;
+            }
+            else {
+                before + [name.flag()] + after;
+            }
+        };
+    }
+}
+
+test "flags are a set in the order of their names" {
+    let flags = MailFlags(
+        MailFlag.seen,
+        MailFlag.keyword("$Work"),
+        MailFlag.answered,
+        MailFlag.seen
+    );
+    test.is(flags.string(), "$Work \\Answered \\Seen");
+    test.is(flags.size(), 3);
+    test.is(flags.items()[1], MailFlag.answered);
+    test.ok(MailFlag.seen in flags);
+    test.ok(!(MailFlag.draft in flags));
+    test.is((flags + MailFlag.draft - MailFlag.seen).string(), "$Work \\Answered \\Draft");
+    test.is((flags + MailFlag.seen).size(), 3);
+    test.is((flags - MailFlag.draft).size(), 3);
+    test.is(MailFlags().string(), "");
+    test.is(MailFlags(MailFlag.seen, MailFlag.draft), MailFlags(MailFlag.draft, MailFlag.seen));
+    for flags -> flag {
+        test.ok(flag in flags);
+    }
+}
+
+test "a keyword is one whatever its letters, and keeps the first spelling" {
+    let flags = MailFlags(MailFlag.keyword("$Work"), MailFlag.keyword("$WORK"));
+    test.is(flags.items(), [MailFlag.keyword("$Work")]);
+    test.ok(MailFlag.keyword("$work") in flags);
+    test.is((flags - MailFlag.keyword("$work")).size(), 0);
+    test.is(MailFlags(MailFlag.keyword("\\SEEN")).items(), [MailFlag.seen]);
+}
+
+test "flags are read as IMAP writes them" {
+    let flags = MailFlags("\\Seen  \\FLAGGED $Junk \\Other");
+    test.is(flags.string(), "$Junk \\Flagged \\Other \\Seen");
+    test.ok(MailFlag.flagged in flags);
+    test.is(MailFlags(flags.string()), flags);
+    test.is(MailFlags("").size(), 0);
+}
+
+test "a keyword that IMAP cannot write is refused" {
+    let refused = ["", "a b", "a(b", "ab{", "a%", "*", "a\"b", "a\\b", "a]b", "aé", "a\n"]
+        .filter() -> name {
+            try {
+                MailFlags(MailFlag.keyword(name));
+                false;
+            }
+            catch _wrong is InvalidArgument {
+                true;
+            };
+        };
+    test.is(refused.size(), 11);
+    test.is(MailFlags(MailFlag.keyword("a[b}~")).size(), 1);
+}

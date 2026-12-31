@@ -83,7 +83,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `json` | 1 | 2028 | #1778 | done 2026-12-27 |
 | `locale` | 11 | 6724 | #1780 (part 1 of 4: locales), #1781 (part 2: numbers and money), #1783 (part 3: dates), #1784 (part 4: lists, case, sorting) | done 2026-12-27 |
 | `logging` | 17 | 5080 | #1785 | done 2026-12-27 |
-| `mail` | 27 | 14582 | #1815 (messages), #1816 (SMTP) | in work; then mailboxes, POP3, IMAP |
+| `mail` | 27 | 14582 | #1815 (messages), #1816 (SMTP), #1819 (mailboxes) | in work; then POP3, IMAP |
 | `math` | 4 | 807 | #1791 | done 2026-12-27 |
 | `message` | 1 | 379 | #1792 | done 2026-12-27 |
 | `mime` | 6 | 4303 | #1793 | done 2026-12-27 |

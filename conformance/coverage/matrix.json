@@ -20723,6 +20723,42 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.MAIL.FLAGS",
+   "discrepancies": [],
+   "family": "Standard library: mail",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/mail/flags.ok"
+   ],
+   "status": "mandatory",
+   "title": "std mail/flags public contract (MailFlag, MailFlags)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.MAIL.IMAP",
    "discrepancies": [],
    "family": "Standard library: mail",
@@ -21379,7 +21415,7 @@
     "std/mail/mailbox.ok"
    ],
    "status": "mandatory",
-   "title": "std mail/mailbox public contract (ChangedMaildirFlags, CommittedMaildirFailure, InvalidMailFlag, InvalidMailbox, KeywordFlag, MailFlag, MailFlagKind, MailFlags, MailboxLimitExceeded, Maildir, MaildirLimits, MissingStoredMail, StoredMail, SystemFlag, SystemMailFlag, WrongMailFlagKind)"
+   "title": "std mail/mailbox public contract (KeptMail, MailKeeping, Maildir)"
   },
   {
    "aspects": {
@@ -21415,43 +21451,7 @@
     "std/mail/mbox.ok"
    ],
    "status": "mandatory",
-   "title": "std mail/mbox public contract (InvalidMbox, MboxArchive, MboxLimitExceeded, MboxLimits, MboxRecord, MboxSeparator, ParsedMbox)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.MBOX_STORE",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/mbox_store.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/mbox_store public contract (CommittedMboxFailure, Mbox, MboxConflict, MboxSession)"
+   "title": "std mail/mbox public contract (Mbox, MboxArchive, MboxRecord, ParsedMbox)"
   },
   {
    "aspects": {
@@ -33330,6 +33330,9 @@
    "STD.MAIL.ERROR [normal]",
    "STD.MAIL.ERROR [boundary]",
    "STD.MAIL.ERROR [invalid]",
+   "STD.MAIL.FLAGS [normal]",
+   "STD.MAIL.FLAGS [boundary]",
+   "STD.MAIL.FLAGS [invalid]",
    "STD.MAIL.IMAP [normal]",
    "STD.MAIL.IMAP [boundary]",
    "STD.MAIL.IMAP [invalid]",
@@ -33390,9 +33393,6 @@
    "STD.MAIL.MBOX [normal]",
    "STD.MAIL.MBOX [boundary]",
    "STD.MAIL.MBOX [invalid]",
-   "STD.MAIL.MBOX_STORE [normal]",
-   "STD.MAIL.MBOX_STORE [boundary]",
-   "STD.MAIL.MBOX_STORE [invalid]",
    "STD.MAIL.MESSAGE [normal]",
    "STD.MAIL.MESSAGE [boundary]",
    "STD.MAIL.MESSAGE [invalid]",
@@ -33851,6 +33851,7 @@
    "STD.MAIL.ADDRESS",
    "STD.MAIL.DATE",
    "STD.MAIL.ERROR",
+   "STD.MAIL.FLAGS",
    "STD.MAIL.IMAP",
    "STD.MAIL.IMAP_COMMAND",
    "STD.MAIL.IMAP_COMMAND_READING",
@@ -33871,7 +33872,6 @@
    "STD.MAIL.LOGIN",
    "STD.MAIL.MAILBOX",
    "STD.MAIL.MBOX",
-   "STD.MAIL.MBOX_STORE",
    "STD.MAIL.MESSAGE",
    "STD.MAIL.POP3",
    "STD.MAIL.POP3_READING",
@@ -33968,5 +33968,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "e66d697626f6f7ab19ba5284059681864e7f7b4bc524ed2375c4f905a1d5e04e"
+ "suite_tree_sha256": "2cd9f37141cb99fbcc34cd2f2ccdfdcc7f4d70793120770ee9540b0c6946c267"
 }

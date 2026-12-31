@@ -2,11 +2,8 @@
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "mail/message" take ParsedMail;
-import "mail/mailbox" take StoredMail, MailFlags, SystemFlag, SystemMailFlag, KeywordFlag, Maildir, MaildirLimits, ChangedMaildirFlags;
-import "mail/mbox" take MboxArchive, MboxRecord, MboxSeparator, ParsedMbox, MboxLimits;
-import "mail/mbox_store" take Mbox;
-import "mime/part" take MimeLimits;
-import "compare" take Order;
+import "mail/flags" take MailFlag, MailFlags;
+import "mail/mailbox" take KeptMail;
 import "encoding/utf" take Utf8Encoded;
 
 object Bench {
@@ -15,14 +12,11 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let system = SystemFlag(SystemMailFlag.seen);
-        let keyword = KeywordFlag("key"+x);
-        let flags = MailFlags(system);
-        let added = flags.addition(keyword);
-        let removed = flags.difference(system);
-        let message = ParsedMail(Utf8Encoded("Subject: "+x+"\r\n\r\nhello\r\n").bytes()).message();
-        let stored = StoredMail("id"+x,message,added);
-        let contribution = stored.flags().size()+removed.size()+system.string().length()+(if system.order(system)==Order.equal && keyword.order(keyword)==Order.equal { v; } else { 0; });
+        let flags = MailFlags(MailFlag.seen);
+        let added = flags + MailFlag.keyword("key"+x);
+        let removed = flags - MailFlag.seen;
+        let kept = KeptMail("id"+x,Utf8Encoded("Subject: "+x+"\r\n\r\nhello\r\n"),added);
+        let contribution = kept::Kept::flags.size()+removed.size()+added.string().length()+kept.message().subject().length();
         self.run(i + 1, n, acc + contribution);
     }
 }

@@ -13,7 +13,7 @@ import "mail/imap_name" take ImapMailboxName;
 import "mail/imap_uid" take ImapUid, ImapUidSet, ImapUidValidity, MailboxUids;
 import "mail/imap_search" take AllMail;
 import "mail/imap_command" take ImapDatum, FlagChange;
-import "mail/mailbox" take MailFlags;
+import "mail/flags" take MailFlags;
 import "mail/message" take MailMessage;
 import "message/header" take MessageHeader, MessageHeaders;
 import "async/event" take Event;

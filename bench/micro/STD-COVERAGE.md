@@ -209,6 +209,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `mail/address` | mail-message-roundtrip |
 | `mail/date` | mail-message-values |
 | `mail/error` | — |
+| `mail/flags` | mail-mailbox-membership, mail-flags-stored |
 | `mail/imap` | imap-name, imap-capabilities-construct |
 | `mail/imap_command` | imap-command-bytes, imap-exchange-perform, imap-session-search, imap-session-append |
 | `mail/imap_command_reading` | imap-command-bytes, imap-command-reading-string, imap-state-messages, imap-exchange-perform, imap-command-input |
@@ -227,9 +228,8 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `mail/internal/link` | — |
 | `mail/internal/smtp_lines` | — |
 | `mail/login` | smtp-session-response |
-| `mail/mailbox` | mail-mailbox-membership, mail-flags-stored, mail-maildir-files |
-| `mail/mbox` | mbox-string, mail-mbox-roundtrip |
-| `mail/mbox_store` | mail-mbox-roundtrip |
+| `mail/mailbox` | mail-flags-stored, mail-maildir-files |
+| `mail/mbox` | mbox-string, mail-mbox-file, mail-mbox-roundtrip |
 | `mail/message` | mail-message-string, smtp-data-bytes, mail-message-roundtrip, mail-message-values |
 | `mail/pop3` | pop3-size, pop3-session-bytes, pop3-listing |
 | `mail/pop3_reading` | pop3-reading-read, mail-reply-snapshots |

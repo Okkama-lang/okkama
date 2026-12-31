@@ -5526,7 +5526,10 @@ RFC 5322 bytes with `bytes()`. `cc:`, `bcc:` and `reply_to:` are optional, and
 `content: Multipart("mixed", MimePart("See the menu."), Attachment("menu.pdf",
 bytes))` in place of `text:` sends files. `ParsedMail(bytes).message()` reads
 a message back: `subject()`, `addresses("From")[0].address()`, `date()`,
-`text()`, `html()` and `attachments()`. `Maildir(path).created()` and `Mbox(path)` keep messages on disk.
+`text()`, `html()` and `attachments()`. `Maildir(path).created()` and
+`Mbox(path)` keep messages on disk: `add(message)`, `messages()`,
+`flag(kept, MailFlags(MailFlag.seen))` and `remove(kept)`, where `kept` is one
+of `messages()` with `kept.message()` and `kept::Kept::flags`.
 `await SmtpConnecting(host:, login: MailLogin("ada", "secret"))
 .submission(message)` sends to everyone in To, Cc and Bcc: it connects with
 STARTTLS (`security: MailSecurity.implicit_tls` is TLS on 465), signs in,

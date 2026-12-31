@@ -1,500 +1,683 @@
-module mail/mbox v1.0.0;
+module mail/mbox v2.0.0;
 
-// mbox archives in the mboxrd flavour: messages one after another, each behind
-// a `From ` line.
+// Many messages in one file, each after a line that begins with `From ` (RFC 4155).
 //
-//     let record = MboxRecord(separator: MboxSeparator("From ada@example.test Thu Nov 13 10:00:00 2026"), message: message);
-//     let bytes = MboxArchive(record).bytes();
-//     let back = ParsedMbox(bytes).records();
-//     back.first().message();
+//     let archive = Mbox("archive.mbox");
+//     archive.add(message);
+//     for archive.messages() -> kept {
+//         out.writeln(kept.message().subject());
+//     }
 //
-// Lines of the archive end in LF, messages inside keep CRLF, and a `From ` line
-// inside a message is quoted with `>` and unquoted when read. By default an
-// archive holds 1000 messages and 64 MiB. Mbox in mail/mbox_store keeps one in
-// a file.
+// Without a file:
+//
+//     let bytes = MboxArchive(first, second).bytes();
+//     ParsedMbox(bytes).records()[0].message();
+//
+// It is written as mboxrd: LF ends a line, and a line of a message that would look like `From ` gets a `>`, which reading takes
+// away. Archives of other programs are read too: with CRLF, without an empty line between messages or at the end. Flags are in
+// the fields Status and X-Status, which message() does not show.
 
-import "io" take ByteBuffer;
-import "mail/message" take MailMessage, ParsedMail;
-import "mime/error" take MimeError;
-import "mime/part" take MimeLimits;
-import "mail/internal/gathering" take MimeItems, MimePosition;
-import "collections/sequence" take Sequencing;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "io/stream" take ByteSource;
+import "digest" take Sha256;
+import "encoding/charset" take Latin1Decoded, Latin1Encoded;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "error" take InvalidArgument;
+import "fs" take Directory, File, FileError, FileMode, SeekOrigin, SymbolicLink, TemporaryDirectory,
+    TemporaryFile;
+import "fs/path" take Path;
+import "io" take ByteBuffer;
+import "io/stream" take ByteSource, Closing;
+import "mail/date" take MailDate;
+import "mail/error" take MailError;
+import "mail/flags" take MailFlag, MailFlags;
+import "mail/mailbox" take KeptMail, MailKeeping;
+import "mail/message" take MailMessage, ParsedMail;
+import "time/clock" take Instant, SystemClock, Timing;
 
-// The `From ` line before a message.
-object MboxSeparator {
-    has origin is string;
+// A file with messages. While it is changed, `<path>.lock` keeps out other mail programs; when theirs is there, the change is
+// MailError.locked. Reading needs no lock.
+object Mbox does MailKeeping {
+    has file is Path;
 
-    // The line, without its newline: printable ASCII, 8 to 998 long, `From `
-    // and a sender; InvalidMbox otherwise.
-    MboxSeparator(origin is string) {
-        confirm origin.length() >= 8 && origin.length() <= 998
-            else throw InvalidMbox.located(0, "separator length outside 8..998");
-        for (0..origin.length()) -> index {
-            let bytes = Utf8Encoded(origin.slice(index, index + 1)).bytes();
-            let value = bytes[0].int();
-            confirm bytes.size() == 1 && value >= 32 && value <= 126
-                else throw InvalidMbox.located(index, "separator must be printable ASCII");
+    // The file at path.
+    Mbox(path is string) {
+        file = Path(path);
+    }
+
+    // The same, at a Path.
+    Mbox(path is Path) {
+        file = path;
+    }
+
+    // Where it is.
+    path() is Path { file; }
+
+    // Its messages in the order of the file, which is read whole. An identifier comes from what the message is, so it stays the
+    // same when others are added and removed.
+    messages() is @KeptMail { self.pieces().kept(); }
+
+    // The message with this identifier.
+    message(identifier is string) is KeptMail {
+        self.messages()
+            .find() -> kept { kept::Kept::identifier == identifier; } else throw MailError.missing(
+                identifier
+            );
+    }
+
+    // Writes message at the end of the file, and makes the file when there is none.
+    add(message is MailMessage) is KeptMail { self.add(message, MailFlags()); }
+
+    // The same, with these flags. InvalidArgument for a keyword; `recent` is not kept.
+    add(message is MailMessage, flags is MailFlags) is KeptMail {
+        let text = Latin1Decoded(MboxRecord(message, flags).bytes()).string();
+        let lock = MboxLock(self.place());
+        defer lock.close();
+        let opened = File(self.place()).opened(FileMode.reading_and_appending);
+        defer opened.close();
+        // An archive with CRLF stays one with CRLF.
+        let line = if Latin1Decoded(opened.bytes(1000))
+            .string()
+            .contains("\r\n"): "\r\n" else: "\n";
+        opened.seek(0, SeekOrigin.end);
+        let size = opened.offset();
+        opened.seek(if size < 4: 0 else: size - 4);
+        let end = Latin1Decoded(opened.bytes(4)).string();
+        let gap = if end == "" || end.ends_with(line + line) {
+            "";
         }
-        confirm origin.starts_with("From ") && origin.slice(5, 6) != " "
-            else throw InvalidMbox.located(0, "separator requires From and a sender token");
-        let spaces = (6..origin.length())
-            .filter() -> index { origin.slice(index, index + 1) == " "; };
-        confirm spaces.size() > 0 else throw InvalidMbox.located(5, "separator lacks metadata");
-        let present = (spaces[0] + 1..origin.length())
-            .reduce(false) -> found, index { found || origin.slice(index, index + 1) != " "; };
-        confirm present else throw InvalidMbox.located(spaces[0], "separator lacks metadata");
-        self.origin = origin;
+        else {
+            if end.ends_with("\n"): line else: line + line;
+        };
+        opened.write(Latin1Encoded(gap + text.replace("\n", line)).bytes());
+        opened.sync();
+        MboxPieces(text).kept()[0];
     }
 
-    // The line.
-    string() is string { origin; }
-}
-
-// A message with its separator line.
-object MboxRecord {
-    has separator is MboxSeparator;
-    has message is MailMessage;
-
-    // message behind separator.
-    MboxRecord(separator is MboxSeparator, message is MailMessage) {
-        self.separator = separator;
-        self.message = message;
+    // Writes the file again with other flags of the message.
+    flag(kept is KeptMail, flags is MailFlags) is KeptMail {
+        let lock = MboxLock(self.place());
+        defer lock.close();
+        let pieces = self.pieces();
+        let index = pieces.index(kept::Kept::identifier);
+        let changed = pieces.flagged(index, flags);
+        File(self.place()).replace(changed.bytes());
+        changed.kept()[index];
     }
 
-    // The separator.
-    separator() is MboxSeparator { separator; }
-
-    // The message.
-    message() is MailMessage { message; }
-}
-
-// How large an archive may be.
-object MboxLimits {
-    has messages, wire_bytes is int;
-    has mime is MimeLimits;
-
-    // 1000 messages, 64 MiB and the default MIME limits.
-    MboxLimits() {
-        messages = 1000;
-        wire_bytes = 67108864;
-        mime = MimeLimits();
+    // Writes the file again without the messages.
+    remove(messages is ...KeptMail) is void {
+        let given is @KeptMail = messages...;
+        let lock = MboxLock(self.place());
+        defer lock.close();
+        let pieces = self.pieces();
+        let gone is @int = given.map() -> kept { pieces.index(kept::Kept::identifier); };
+        File(self.place()).replace(pieces.without(gone).bytes());
     }
 
-    // The limits as given.
-    MboxLimits(messages is int, wire_bytes is int, mime is MimeLimits) {
-        confirm messages >= 0 && wire_bytes >= 0
-            else throw InvalidArgument.because("mbox bounds must be nonnegative");
-        self.messages = messages;
-        self.wire_bytes = wire_bytes;
-        self.mime = mime;
-    }
+    hidden pieces() is MboxPieces { MboxPieces(Latin1Decoded(File(file).bytes()).string()); }
 
-    // The MIME limits of each message.
-    mime() is MimeLimits { mime; }
-
-    // Messages and bytes in all.
-    shows Limits {
-        messages is int { messages; }
-
-        wire_bytes is int { wire_bytes; }
+    // The file that a symbolic link leads to.
+    hidden place() is Path {
+        let link = SymbolicLink(file);
+        if link.exists(): Path(file.parent().child(link.target().string()).string()) else: file;
     }
 }
 
-// Records as an mbox archive.
+// An archive of messages, or of records when the lines before them matter.
 object MboxArchive does ByteSource {
     has records is @MboxRecord;
-    has limits is MboxLimits;
 
-    // The records, within the default limits.
-    MboxArchive(records is Sequencing<MboxRecord>) {
-        let bounds = MboxLimits();
-        self.records = MboxRecordsSnapshot(origin: records, maximum: bounds::Limits::messages)
-            .values();
-        limits = bounds;
+    // The messages one after another.
+    MboxArchive(messages is ...MailMessage) {
+        let given is @MailMessage = messages...;
+        records = given.map() -> message { MboxRecord(message); };
     }
 
-    // The same, one argument per part: MboxArchive(a, b).
+    // The records one after another.
     MboxArchive(records is ...MboxRecord) {
-        let listed is @MboxRecord = records...;
-        let bounds = MboxLimits();
-        self.records = MboxRecordsSnapshot(origin: listed, maximum: bounds::Limits::messages)
-            .values();
-        limits = bounds;
-    }
-
-    // The records within limits.
-    MboxArchive(records is Sequencing<MboxRecord>, limits is MboxLimits) {
-        self.records = MboxRecordsSnapshot(origin: records, maximum: limits::Limits::messages)
-            .values();
-        self.limits = limits;
+        self.records = records...;
     }
 
     // The archive.
     bytes() is @byte {
         let buffer = ByteBuffer();
         defer buffer.close();
-        let output = MboxOutput(
-            buffer: buffer,
-            maximum: limits::Limits::wire_bytes,
-            kind: "wire_bytes"
-        );
         for records -> record {
-            let wire = record.message().bytes();
-            confirm wire.size() <= limits.mime()::Limits::bytes
-                else throw MimeError.too_many("bytes");
-            output.write(Utf8Encoded(record.separator().string() + "\n").bytes());
-            let start = MimePosition(0);
-            loop {
-                last if start.index() == wire.size();
-                let end = MboxMimeLine(origin: wire, start: start.index()).end();
-                let line = MboxBytes(origin: wire, start: start.index(), stop: end).bytes();
-                if MboxFromLine(line).escaped() {
-                    output.write([62.byte()]);
-                }
-                output.write(line);
-                output.write([10.byte()]);
-                start = start.following(end + 2);
-            }
-            output.write([10.byte()]);
+            buffer.write(record.bytes());
         }
         buffer.content();
+    }
+}
+
+// A message with the line before it.
+object MboxRecord does ByteSource {
+    has source is ByteSource;
+    has separator is string;
+    has flags is MailFlags;
+
+    // message after `From `, the address in its From and its Date; MAILER-DAEMON and the time now stand for what it lacks.
+    MboxRecord(message is MailMessage, flags is MailFlags = MailFlags()) {
+        source = message;
+        separator = MboxLine(message, SystemClock()).string();
+        self.flags = flags;
+    }
+
+    // message after separator: `From ada@example.test Thu Nov 13 10:00:00 2026`. InvalidArgument for a line that nobody would
+    // take for the start of a message.
+    MboxRecord(message is ByteSource, separator is string, flags is MailFlags = MailFlags()) {
+        confirm separator =~ m/^From [^\r\n]*$/
+            else throw InvalidArgument.because("a separator is one line that begins with `From `");
+        source = message;
+        self.separator = separator;
+        self.flags = flags;
+    }
+
+    // What is before the message.
+    shows Record {
+        // The line, without its end.
+        separator is string { separator; }
+
+        // The flags of the message.
+        flags is MailFlags { flags; }
+    }
+
+    // The message.
+    message() is MailMessage { ParsedMail(source.bytes()).message(); }
+
+    // The record as an archive has it.
+    bytes() is @byte {
+        let line = Latin1Decoded(Utf8Encoded(separator).bytes())
+            .string()
+            .replace_first("From ", "");
+        let body = Latin1Decoded(source.bytes()).string().replace("\r\n", "\n");
+        let quoted = if body.contains("From "): body =~ s/^(>*From )/>$1/mg else: body;
+        let end = if quoted.ends_with("\n"): "\n" else: "\n\n";
+        Latin1Encoded(MboxPiece(line + "\n" + quoted + end).flagged(flags).text()).bytes();
     }
 }
 
 // An archive read from bytes.
 object ParsedMbox {
     has origin is @byte;
-    has limits is MboxLimits;
 
-    // Reads origin within the default limits.
+    // Reads origin.
     ParsedMbox(origin is @byte) {
         self.origin = origin;
-        limits = MboxLimits();
     }
 
-    // Reads origin within limits.
-    ParsedMbox(origin is @byte, limits is MboxLimits) {
-        self.origin = origin;
-        self.limits = limits;
-    }
-
-    // The records; InvalidMbox says where the bytes are wrong.
-    records() is Sequencing<MboxRecord> { MboxParsing(origin: origin, limits: limits).records(); }
+    // Its records; MailError.malformed when the bytes do not begin with `From `.
+    records() is @MboxRecord { MboxPieces(Latin1Decoded(origin).string()).records(); }
 }
 
-// Bytes that are not an archive; offset and reason say where and why.
-enum InvalidMbox is Error = (located(offset is int, reason is string));
-
-// An archive over a limit; kind says which.
-enum MboxLimitExceeded is Error = (kind(kind is string));
-
-hidden object MboxRecordsSnapshot {
-    has origin is Sequencing<MboxRecord>;
-    has maximum is int;
-
-    MboxRecordsSnapshot(origin is Sequencing<MboxRecord>, maximum is int) {
-        self.origin = origin;
-        self.maximum = maximum;
-    }
-
-    values() is @MboxRecord {
-        let size = origin.size();
-        confirm size >= 0
-            else throw InvalidArgument.because("mbox source size must be nonnegative");
-        confirm size <= maximum else throw MboxLimitExceeded.kind("messages");
-        let values is @MboxRecord = (0..size).map() -> index { origin.item(index); };
-        values;
-    }
-}
-
-hidden object MboxOutput {
-    has buffer is ByteBuffer;
-    has maximum is int;
-    has kind is string;
-
-    MboxOutput(buffer is ByteBuffer, maximum is int, kind is string) {
-        self.buffer = buffer;
-        self.maximum = maximum;
-        self.kind = kind;
-    }
-
-    write(bytes is @byte) is void {
-        if bytes.size() > maximum - buffer.size() {
-            if kind == "message_bytes" {
-                throw MimeError.too_many("bytes");
-            }
-            throw MboxLimitExceeded.kind(kind);
-        }
-        buffer.write(bytes);
-    }
-}
-
-hidden object MboxBytes {
-    has origin is @byte;
-    has start, stop is int;
-
-    MboxBytes(origin is @byte, start is int, stop is int) {
-        self.origin = origin;
-        self.start = start;
-        self.stop = stop;
-    }
-
-    bytes() is @byte {
-        let bytes is @byte = (start..stop).map() -> index { origin[index]; };
-        bytes;
-    }
-}
-
-hidden object MboxFromLine {
-    has origin is @byte;
-
-    MboxFromLine(origin is @byte) {
-        self.origin = origin;
-    }
-
-    plain() is bool { self.prefix(0); }
-
-    escaped() is bool {
-        for (0..origin.size()) -> index {
-            if origin[index].int() != 62 {
-                return self.prefix(index);
-            }
-        }
-        false;
-    }
-
-    hidden prefix(start is int) is bool {
-        origin.size() - start >= 5
-            && origin[start].int() == 70
-            && origin[start + 1].int() == 114
-            && origin[start + 2].int() == 111
-            && origin[start + 3].int() == 109
-            && origin[start + 4].int() == 32;
-    }
-}
-
-hidden object MboxMimeLine {
-    has origin is @byte;
-    has start is int;
-
-    MboxMimeLine(origin is @byte, start is int) {
-        self.origin = origin;
-        self.start = start;
-    }
-
-    end() is int {
-        for (start..origin.size()) -> index {
-            let value = origin[index].int();
-            confirm value != 0 && value != 10
-                else throw InvalidMbox.located(index, "NUL or bare LF in MIME wire data");
-            if value == 13 {
-                confirm index + 1 < origin.size() && origin[index + 1].int() == 10
-                    else throw InvalidMbox.located(index, "bare CR in MIME wire data");
-                return index;
-            }
-        }
-        throw InvalidMbox.located(origin.size(), "MIME wire data requires terminal CRLF");
-    }
-}
-
+// The line before a message.
 hidden object MboxLine {
-    has origin is @byte;
-    has start is int;
+    has message is MailMessage;
+    has clock is Timing;
 
-    MboxLine(origin is @byte, start is int) {
-        self.origin = origin;
-        self.start = start;
+    MboxLine(message is MailMessage, clock is Timing) {
+        self.message = message;
+        self.clock = clock;
     }
 
-    end() is int {
-        for (start..origin.size()) -> index {
-            let value = origin[index].int();
-            confirm value != 0 && value != 13
-                else throw InvalidMbox.located(index, "NUL or CR in LF-only mbox");
-            if value == 10 {
-                return index;
+    string() is string {
+        let date = MailDate(self.instant())
+            .string() =~ s/^(\w+), (\d+) (\w+) (\d+) (\S+) .*$/$1 $3 $2 $5 $4/;
+        "From " + self.sender() + " " + date;
+    }
+
+    hidden sender() is string {
+        let found = try {
+            message.addresses("From").map() -> sender { sender.address(); };
+        }
+        catch _broken is MailError {
+            [];
+        };
+        if found.size() == 0 || found[0] == "": "MAILER-DAEMON" else: found[0] =~ s/\s+/-/g;
+    }
+
+    hidden instant() is Instant {
+        try {
+            match message.date() {
+                case Maybe.some(date): date.instant();
+                case Maybe.none: clock.instant();
             }
         }
-        throw InvalidMbox.located(origin.size(), "mbox line requires terminal LF");
+        catch _broken is MailError {
+            clock.instant();
+        }
     }
 }
 
-hidden object MboxSeparatorBytes {
-    has origin is @byte;
-    has start, stop is int;
+// What an archive has from after one `From ` to the next, with the ends of lines as they are, a character for a byte.
+hidden object MboxPiece does ByteSource {
+    has text is string;
 
-    MboxSeparatorBytes(origin is @byte, start is int, stop is int) {
-        self.origin = origin;
-        self.start = start;
-        self.stop = stop;
+    MboxPiece(text is string) {
+        self.text = text;
     }
 
-    separator() is MboxSeparator {
-        confirm stop - start <= 998
-            else throw InvalidMbox.located(start, "separator exceeds 998 bytes");
-        for (start..stop) -> index {
-            confirm origin[index].int() >= 32 && origin[index].int() <= 126
-                else throw InvalidMbox.located(index, "separator must be printable ASCII");
-        }
+    text() is string { "From " + text; }
+
+    separator() is string {
+        let line = Latin1Encoded("From " + (text =~ m/^([^\r\n]*)/ else "")).bytes();
         try {
-            MboxSeparator(
-                Utf8Decoded(MboxBytes(origin: origin, start: start, stop: stop).bytes()).string()
+            Utf8Decoded(line).string();
+        }
+        catch _latin is EncodingError {
+            Latin1Decoded(line).string();
+        }
+    }
+
+    // Two copies of one message have one name, however lines end.
+    identifier() is string {
+        Sha256(self.bare().replace("\r\n", "\n").trim_end()).hex().slice(0, 32);
+    }
+
+    flags() is MailFlags {
+        let head = self.head();
+        let letters = (head =~ m/^Status:([^\r\n]*)/im else "") +
+            ((head =~ m/^X-Status:([^\r\n]*)/im else "") =~ s/[RO]//g);
+        let known is @MailFlag = letters.characters().filter() -> letter {
+            "RAFTD".contains(letter.string());
+        }.map() -> letter {
+            match letter.string() {
+                case "R": MailFlag.seen;
+                case "A": MailFlag.answered;
+                case "F": MailFlag.flagged;
+                case "T": MailFlag.draft;
+                else { MailFlag.deleted; }
+            }
+        };
+        MailFlags(known);
+    }
+
+    // The same message with these flags.
+    flagged(flags is MailFlags) is MboxPiece {
+        let others is @string = flags.items().map() -> flag {
+            match flag {
+                case MailFlag.answered: "A";
+                case MailFlag.flagged: "F";
+                case MailFlag.draft: "T";
+                case MailFlag.deleted: "D";
+                case MailFlag.seen: "";
+                case MailFlag.recent: "";
+                case MailFlag.keyword(name) {
+                    throw InvalidArgument.because("an mbox does not keep the keyword " + name);
+                }
+            }
+        };
+        let line = self.line();
+        let letters = others.join("");
+        let fields = (if MailFlag.seen in flags: "Status: RO" + line else: "") +
+            (if letters == "": "" else: "X-Status: " + letters + line);
+        MboxPiece(self.bare().replace_first("\n", "\n" + fields));
+    }
+
+    // The message.
+    bytes() is @byte {
+        let whole = self.bare() =~ s/^[^\n]*\n?//;
+        let lines = whole.replace("\r\n", "\n");
+        // One empty line belongs to the archive.
+        let ended = if lines.ends_with("\n\n") {
+            lines.slice(0, lines.length() - 1);
+        }
+        else {
+            if lines.ends_with("\n"): lines else: lines + "\n";
+        };
+        let read = if ended.contains(">From "): ended =~ s/^>(>*From )/$1/mg else: ended;
+        Latin1Encoded(read.replace("\n", "\r\n")).bytes();
+    }
+
+    // How its lines end.
+    hidden line() is string {
+        if text =~ m/^[^\n]*\r\n/: "\r\n" else: "\n";
+    }
+
+    // The first line and the header, with the end of its last line.
+    hidden head() is string {
+        match text.find("\n" + self.line()) {
+            case Maybe.some(end): text.slice(0, end + 1);
+            case Maybe.none: text;
+        }
+    }
+
+    // The text without the flags.
+    hidden bare() is string {
+        let head = self.head();
+        if head =~ m/^(?:X-)?Status:/im {
+            (head =~ s/^(?:X-)?Status:[^\n]*(?:\n[ \t][^\n]*)*\n?//img) + text.slice(
+                head.length(),
+                text.length()
             );
         }
-        catch InvalidMbox.located(offset, reason) {
-            throw InvalidMbox.located(start + offset, reason);
+        else {
+            text;
         }
     }
 }
 
-hidden object MboxRecordStart {
-    has start is int;
-    has separator is MboxSeparator;
+// The messages of an archive.
+hidden object MboxPieces {
+    has pieces is @MboxPiece;
 
-    MboxRecordStart(start is int, separator is MboxSeparator) {
-        self.start = start;
-        self.separator = separator;
+    MboxPieces(text is string) {
+        pieces = MboxDivision(text).pieces();
     }
 
-    start() is int { start; }
-
-    separator() is MboxSeparator { separator; }
-
-    following(start is int, separator is MboxSeparator) is ^MboxRecordStart {
-        ^start = start;
-        ^separator = separator;
+    MboxPieces(pieces is @MboxPiece) {
+        self.pieces = pieces;
     }
-}
 
-hidden object MboxParsing {
-    has origin is @byte;
-    has limits is MboxLimits;
-
-    MboxParsing(origin is @byte, limits is MboxLimits) {
-        self.origin = origin;
-        self.limits = limits;
+    kept() is @KeptMail {
+        let names = self.identifiers();
+        (0..pieces.size())
+            .map() -> index { KeptMail(names[index], pieces[index], pieces[index].flags()); };
     }
 
     records() is @MboxRecord {
-        confirm origin.size() <= limits::Limits::wire_bytes
-            else throw MboxLimitExceeded.kind("wire_bytes");
-        let records is MimeItems<MboxRecord> = MimeItems();
-        if origin.size() == 0 {
-            return records.entries();
+        pieces.map() -> piece { MboxRecord(piece, piece.separator(), piece.flags()); };
+    }
+
+    // The place of the message.
+    index(identifier is string) is int {
+        self.identifiers().index_of(identifier) else throw MailError.missing(identifier);
+    }
+
+    flagged(index is int, flags is MailFlags) is MboxPieces {
+        MboxPieces(pieces.replaced(index, pieces[index].flagged(flags)));
+    }
+
+    without(places is @int) is MboxPieces {
+        let left = (0..pieces.size()).filter() -> index { !places.contains(index); };
+        MboxPieces(left.map() -> index { pieces[index]; });
+    }
+
+    bytes() is @byte { Latin1Encoded(pieces.map() -> piece { piece.text(); }.join("")).bytes(); }
+
+    // A second message that is the same as an earlier one has `-2` at the end of its name.
+    hidden identifiers() is @string {
+        once let names = self.numbered();
+        names;
+    }
+
+    hidden numbered() is @string {
+        let names is @string = pieces.map() -> piece { piece.identifier(); };
+        let empty is %string:int = [:];
+        let numbers is @int = [];
+        let counted = MboxCounts(empty, numbers);
+        for names -> name {
+            counted = counted.following(name);
         }
-        confirm limits::Limits::messages > 0 else throw MboxLimitExceeded.kind("messages");
-        let first = MboxLine(origin: origin, start: 0).end();
-        let current = MboxRecordStart(
-            start: first + 1,
-            separator: MboxSeparatorBytes(origin, 0, first).separator()
-        );
-        let position = MimePosition(first + 1);
-        loop {
-            let start = position.index();
-            last if start == origin.size();
-            let end = MboxLine(origin: origin, start: start).end();
-            if MboxFromLine(MboxBytes(origin: origin, start: start, stop: end).bytes()).plain() {
-                records = records.following(
-                    MboxDecodedRecord(
-                        origin: origin,
-                        start: current.start(),
-                        stop: start,
-                        separator: current.separator(),
-                        limits: limits.mime()
-                    )
-                        .record()
-                );
-                confirm records.size() < limits::Limits::messages
-                    else throw MboxLimitExceeded.kind("messages");
-                current = current.following(
-                    end + 1,
-                    MboxSeparatorBytes(origin: origin, start: start, stop: end).separator()
-                );
-            }
-            position = position.following(end + 1);
-        }
-        records = records.following(
-            MboxDecodedRecord(
-                origin: origin,
-                start: current.start(),
-                stop: origin.size(),
-                separator: current.separator(),
-                limits: limits.mime()
-            )
-                .record()
-        );
-        records.entries();
+        (0..names.size()).map() -> index {
+            let number = counted.numbers()[index];
+            if number == 1: names[index] else: names[index] + "-" + number.string();
+        };
     }
 }
 
-hidden object MboxDecodedRecord {
-    has origin is @byte;
-    has start, stop is int;
-    has separator is MboxSeparator;
-    has limits is MimeLimits;
+// How many times each name was there up to its place.
+hidden object MboxCounts {
+    has known is %string:int;
+    has numbers is @int;
 
-    MboxDecodedRecord(
-        origin is @byte,
-        start is int,
-        stop is int,
-        separator is MboxSeparator,
-        limits is MimeLimits
-    ) {
-        self.origin = origin;
-        self.start = start;
-        self.stop = stop;
-        self.separator = separator;
-        self.limits = limits;
+    MboxCounts(known is %string:int, numbers is @int) {
+        self.known = known;
+        self.numbers = numbers;
     }
 
-    record() is MboxRecord {
-        confirm stop - start >= 2 && origin[stop - 1].int() == 10 && origin[stop - 2].int() == 10
-            else throw InvalidMbox.located(stop, "record requires an extra empty delimiter line");
-        let buffer = ByteBuffer();
-        defer buffer.close();
-        let output = MboxOutput(
-            buffer: buffer,
-            maximum: limits::Limits::bytes,
-            kind: "message_bytes"
-        );
-        let position = MimePosition(start);
-        loop {
-            let beginning = position.index();
-            last if beginning == stop - 1;
-            let end = MboxLine(origin: origin, start: beginning).end();
-            let line = MboxBytes(origin: origin, start: beginning, stop: end).bytes();
-            let quoted = line.size() > 0 && line[0].int() == 62 && MboxFromLine(line).escaped();
-            if quoted {
-                output.write(MboxBytes(origin: origin, start: beginning + 1, stop: end).bytes());
-            }
-            else {
-                output.write(line);
-            }
-            output.write([13.byte(), 10.byte()]);
-            position = position.following(end + 1);
+    numbers() is @int { numbers; }
+
+    following(name is string) is ^MboxCounts {
+        let number = (known[name] else 0) + 1;
+        ^known = known + [name: number];
+        ^numbers = numbers + [number];
+    }
+}
+
+// An archive cut where messages begin.
+hidden object MboxDivision {
+    has text is string;
+
+    MboxDivision(text is string) {
+        self.text = text;
+    }
+
+    pieces() is @MboxPiece {
+        let whole = "\n" + (if text =~ m/^\r?\n/: text =~ s/^(?:\r?\n)+// else: text);
+        if whole == "\n" {
+            return [];
         }
-        MboxRecord(
-            separator: separator,
-            message: ParsedMail(buffer.content(), limits).message()
-        );
+        confirm whole.starts_with("\nFrom ")
+            else throw MailError.malformed("an mbox", 0, "it does not begin with `From `");
+        let parts = whole.split("\nFrom ");
+        let starts = (1..parts.size())
+            .filter() -> index { index == 1 || self.start(parts[index], parts[index - 1]); };
+        (0..starts.size()).map() -> number {
+            let final = number + 1 == starts.size();
+            let end = if final: parts.size() else: starts[number + 1];
+            MboxPiece(parts.slice(starts[number], end).join("\nFrom ") + (if final: "" else: "\n"));
+        };
+    }
+
+    // Whether a message begins with part: a day and a time are in its line, or nothing is, as Thunderbird writes it, after an
+    // empty line. Other lines with `From ` belong to a text whose program did not quote them.
+    hidden start(part is string, before is string) is bool {
+        part =~ m/^[^\n]*\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b[^\n]*\d:\d\d/
+            || (part =~ m/^[ \t\r]*\n/ && (before.ends_with("\n") || before.ends_with("\n\r")));
     }
 }
 
-test "empty mboxrd archive" {
-    let empty is @MboxRecord = [];
-    test.is(MboxArchive(empty).bytes().size(), 0);
-    test.is(ParsedMbox([]).records().size(), 0);
+// The file that keeps other mail programs out.
+hidden object MboxLock does Closing {
+    has file is Path;
+
+    // Made as a hard link: of two programs one makes it.
+    MboxLock(mailbox is Path) {
+        let place = Path(mailbox.string() + ".lock", mailbox::Grammar::style);
+        let made = TemporaryFile(directory: Directory(mailbox.parent()), prefix: "okkama-");
+        defer made.close();
+        try {
+            File(made.path()).link(place);
+        }
+        catch FileError.already_exists(path) {
+            throw MailError.locked(path);
+        }
+        file = place;
+    }
+
+    closed() is bool { !File(file).exists(); }
+
+    close() is void { File(file).remove(); }
 }
 
-test "mboxrd quoting preserves already quoted From lines" {
-    let wire = "\r\nFrom sender\r\n>From quoted\r\n";
-    let record = MboxRecord(
-        separator: MboxSeparator("From sender date"),
-        message: ParsedMail(Utf8Encoded(wire).bytes()).message()
+hidden const UNIX = "From ada@example.test Thu Nov 13 10:00:00 2026\nSubject: one\n\nhi\n\n" +
+    "From - Fri Nov 14 10:00:00 2026\nStatus: RO\nSubject: two\nX-Status: AF\n\n>From me\n>>From you\nFrom now on\n\n";
+
+test "an archive keeps messages and what is before them" {
+    let first = ParsedMail(
+        Utf8Encoded(
+            "From: \"A B\" <\"a b\"@example.test>\r\nDate: Thu, 13 Nov 2026 12:00:00 +0200\r\n\r\nFrom me\r\n>From you\r\n"
+        )
+            .bytes()
+    )
+        .message();
+    let bare = ParsedMail(Utf8Encoded("Subject: x\r\n\r\nй").bytes()).message();
+    let bytes = MboxArchive(first, bare).bytes();
+    test.ok(
+        Utf8Decoded(bytes).string().starts_with(
+            "From \"a-b\"@example.test Fri Nov 13 10:00:00 2026\nFrom: \"A B\" <\"a b\"@example.test>\n" +
+                "Date: Thu, 13 Nov 2026 12:00:00 +0200\n\n>From me\n>>From you\n\nFrom MAILER-DAEMON "
+        )
     );
-    let parsed = ParsedMbox(MboxArchive(record).bytes()).records().item(0);
-    test.is(Utf8Decoded(parsed.message().bytes()).string(), wire);
+    let records = ParsedMbox(bytes).records();
+    test.is(records.size(), 2);
+    test.is(records[0].message().bytes(), first.bytes());
+    test.is(Utf8Decoded(records[1].message().bytes()).string(), "Subject: x\r\n\r\nй\r\n");
+    test.is(MboxArchive(records...).bytes(), bytes);
+    test.is(MboxArchive(bare, bare).bytes().size() > 0, true);
+
+    let line = "From jörg@example.test Thu Nov 13 10:00:00 2026";
+    let own = MboxRecord(first, line, MailFlags(MailFlag.seen, MailFlag.draft));
+    let back = ParsedMbox(own.bytes()).records()[0];
+    test.is(back::Record::separator, line);
+    test.is(back::Record::flags.string(), "\\Draft \\Seen");
+    test.is(back.message().bytes(), first.bytes());
+    test.is(back.bytes(), own.bytes());
+}
+
+test "archives of other programs are read" {
+    let dos = UNIX.replace("\n", "\r\n");
+    let forms = [
+        UNIX,
+        dos,
+        "\n" + UNIX,
+        "\r\n" + dos,
+        UNIX.slice(0, UNIX.length() - 1),
+        UNIX.slice(0, UNIX.length() - 2),
+        dos.slice(0, dos.length() - 2),
+        dos.slice(0, dos.length() - 4),
+        UNIX.replace("hi\n\n", "hi\n"),
+        UNIX.replace("From - Fri Nov 14 10:00:00 2026", "From "),
+        dos.replace("From - Fri Nov 14 10:00:00 2026", "From ")
+    ];
+    for forms -> form {
+        let records = ParsedMbox(Utf8Encoded(form).bytes()).records();
+        test.is(records.size(), 2);
+        test.is(Utf8Decoded(records[0].message().bytes()).string(), "Subject: one\r\n\r\nhi\r\n");
+        test.is(
+            Utf8Decoded(records[1].message().bytes()).string(),
+            "Subject: two\r\n\r\nFrom me\r\n>From you\r\nFrom now on\r\n"
+        );
+        test.is(records[1]::Record::flags.string(), "\\Answered \\Flagged \\Seen");
+    }
+    test.is(ParsedMbox([]).records().size(), 0);
+    test.is(ParsedMbox(Utf8Encoded("\n").bytes()).records().size(), 0);
+    test.is(
+        ParsedMbox(Utf8Encoded("From x").bytes()).records()[0].message().bytes(),
+        Utf8Encoded("\r\n").bytes()
+    );
+    let wrong = try {
+        ParsedMbox(Utf8Encoded("Subject: x\n").bytes()).records();
+        "";
+    }
+    catch MailError.malformed(what, _at, _reason) {
+        what;
+    };
+    test.is(wrong, "an mbox");
+    let old = ParsedMbox(
+        [70.byte(), 114.byte(), 111.byte(), 109.byte(), 32.byte(), 252.byte(), 10.byte(), 10.byte()]
+    );
+    test.is(old.records()[0]::Record::separator, "From ü");
+}
+
+test "a file of messages is added to, marked and cleaned" {
+    let scratch = TemporaryDirectory(prefix: "mbox-");
+    defer scratch.close();
+    let box is MailKeeping = Mbox(scratch.path().child("in.mbox"));
+    let message = ParsedMail(
+        Utf8Encoded("Date: Thu, 13 Nov 2026 12:00:00 +0200\nSubject: x\n\nb\n").bytes()
+    )
+        .message();
+    let first = box.add(message);
+    let second = box.add(message, MailFlags(MailFlag.flagged));
+    box.add(ParsedMail(Utf8Encoded("Subject: last\n\n").bytes()).message());
+    let all = box.messages();
+    test.is(all.map() -> kept { kept.message().subject(); }, ["x", "x", "last"]);
+    test.is(all[0]::Kept::identifier, first::Kept::identifier);
+    test.is(all[1]::Kept::identifier, second::Kept::identifier + "-2");
+    test.is(all[1]::Kept::flags, MailFlags(MailFlag.flagged));
+
+    let read = box.flag(all[2], MailFlags(MailFlag.seen, MailFlag.deleted, MailFlag.recent));
+    test.is(read::Kept::identifier, all[2]::Kept::identifier);
+    test.is(box.message(read::Kept::identifier)::Kept::flags.string(), "\\Deleted \\Seen");
+    box.remove(all[0], all[2]);
+    test.is(box.messages().map() -> kept { kept::Kept::flags.string(); }, ["\\Flagged"]);
+    test.is(scratch.entries().size(), 1);
+    let missing = try {
+        box.remove(all[2]);
+        "";
+    }
+    catch MailError.missing(identifier) {
+        identifier;
+    };
+    test.is(missing, all[2]::Kept::identifier);
+    test.is(scratch.entries().size(), 1);
+}
+
+test "an archive of another program stays as it is where nothing is changed" {
+    let scratch = TemporaryDirectory(prefix: "mbox-");
+    defer scratch.close();
+    let file = scratch.file("in");
+    let dos = UNIX.replace("\n", "\r\n");
+    for [dos, dos.slice(0, dos.length() - 2), dos.slice(0, dos.length() - 4)] -> text {
+        file.write(text);
+        let box = Mbox(file.path().string());
+        let before = box.messages();
+        let added = box.add(ParsedMail(Utf8Encoded("Subject: x\n\nb\n").bytes()).message());
+        test.ok(!(file.text() =~ m/[^\r]\n/));
+        test.is(box.messages().size(), 3);
+        test.is(box.messages()[1]::Kept::identifier, before[1]::Kept::identifier);
+        box.remove(added);
+        test.is(file.text(), dos);
+    }
+    file.write(UNIX);
+    let box = Mbox(file.path());
+    let changed = box.flag(box.messages()[0], MailFlags(MailFlag.seen));
+    box.flag(changed, MailFlags());
+    test.is(file.text(), UNIX);
+    SymbolicLink(scratch.path().child("link")).create("in");
+    let linked = Mbox(scratch.path().child("link"));
+    linked.remove(linked.messages()...);
+    test.is(file.text(), "");
+    test.ok(SymbolicLink(scratch.path().child("link")).exists());
+}
+
+test "a mailbox that another program changes is locked" {
+    let scratch = TemporaryDirectory(prefix: "mbox-");
+    defer scratch.close();
+    let box = Mbox(scratch.path().child("in"));
+    let message = ParsedMail(Utf8Encoded("Subject: x\n\nb\n").bytes()).message();
+    scratch.file("in.lock").write("");
+    let locked = try {
+        box.add(message);
+        "";
+    }
+    catch MailError.locked(path) {
+        path;
+    };
+    test.is(locked, scratch.path().child("in.lock").string());
+    scratch.file("in.lock").remove();
+    let kept = box.add(message);
+    scratch.file("in.lock").write("");
+    test.is(box.messages().size(), 1);
+    let refused = try {
+        box.flag(kept, MailFlags(MailFlag.keyword("$Work")));
+        "";
+    }
+    catch failure is MailError {
+        failure.text();
+    };
+    test.ok(refused.contains("in.lock"));
+}
+
+test "a separator that is not one line, or a keyword, is refused" {
+    let message = ParsedMail(Utf8Encoded("Subject: x\n\nb\n").bytes()).message();
+    let refused = ["", "from a", "From a\nb", "From a\r"].filter() -> line {
+        try {
+            MboxRecord(message, line);
+            false;
+        }
+        catch _wrong is InvalidArgument {
+            true;
+        };
+    };
+    test.is(refused.size(), 4);
+    let keyword = try {
+        MboxRecord(message, MailFlags(MailFlag.keyword("$Work"))).bytes();
+        "";
+    }
+    catch InvalidArgument.because(reason) {
+        reason;
+    };
+    test.is(keyword, "an mbox does not keep the keyword $Work");
 }

@@ -3331,12 +3331,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "mail/mailbox"
+      "mail/flags"
     ],
     "actions": [
-      "mail/mailbox:MailFlags.membership",
-      "mail/mailbox:MailFlags.new",
-      "mail/mailbox:KeywordFlag.new"
+      "mail/flags:MailFlags.membership",
+      "mail/flags:MailFlags.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3349,8 +3348,8 @@
       "mail/mbox"
     ],
     "actions": [
-      "mail/mbox:MboxSeparator.string",
-      "mail/mbox:MboxSeparator.new"
+      "mail/mbox:MboxRecord.bytes",
+      "mail/mbox:MboxRecord.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -7018,15 +7017,31 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
+      "mail/flags",
       "mail/mailbox"
     ],
     "actions": [
-      "mail/mailbox:KeywordFlag.order",
-      "mail/mailbox:MailFlags.addition",
-      "mail/mailbox:MailFlags.difference",
-      "mail/mailbox:StoredMail.new",
-      "mail/mailbox:SystemFlag.order",
-      "mail/mailbox:SystemFlag.string"
+      "mail/flags:MailFlags.minus",
+      "mail/flags:MailFlags.new",
+      "mail/flags:MailFlags.plus",
+      "mail/flags:MailFlags.string",
+      "mail/mailbox:KeptMail.message",
+      "mail/mailbox:KeptMail.new"
+    ],
+    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
+  },
+  "mail-mbox-file": {
+    "path": "std/mail-mbox-file.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "mail/mbox"
+    ],
+    "actions": [
+      "mail/mbox:Mbox.messages",
+      "mail/mbox:Mbox.message",
+      "mail/mbox:Mbox.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7036,16 +7051,15 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "mail/mbox",
-      "mail/mbox_store"
+      "mail/mbox"
     ],
     "actions": [
       "mail/mbox:MboxArchive.bytes",
       "mail/mbox:MboxArchive.new",
-      "mail/mbox:MboxLimits.new",
+      "mail/mbox:MboxRecord.message",
+      "mail/mbox:MboxRecord.new",
       "mail/mbox:ParsedMbox.new",
-      "mail/mbox:ParsedMbox.records",
-      "mail/mbox_store:Mbox.new"
+      "mail/mbox:ParsedMbox.records"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -7058,13 +7072,11 @@
       "mail/mailbox"
     ],
     "actions": [
-      "mail/mailbox:ChangedMaildirFlags.mail",
-      "mail/mailbox:ChangedMaildirFlags.new",
       "mail/mailbox:Maildir.created",
+      "mail/mailbox:Maildir.flag",
       "mail/mailbox:Maildir.messages",
       "mail/mailbox:Maildir.new",
-      "mail/mailbox:Maildir.remove",
-      "mail/mailbox:MaildirLimits.new"
+      "mail/mailbox:Maildir.remove"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

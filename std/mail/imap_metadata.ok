@@ -10,14 +10,13 @@ import "mail/imap_data" take ParsedImapData, ImapValue, ImapValueKind, ImapDataT
     ImapDataLexing, ImapDataTree, ImapDataLimits, ImapDataUpper, InvalidImapData;
 import "mail/imap_response" take ImapResponse, ImapResponseKind, ImapResponseQuote;
 import "mail/imap_name" take ImapMailboxName, ImapUtf7Decoded;
-import "mail/imap_uid" take ImapUid, ImapUidValidity, ImapSequence, ImapUidSet, ImapUidSetLimits,
-    ImapUidLimitExceeded;
+import "mail/imap_uid" take ImapUid, ImapUidSet, ImapUidSetLimits, ImapUidLimitExceeded;
 import "mail/imap_command_reading" take ImapTag;
-import "mail/mailbox" take MailFlag, MailFlags, SystemFlag, SystemMailFlag, KeywordFlag;
+import "mail/flags" take MailFlags;
 import "collections/sequence" take Sequencing;
 import "collections/set" take Set, OrderedSet;
 import "mail/internal/gathering" take MimeItems, MimePosition;
-import "error" take InvalidState;
+import "error" take InvalidArgument, InvalidState;
 
 // The response code of a status response, `[UIDVALIDITY 3857529045]`.
 object ImapStatusCode {
@@ -199,27 +198,18 @@ object ImapFlagsValue {
     ImapFlagsValue(origin is ImapValue) {
         let entries = origin.entries();
         confirm entries.size() <= 256 else throw InvalidImapData.because("too many flags");
-        let flags is @MailFlag = (0..entries.size()).map() -> index {
+        let flags is @string = (0..entries.size()).map() -> index {
             let entry = entries.item(index);
             confirm entry.kind() == ImapValueKind.atom
                 else throw InvalidImapData.because("flag is not an atom");
-            let raw = entry.string();
-            let name = ImapDataUpper(raw).string();
-            match name {
-                case "\\ANSWERED" { SystemFlag(SystemMailFlag.answered); }
-                case "\\FLAGGED" { SystemFlag(SystemMailFlag.flagged); }
-                case "\\DELETED" { SystemFlag(SystemMailFlag.deleted); }
-                case "\\SEEN" { SystemFlag(SystemMailFlag.seen); }
-                case "\\DRAFT" { SystemFlag(SystemMailFlag.draft); }
-                case "\\RECENT" { SystemFlag(SystemMailFlag.recent); }
-                else {
-                    confirm !raw.starts_with("\\")
-                        else throw InvalidImapData.because("unsupported system flag");
-                    KeywordFlag(raw);
-                }
-            }
+            entry.string();
         };
-        value = MailFlags(flags);
+        value = try {
+            MailFlags(flags.join(" "));
+        }
+        catch InvalidArgument.because(reason) {
+            throw InvalidImapData.because(reason);
+        };
     }
 
     // The flags.

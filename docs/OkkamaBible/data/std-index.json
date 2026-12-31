@@ -608,7 +608,11 @@
    ],
    [
     "mail/error",
-    "What the modules of mail throw for a text or bytes that are wrong:"
+    "What the modules of mail throw: for a text or bytes that are wrong, and for a mailbox:"
+   ],
+   [
+    "mail/flags",
+    "What a mailbox says of a message: read, answered, to be deleted."
    ],
    [
     "mail/imap",
@@ -672,15 +676,11 @@
    ],
    [
     "mail/mailbox",
-    "Message flags, stored messages and Maildir folders."
+    "Mailboxes on disk."
    ],
    [
     "mail/mbox",
-    "mbox archives in the mboxrd flavour: messages one after another, each behind a `From ` line."
-   ],
-   [
-    "mail/mbox_store",
-    "An mbox file changed in place, under a lock."
+    "Many messages in one file, each after a line that begins with `From ` (RFC 4155)."
    ],
    [
     "mail/message",

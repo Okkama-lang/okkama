@@ -2,13 +2,8 @@
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "mail/message" take ParsedMail;
-import "mail/mailbox" take StoredMail, MailFlags, SystemFlag, SystemMailFlag, KeywordFlag, Maildir, MaildirLimits, ChangedMaildirFlags;
-import "mail/mbox" take MboxArchive, MboxRecord, MboxSeparator, ParsedMbox, MboxLimits;
-import "mail/mbox_store" take Mbox;
-import "mime/part" take MimeLimits;
-import "compare" take Order;
+import "mail/mbox" take MboxArchive, MboxRecord, ParsedMbox;
 import "encoding/utf" take Utf8Encoded;
-import "fs/path" take Path;
 
 object Bench {
     Bench();
@@ -17,12 +12,9 @@ object Bench {
         let v = i % 251 + 1;
         let x = v.string();
         let message = ParsedMail(Utf8Encoded("Subject: "+x+"\r\n\r\nFrom sender\r\n").bytes()).message();
-        let limits = MboxLimits(4,4096,MimeLimits());
-        let archive = MboxArchive([MboxRecord(MboxSeparator("From a@example.test fixed"),message)],limits);
-        let bytes = archive.bytes();
-        let parsed = ParsedMbox(bytes,limits).records();
-        let store = Mbox(Path("archive"+x),limits);
-        let contribution = parsed.item(0).message().headers().text("Subject").length()+bytes.size()+store.path().string().length();
+        let bytes = MboxArchive(MboxRecord(message,"From a@example.test Sat Jan  1 00:00:00 2022")).bytes();
+        let records = ParsedMbox(bytes).records();
+        let contribution = records[0].message().subject().length()+bytes.size();
         self.run(i + 1, n, acc + contribution);
     }
 }

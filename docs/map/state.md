@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## #1819 — std `mail`, part 3: mailboxes on disk (2027-01-01)
+
+- `mail/flags` is for all of `mail`, IMAP too; `Maildir` (`mail/mailbox`) and `Mbox` (`mail/mbox`) do `MailKeeping` and give `KeptMail`.
+  `mail/mbox_store` is gone. The same leniency to foreign mailboxes in 0.12: #1818 (v0.12.7).
+- The API, numbers and decisions are in `docs/std-revision-log.md`. Next: POP3, then IMAP.
+
 ## #1816 — std `mail`, part 2: SMTP (2026-12-31)
 
 - `mail/smtp` is the whole client (session, one-call sending, capabilities, `SmtpError`); `mail/login` is for IMAP and POP3 too;

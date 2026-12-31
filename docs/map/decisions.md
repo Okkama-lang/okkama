@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A mailbox on disk is what other mail programs made of it (#1819, 2027-01-01)
+
+A Maildir and an mbox are read as other programs write them, and what is not understood stays in the file. No limits, no lock files of our
+own. The box acts on a `KeptMail`. Part of the std revision: details in docs/std-revision-log.md.
+
 ## The envelope comes from the message, and one login serves all of mail (#1816, 2026-12-31)
 
 `submission(message)` sends to everyone the message names; other people are given with it as text with commas. SMTP, IMAP and POP3

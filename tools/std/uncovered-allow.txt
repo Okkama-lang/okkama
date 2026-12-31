@@ -142,10 +142,6 @@ mail/imap_uid/ImapSequence
 mail/imap_uid/ImapUidSetLimits
 mail/imap_uid/ImapUidValidity
 mail/imap_uid/MailboxUids
-mail/mailbox/ChangedMaildirFlags
-mail/mailbox/MaildirLimits
-mail/mbox/MboxLimits
-mail/mbox_store/MboxSession
 mail/pop3/PopCapabilities
 mail/pop3/PopListing
 mail/pop3/PopListingLimits

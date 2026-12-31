@@ -30081,7 +30081,8 @@ documented.
 |---|---|
 | `mail/address` | Addresses of e-mail as the fields From, To, Cc and Reply-To have them. |
 | `mail/date` | The Date of an e-mail (RFC 5322 3.3): `Thu, 12 Nov 2026 20:26:19 +0500`. |
-| `mail/error` | What the modules of mail throw for a text or bytes that are wrong: |
+| `mail/error` | What the modules of mail throw: for a text or bytes that are wrong, and for a mailbox: |
+| `mail/flags` | What a mailbox says of a message: read, answered, to be deleted. |
 | `mail/imap` | IMAP capabilities (RFC 3501, RFC 9051): what a CAPABILITY response advertises. |
 | `mail/imap_command` | IMAP commands as values: a closed set, built from typed arguments and never from raw text. |
 | `mail/imap_command_reading` | Reading every response of one command up to its tagged completion. |
@@ -30097,9 +30098,8 @@ documented.
 | `mail/imap_state` | What SELECT or EXAMINE reports about a mailbox, kept up to date by later responses. |
 | `mail/imap_uid` | IMAP message numbers and UIDs: different types, so they cannot be mixed. |
 | `mail/login` | Who signs in to a mail server, and how the connection to it is protected. |
-| `mail/mailbox` | Message flags, stored messages and Maildir folders. |
-| `mail/mbox` | mbox archives in the mboxrd flavour: messages one after another, each behind a `From ` line. |
-| `mail/mbox_store` | An mbox file changed in place, under a lock. |
+| `mail/mailbox` | Mailboxes on disk. |
+| `mail/mbox` | Many messages in one file, each after a line that begins with `From ` (RFC 4155). |
 | `mail/message` | E-mail messages (RFC 5322 with MIME): written and read. |
 | `mail/pop3` | POP3 values (RFC 1939, RFC 2449): message numbers, unique ids, listings and capabilities. |
 | `mail/pop3_reading` | Reading one POP3 reply from a stream, keeping the bytes read past it. |

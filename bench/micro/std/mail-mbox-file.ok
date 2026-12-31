@@ -1,0 +1,45 @@
+// #244: mail-mbox-file; independent checksum in oracles.py.
+module bench/micro v1.0.0;
+import "../support/harness" take Measurement;
+import "mail/mbox" take Mbox;
+import "fs" take TemporaryDirectory;
+
+object Bench {
+    has temporary is TemporaryDirectory;
+Bench() { let scratch=TemporaryDirectory(prefix: "mbox-"); self.temporary=scratch; }
+destroy { temporary.close(); }
+    run(i is int, n is int, acc is int) is int {
+        if i == n { return acc; }
+        let v = i % 251 + 1;
+        let x = v.string();
+        let file = temporary.file("box");
+        let mail = "From a@example.test Sat Jan  1 00:00:00 2022
+Subject: "+x+"
+
+hello
+
+";
+        file.write(mail+mail+"From b@example.test Sat Jan  1 00:00:00 2022
+Status: RO
+Subject: "+x+"
+
+hello
+
+");
+        let box = Mbox(file.path());
+        let messages = box.messages();
+        let second = box.message(messages[1]::Kept::identifier);
+        let contribution = messages.size()+messages[0]::Kept::identifier.length()+second::Kept::identifier.length()+second.message().subject().length();
+        self.run(i + 1, n, acc + contribution);
+    }
+}
+main() is int {
+    let measure = Measurement();
+    let bench = Bench();
+    let n = measure.n();
+    let warm = bench.run(0, measure.warmup(), 0);
+    let before = measure.start();
+    let check = bench.run(0, n, 0);
+    measure.finish(before, check, warm);
+    0;
+}

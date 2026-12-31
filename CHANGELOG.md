@@ -61,6 +61,27 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **Mailboxes on disk are lists of messages with flags, those of other programs too (#1819).** `Maildir` and `Mbox` take a path,
+  do the same things (the role `MailKeeping`) and have no limits. A message is read from the disk when it is asked for.
+
+  | Before | Now |
+  |---|---|
+  | `SystemFlag(SystemMailFlag.seen)`, `KeywordFlag("$Work")` | `MailFlag.seen`, `MailFlag.keyword("$Work")` of `mail/flags` |
+  | `flags.membership(flag)`, `flags.addition(flag)`, `flags.difference(flag)` | `flag in flags`, `flags + flag`, `flags - flag`; `flags.string()`, `MailFlags("\\Seen $Work")` |
+  | `Maildir(Path("Mail/inbox"), limits)` | `Maildir("Mail/inbox")` |
+  | `StoredMail`, `stored::Mail::identifier`, `stored.flags()` | `KeptMail`, `kept::Kept::identifier`, `kept::Kept::flags`; `kept.bytes()` |
+  | `box.add(message)`, which gave nothing | `box.add(message)`, `box.add(message, flags)` give the `KeptMail` |
+  | `ChangedMaildirFlags(origin: box, identifier: id, flags: flags).mail()` | `box.flag(kept, flags)` |
+  | `box.remove(id)` | `box.remove(kept, other)`; `box.message(id)` finds one |
+  | `Mbox(path).session()`, `session.add(MboxRecord(separator: MboxSeparator("From …"), message: message))` | `Mbox("archive.mbox").add(message)` |
+  | `session.remove(id)`, `session.messages()` | `box.remove(kept)`, `box.messages()`, `box.flag(kept, flags)` |
+  | `MboxArchive(record)`, `MboxRecord(separator:, message:)` | `MboxArchive(message, other)`; `MboxRecord(message)`, `MboxRecord(message, "From …", flags)` |
+  | `record.separator().string()` | `record::Record::separator`, `record::Record::flags` |
+  | `InvalidMailbox`, `MissingStoredMail`, `MboxConflict`, `InvalidMbox`, `InvalidMailFlag` and six more | `MailError.missing`, `MailError.locked`, `MailError.malformed`; `InvalidArgument` for a wrong flag; `FileError` |
+
+  `mail/mbox_store` is gone: `Mbox` is in `mail/mbox`. Neither leaves a lock file behind: a Maildir needs none, and an mbox has
+  `<path>.lock`, which other mail programs know, while it is changed. A message is on the disk for good when `add` ends.
+
 - **A mail is sent in one call to the people it names, with a password or a token (#1816).**
 
   ```okkama

@@ -31,12 +31,7 @@
   "http/internal/selected_connection:HttpConversationAdopting.acquisition": "Requires an already opened concrete TcpConnection/TlsConnection; cannot adopt an in-memory stream.",
   "http/websocket_client:WebSocketConnecting.connection": "Opens TCP/TLS and generates a SecureRandom handshake nonce; neither transport nor randomness is injectable.",
   "web/reply:FileReply.response": "Constructs StaticFiles with SystemClock internally and reads the current instant; no clock injection (StaticFiles itself is benchmarked with a fixed clock).",
-  "mail/mailbox:Maildir.add": "MaildirDelivery internally uses SecureRandom for the published identifier; Maildir.add has no random-source injection.",
-  "mail/mbox_store:MboxSession.new": "Every usable MboxSession generates a SecureRandom nonce in its constructor; no random-source injection or in-memory session constructor.",
-  "mail/mbox_store:MboxSession.add": "Every usable MboxSession generates a SecureRandom nonce in its constructor; no random-source injection or in-memory session constructor.",
-  "mail/mbox_store:MboxSession.messages": "Every usable MboxSession generates a SecureRandom nonce in its constructor; no random-source injection or in-memory session constructor.",
-  "mail/mbox_store:MboxSession.records": "Every usable MboxSession generates a SecureRandom nonce in its constructor; no random-source injection or in-memory session constructor.",
-  "mail/mbox_store:MboxSession.remove": "Every usable MboxSession generates a SecureRandom nonce in its constructor; no random-source injection or in-memory session constructor.",
+  "mail/mailbox:Maildir.add": "The name of the file is random and the file is synchronized to the disk: the time is that of the disk.",
   "uuid/generation:Uuid4s.sample": "draws from SecureRandom, the system generator, which takes no seed",
   "crypto:SystemEntropy.bytes": "draws from the system generator, which takes no seed",
   "crypto/x509:SystemTrustStore.certificates": "reads the host's trust store",
@@ -66,5 +61,8 @@
   "random/source:SecureRandom.integer": "Draws unseeded operating-system entropy; no deterministic source injection.",
   "time/clock:SystemClock.instant": "Reads the live system clock or waits on real time; no injected clock in SystemClock itself.",
   "time/clock:SystemClock.monotonic_instant": "Reads the live system clock or waits on real time; no injected clock in SystemClock itself.",
-  "time/clock:SystemClock.wait": "Reads the live system clock or waits on real time; no injected clock in SystemClock itself."
+  "time/clock:SystemClock.wait": "Reads the live system clock or waits on real time; no injected clock in SystemClock itself.",
+  "mail/mbox:Mbox.add": "The file is synchronized to the disk: the time is that of the disk.",
+  "mail/mbox:Mbox.flag": "The file is synchronized to the disk: the time is that of the disk.",
+  "mail/mbox:Mbox.remove": "The file is synchronized to the disk: the time is that of the disk."
 }

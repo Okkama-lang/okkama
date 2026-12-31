@@ -8,7 +8,47 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
-## `mail`, part 2, SMTP: #1816. In work, 2026-12-31
+## `mail`, part 3, mailboxes on disk: #1819. In work, 2027-01-01
+
+**What was wrong.** Mailboxes of other programs were refused: the letters P and a–z, a repeated letter, a file in cur/ without `:2,`; an
+mbox with CRLF, without the last empty line, with UTF-8 in its `From ` line (#1818 has the same for 0.12). A flag took two objects, a change
+of flags an object of its own. Every message was read and parsed to list the box, at most 1000 of them. The writer of an mbox had to make
+the `From ` line. Both kinds left lock files that no other program knows, and shared no role. Eleven error enums.
+
+**API.** The table is in the changelog. New: `mail/flags` (`MailFlag`, `MailFlags`), the role `MailKeeping`, `KeptMail`. `MailError` got
+`missing` and `locked`. The names that are gone: `mail/mbox_store` as a module, `MailFlagKind`, `SystemMailFlag`, `SystemFlag`, `KeywordFlag`,
+`StoredMail`, `MaildirLimits`, `ChangedMaildirFlags`, `MboxSeparator`, `MboxLimits`, `MboxSession`, and the enums. The IMAP modules have the
+new flags.
+
+**Behaves differently.**
+- `MailFlags` is in the order of names, so two sets with the same flags are equal. A system flag that IMAP does not name is a keyword.
+- `Maildir.messages()` goes by the names of the files, which is the order of delivery; new/ and cur/ are one list.
+- A message whose head is wrong is an error when it is asked for, not when the box is listed.
+- New files of a Maildir are called `<seconds>.M<microseconds>R<random>`, and are synchronized to the disk.
+- `Mbox.add` writes at the end of the file and makes the file; it wrote the whole archive again. Other records stay byte for byte.
+- A line begins a message when it has a day of the week and a time, or when it is a bare `From ` after an empty line (Thunderbird). Any
+  other line with `From ` belongs to the text.
+- `Status` and `X-Status` are the flags of a message in an mbox; `message()` does not have them.
+- An identifier in an mbox is a digest of the message, so it holds between runs.
+
+**Speed.** 900 messages of 4 KB, ms, best of 5:
+
+| | Before | After | Python |
+|---|---|---|---|
+| A Maildir listed | 35.2 | 2.6 | 3.4 |
+| The subjects of all in it | | 19.1 | 55.1 |
+| An mbox listed | 64.9 | 9.7 | 26.4 |
+| The subjects of all in it | | 18.0 | 59.7 |
+
+**Decided.**
+- The box acts on a `KeptMail`; an identifier that a program saved goes through `message(identifier)`.
+- A keyword is `InvalidArgument` for both kinds: a silent loss is worse. `recent` is left out silently: only a server says it.
+- The lock of an mbox is not waited for. A program that crashed leaves it, and the error names the file.
+- An mbox is read whole. Custom limits of parsing: `ParsedMail(kept.bytes(), limits)`.
+
+**Left for later.** Keywords in an mbox (`X-Keywords`) and in the `dovecot-keywords` of a Maildir; folders inside a Maildir.
+
+## `mail`, part 2, SMTP: #1816. Done 2026-12-31
 
 **What was wrong.** The sender and the recipients had to be written again next to a message that names them. One mail took a session, a
 `defer`, a submission and a `quit`, and five modules. Login was `AUTH PLAIN` only. Eight error enums, two objects of limits. Every

@@ -1,6 +1,6 @@
 module mail/error v1.0.0;
 
-// What the modules of mail throw for a text or bytes that are wrong:
+// What the modules of mail throw: for a text or bytes that are wrong, and for a mailbox:
 //
 //     let when = try {
 //         Maybe.some(MailDate(text));
@@ -14,7 +14,11 @@ module mail/error v1.0.0;
 enum MailError is Error = (
     // It is not one: what names it, "an address", "a date", "an identifier" or "a message", and offset is where it is wrong, in
     // characters of a text and in bytes of bytes.
-    malformed(what is string, offset is int, reason is string)
+    malformed(what is string, offset is int, reason is string),
+    // The mailbox has no message with this identifier.
+    missing(identifier is string),
+    // Another program works with the mailbox: the file at path says so. A program that crashed leaves the file behind.
+    locked(path is string)
 );
 
 test "an error says what is wrong and where" {

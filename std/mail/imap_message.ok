@@ -20,7 +20,7 @@ import "mail/imap_data" take ParsedImapData, ImapValue, ImapValueKind, ImapDataU
     InvalidImapData;
 import "mail/imap_metadata" take ImapUnsigned, ImapFlagsValue;
 import "mail/imap_uid" take ImapUid, ImapSequence;
-import "mail/mailbox" take MailFlags;
+import "mail/flags" take MailFlags;
 import "mail/message" take MailMessage, ParsedMail;
 import "message/header" take MessageHeaders;
 import "collections/sequence" take Sequencing;

@@ -6,7 +6,7 @@ module mail/imap_command v1.0.0;
 //     ImapCommand(simple: ImapSimpleCommand.noop);
 //     ImapCommand(operation: ImapMailboxCommand.select, mailbox: ImapMailboxName("INBOX"));
 //     ImapCommand(uids: set, data: [ImapDatum.flags, ImapDatum.headers]);              // UID FETCH
-//     ImapCommand(uids: set, flags: MailFlags(SystemFlag(SystemMailFlag.seen)), change: FlagChange.add);   // UID STORE
+//     ImapCommand(uids: set, flags: MailFlags(MailFlag.seen), change: FlagChange.add);   // UID STORE
 //     ImapCommand(uids: set, destination: ImapMailboxName("Archive"), move: true);    // UID MOVE
 //
 // Every message operation goes by UID. APPEND sends the message as one
@@ -20,7 +20,7 @@ import "mail/imap_command_reading" take ImapTag;
 import "mail/imap_name" take ImapMailboxName;
 import "mail/imap_search" take MailMatching;
 import "mail/imap_uid" take ImapUidSet;
-import "mail/mailbox" take MailFlags, MailFlagKind, SystemMailFlag;
+import "mail/flags" take MailFlag, MailFlags;
 import "mail/message" take MailMessage;
 import "collections/sequence" take Sequencing;
 import "mail/internal/gathering" take MimeItems;
@@ -241,15 +241,11 @@ hidden object ImapWritableFlags {
     has value is string;
 
     ImapWritableFlags(origin is MailFlags) {
-        let flags is @string = (0..origin.size()).map() -> index {
-            let flag = origin.item(index);
-            confirm flag.kind() != MailFlagKind.system || flag.system() != SystemMailFlag.recent
-                else throw InvalidArgument.because(
-                    "IMAP Recent is a server observation, not a writable flag"
-                );
-            flag.string();
-        };
-        value = "(" + flags.join(" ") + ")";
+        confirm !(MailFlag.recent in origin)
+            else throw InvalidArgument.because(
+                "IMAP Recent is a server observation, not a writable flag"
+            );
+        value = "(" + origin.string() + ")";
     }
 
     string() is string { value; }

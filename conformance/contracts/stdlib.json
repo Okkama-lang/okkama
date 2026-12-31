@@ -3333,6 +3333,22 @@
       }
     },
     {
+      "id": "STD.MAIL.FLAGS",
+      "title": "std mail/flags public contract (MailFlag, MailFlags)",
+      "family": "Standard library: mail",
+      "spec_refs": [
+        "std/mail/flags.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.MAIL.IMAP",
       "title": "std mail/imap public contract (ImapCapabilities, ImapCapability, ImapCapabilityLimitExceeded, ImapCapabilityLimits, ImapFeature, InvalidImapCapabilities, ParsedImapCapabilities)",
       "family": "Standard library: mail",
@@ -3574,7 +3590,7 @@
     },
     {
       "id": "STD.MAIL.MAILBOX",
-      "title": "std mail/mailbox public contract (ChangedMaildirFlags, CommittedMaildirFailure, InvalidMailFlag, InvalidMailbox, KeywordFlag, MailFlag, MailFlagKind, MailFlags, MailboxLimitExceeded, Maildir, MaildirLimits, MissingStoredMail, StoredMail, SystemFlag, SystemMailFlag, WrongMailFlagKind)",
+      "title": "std mail/mailbox public contract (KeptMail, MailKeeping, Maildir)",
       "family": "Standard library: mail",
       "spec_refs": [
         "std/mail/mailbox.ok"
@@ -3590,26 +3606,10 @@
     },
     {
       "id": "STD.MAIL.MBOX",
-      "title": "std mail/mbox public contract (InvalidMbox, MboxArchive, MboxLimitExceeded, MboxLimits, MboxRecord, MboxSeparator, ParsedMbox)",
+      "title": "std mail/mbox public contract (Mbox, MboxArchive, MboxRecord, ParsedMbox)",
       "family": "Standard library: mail",
       "spec_refs": [
         "std/mail/mbox.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.MAIL.MBOX_STORE",
-      "title": "std mail/mbox_store public contract (CommittedMboxFailure, Mbox, MboxConflict, MboxSession)",
-      "family": "Standard library: mail",
-      "spec_refs": [
-        "std/mail/mbox_store.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

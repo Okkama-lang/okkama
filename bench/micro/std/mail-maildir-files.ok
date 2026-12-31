@@ -1,14 +1,10 @@
 // #244: mail-maildir-files; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "mail/mailbox" take StoredMail, MailFlags, SystemFlag, SystemMailFlag, KeywordFlag, Maildir, MaildirLimits, ChangedMaildirFlags;
-import "mail/mbox" take MboxArchive, MboxRecord, MboxSeparator, ParsedMbox, MboxLimits;
-import "mail/mbox_store" take Mbox;
-import "mime/part" take MimeLimits;
-import "compare" take Order;
-import "encoding/utf" take Utf8Encoded;import "fs/path" take Path;
+import "mail/flags" take MailFlag, MailFlags;
+import "mail/mailbox" take Maildir;
+import "encoding/utf" take Utf8Encoded;
 import "fs" take File, TemporaryDirectory;
-import "fs/root" take FileRoot;
 
 object Bench {
     has temporary is TemporaryDirectory;
@@ -19,13 +15,12 @@ destroy { temporary.close(); }
         let v = i % 251 + 1;
         let x = v.string();
         let path = temporary.path().child("box");
-        let limits = MaildirLimits(8,4096,MimeLimits());
-        let box = Maildir(path,limits).created();
+        let box = Maildir(path).created();
         File(path.child("new").child("id"+x)).write(Utf8Encoded("Subject: "+x+"\r\n\r\nhello\r\n").bytes());
         let messages = box.messages();
-        let changed = ChangedMaildirFlags(box,"id"+x,MailFlags(SystemFlag(SystemMailFlag.seen))).mail();
-        box.remove("id"+x);
-        let contribution = messages.size()+changed.flags().size()+changed.message().headers().text("Subject").length();
+        let changed = box.flag(messages[0],MailFlags(MailFlag.seen));
+        let contribution = messages.size()+changed::Kept::flags.size()+changed.message().subject().length();
+        box.remove(changed);
         self.run(i + 1, n, acc + contribution);
     }
 }

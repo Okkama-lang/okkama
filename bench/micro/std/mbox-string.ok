@@ -1,11 +1,9 @@
-// #244: Валидация mbox separator без файлов.
+// #244: Запись mbox: строка перед письмом и письмо.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-
-import "mail/mbox" take MboxSeparator;
-
-
+import "encoding/utf" take Utf8Encoded;
+import "mail/mbox" take MboxRecord;
 
 object Bench {
     Bench();
@@ -13,7 +11,8 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let contribution = MboxSeparator("From user"+x+"@example.test Sat Jan  1 00:00:00 2022").string().length();
+        let record = MboxRecord(Utf8Encoded("a: b\r\n\r\n"),"From user"+x+"@example.test Sat Jan  1 00:00:00 2022");
+        let contribution = record.bytes().size();
         self.run(i + 1, n, acc + contribution);
     }
 }

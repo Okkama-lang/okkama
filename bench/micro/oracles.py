@@ -708,8 +708,8 @@ def http244_contribution(name, i):
     if name == 'imap-search-key': return len("SINCE "+str(i%28+1)+"-Nov-2026")
     # Набор mail flags и поиск keyword
     if name == 'mail-mailbox-membership': return v
-    # Валидация mbox separator без файлов
-    if name == 'mbox-string': return len("From user"+x+"@example.test Sat Jan  1 00:00:00 2022")
+    # Запись mbox: строка перед письмом и письмо
+    if name == 'mbox-string': return len("From user"+x+"@example.test Sat Jan  1 00:00:00 2022\na: b\n\n\n")
     # Валидация RFC 5322 Message-ID
     if name == 'mail-message-string': return len("<id"+x+"@example.test>")
     # Разбор POP3 STAT
@@ -918,8 +918,9 @@ WORK244_ORACLES = {
     'imap-copy-mapping': lambda i, v, x: 2*v+1,
     'mail-message-roundtrip': lambda i, v, x: len("Lunch "+x)+len('"Hopper, Grace" <g'+x+'@example.test>')+len("Ada")+len("Shall we?\n"),
     'mail-message-values': lambda i, v, x: len("Subject: "+x+"\r\n\r\nhello\r\n")+len("Subject: "+x+"\nBcc: hidden@example.test\n\nhello\n")+len("Wed, 01 Jan 2020 00:00:00 +0000"),
-    'mail-flags-stored': lambda i, v, x: v+7,
-    'mail-mbox-roundtrip': lambda i, v, x: len(x)+len("From a@example.test fixed\nSubject: "+x+"\n\n>From sender\n\n")+len("archive"+x),
+    'mail-flags-stored': lambda i, v, x: 2+len("\\Seen key"+x)+len(x),
+    'mail-mbox-roundtrip': lambda i, v, x: len(x)+len("From a@example.test Sat Jan  1 00:00:00 2022\nSubject: "+x+"\n\n>From sender\n\n"),
+    'mail-mbox-file': lambda i, v, x: 3+32+34+len(x),
     'mail-maildir-files': lambda i, v, x: 2+len(x),
     'http-cookie-files': lambda i, v, x: 1,
     'http-static-files': lambda i, v, x: 216,
