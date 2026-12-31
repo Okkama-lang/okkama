@@ -1149,9 +1149,9 @@ impl<'s> Printer<'s> {
         let trailing = self.comma_between(last.end, end);
         let key = (start, end, BreakKind::List);
         let mut broken = trailing || self.has_comment_in(Span::new(start, end)) || self.is_forced(key);
-        let packed = self.pack_args && (std::any::TypeId::of::<T>() == std::any::TypeId::of::<Argument>()
-            || std::any::TypeId::of::<T>() == std::any::TypeId::of::<Param>());
-        if !(self.inline || packed) {
+        // An array or map inside packed arguments must follow the same rule.
+        // Otherwise its first generated break can change the enclosing call on pass two.
+        if !(self.inline || self.pack_args) {
             for pair in items.windows(2) {
                 broken |= self.broken(span(&pair[0]).end, span(&pair[1]).start);
             }

@@ -4,7 +4,7 @@
 
 Started `feature/1812` from `release/013-layout` at main 465d9f5b1.
 The CLI and LSP agree on the checked fixture in tools/vscode/fixtures.
-All 62 formatter tests passed. A second format of std is clean, including
+All 63 formatter tests passed. A second format of std is clean, including
 constructors with a collection argument followed by another call.
 
 ## 0.12.6: fix release (2026-12-27; #1753, #1758, #1760, #1762, #1763, #1765, #1766, #1769, #1770, #1772)

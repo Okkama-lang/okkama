@@ -249,3 +249,19 @@ fn nested_calls_with_a_multiline_final_argument_do_not_double_the_work() {
     let out = fmt(&source);
     assert_eq!(out.matches("foo(").count(), 24);
 }
+
+#[test]
+fn an_array_nested_inside_call_arguments_is_stable() {
+    let source = r#"module app; main() is int {
+        if a { if b { if c { if d { if e {
+            result.replace(result.value() + [Piece.literal(
+                source.slice(i.value(), j.value()) + "%",
+                i.value()
+            )]);
+        } } } } }
+        0;
+    }"#;
+    let out = fmt(source);
+    assert_fits(&out);
+    assert_eq!(out, fmt(&source.replace('\n', " ")));
+}
