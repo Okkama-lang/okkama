@@ -22864,6 +22864,13 @@ all.
 Two shorter principles keep the library honest about what it costs to read
 and what it costs to run.
 
+The editor and `okkama fmt` use the same 100-column limit. The count includes
+indentation and the final semicolon. A short action, computed view field or collection
+block can fit on one line, as in `values.map() -> value { value * 2; }`. Longer
+chains break before a call's dot. A `match` keeps its arms on separate lines and
+preserves each arm's colon or braces. A short arm can read `else { throw InputError.duplicate; }`.
+Internal comments, multiline literals and nested control flow keep a body expanded.
+
 **Readable.** Every module is formatted by `okkama fmt`, so a reader never
 meets a module written as one long line. Each public object carries a
 comment with a short example of its common use, and the examples are

@@ -23541,6 +23541,15 @@ them, which is the reason to have a style at all.</p>
 <h2 id="225-readable-and-efficient"><span class="num">22.5</span> Readable and efficient</h2>
 <p>Two shorter principles keep the library honest about what it costs to
 read and what it costs to run.</p>
+<p>The editor and <code>okkama fmt</code> use the same 100-column limit.
+The count includes indentation and the final semicolon. A short action,
+computed view field or collection block can fit on one line, as in
+<code>values.map() -&gt; value { value * 2; }</code>. Longer chains
+break before a call's dot. A <code>match</code> keeps its arms on
+separate lines and preserves each arm's colon or braces. A short arm can
+read <code>else { throw InputError.duplicate; }</code>. Internal
+comments, multiline literals and nested control flow keep a body
+expanded.</p>
 <p><strong>Readable.</strong> Every module is formatted by
 <code>okkama fmt</code>, so a reader never meets a module written as one
 long line. Each public object carries a comment with a short example of

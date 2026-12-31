@@ -6,6 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Tools
+
+- `okkama fmt` and editor formatting keep short single-expression actions,
+  computed fields, collection blocks and braced match arms on one line
+  (#1812, #1806). The 100-column limit includes indentation and punctuation.
+  Long chains wrap at calls. Arm spelling and optional semicolons stay as written.
+
 ## [0.12.6] — 2026-12-27
 
 A fix release of the stable line. A program that compiled with 0.12.5 compiles with 0.12.6 and needs no change. HTTP streams of

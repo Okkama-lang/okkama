@@ -10,8 +10,8 @@
 //! Длинные списки (аргументы, параметры, литералы) переносятся по одному
 //! элементу на строку, если не помещаются в [`WIDTH`] столбцов, если автор
 //! уже разбил их на строки или поставил висячую запятую. Цепочки `&&`/`||`
-//! переносятся перед оператором, вызовы через точку — там, где их перенёс
-//! автор. Строка, которая всё ещё длиннее [`WIDTH`], переносится в самом
+//! переносятся перед оператором. Цепочки вызовов переносятся перед точкой
+//! по ширине строки. Строка, которая всё ещё длиннее [`WIDTH`], переносится в самом
 //! внешнем месте, где это возможно (список, цепочка операторов или вызовов),
 //! пока не поместится (#1006); длиннее остаются только строки, которые нечем
 //! перенести (длинный литерал, комментарий, тип). Комментарий между
@@ -169,9 +169,13 @@ struct Printer<'s> {
     forced_log: Vec<BreakKey>,
     /// Break points printed unbroken, one frame per [`Printer::line`] being fitted.
     frames: Vec<Vec<BreakPoint>>,
+    /// Inside a candidate single-expression body. Ignore soft source breaks.
+    inline: bool,
+    /// Call arguments of a dotted chain are packed independently of source breaks.
+    pack_args: bool,
 }
 
-type FlatWidths = std::rc::Rc<std::cell::RefCell<std::collections::HashMap<(u32, u32, std::any::TypeId), Option<usize>>>>;
+type FlatWidths = std::rc::Rc<std::cell::RefCell<std::collections::HashMap<(u32, u32, std::any::TypeId, bool, bool), Option<usize>>>>;
 type Forced = std::rc::Rc<std::cell::RefCell<std::collections::HashSet<BreakKey>>>;
 
 /// A place the printer may break a line (#1006): the source span of a list (from its opening
@@ -188,6 +192,7 @@ enum BreakKind {
     Binary,
     /// A call chain `a.f().g()`: a break before each call.
     Chain,
+    Body,
 }
 
 /// A break point printed unbroken, at byte `at` of the output.
@@ -215,6 +220,8 @@ impl<'s> Printer<'s> {
             forced: Forced::default(),
             forced_log: Vec::new(),
             frames: Vec::new(),
+            inline: false,
+            pack_args: false,
         }
     }
 
@@ -224,6 +231,8 @@ impl<'s> Printer<'s> {
         scratch.flat_widths = self.flat_widths.clone();
         scratch.forced = self.forced.clone();
         scratch.line_start = false;
+        scratch.inline = self.inline;
+        scratch.pack_args = self.pack_args;
         scratch
     }
 
@@ -459,10 +468,12 @@ impl<'s> Printer<'s> {
         }
         let saved = (self.indent, self.stmt_indent);
         self.stmt_indent = self.indent;
-        self.fit(&print);
+        self.fit(&|p| {
+            print(p);
+            p.trailing_comment(span.end);
+        });
         self.indent = saved.0;
         self.stmt_indent = saved.1;
-        self.trailing_comment(span.end);
         self.newline();
     }
 
@@ -576,7 +587,7 @@ impl<'s> Printer<'s> {
     fn forget_widths(&self, key: BreakKey) {
         self.flat_widths
             .borrow_mut()
-            .retain(|&(start, end, _), _| !(start <= key.0 && key.1 <= end));
+            .retain(|&(start, end, ..), _| !(start <= key.0 && key.1 <= end));
     }
 
     /// A break point printed unbroken here, for the element being fitted.
@@ -607,7 +618,7 @@ impl<'s> Printer<'s> {
 
     /// [`Printer::flat`] of a list item, measured once per item (#979).
     fn flat_item<T: 'static>(&self, span: Span, print: impl FnOnce(&mut Printer<'s>)) -> Option<usize> {
-        let key = (span.start, span.end, std::any::TypeId::of::<T>());
+        let key = (span.start, span.end, std::any::TypeId::of::<T>(), self.inline, self.pack_args);
         if let Some(width) = self.flat_widths.borrow().get(&key) {
             return *width;
         }
@@ -907,12 +918,13 @@ impl<'s> Printer<'s> {
         self.indent += 1;
         for (index, field) in cap.fields.iter().enumerate() {
             self.line(field.span, index == 0, index > 0, |p| {
+                let header = p.out.len();
                 p.word(&field.name.text);
                 p.word(" is ");
                 p.ty(&field.ty);
                 p.header_comments(field.body.span.start);
                 p.word(" ");
-                p.header_block(&field.body);
+                p.short_header(&field.body, header);
             });
         }
         self.leading_comments(cap.span.end.saturating_sub(1), cap.fields.is_empty());
@@ -938,6 +950,7 @@ impl<'s> Printer<'s> {
     }
 
     fn action(&mut self, action: &ActionDecl) {
+        let header = self.out.len();
         if action.visibility == Visibility::Hidden {
             self.word("hidden ");
         }
@@ -945,7 +958,11 @@ impl<'s> Printer<'s> {
             self.word("async ");
         }
         self.word(&action.name.text);
+        let saved = self.pack_args;
+        self.pack_args = action.delegate.is_none() && matches!(action.body.stmts.as_slice(),
+            [Stmt { kind: StmtKind::Expr { condition: None, .. }, .. }]);
         self.params(&action.params, action.body.span.start);
+        self.pack_args = saved;
         self.header_comments(action.result.span().start);
         self.result(&action.result);
         self.header_comments(action.body.span.start);
@@ -958,7 +975,7 @@ impl<'s> Printer<'s> {
             self.header_comments(action.body.span.end);
             self.word(";");
         } else {
-            self.header_block(&action.body);
+            self.short_header(&action.body, header);
         }
     }
 
@@ -1132,10 +1149,14 @@ impl<'s> Printer<'s> {
         let trailing = self.comma_between(last.end, end);
         let key = (start, end, BreakKind::List);
         let mut broken = trailing || self.has_comment_in(Span::new(start, end)) || self.is_forced(key);
-        for pair in items.windows(2) {
-            broken |= self.broken(span(&pair[0]).end, span(&pair[1]).start);
+        let packed = self.pack_args && (std::any::TypeId::of::<T>() == std::any::TypeId::of::<Argument>()
+            || std::any::TypeId::of::<T>() == std::any::TypeId::of::<Param>());
+        if !(self.inline || packed) {
+            for pair in items.windows(2) {
+                broken |= self.broken(span(&pair[0]).end, span(&pair[1]).start);
+            }
+            broken |= self.broken(start, first.start);
         }
-        broken |= self.broken(start, first.start);
         let mut widths = Vec::new();
         if !broken {
             for item in items {
@@ -1150,8 +1171,8 @@ impl<'s> Printer<'s> {
                     .flatten()
                     .map(|width| width + 2)
                     .sum();
-                let head = self.first_line(|p| print(p, &items[items.len() - 1]));
-                broken = self.column() + open.len() + before + head > self.width;
+                broken = self.width != usize::MAX
+                    && self.column() + open.len() + before + self.first_line(|p| print(p, &items[items.len() - 1])) > self.width;
             } else {
                 match widths.iter().copied().collect::<Option<Vec<usize>>>() {
                     Some(widths) => {
@@ -1235,6 +1256,46 @@ impl<'s> Printer<'s> {
     /// header broke onto continuation lines (#1006), and `}` back at the statement's indent.
     fn header_block(&mut self, block: &Block) {
         self.indent = self.stmt_indent;
+        self.block(block);
+    }
+
+    fn short_header(&mut self, block: &Block, start: usize) {
+        let wrapped = self.out[start..].contains('\n');
+        self.indent = self.stmt_indent;
+        if wrapped {
+            self.block(block);
+        } else {
+            self.short_block(block);
+        }
+    }
+
+    /// #1812: try the statement once without wrapping. Nested candidates in this
+    /// scratch printer write directly into the same buffer, never try both layouts.
+    /// The enclosing fit owns the final decision, including punctuation after }.
+    fn short_block(&mut self, block: &Block) {
+        let key = (block.span.start, block.span.end, BreakKind::Body);
+        if let [stmt] = block.stmts.as_slice()
+            && matches!(stmt.kind, StmtKind::Expr { condition: None, .. } | StmtKind::Throw { condition: None, .. })
+            && !self.is_forced(key)
+            && self.comments.get(self.next_comment).is_none_or(|c| c.span.start >= block.span.end)
+        {
+            if self.inline {
+                self.word("{ ");
+                self.stmt(stmt);
+                self.word(" }");
+                return;
+            }
+            let mut probe = self.scratch();
+            probe.inline = true;
+            probe.stmt(stmt);
+            if !probe.out.contains('\n') && self.column() + 4 + probe.out.chars().count() <= self.width {
+                self.break_point(key);
+                self.word("{ ");
+                self.word(&probe.out);
+                self.word(" }");
+                return;
+            }
+        }
         self.block(block);
     }
 
@@ -1438,6 +1499,9 @@ impl<'s> Printer<'s> {
             StmtKind::Expr { expr, condition } => {
                 self.expr(expr);
                 self.postfix_if(condition.as_ref());
+                if condition.is_none() {
+                    self.gap_comments(expr.span.end, stmt.span.end);
+                }
                 // Preserve optional terminators on tail expressions and loops.
                 if self.slice(stmt.span).trim_end().ends_with(';') {
                     self.word(";");
@@ -1492,6 +1556,7 @@ impl<'s> Printer<'s> {
         self.indent += 1;
         for (index, case) in body.cases.iter().enumerate() {
             self.line(case.span, index == 0, false, |p| {
+                let header = p.out.len();
                 p.word("case ");
                 let tail = if case.compact { ":".len() } else { " {".len() };
                 p.filled(&case.patterns, tail, |p, pattern| p.expr(pattern), |pattern| pattern.span);
@@ -1500,19 +1565,20 @@ impl<'s> Printer<'s> {
                     p.expr(guard);
                 }
                 if case.compact {
-                    p.word(": ");
+                    p.word(":");
                     p.compact_value(&case.body);
                     p.word(";");
                 } else {
                     p.word(" ");
-                    p.header_block(&case.body);
+                    p.short_header(&case.body, header);
                 }
             });
         }
         if let Some(block) = &body.else_block {
             if body.else_compact {
-                self.line(block.span, body.cases.is_empty(), false, |p| {
-                    p.word("case _: ");
+                let span = Span::new(body.else_keyword.start, self.next_token(block.span.end) + 1);
+                self.line(span, body.cases.is_empty(), false, |p| {
+                    p.word("case _:");
                     p.compact_value(block);
                     p.word(";");
                 });
@@ -1523,8 +1589,9 @@ impl<'s> Printer<'s> {
                 // its block stays there (#1464: placed by the token, never by text).
                 let span = Span::new(body.else_keyword.start, block.span.end);
                 self.line(span, body.cases.is_empty(), false, |p| {
+                    let header = p.out.len();
                     p.word(if body.else_case { "case _ " } else { "else " });
-                    p.header_block(block);
+                    p.short_header(block, header);
                 });
             }
         }
@@ -1579,14 +1646,45 @@ impl<'s> Printer<'s> {
 
     // ---- выражения ----
 
+    /// Keep comments between expression tokens at their boundary. A line
+    /// comment needs a continuation before the next token, even inside an arm.
+    fn gap_comments(&mut self, from: u32, to: u32) {
+        while let Some(comment) = self.comments.get(self.next_comment) {
+            if comment.span.start < from || comment.span.end > to {
+                break;
+            }
+            let text = self.slice(comment.span).trim_end();
+            self.next_comment += 1;
+            if !self.line_start {
+                self.word(" ");
+            }
+            self.word(text);
+            if text.starts_with("//") {
+                self.continuation();
+            }
+        }
+    }
+
     /// The value of a compact match case (#893): its one expression statement.
     fn compact_value(&mut self, block: &Block) {
         if let StmtKind::Expr { expr, .. } = &block.stmts[0].kind {
+            self.gap_comments(0, expr.span.start);
+            if !self.line_start {
+                self.word(" ");
+            }
             self.expr(expr);
+            self.gap_comments(expr.span.end, self.next_token(expr.span.end));
         }
     }
 
     fn expr(&mut self, expr: &Expr) {
+        if self.inline && matches!(expr.kind, ExprKind::If { .. } | ExprKind::Loop { .. }
+            | ExprKind::Try(_) | ExprKind::Match(_) | ExprKind::AnonymousAction { .. })
+        {
+            // Reject even a colon-form conditional in a single-line probe.
+            self.newline();
+            return;
+        }
         match &expr.kind {
             ExprKind::Throw(value) => {
                 self.word("throw ");
@@ -1915,10 +2013,14 @@ impl<'s> Printer<'s> {
         self.expr(first);
         let mut previous = first.span.end;
         for (index, (op, op_span, right)) in links.iter().enumerate() {
-            self.word(" ");
+            self.gap_comments(previous, op_span.start);
+            if !self.line_start {
+                self.word(" ");
+            }
             self.word(op.symbol());
+            self.gap_comments(op_span.end, right.span.start);
             let breaks = if !forced {
-                self.broken(previous, op_span.start) || self.broken(op_span.end, right.span.start)
+                !self.inline && (self.broken(previous, op_span.start) || self.broken(op_span.end, right.span.start))
             } else if self.width == usize::MAX {
                 true
             } else {
@@ -1938,8 +2040,7 @@ impl<'s> Printer<'s> {
         }
     }
 
-    /// A call chain `root.field.f(x).g(y) -> v { … }` (#1006): a break before a link where the
-    /// author broke the line; once forced to break, a break before every call, except the first
+    /// A call chain `root.field.f(x).g(y) -> v { … }` (#1006): when too wide, a break before every call, except the first
     /// call on a plain name (`out.writeln(…)` keeps its receiver).
     fn chain(&mut self, expr: &Expr) {
         let mut links = Vec::new();
@@ -1975,10 +2076,15 @@ impl<'s> Printer<'s> {
             breakable[first] = false;
         }
         let key = (expr.span.start, expr.span.end, BreakKind::Chain);
-        let forced = self.is_forced(key);
-        if !forced && breakable.contains(&true) {
+        let can_split = breakable.contains(&true);
+        let forced = self.is_forced(key) || (can_split && self.width != usize::MAX
+            && self.flat_item::<ChainWidth>(expr.span, |p| p.chain(expr))
+                .is_some_and(|width| self.column() + width > self.width));
+        if !forced && can_split {
             self.break_point(key);
         }
+        let saved_pack = self.pack_args;
+        self.pack_args = true;
         self.expr(root);
         let mut previous = root.span.end;
         for (link, breakable) in links.iter().zip(breakable) {
@@ -1991,11 +2097,18 @@ impl<'s> Printer<'s> {
                 ExprKind::Functional { operation_name, .. } => operation_name,
                 _ => unreachable!("a chain link is a call, a field or a functional call"),
             };
-            if self.broken(previous, name.span.start) || (forced && breakable) {
+            let gap = Span::new(previous, name.span.start);
+            if self.has_comment_in(gap) {
+                self.trailing_comment(previous);
+                self.continuation();
+                self.leading_comments(name.span.start, false);
+                self.newline();
+            } else if forced && breakable {
                 self.continuation();
             }
             self.word(".");
             self.word(&name.text);
+            self.gap_comments(name.span.end, self.next_token(name.span.end));
             match &link.kind {
                 ExprKind::Call { args, .. } => self.args(args, link.span.end),
                 ExprKind::Functional { args, bindings, body, .. } => {
@@ -2006,12 +2119,13 @@ impl<'s> Printer<'s> {
                         self.word(&binding.text);
                     }
                     self.word(" ");
-                    self.block(body);
+                    self.short_block(body);
                 }
                 _ => {}
             }
             previous = link.span.end;
         }
+        self.pack_args = saved_pack;
     }
 
     /// `a && b || c`: в строку, если помещается и автор не переносил; иначе
@@ -2022,10 +2136,10 @@ impl<'s> Printer<'s> {
         };
         let mut operands = Vec::new();
         collect_chain(expr, *op, &mut operands);
-        let user_broken = operands
+        let user_broken = !self.inline && operands
             .windows(2)
             .any(|pair| self.broken(pair[0].span.end, pair[1].span.start));
-        let flat = self.flat(|p| {
+        let fits = self.width == usize::MAX || self.flat(|p| {
             for (index, operand) in operands.iter().enumerate() {
                 if index > 0 {
                     p.word(" ");
@@ -2034,8 +2148,7 @@ impl<'s> Printer<'s> {
                 }
                 p.expr(operand);
             }
-        });
-        let fits = flat.is_some_and(|width| self.column() + width <= self.width);
+        }).is_some_and(|width| self.column() + width <= self.width);
         let key = (expr.span.start, expr.span.end, BreakKind::Logical);
         let breaks = user_broken || !fits || self.is_forced(key);
         if !breaks {
@@ -2043,13 +2156,19 @@ impl<'s> Printer<'s> {
         }
         for (index, operand) in operands.iter().enumerate() {
             if index > 0 {
+                let previous = operands[index - 1].span.end;
+                let operator = self.next_token(previous);
+                self.gap_comments(previous, operator);
                 if breaks {
                     self.continuation();
-                } else {
+                } else if !self.line_start {
                     self.word(" ");
                 }
                 self.word(op.symbol());
-                self.word(" ");
+                self.gap_comments(operator, operand.span.start);
+                if !self.line_start {
+                    self.word(" ");
+                }
             }
             self.expr(operand);
         }
@@ -2110,6 +2229,7 @@ fn else_if(block: &Block) -> Option<&Expr> {
 
 /// Marks the cached one-line width of a binary operand (#1006).
 struct BinaryOperand;
+struct ChainWidth;
 
 /// The parser's precedence level of a binary operator other than `&&` and `||`.
 fn precedence(op: BinaryOp) -> u8 {
