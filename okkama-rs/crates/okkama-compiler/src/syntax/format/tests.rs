@@ -988,4 +988,4 @@ fn interpolation_round_trip_keeps_whitespace_escapes_specs_and_inner_comments() 
     assert_eq!(output.matches("// after").count(), 1);
 }
 
-mod layout;
+mod layout_tests;
