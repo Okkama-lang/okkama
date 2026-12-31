@@ -20767,331 +20767,7 @@
     "std/mail/imap.ok"
    ],
    "status": "mandatory",
-   "title": "std mail/imap public contract (ImapCapabilities, ImapCapability, ImapCapabilityLimitExceeded, ImapCapabilityLimits, ImapFeature, InvalidImapCapabilities, ParsedImapCapabilities)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.IMAP_COMMAND",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/imap_command.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/imap_command public contract (FlagChange, ImapCommand, ImapDatum, ImapMailboxCommand, ImapSimpleCommand)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.IMAP_COMMAND_READING",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/imap_command_reading.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/imap_command_reading public contract (ImapCommandInput, ImapCommandLimitExceeded, ImapCommandLimits, ImapCommandRead, ImapCommandRejected, ImapContinuationWriting, ImapNoContinuation, ImapNoObservation, ImapReplyMode, ImapResponseObserving, ImapServerClosed, ImapTag, UnexpectedImapContinuation, UnexpectedImapTag)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.IMAP_DATA",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/imap_data.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/imap_data public contract (ImapDataLexing, ImapDataLimitExceeded, ImapDataLimits, ImapDataToken, ImapDataTokens, ImapDataTree, ImapDataUpper, ImapParsedValue, ImapTokenKind, ImapValue, ImapValueKind, InvalidImapData, ParsedImapData)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.IMAP_EXCHANGE",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/imap_exchange.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/imap_exchange public contract (ImapChannelClosed, ImapCommandChannel, ImapCommandExchange, ImapIdleContinuation, ImapLiteralWriting)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.IMAP_MESSAGE",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/imap_message.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/imap_message public contract (ImapFetch, ImapFetchAttribute, ImapMessage, MissingImapDatum)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.IMAP_METADATA",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/imap_metadata.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/imap_metadata public contract (ImapFlagsValue, ImapMailbox, ImapSearchResult, ImapStatusCode, ImapUidRanges, ImapUnsigned)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.IMAP_NAME",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/imap_name.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/imap_name public contract (ImapMailboxName, ImapNameLimitExceeded, ImapNameLimits, ImapUtf7Decoded, InvalidImapMailboxName, InvalidImapUtf7)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.IMAP_READING",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/imap_reading.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/imap_reading public contract (ImapResponseRead, ImapResponseReading)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.IMAP_RESPONSE",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/imap_response.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/imap_response public contract (ImapResponse, ImapResponseDecoder, ImapResponseHeader, ImapResponseKind, ImapResponseLimitExceeded, ImapResponseLimits, ImapResponsePart, ImapResponsePartKind, ImapResponseProgress, ImapResponseQuote, InvalidImapResponse, MissingImapTag, ParsedImapResponse)"
+   "title": "std mail/imap public contract (ImapCapabilities, ImapChange, ImapConnecting, ImapCopied, ImapDatum, ImapError, ImapFolder, ImapMailbox, ImapMessage, ImapOpened, ImapSession, ImapState, ImapStep, ImapWire)"
   },
   {
    "aspects": {
@@ -21127,79 +20803,7 @@
     "std/mail/imap_search.ok"
    ],
    "status": "mandatory",
-   "title": "std mail/imap_search public contract (AllMail, AndMail, ImapSearchAtom, ImapSearchKey, ImapSearchLimitExceeded, ImapSearchLimits, ImapSearchOperator, MailMatching, NotMail, OrMail, SinceMail, UnseenMail)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.IMAP_SESSION",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/imap_session.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/imap_session public contract (AppendedMail, ChangedMailFlags, CopiedMail, CreatedImapMailbox, ExpungedMail, FetchedMail, ImapAssignedUids, ImapCopiedUids, ImapEventObservation, ImapIdleTask, ImapMailboxDeletion, ImapSelectedState, ImapSelectionToken, ImapSession, ImapSessionReply, ImapSubscription, MailboxEvent, MailboxEventKind, MailboxEvents, MailboxEventsClosed, MissingAssignedImapUids, MovedMail, RenamedImapMailbox, Search)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.IMAP_STATE",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/imap_state.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/imap_state public contract (ImapMailboxState)"
+   "title": "std mail/imap_search public contract (AllMail, AndMail, BeforeMail, HeaderMail, ImapSearchKey, ListedMail, MailMatching, MarkedMail, NewerMail, NotMail, OrMail, SinceMail, TextMail, UnseenMail)"
   },
   {
    "aspects": {
@@ -21235,7 +20839,7 @@
     "std/mail/imap_uid.ok"
    ],
    "status": "mandatory",
-   "title": "std mail/imap_uid public contract (ImapSequence, ImapUid, ImapUidLimitExceeded, ImapUidSet, ImapUidSetLimits, ImapUidValidity, InvalidImapIdentifier, MailboxUids, StaleImapUids)"
+   "title": "std mail/imap_uid public contract (ImapUid)"
   },
   {
    "aspects": {
@@ -21263,15 +20867,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.MAIL.INTERNAL.GATHERING",
+   "contract": "STD.MAIL.INTERNAL.IMAP",
    "discrepancies": [],
    "family": "Standard library: mail",
    "scope": "stdlib",
    "spec_refs": [
-    "std/mail/internal/gathering.ok"
+    "std/mail/internal/imap.ok"
    ],
    "status": "mandatory",
-   "title": "std mail/internal/gathering public contract (MimeItems, MimePosition)"
+   "title": "std mail/internal/imap public contract (ImapLiteral, ImapName, ImapPhrase, ImapQuoted, ImapResponse, ImapSet, ImapWireName, ImapWords)"
   },
   {
    "aspects": {
@@ -33264,48 +32868,15 @@
    "STD.MAIL.IMAP [normal]",
    "STD.MAIL.IMAP [boundary]",
    "STD.MAIL.IMAP [invalid]",
-   "STD.MAIL.IMAP_COMMAND [normal]",
-   "STD.MAIL.IMAP_COMMAND [boundary]",
-   "STD.MAIL.IMAP_COMMAND [invalid]",
-   "STD.MAIL.IMAP_COMMAND_READING [normal]",
-   "STD.MAIL.IMAP_COMMAND_READING [boundary]",
-   "STD.MAIL.IMAP_COMMAND_READING [invalid]",
-   "STD.MAIL.IMAP_DATA [normal]",
-   "STD.MAIL.IMAP_DATA [boundary]",
-   "STD.MAIL.IMAP_DATA [invalid]",
-   "STD.MAIL.IMAP_EXCHANGE [normal]",
-   "STD.MAIL.IMAP_EXCHANGE [boundary]",
-   "STD.MAIL.IMAP_EXCHANGE [invalid]",
-   "STD.MAIL.IMAP_MESSAGE [normal]",
-   "STD.MAIL.IMAP_MESSAGE [boundary]",
-   "STD.MAIL.IMAP_MESSAGE [invalid]",
-   "STD.MAIL.IMAP_METADATA [normal]",
-   "STD.MAIL.IMAP_METADATA [boundary]",
-   "STD.MAIL.IMAP_METADATA [invalid]",
-   "STD.MAIL.IMAP_NAME [normal]",
-   "STD.MAIL.IMAP_NAME [boundary]",
-   "STD.MAIL.IMAP_NAME [invalid]",
-   "STD.MAIL.IMAP_READING [normal]",
-   "STD.MAIL.IMAP_READING [boundary]",
-   "STD.MAIL.IMAP_READING [invalid]",
-   "STD.MAIL.IMAP_RESPONSE [normal]",
-   "STD.MAIL.IMAP_RESPONSE [boundary]",
-   "STD.MAIL.IMAP_RESPONSE [invalid]",
    "STD.MAIL.IMAP_SEARCH [normal]",
    "STD.MAIL.IMAP_SEARCH [boundary]",
    "STD.MAIL.IMAP_SEARCH [invalid]",
-   "STD.MAIL.IMAP_SESSION [normal]",
-   "STD.MAIL.IMAP_SESSION [boundary]",
-   "STD.MAIL.IMAP_SESSION [invalid]",
-   "STD.MAIL.IMAP_STATE [normal]",
-   "STD.MAIL.IMAP_STATE [boundary]",
-   "STD.MAIL.IMAP_STATE [invalid]",
    "STD.MAIL.IMAP_UID [normal]",
    "STD.MAIL.IMAP_UID [boundary]",
    "STD.MAIL.IMAP_UID [invalid]",
-   "STD.MAIL.INTERNAL.GATHERING [normal]",
-   "STD.MAIL.INTERNAL.GATHERING [boundary]",
-   "STD.MAIL.INTERNAL.GATHERING [invalid]",
+   "STD.MAIL.INTERNAL.IMAP [normal]",
+   "STD.MAIL.INTERNAL.IMAP [boundary]",
+   "STD.MAIL.INTERNAL.IMAP [invalid]",
    "STD.MAIL.INTERNAL.LINK [normal]",
    "STD.MAIL.INTERNAL.LINK [boundary]",
    "STD.MAIL.INTERNAL.LINK [invalid]",
@@ -33775,20 +33346,9 @@
    "STD.MAIL.ERROR",
    "STD.MAIL.FLAGS",
    "STD.MAIL.IMAP",
-   "STD.MAIL.IMAP_COMMAND",
-   "STD.MAIL.IMAP_COMMAND_READING",
-   "STD.MAIL.IMAP_DATA",
-   "STD.MAIL.IMAP_EXCHANGE",
-   "STD.MAIL.IMAP_MESSAGE",
-   "STD.MAIL.IMAP_METADATA",
-   "STD.MAIL.IMAP_NAME",
-   "STD.MAIL.IMAP_READING",
-   "STD.MAIL.IMAP_RESPONSE",
    "STD.MAIL.IMAP_SEARCH",
-   "STD.MAIL.IMAP_SESSION",
-   "STD.MAIL.IMAP_STATE",
    "STD.MAIL.IMAP_UID",
-   "STD.MAIL.INTERNAL.GATHERING",
+   "STD.MAIL.INTERNAL.IMAP",
    "STD.MAIL.INTERNAL.LINK",
    "STD.MAIL.INTERNAL.SMTP_LINES",
    "STD.MAIL.INTERNAL.TESTING",
@@ -33888,5 +33448,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "b0794b18c6b39ebb256b59906330bc2de24710970030cd84da58d905f4e95fa8"
+ "suite_tree_sha256": "ea54c266463cca00f23327780be53fc0d3df220ed3a2696bf85b904ed50caf71"
 }

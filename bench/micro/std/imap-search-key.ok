@@ -1,12 +1,11 @@
-// #244: Рендеринг IMAP SINCE date.
+// #1821: всё, что можно искать, словами протокола.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-
-import "mail/imap_search" take ImapSearchKey, SinceMail;
+import "mail/flags" take MailFlag;
+import "mail/imap_search" take AllMail, AndMail, BeforeMail, HeaderMail, ImapSearchKey, ListedMail, MarkedMail, NewerMail, NotMail, OrMail, SinceMail, TextMail, UnseenMail;
+import "mail/imap_uid" take ImapUid;
 import "time/date" take Date;
-
-
 
 object Bench {
     Bench();
@@ -14,11 +13,13 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let contribution = SinceMail(Date(2026,11,i%28+1)).key().string().length();
+        let uid = ImapUid("INBOX",7,v);
+        let day = Date(2026,11,v%28+1);
+        let key = AndMail(AllMail(),UnseenMail(),OrMail(SinceMail(day),BeforeMail(day)),NotMail(MarkedMail(MailFlag.flagged)),HeaderMail("Subject",x),TextMail(x),NewerMail(uid),ListedMail([uid]),ImapSearchKey("LARGER "+x)).key();
+        let contribution = key.phrase().texts()[0].length()+key.key().uids().size();
         self.run(i + 1, n, acc + contribution);
     }
 }
-
 main() is int {
     let measure = Measurement();
     let bench = Bench();

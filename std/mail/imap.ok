@@ -1,365 +1,2346 @@
-module mail/imap v1.0.0;
+module mail/imap v2.0.0;
 
-// IMAP capabilities (RFC 3501, RFC 9051): what a CAPABILITY response
-// advertises.
+// Working with a mailbox on a server (IMAP: RFC 3501, RFC 9051).
 //
-//     let capabilities = ParsedImapCapabilities(line).capabilities();
-//     capabilities.features().membership(ImapFeature.idle);
-//     capabilities.authentication();          // ["PLAIN", "XOAUTH2"], in order
+//     let session = await ImapConnecting(host: "imap.example.test", login: MailLogin("ada", "secret")).session();
+//     defer session.close();
+//     let inbox = await session.mailbox("INBOX");
+//     let unread = await inbox.search(UnseenMail());
+//     for (await inbox.fetch(unread)) -> listed {
+//         log(listed.message().subject());
+//     }
+//     let letter = await inbox.message(unread[0]);
+//     await inbox.mark(unread, MailFlag.seen);
+//     await inbox.move(unread, to: "Archive");
+//     await session.quit();
 //
-// IMAP4rev1 or IMAP4rev2 is required; the features either implies are not
-// assumed. Unknown tokens are kept as spelled. After STARTTLS or login the
-// server's capabilities change: read them again rather than merging. By default
-// 256 tokens of 256 bytes, 64 KiB in all.
+// A mailbox tells of what happens in it, so a program can wait for mail:
+//
+//     loop {
+//         for (await inbox.search(UnseenMail())) -> uid {
+//             log((await inbox.message(uid)).subject());
+//             await inbox.mark([uid], MailFlag.seen);
+//         }
+//         await inbox.changes();
+//     }
+//
+// Messages are known by their ImapUid, which stays the same between sessions (`mail/imap_uid`); what to look for is in
+// `mail/imap_search`. Nothing here marks a message as read but mark() and flag().
+//
+// The connection is in TLS from the first byte, on port 993; `security: MailSecurity.start_tls` begins on 143 and goes on in TLS.
+// Over plaintext, when it is asked for, the password goes as it is. The certificate is checked against trust and the name of the
+// host: a failure is a TlsFailure or a CertificateError.
+//
+// ImapError.rejected leaves the session open. Any other failure of the connection closes it. A server that is silent for longer
+// than timeout, five minutes unless it is given, is ImapError.timed_out.
 
-import "collections/sequence" take Sequencing;
-import "collections/set" take Set, OrderedSet;
-import "io" take ByteBuffer;
-import "mail/internal/gathering" take MimeItems;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "io/stream" take ByteSource;
-import "error" take InvalidArgument;
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/lock" take Lock, LockGuard;
+import "collections/ordering" take Sorted;
+import "crypto" take SecretBytes;
+import "crypto/x509" take SystemTrustStore, TrustStore, TrustedCertificates;
+import "encoding/base64" take Base64Encoded;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Encoded;
+import "error" take InvalidArgument, InvalidState;
+import "http" take ByteBodyInput;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
+import "mail/date" take MailDate;
+import "mail/error" take MailError;
+import "mail/flags" take MailFlag, MailFlags;
+import "mail/imap_search" take AllMail, MailMatching, NewerMail, TextMail, UnseenMail;
+import "mail/imap_uid" take ImapUid;
+import "mail/internal/imap" take ImapAnswer, ImapChannel, ImapEnded, ImapLiteral, ImapName,
+    ImapPhrase, ImapQuoted, ImapResponse, ImapSet, ImapWireName, ImapWords;
+import "mail/internal/link" take LinkError, MailLink, MailServer;
+import "mail/internal/testing" take MAIL_TEST_CA, MailTestServer;
+import "mail/login" take MailAuthenticating, MailLogin, MailSecurity, MailToken;
+import "mail/message" take MailMessage, ParsedMail;
+import "net/dns" take Resolving, SystemResolution;
+import "net/tcp" take TcpListening;
+import "strings/parse" take Number;
+import "time/clock" take SystemClock, Timing;
+import "time/duration" take Duration;
 
-// The capabilities std knows by name.
-enum ImapFeature = (
-    imap4rev1,
-    imap4rev2,
+// The steps of a session, as errors name them.
+enum ImapStep = (
+    connecting,
+    tls,
+    greeting,
+    capabilities,
     start_tls,
-    login_disabled,
-    idle,
-    uid_plus,
+    authentication,
+    folders,
+    state,
+    mailbox,
+    create,
+    rename,
+    delete,
+    subscribe,
+    add,
+    search,
+    fetch,
+    flag,
+    copy,
     move,
-    enable,
-    utf8_accept,
-    utf8_only,
-    literal_plus,
-    literal_minus,
-    sasl_ir,
-    condstore,
-    qresync,
-    namespace,
-    unselect,
-    binary
+    remove,
+    changes,
+    refresh,
+    quit
 );
 
-// How large a capability list may be.
-object ImapCapabilityLimits {
-    has tokens, token_bytes, wire_bytes is int;
+// What goes wrong with a server:
+// - rejected: it refused a step. code is the word in brackets that it may begin with, "TRYCREATE" or "OVERQUOTA", or empty;
+// - malformed: what it said is not IMAP;
+// - disconnected: it went away; bye: it said why before; timed_out: it was silent for too long;
+// - missing: it does not offer what the step needs, such as "MOVE";
+// - gone: the message is not in the mailbox any more;
+// - stale: the message is of another mailbox, or the server has numbered this one anew;
+// - closed: the session is over, or another mailbox was opened in it.
+enum ImapError is Error = (
+    rejected(step is ImapStep, code is string, text is string),
+    malformed(step is ImapStep, reason is string),
+    disconnected(step is ImapStep),
+    bye(text is string),
+    timed_out(step is ImapStep),
+    missing(capability is string),
+    gone(uid is string),
+    stale(uid is string),
+    closed
+);
 
-    // 256 tokens of at most 256 bytes, 64 KiB in all.
-    ImapCapabilityLimits() {
-        tokens = 256;
-        token_bytes = 256;
-        wire_bytes = 65536;
+// What to fetch of a message.
+enum ImapDatum = (
+    // Its flags.
+    flags,
+    // How many bytes it has.
+    size,
+    // When it came to the mailbox.
+    received,
+    // Its head without the body: from whom, about what.
+    header,
+    // All of it.
+    message
+);
+
+// What happened in a mailbox. Messages are numbered from 1 there, and a removed one moves all after it.
+enum ImapChange = (
+    // New messages came: now there are count.
+    arrived(count is int),
+    // The message with this number is not there any more.
+    removed(number is int),
+    // It has these flags now. The server may say which one it is.
+    flagged(number is int, uid is Maybe<ImapUid>, flags is MailFlags)
+);
+
+// A server wants to hear from a waiting client once in 30 minutes (RFC 2177).
+hidden const LONGEST_WAIT = 1740;
+
+// A server to connect to.
+object ImapConnecting {
+    has server is MailServer;
+    has login is MailAuthenticating;
+
+    // On the port of the security: 993 for TLS, 143 for STARTTLS and for plaintext. login is a MailLogin or a MailToken.
+    ImapConnecting(
+        host is string,
+        login is MailAuthenticating,
+        security is MailSecurity = MailSecurity.implicit_tls,
+        trust is TrustStore = SystemTrustStore(),
+        resolver is Resolving = SystemResolution(),
+        timeout is Duration = Duration(seconds: 300.rat()),
+        clock is Timing = SystemClock()
+    ) {
+        let port = if security == MailSecurity.implicit_tls: 993 else: 143;
+        server = MailServer(host, port, security, trust, resolver, timeout, clock);
+        self.login = login;
     }
 
-    // The limits as given.
-    ImapCapabilityLimits(tokens is int, token_bytes is int, wire_bytes is int) {
-        confirm tokens >= 0 && token_bytes >= 0 && wire_bytes >= 0
-            else throw InvalidArgument.because("IMAP capability limits must be nonnegative");
-        self.tokens = tokens;
-        self.token_bytes = token_bytes;
-        self.wire_bytes = wire_bytes;
+    // On another port.
+    ImapConnecting(
+        host is string,
+        port is int,
+        login is MailAuthenticating,
+        security is MailSecurity = MailSecurity.implicit_tls,
+        trust is TrustStore = SystemTrustStore(),
+        resolver is Resolving = SystemResolution(),
+        timeout is Duration = Duration(seconds: 300.rat()),
+        clock is Timing = SystemClock()
+    ) {
+        server = MailServer(host, port, security, trust, resolver, timeout, clock);
+        self.login = login;
     }
 
-    // Tokens, bytes per token and bytes in all.
-    shows Limits {
-        tokens is int { tokens; }
-
-        token_bytes is int { token_bytes; }
-
-        wire_bytes is int { wire_bytes; }
-    }
+    // Connects and signs in.
+    async session() is ImapSession { await ImapOpening(server, login).session(); }
 }
 
-// One capability token, such as `IDLE` or `AUTH=PLAIN`.
-object ImapCapability {
-    has original, name is string;
+// A session of a user: the mailboxes, and one of them open. Commands that are started together wait for each other.
+object ImapSession does Closing {
+    has wire is ImapWire;
+    has offered is ImapCapabilities;
 
-    // Checks origin as an atom; InvalidImapCapabilities otherwise.
-    ImapCapability(origin is string) {
-        original = origin;
-        name = ImapCapabilityToken(origin: origin, limits: ImapCapabilityLimits()).name();
+    // Over a connection that ImapConnecting made, or over these streams of a server that has been greeted and has signed the
+    // client in. close() closes owner.
+    ImapSession(
+        input is AsyncReading,
+        output is AsyncWriting,
+        owner is Closing,
+        capabilities is ImapCapabilities = ImapCapabilities("IMAP4rev1"),
+        timeout is Duration = Duration(seconds: 300.rat()),
+        clock is Timing = SystemClock()
+    ) {
+        let link = MailLink(input, output, owner, timeout, clock);
+        wire = ImapWire(ImapChannel(link), capabilities, clock);
+        offered = capabilities;
     }
 
-    // The same within limits.
-    ImapCapability(origin is string, limits is ImapCapabilityLimits) {
-        original = origin;
-        name = ImapCapabilityToken(origin: origin, limits: limits).name();
+    // Made by ImapConnecting.session().
+    ImapSession(wire is ImapWire, capabilities is ImapCapabilities) {
+        self.wire = wire;
+        offered = capabilities;
     }
 
-    // The token as spelled.
-    string() is string { original; }
+    // What the server said it can, after the client signed in.
+    capabilities() is ImapCapabilities { offered; }
 
-    // The token, uppercase.
-    name() is string { name; }
-}
-
-// A capability list.
-object ImapCapabilities does ByteSource {
-    has value is ImapCapabilitySnapshot;
-
-    // The tokens; InvalidImapCapabilities without IMAP4rev1 or IMAP4rev2.
-    ImapCapabilities(entries is Sequencing<string>) {
-        value = ImapCapabilitySnapshot(origin: entries, limits: ImapCapabilityLimits());
-    }
-
-    // The same within limits.
-    ImapCapabilities(entries is Sequencing<string>, limits is ImapCapabilityLimits) {
-        value = ImapCapabilitySnapshot(origin: entries, limits: limits);
-    }
-
-    // Every token, in order.
-    tokens() is Sequencing<ImapCapability> { value.tokens(); }
-
-    // The token names, uppercase, each once.
-    names() is Set<string> { value.names(); }
-
-    // The known features advertised.
-    features() is Set<ImapFeature> { value.features(); }
-
-    // The SASL mechanisms of the AUTH= tokens, in order.
-    authentication() is Sequencing<string> { value.authentication(); }
-
-    // The list as an untagged CAPABILITY response.
-    bytes() is @byte { value.bytes(); }
-}
-
-// A CAPABILITY response read from bytes.
-object ParsedImapCapabilities {
-    has value is ImapCapabilities;
-
-    // One untagged CAPABILITY line, within the default limits.
-    ParsedImapCapabilities(origin is @byte) {
-        value = ImapCapabilityLine(origin: origin, limits: ImapCapabilityLimits()).capabilities();
-    }
-
-    // The same within limits.
-    ParsedImapCapabilities(origin is @byte, limits is ImapCapabilityLimits) {
-        value = ImapCapabilityLine(origin: origin, limits: limits).capabilities();
-    }
-
-    // The capabilities; InvalidImapCapabilities for another line.
-    capabilities() is ImapCapabilities { value; }
-}
-
-// A capability list that is not valid; reason says why.
-enum InvalidImapCapabilities is Error = (because(reason is string));
-
-// A list over a limit; kind says which.
-enum ImapCapabilityLimitExceeded is Error = (kind(kind is string));
-
-hidden object ImapCapabilityToken {
-    has origin is string;
-    has limits is ImapCapabilityLimits;
-
-    ImapCapabilityToken(origin is string, limits is ImapCapabilityLimits) {
-        self.origin = origin;
-        self.limits = limits;
-    }
-
-    name() is string {
-        confirm origin.length() <= limits::Limits::token_bytes
-            else throw ImapCapabilityLimitExceeded.kind("token_bytes");
-        confirm origin != "" else throw InvalidImapCapabilities.because("empty capability atom");
-        for (0..origin.length()) -> index {
-            let bytes = Utf8Encoded(origin.slice(index, index + 1)).bytes();
-            confirm bytes.size() == 1
-                else throw InvalidImapCapabilities.because("non-ASCII capability atom");
-            let code = bytes[0].int();
-            confirm code >= 33
-                && code <= 126
-                && code != 40
-                && code != 41
-                && code != 123
-                && code != 37
-                && code != 42
-                && code != 34
-                && code != 92
-                && code != 93
-                else throw InvalidImapCapabilities.because("invalid capability atom");
+    // The mailboxes whose names fit pattern, where `*` is any text and `%` a text within one level. subscribed: only those that
+    // the user has subscribed to.
+    async folders(pattern is string = "*", subscribed is bool = false) is @ImapFolder {
+        let name = if subscribed: "LSUB" else: "LIST";
+        let answer = await wire.run(
+            ImapStep.folders,
+            ImapPhrase(name + " \"\" ") + ImapName(pattern).phrase()
+        );
+        try {
+            answer.named(name).map() -> response { ImapFolderLine(response).folder(); };
         }
-        let upper = ImapCapabilityUpper(origin).string();
-        if upper.starts_with("AUTH=") {
-            // Explicit SASL-name profile: the prefix is ASCII-insensitive;
-            // mechanism spelling itself uses the uppercase SASL grammar.
-            let mechanism = origin.slice(5, origin.length());
-            confirm mechanism.length() > 0 && mechanism.length() <= 20
-                else throw InvalidImapCapabilities.because("SASL mechanism length outside 1..20");
-            for Utf8Encoded(mechanism).bytes() -> octet {
-                let code = octet.int();
-                confirm (code >= 65 && code <= 90)
-                    || (code >= 48 && code <= 57)
-                    || code == 45
-                    || code == 95
-                    else throw InvalidImapCapabilities.because("invalid SASL mechanism name");
+        catch failure is LinkError {
+            throw wire.broken(ImapStep.folders, failure);
+        }
+    }
+
+    // How full a mailbox is, without opening it (STATUS).
+    async state(mailbox is string) is ImapState {
+        let answer = await wire.run(ImapStep.state, ImapPhrase("STATUS ") + self.named(mailbox) +
+            " (MESSAGES RECENT UNSEEN UIDNEXT UIDVALIDITY)");
+        try {
+            let told = answer.named("STATUS");
+            confirm told.size() > 0 else throw LinkError.malformed("no STATUS");
+            ImapStateLine(told.last()).state();
+        }
+        catch failure is LinkError {
+            throw wire.broken(ImapStep.state, failure);
+        }
+    }
+
+    // Opens a mailbox; the one that was open is closed. With read_only nothing in it can change (EXAMINE).
+    async mailbox(name is string, read_only is bool = false) is ImapMailbox {
+        let command = if read_only: "EXAMINE " else: "SELECT ";
+        let serial = await wire.open(
+            ImapPhrase(command) + self.named(name),
+            ImapName(name).string(),
+            read_only
+        );
+        ImapMailbox(self, wire, serial);
+    }
+
+    // Makes a mailbox. The delimiter of folders() in its name makes those above it.
+    async create(mailbox is string) is void {
+        await wire.run(ImapStep.create, ImapPhrase("CREATE ") + self.named(mailbox));
+    }
+
+    // Gives a mailbox another name. INBOX stays, and its messages go to the new one.
+    async rename(mailbox is string, to is string) is void {
+        await wire.run(
+            ImapStep.rename,
+            ImapPhrase("RENAME ") + self.named(mailbox) + " " + self.named(to)
+        );
+    }
+
+    // Removes a mailbox with all its messages.
+    async delete(mailbox is string) is void {
+        await wire.run(ImapStep.delete, ImapPhrase("DELETE ") + self.named(mailbox));
+    }
+
+    // Adds a mailbox to those that mail programs of the user show.
+    async subscribe(mailbox is string) is void {
+        await wire.run(ImapStep.subscribe, ImapPhrase("SUBSCRIBE ") + self.named(mailbox));
+    }
+
+    // Takes it away from them.
+    async unsubscribe(mailbox is string) is void {
+        await wire.run(ImapStep.subscribe, ImapPhrase("UNSUBSCRIBE ") + self.named(mailbox));
+    }
+
+    // Puts a message into a mailbox, a copy of a sent one into "Sent". Its identifier there, when the server tells it (UIDPLUS).
+    async add(
+        mailbox is string,
+        message is MailMessage,
+        flags is MailFlags = MailFlags()
+    ) is Maybe<ImapUid> {
+        await self.added(mailbox, message, flags, "");
+    }
+
+    // The same with the time it came to the mailbox, when that is not now.
+    async add(
+        mailbox is string,
+        message is MailMessage,
+        flags is MailFlags,
+        received is MailDate
+    ) is Maybe<ImapUid> {
+        // `Sun, 1 Nov 2026 10:00:00 +0500` is `"1-Nov-2026 10:00:00 +0500"` here.
+        let time = received.string() =~ s/^\w+, 0?(\d+) (\w+) (\d+) /$1-$2-$3 /;
+        await self.added(mailbox, message, flags, "\"" + time + "\" ");
+    }
+
+    // Says LOGOUT and closes; nothing for a closed session.
+    async quit() is void {
+        if self.closed() {
+            return;
+        }
+        defer self.close();
+        try {
+            await wire.run(ImapStep.quit, ImapPhrase("LOGOUT"));
+        }
+        catch ImapError.bye(_) {
+            // This is how it answers.
+        }
+    }
+
+    // Whether it is closed.
+    closed() is bool { wire.closed(); }
+
+    // Closes the connection without LOGOUT; closing again does nothing.
+    close() is void { wire.close(); }
+
+    destroy {
+        wire.close();
+    }
+
+    hidden named(mailbox is string) is ImapPhrase {
+        confirm mailbox != "" else throw InvalidArgument.because("a mailbox has a name");
+        ImapName(mailbox).phrase();
+    }
+
+    hidden async added(
+        mailbox is string,
+        message is MailMessage,
+        flags is MailFlags,
+        time is string
+    ) is Maybe<ImapUid> {
+        let bytes = message.bytes();
+        confirm !bytes.contains(0.byte())
+            else throw InvalidArgument.because("a message in a mailbox has no NUL");
+        let answer = await wire.run(
+            ImapStep.add,
+            ImapPhrase("APPEND ") + self.named(mailbox) + " " + ImapSettable(flags).text() + " " +
+                time + ImapPhrase(ImapLiteral(bytes))
+        );
+        let told = answer.code("APPENDUID") else "";
+        if told =~ m/^(?<validity>\d{1,10}) (?<number>\d{1,10})$/a {
+            return Maybe.some(
+                ImapUid(ImapName(mailbox).string(), Number(validity).int(), Number(number).int())
+            );
+        }
+        Maybe<ImapUid>.none;
+    }
+}
+
+// An open mailbox.
+object ImapMailbox {
+    has session is ImapSession;
+    has wire is ImapWire;
+    has serial is int;
+
+    // Made by ImapSession.mailbox().
+    ImapMailbox(session is ImapSession, wire is ImapWire, serial is int) {
+        self.session = session;
+        self.wire = wire;
+        self.serial = serial;
+    }
+
+    // Its name.
+    name() is string { self.opened().name(); }
+
+    // How full it is, as far as the server has told. This asks nothing; refresh() does.
+    state() is ImapState { self.opened().state(); }
+
+    // The flags that messages here have.
+    flags() is MailFlags { self.opened().flags(); }
+
+    // Whether the server keeps a flag. Many do not keep keywords.
+    keeps(flag is MailFlag) is bool { self.opened().keeps(flag); }
+
+    // Whether nothing in it can change.
+    read_only() is bool { self.opened().read_only(); }
+
+    // Whether another mailbox was opened, or the session is over.
+    closed() is bool { !wire.holds(serial); }
+
+    // The messages that match, the oldest first; every one without matching.
+    async search(matching is MailMatching = AllMail()) is @ImapUid {
+        let key = matching.key();
+        self.own(key.uids());
+        let listing = if session.capabilities().has("ESEARCH"): "RETURN (ALL) " else: "";
+        let charset = if key.phrase().plain(): "" else: "CHARSET UTF-8 ";
+        let answer = await wire.run(
+            ImapStep.search,
+            ImapPhrase("UID SEARCH " + listing + charset) + key.phrase(),
+            serial
+        );
+        let numbers = try {
+            ImapFound(answer).numbers();
+        }
+        catch failure is LinkError {
+            throw wire.broken(ImapStep.search, failure);
+        };
+        let name = self.opened().name();
+        let validity = self.opened().validity();
+        numbers.map() -> number { ImapUid(name, validity, number); };
+    }
+
+    // What the server knows of the messages, in the order they are given: the data, or flags, size, received and header when
+    // none is named. A message that is not there any more is left out.
+    async fetch(uids is @ImapUid, data is ...ImapDatum) is @ImapMessage {
+        let given is @ImapDatum = data...;
+        let numbers = self.own(uids);
+        let wanted = ImapWanted(given);
+        let answers is Atomic<@ImapResponse> = Atomic([]);
+        for ImapSet(numbers).texts() -> set {
+            let answer = await wire.run(
+                ImapStep.fetch,
+                ImapPhrase("UID FETCH " + set + " (UID " + wanted.command() + ")"),
+                serial
+            );
+            answers.replace(answers.value() + answer.named("FETCH"));
+        }
+        try {
+            let name = self.opened().name();
+            let validity = self.opened().validity();
+            let found = answers.value()
+                .map() -> response { ImapFetched(response, name, validity); };
+            // Among the answers may be news of flags, of these messages too.
+            let names = wanted.names();
+            let own = found.filter() -> fetched { fetched.answers(names); };
+            if own.size() < found.size() {
+                wire.noticed(
+                    found.filter() -> fetched { !fetched.answers(names) && fetched.flagged(); }
+                        .map($.change())
+                );
+            }
+            let empty is %int:ImapMessage = [:];
+            let known = own.reduce(empty) -> all, fetched {
+                let message = fetched.message();
+                // A server may tell of one message in parts.
+                let number = fetched.number();
+                let whole = if all.has(number) {
+                    ImapJoined(all[number], message).message();
+                }
+                else {
+                    message;
+                };
+                all + [number: whole];
+            };
+            numbers.filter() -> number { known.has(number); }.map() -> number { known[number]; };
+        }
+        catch failure is LinkError {
+            throw wire.broken(ImapStep.fetch, failure);
+        }
+    }
+
+    // One message as it is, for reading. It stays unread in the mailbox. ImapError.gone when it is not there any more.
+    async message(uid is ImapUid) is MailMessage { ParsedMail(await self.bytes(uid)).message(); }
+
+    // Its bytes.
+    async bytes(uid is ImapUid) is @byte {
+        let found = await self.fetch([uid], ImapDatum.message);
+        confirm found.size() > 0 else throw ImapError.gone(uid.string());
+        found[0].bytes() else throw ImapError.gone(uid.string());
+    }
+
+    // Adds flags to the messages: `mark(uids, MailFlag.seen)`.
+    async mark(uids is @ImapUid, flags is ...MailFlag) is void {
+        let given is @MailFlag = flags...;
+        if given.size() > 0 {
+            await self.stored(uids, "+FLAGS.SILENT ", MailFlags(given));
+        }
+    }
+
+    // Takes flags away from them.
+    async unmark(uids is @ImapUid, flags is ...MailFlag) is void {
+        let given is @MailFlag = flags...;
+        if given.size() > 0 {
+            await self.stored(uids, "-FLAGS.SILENT ", MailFlags(given));
+        }
+    }
+
+    // Gives them these flags and no other.
+    async flag(uids is @ImapUid, flags is MailFlags) is void {
+        await self.stored(uids, "FLAGS.SILENT ", flags);
+    }
+
+    // Copies the messages into another mailbox of the session. Where each went, when the server tells it (UIDPLUS); else nothing.
+    async copy(uids is @ImapUid, to is string) is @ImapCopied {
+        await self.copied(ImapStep.copy, "UID COPY ", uids, to);
+    }
+
+    // Moves them there: a message is in one of the two mailboxes at any time (MOVE). ImapError.missing when the server cannot;
+    // copy() and then remove() are nearly the same.
+    async move(uids is @ImapUid, to is string) is @ImapCopied {
+        confirm session.capabilities().has("MOVE") else throw ImapError.missing("MOVE");
+        self.changing();
+        await self.copied(ImapStep.move, "UID MOVE ", uids, to);
+    }
+
+    // Removes the messages for good. ImapError.missing when the server cannot remove some without others (UIDPLUS); then
+    // `mark(uids, MailFlag.deleted)` and expunge().
+    async remove(uids is @ImapUid) is void {
+        confirm session.capabilities().has("UIDPLUS") else throw ImapError.missing("UIDPLUS");
+        await self.mark(uids, MailFlag.deleted);
+        for ImapSet(self.own(uids)).texts() -> set {
+            await wire.run(ImapStep.remove, ImapPhrase("UID EXPUNGE " + set), serial);
+        }
+    }
+
+    // Removes every message with the flag `deleted`, whoever put it.
+    async expunge() is void {
+        self.changing();
+        await wire.run(ImapStep.remove, ImapPhrase("EXPUNGE"), serial);
+    }
+
+    // Asks whether anything happened (NOOP), which also keeps a quiet session alive.
+    async refresh() is ImapState {
+        await wire.run(ImapStep.refresh, ImapPhrase("NOOP"), serial);
+        self.state();
+    }
+
+    // What happened since the mailbox was opened or this was asked the last time, this program's own changes too. When nothing
+    // did, waits until something does (IDLE). Other commands of the session go on meanwhile.
+    async changes() is @ImapChange {
+        loop {
+            let happened = await self.round(Duration(seconds: LONGEST_WAIT.rat()));
+            if happened.size() > 0 {
+                return happened;
             }
         }
-        upper;
+    }
+
+    // The same, waiting for no longer than limit; nothing when it has passed.
+    async changes(limit is Duration) is @ImapChange {
+        let start = wire.clock().monotonic_instant();
+        loop {
+            let rest = limit::Span::seconds -
+                wire.clock().monotonic_instant().minus(start)::Span::seconds;
+            let turn = if rest < LONGEST_WAIT.rat(): rest else: LONGEST_WAIT.rat();
+            let happened = await self.round(Duration(seconds: turn));
+            if happened.size() > 0 || rest <= 0.rat() {
+                return happened;
+            }
+        }
+    }
+
+    hidden async round(limit is Duration) is @ImapChange {
+        let known = wire.happened(serial);
+        if known.size() > 0 || limit::Span::seconds <= 0.rat() {
+            return known;
+        }
+        confirm session.capabilities().has("IDLE") else throw ImapError.missing("IDLE");
+        await wire.wait(serial, limit);
+        wire.happened(serial);
+    }
+
+    hidden opened() is ImapOpened {
+        let opened = wire.opened();
+        confirm opened.serial() == serial && !wire.closed() else throw ImapError.closed;
+        opened;
+    }
+
+    hidden changing() is void {
+        confirm !self.read_only()
+            else throw InvalidState.because("the mailbox is open for reading only");
+    }
+
+    // The numbers of messages of this mailbox.
+    hidden own(uids is @ImapUid) is @int {
+        let name = self.opened().name();
+        let age = self.opened().validity();
+        uids.map() -> uid {
+            let (:mailbox, :validity, :number) = uid::Identity;
+            confirm mailbox == name && validity == age else throw ImapError.stale(uid.string());
+            number;
+        };
+    }
+
+    hidden async stored(uids is @ImapUid, action is string, flags is MailFlags) is void {
+        self.changing();
+        let text = ImapSettable(flags).text();
+        for ImapSet(self.own(uids)).texts() -> set {
+            await wire.run(
+                ImapStep.flag,
+                ImapPhrase("UID STORE " + set + " " + action + text),
+                serial
+            );
+        }
+    }
+
+    hidden async copied(
+        step is ImapStep,
+        command is string,
+        uids is @ImapUid,
+        to is string
+    ) is @ImapCopied {
+        confirm to != "" else throw InvalidArgument.because("a mailbox has a name");
+        let target = ImapName(to);
+        let empty is @ImapCopied = [];
+        let copies = Atomic(empty);
+        let name = self.opened().name();
+        let validity = self.opened().validity();
+        for ImapSet(self.own(uids)).texts() -> set {
+            let answer = await wire.run(
+                step,
+                ImapPhrase(command + set + " ") + target.phrase(),
+                serial
+            );
+            let told = answer.code("COPYUID") else "";
+            if told =~ m/^(?<age>\d{1,10}) (?<sources>[\d:,]+) (?<targets>[\d:,]+)$/a {
+                try {
+                    let from = ImapSet(sources).numbers();
+                    let into = ImapSet(targets).numbers();
+                    confirm from.size() == into.size()
+                        else throw LinkError.malformed("COPYUID with sets of two sizes");
+                    copies.replace(
+                        copies.value() + (0..from.size())
+                            .map() -> index {
+                                ImapCopied(
+                                    ImapUid(name, validity, from[index]),
+                                    ImapUid(target.string(), Number(age).int(), into[index])
+                                );
+                            }
+                    );
+                }
+                catch failure is LinkError {
+                    throw wire.broken(step, failure);
+                }
+            }
+        }
+        copies.value();
     }
 }
 
-hidden object ImapCapabilityUpper {
-    has origin is string;
+// How full a mailbox is.
+object ImapState {
+    has count, recent, validity is int;
+    has unseen, following is Maybe<int>;
 
-    ImapCapabilityUpper(origin is string) {
-        self.origin = origin;
+    // Made by a session, and by a fake in a test.
+    ImapState(
+        count is int,
+        validity is int,
+        recent is int = 0,
+        unseen is Maybe<int> = Maybe<int>.none,
+        following is Maybe<int> = Maybe<int>.none
+    ) {
+        self.count = count;
+        self.validity = validity;
+        self.recent = recent;
+        self.unseen = unseen;
+        self.following = following;
+    }
+
+    // What the server says of it.
+    shows Mailbox {
+        // How many messages.
+        count is int { count; }
+
+        // How many of them no session has seen before.
+        recent is int { recent; }
+
+        // How many are not read. Only ImapSession.state() knows it; in an open mailbox search for UnseenMail.
+        unseen is Maybe<int> { unseen; }
+
+        // The number that the next message will have, or a smaller one. None after a message came to an open mailbox.
+        following is Maybe<int> { following; }
+
+        // UIDVALIDITY: with another one, identifiers kept from before are of no use.
+        validity is int { validity; }
+    }
+}
+
+// A mailbox in the list of a server.
+object ImapFolder {
+    has name is string;
+    has delimiter is Maybe<string>;
+    has attributes is @string;
+
+    // Made by a session, and by a fake in a test.
+    ImapFolder(
+        name is string,
+        delimiter is Maybe<string> = Maybe<string>.none,
+        attributes is @string = []
+    ) {
+        self.name = name;
+        self.delimiter = delimiter;
+        self.attributes = attributes;
+    }
+
+    // What the list says.
+    shows Listed {
+        // Its name, with the names of those above it.
+        name is string { name; }
+
+        // What is between two levels of a name: "/" or "."; none when there are no levels.
+        delimiter is Maybe<string> { delimiter; }
+
+        // What the server says of it: "\HasChildren", "\Sent".
+        attributes is @string { attributes; }
+    }
+
+    // Whether it has an attribute, whatever the case of its letters: `has("\\Sent")` finds where sent mail goes (RFC 6154).
+    has(attribute is string) is bool {
+        let wanted = attribute.lower();
+        attributes.any() -> own { own.lower() == wanted; };
+    }
+
+    // Whether it can be opened. Some are only a level in the names of others.
+    selectable() is bool { !self.has("\\Noselect") && !self.has("\\NonExistent"); }
+}
+
+// What was fetched of a message.
+object ImapMessage {
+    has uid is ImapUid;
+    has number is int;
+    has flags is Maybe<MailFlags>;
+    has size is Maybe<int>;
+    has received is Maybe<MailDate>;
+    has bytes is Maybe<@byte>;
+
+    // Made by a mailbox, and by a fake in a test.
+    ImapMessage(
+        uid is ImapUid,
+        number is int = 0,
+        flags is Maybe<MailFlags> = Maybe<MailFlags>.none,
+        size is Maybe<int> = Maybe<int>.none,
+        received is Maybe<MailDate> = Maybe<MailDate>.none,
+        bytes is Maybe<@byte> = Maybe<@byte>.none
+    ) {
+        self.uid = uid;
+        self.number = number;
+        self.flags = flags;
+        self.size = size;
+        self.received = received;
+        self.bytes = bytes;
+    }
+
+    // What the server says of it. What was not asked for is none.
+    shows Listed {
+        // Its identifier.
+        uid is ImapUid { uid; }
+
+        // Its place in the mailbox now, from 1.
+        number is int { number; }
+
+        // Its flags.
+        flags is Maybe<MailFlags> { flags; }
+
+        // Its bytes, all of them.
+        size is Maybe<int> { size; }
+
+        // When it came to the mailbox.
+        received is Maybe<MailDate> { received; }
+    }
+
+    // The message: all of it, or only its head after `ImapDatum.header`. InvalidState when neither was fetched.
+    message() is MailMessage {
+        let known = bytes else throw InvalidState.because("the message was not fetched");
+        ParsedMail(known).message();
+    }
+
+    // The bytes of the same.
+    bytes() is Maybe<@byte> { bytes; }
+}
+
+// Where a message was copied or moved to.
+object ImapCopied {
+    has source, target is ImapUid;
+
+    // Made by a mailbox, and by a fake in a test.
+    ImapCopied(source is ImapUid, target is ImapUid) {
+        self.source = source;
+        self.target = target;
+    }
+
+    // Both identifiers.
+    shows Copy {
+        // Where it was.
+        source is ImapUid { source; }
+
+        // Where it is now.
+        target is ImapUid { target; }
+    }
+}
+
+// What a server said that it can: `capabilities.has("IDLE")`.
+object ImapCapabilities {
+    has names is @string;
+
+    // These capabilities: "IMAP4rev1", "AUTH=PLAIN".
+    ImapCapabilities(names is ...string) {
+        let given is @string = names...;
+        self.names = given.map($.upper()).filter() -> name { name != ""; };
+    }
+
+    // The names of the capabilities, in capitals.
+    names() is @string { names; }
+
+    // Whether it offers the capability, whatever the case of its letters.
+    has(name is string) is bool { names.contains(name.upper()); }
+
+    // How it lets a client sign in with SASL: ["PLAIN", "XOAUTH2"].
+    mechanisms() is @string {
+        names.filter($.starts_with("AUTH=")).map() -> name { name.slice(5, name.length()); };
+    }
+}
+
+// The flags of a command. InvalidArgument for `recent`, which only a server gives.
+hidden object ImapSettable {
+    has flags is MailFlags;
+
+    ImapSettable(flags is MailFlags) {
+        confirm !(MailFlag.recent in flags)
+            else throw InvalidArgument.because("nobody can set the flag `recent`");
+        self.flags = flags;
+    }
+
+    text() is string { "(" + flags.string() + ")"; }
+}
+
+// Flags from the words of a server. A word that cannot be a flag is left out.
+hidden object ImapFlagWords {
+    has words is @string;
+
+    ImapFlagWords(words is @string) {
+        self.words = words;
+    }
+
+    flags() is MailFlags {
+        try {
+            MailFlags(words.join(" "));
+        }
+        catch _odd is InvalidArgument {
+            MailFlags(words.filter() -> word { self.known(word); }.join(" "));
+        }
+    }
+
+    hidden known(word is string) is bool {
+        try {
+            MailFlags(word).size() > 0;
+        }
+        catch _odd is InvalidArgument {
+            false;
+        }
+    }
+}
+
+// What a FETCH asks for, and what its answer is called.
+hidden object ImapWanted {
+    has data is @ImapDatum;
+
+    ImapWanted(data is @ImapDatum) {
+        let usual = [ImapDatum.flags, ImapDatum.size, ImapDatum.received, ImapDatum.header];
+        self.data = if data.size() == 0: usual else: data;
+    }
+
+    command() is string { self.names().join(" ").replace("BODY[", "BODY.PEEK["); }
+
+    names() is @string {
+        let empty is @string = [];
+        data.reduce(empty) -> all, datum {
+            let name = match datum {
+                case ImapDatum.flags: "FLAGS";
+                case ImapDatum.size: "RFC822.SIZE";
+                case ImapDatum.received: "INTERNALDATE";
+                // The whole message has its head.
+                case ImapDatum.header: if data.contains(
+                    ImapDatum.message
+                ): "BODY[]" else: "BODY[HEADER]";
+                case ImapDatum.message: "BODY[]";
+            };
+            if all.contains(name): all else: all + [name];
+        };
+    }
+}
+
+// An answer FETCH.
+hidden object ImapFetched {
+    has sequence is int;
+    has words is ImapWords;
+    has places is %string:int;
+    has mailbox is string;
+    has validity is int;
+
+    ImapFetched(response is ImapResponse, mailbox is string, validity is int) {
+        let words = response.words();
+        sequence = response.number();
+        self.words = words;
+        places = words.places(0);
+        self.mailbox = mailbox;
+        self.validity = validity;
+    }
+
+    // Whether it has the UID and any of names; flags alone are an answer only when nothing else is asked for.
+    answers(names is @string) is bool {
+        places.has("UID")
+            && names.any() -> name { places.has(name) && (name != "FLAGS" || names.size() == 1); };
+    }
+
+    // Whether it tells flags.
+    flagged() is bool { places.has("FLAGS"); }
+
+    number() is int { self.count("UID"); }
+
+    change() is ImapChange {
+        ImapChange.flagged(
+            sequence,
+            if places.has("UID"): Maybe.some(self.uid()) else: Maybe<ImapUid>.none,
+            self.flags()
+        );
+    }
+
+    message() is ImapMessage {
+        let body = if places.has("BODY[]"): "BODY[]" else: "BODY[HEADER]";
+        ImapMessage(
+            uid: self.uid(),
+            number: sequence,
+            flags: if self.flagged(): Maybe.some(self.flags()) else: Maybe<MailFlags>.none,
+            size: if places.has("RFC822.SIZE"): Maybe.some(
+                self.count("RFC822.SIZE")
+            ) else: Maybe<int>.none,
+            received: self.received(),
+            bytes: if places.has(body): words.bytes(places[body]) else: Maybe<@byte>.none
+        );
+    }
+
+    hidden uid() is ImapUid {
+        let number = self.number();
+        confirm number > 0 && number <= 4294967295
+            else throw LinkError.malformed("a UID out of range");
+        ImapUid(mailbox, validity, number);
+    }
+
+    hidden flags() is MailFlags { ImapFlagWords(words.list(places["FLAGS"] else 0)).flags(); }
+
+    // A date that cannot be read is as good as none.
+    hidden received() is Maybe<MailDate> {
+        if !places.has("INTERNALDATE") {
+            return Maybe<MailDate>.none;
+        }
+        try {
+            Maybe.some(MailDate(words.text(places["INTERNALDATE"])));
+        }
+        catch _odd is MailError {
+            Maybe<MailDate>.none;
+        }
+    }
+
+    hidden count(name is string) is int {
+        let text = words.text(places[name] else 0);
+        confirm text =~ m/^\d{1,18}$/a
+            else throw LinkError.malformed("`" + text + "` is not the number of " + name);
+        Number(text).int();
+    }
+}
+
+// A message of which a server told twice; what it said later holds.
+hidden object ImapJoined {
+    has first, second is ImapMessage;
+
+    ImapJoined(first is ImapMessage, second is ImapMessage) {
+        self.first = first;
+        self.second = second;
+    }
+
+    message() is ImapMessage {
+        let (:uid, :number, :flags, :size, :received) = second::Listed;
+        let (:flags as old_flags, :size as old_size, :received as old_received) = first::Listed;
+        ImapMessage(
+            :uid,
+            :number,
+            flags: match flags {
+                case Maybe.some(_): flags;
+                case Maybe.none: old_flags;
+            },
+            size: match size {
+                case Maybe.some(_): size;
+                case Maybe.none: old_size;
+            },
+            received: match received {
+                case Maybe.some(_): received;
+                case Maybe.none: old_received;
+            },
+            bytes: match second.bytes() {
+                case Maybe.some(_): second.bytes();
+                case Maybe.none: first.bytes();
+            }
+        );
+    }
+}
+
+// The numbers that a search found: `* SEARCH 2 5` or `* ESEARCH (TAG "O4") UID ALL 2,5`.
+hidden object ImapFound {
+    has answer is ImapAnswer;
+
+    ImapFound(answer is ImapAnswer) {
+        self.answer = answer;
+    }
+
+    numbers() is @int {
+        let empty is @int = [];
+        let listed = answer.named("SEARCH").reduce(empty) -> all, response {
+            // `(MODSEQ 7)` may follow.
+            let text = response.rest() =~ s/ *\(.*$//;
+            confirm text =~ m/^[0-9 ]*$/
+                else throw LinkError.malformed("SEARCH without numbers");
+            all + text.split(" ")
+                .filter() -> word { word != ""; }
+                .map() -> word { Number(word).int(); };
+        };
+        let found = answer.named("ESEARCH").reduce(listed) -> all, response {
+            let words = response.words();
+            let place = (0..words.size()).filter() -> at { words.text(at).upper() == "ALL"; };
+            if place.size() == 0: all else: all + ImapSet(words.text(place[0] + 1)).numbers();
+        };
+        confirm found.all() -> number { number > 0 && number <= 4294967295; }
+            else throw LinkError.malformed("a UID out of range");
+        Sorted(found).map() -> number { number; };
+    }
+}
+
+// `* LIST (\HasChildren) "/" "Work"`.
+hidden object ImapFolderLine {
+    has response is ImapResponse;
+
+    ImapFolderLine(response is ImapResponse) {
+        self.response = response;
+    }
+
+    folder() is ImapFolder {
+        let words = response.words();
+        let at = words.after(0);
+        confirm words.size() > at + 1 else throw LinkError.malformed("a LIST without a name");
+        let delimiter = if words.text(at).upper() == "NIL" || words.text(at) == "" {
+            Maybe<string>.none;
+        }
+        else {
+            Maybe.some(words.text(at));
+        };
+        ImapFolder(ImapWireName(words.text(at + 1)).name(), delimiter, words.list(0));
+    }
+}
+
+// `* STATUS "Work" (MESSAGES 3 UIDNEXT 8)`.
+hidden object ImapStateLine {
+    has words is ImapWords;
+
+    ImapStateLine(response is ImapResponse) {
+        words = response.words();
+    }
+
+    state() is ImapState {
+        ImapState(
+            count: self.number("MESSAGES") else 0,
+            validity: self.number("UIDVALIDITY") else 0,
+            recent: self.number("RECENT") else 0,
+            unseen: self.number("UNSEEN"),
+            following: self.number("UIDNEXT")
+        );
+    }
+
+    hidden number(name is string) is Maybe<int> {
+        let places = words.places(1);
+        if !places.has(name) {
+            return Maybe<int>.none;
+        }
+        let text = words.text(places[name]);
+        confirm text =~ m/^\d{1,18}$/a
+            else throw LinkError.malformed("`" + text + "` is not the number of " + name);
+        Maybe.some(Number(text).int());
+    }
+}
+
+// What is known of the mailbox that is open: ImapMailbox tells it, and programs have no use for this.
+object ImapOpened {
+    has serial, count, recent, validity is int;
+    has name is string;
+    has following is Maybe<int>;
+    has flags is MailFlags;
+    has kept is @string;
+    has read_only is bool;
+    has changes is @ImapChange;
+
+    // One that a command asks for; no mailbox has an empty name.
+    ImapOpened(serial is int, name is string, read_only is bool) {
+        self.serial = serial;
+        self.name = name;
+        self.read_only = read_only;
+        count = 0;
+        recent = 0;
+        validity = 0;
+        following = Maybe<int>.none;
+        flags = MailFlags();
+        kept = ["\\*", "\\Answered", "\\Flagged", "\\Deleted", "\\Seen", "\\Draft"];
+        changes = [];
+    }
+
+    serial() is int { serial; }
+
+    name() is string { name; }
+
+    validity() is int { validity; }
+
+    flags() is MailFlags { flags; }
+
+    read_only() is bool { read_only; }
+
+    changes() is @ImapChange { changes; }
+
+    state() is ImapState {
+        ImapState(count: count, validity: validity, recent: recent, following: following);
+    }
+
+    // Without PERMANENTFLAGS all are kept, and `\*` there is any keyword.
+    keeps(flag is MailFlag) is bool {
+        let any = match flag {
+            case MailFlag.keyword(_): kept.contains("\\*");
+            else { false; }
+        };
+        any || flag in ImapFlagWords(kept).flags();
+    }
+
+    // The same with nothing to tell.
+    told() is ^Self {
+        ^changes = [];
+    }
+
+    noticed(more is @ImapChange) is ^Self {
+        ^changes += more;
+    }
+
+    // After what the server said.
+    observed(response is ImapResponse) is ^Self {
+        match response.name() {
+            case "EXISTS" {
+                if response.number() > count {
+                    ^changes = self.unarrived() + [ImapChange.arrived(response.number())];
+                    ^following = Maybe<int>.none;
+                }
+                ^count = response.number();
+            }
+            case "RECENT" {
+                ^recent = response.number();
+            }
+            case "EXPUNGE" {
+                ^count = if count > 0: count - 1 else: 0;
+                ^changes += [ImapChange.removed(response.number())];
+            }
+            case "FLAGS" {
+                ^flags = ImapFlagWords(response.words().list(0)).flags();
+            }
+            case "OK" {
+                match response.code() {
+                    case "UIDVALIDITY" {
+                        ^validity = self.number(response);
+                    }
+                    case "UIDNEXT" {
+                        ^following = Maybe.some(self.number(response));
+                    }
+                    case "PERMANENTFLAGS" {
+                        ^kept = ImapWords(response.argument()).list(0);
+                    }
+                    case "READ-ONLY" {
+                        ^read_only = true;
+                    }
+                    else {}
+                }
+            }
+            else {}
+        }
+    }
+
+    // The changes without an arrival at their end: the next one says the same and more.
+    hidden unarrived() is @ImapChange {
+        if changes.size() == 0 {
+            return changes;
+        }
+        match changes.last() {
+            case ImapChange.arrived(_): changes.take(changes.size() - 1);
+            else { changes; }
+        }
+    }
+
+    hidden number(response is ImapResponse) is int {
+        let text = response.argument();
+        confirm text =~ m/^\d{1,10}$/a
+            else throw LinkError.malformed(
+                "`" + text + "` is not the number of " + response.code()
+            );
+        Number(text).int();
+    }
+}
+
+// The commands of a session and what is known of its open mailbox. ImapSession and ImapMailbox share it; programs have no use for
+// it.
+object ImapWire does Closing {
+    has channel is ImapChannel;
+    has offered is ImapCapabilities;
+    has clock is Timing;
+    has lock is Lock;
+    has known is Atomic<ImapOpened>;
+    has pause is Atomic<Event>;
+
+    // Over a channel of a server that has greeted and signed the client in.
+    ImapWire(channel is ImapChannel, capabilities is ImapCapabilities, clock is Timing) {
+        self.channel = channel;
+        offered = capabilities;
+        self.clock = clock;
+        lock = Lock();
+        known = Atomic(ImapOpened(0, "", false));
+        pause = Atomic(Event());
+        channel.hurry(capabilities.has("LITERAL+") || capabilities.has("LITERAL-"));
+    }
+
+    clock() is Timing { clock; }
+
+    closed() is bool { channel.closed(); }
+
+    close() is void { channel.close(); }
+
+    // What is known of the open mailbox.
+    opened() is ImapOpened { known.value(); }
+
+    // Whether the mailbox that was opened with this number is still open.
+    holds(serial is int) is bool { !self.closed() && known.value().serial() == serial; }
+
+    // Adds changes that were told among other answers.
+    noticed(changes is @ImapChange) is void {
+        if changes.size() > 0 {
+            known.replace(known.value().noticed(changes));
+        }
+    }
+
+    // The changes until now, and they are forgotten.
+    happened(serial is int) is @ImapChange {
+        confirm self.holds(serial) else throw ImapError.closed;
+        let changes = known.value().changes();
+        if changes.size() > 0 {
+            known.replace(known.value().told());
+        }
+        changes;
+    }
+
+    // Opens a mailbox and gives the number of this opening.
+    async open(command is ImapPhrase, name is string, read_only is bool) is int {
+        let guard = await self.turn();
+        defer guard.close();
+        let serial = known.value().serial() + 1;
+        // From here the one before is closed, whatever the server says.
+        known.replace(ImapOpened(serial, "", false));
+        let step = ImapStep.mailbox;
+        let answer = await self.exchange(step, command);
+        self.confirmed(step, answer);
+        try {
+            let opened = answer.told()
+                .reduce(ImapOpened(serial, name, read_only)) -> all, response {
+                    all.observed(response);
+                };
+            confirm opened.validity() > 0 else throw LinkError.malformed("no UIDVALIDITY");
+            known.replace(opened.observed(answer.final()).told());
+        }
+        catch failure is LinkError {
+            throw self.broken(step, failure);
+        }
+        serial;
+    }
+
+    // Sends a command and gives a good answer to it. serial is the opening of the mailbox it is for, 0 for none.
+    async run(step is ImapStep, command is ImapPhrase, serial is int = 0) is ImapAnswer {
+        let guard = await self.turn();
+        defer guard.close();
+        confirm serial == 0 || known.value().serial() == serial else throw ImapError.closed;
+        let answer = await self.exchange(step, command);
+        self.observe(step, if step == ImapStep.fetch {
+            answer.told().filter() -> response { response.name() != "FETCH"; };
+        }
+        else {
+            answer.told();
+        });
+        self.confirmed(step, answer);
+        answer;
+    }
+
+    // Waits until the server tells of a change, a command wants to go, or limit passes.
+    async wait(serial is int, limit is Duration) is void {
+        confirm !self.closed() else throw ImapError.closed;
+        let guard = await lock.guard();
+        defer guard.close();
+        confirm self.holds(serial) else throw ImapError.closed;
+        if known.value().changes().size() > 0 {
+            return;
+        }
+        let stop = Event();
+        pause.replace(stop);
+        let step = ImapStep.changes;
+        let settled = Event();
+        let closing = ImapUnsettled(channel, settled);
+        defer closing.close();
+        try {
+            let told is Atomic<@ImapResponse> = Atomic([]);
+            let tag = channel.tag();
+            await channel.send(tag + " IDLE\r\n");
+            let ready = await channel.upto(tag, told);
+            self.observe(step, told.value());
+            if ready.tag() == "+" {
+                if known.value().changes().size() > 0 {
+                    stop.set();
+                }
+                let ending = ImapIdleEnd(channel, stop, clock, limit);
+                defer ending.close();
+                channel.wait_longer(limit);
+                defer channel.wait_longer(Duration(seconds: 0.rat()));
+                loop {
+                    let response = await channel.response();
+                    if response.tag() == tag {
+                        self.confirmed(step, ImapAnswer([], response));
+                        last;
+                    }
+                    confirm response.name() != "BYE" else throw ImapEnded.bye(response.text());
+                    self.observe(step, [response]);
+                    if known.value().changes().size() > 0 {
+                        stop.set();
+                    }
+                }
+            }
+            else {
+                settled.set();
+                self.confirmed(step, ImapAnswer([], ready));
+            }
+        }
+        catch failure is LinkError {
+            throw ImapLost(step, failure).error();
+        }
+        catch ImapEnded.bye(text) {
+            throw ImapError.bye(text);
+        }
+        settled.set();
+    }
+
+    // The error of an answer that cannot be read. What comes next cannot be trusted either.
+    broken(step is ImapStep, failure is LinkError) is ImapError {
+        self.close();
+        ImapLost(step, failure).error();
+    }
+
+    // The turn of a command. One that waits in IDLE makes room.
+    hidden async turn() is LockGuard {
+        confirm !self.closed() else throw ImapError.closed;
+        pause.value().set();
+        let guard = await lock.guard();
+        confirm !self.closed() else throw ImapError.closed;
+        guard;
+    }
+
+    // Only what ends in order keeps the session; a cancellation closes it too.
+    hidden async exchange(step is ImapStep, command is ImapPhrase) is ImapAnswer {
+        let settled = Event();
+        let closing = ImapUnsettled(channel, settled);
+        defer closing.close();
+        let answer = try {
+            await channel.answer(command);
+        }
+        catch failure is LinkError {
+            throw ImapLost(step, failure).error();
+        }
+        catch ImapEnded.bye(text) {
+            throw ImapError.bye(text);
+        };
+        settled.set();
+        answer;
+    }
+
+    hidden observe(step is ImapStep, told is @ImapResponse) is void {
+        try {
+            let after = told.reduce(known.value()) -> all, response {
+                if response.name() == "FETCH" {
+                    let fetched = ImapFetched(response, all.name(), all.validity());
+                    if fetched.flagged(): all.noticed([fetched.change()]) else: all;
+                }
+                else {
+                    all.observed(response);
+                }
+            };
+            known.replace(after);
+        }
+        catch failure is LinkError {
+            throw self.broken(step, failure);
+        }
+    }
+
+    hidden confirmed(step is ImapStep, answer is ImapAnswer) is void {
+        let final = answer.final();
+        confirm final.name() == "OK"
+            else throw ImapError.rejected(step, final.code(), final.text());
+    }
+}
+
+// The error of a step that a failure of the link ended.
+hidden object ImapLost {
+    has step is ImapStep;
+    has failure is LinkError;
+
+    ImapLost(step is ImapStep, failure is LinkError) {
+        self.step = step;
+        self.failure = failure;
+    }
+
+    error() is ImapError {
+        match failure {
+            case LinkError.disconnected: ImapError.disconnected(step);
+            case LinkError.timed_out: ImapError.timed_out(step);
+            case LinkError.handshake_timed_out: ImapError.timed_out(ImapStep.tls);
+            case LinkError.too_long: ImapError.malformed(step, "the answer is too long");
+            case LinkError.malformed(reason): ImapError.malformed(step, reason);
+        }
+    }
+}
+
+// Closes the connection when what was begun did not end in order.
+hidden object ImapUnsettled {
+    has channel is ImapChannel;
+    has settled is Event;
+
+    ImapUnsettled(channel is ImapChannel, settled is Event) {
+        self.channel = channel;
+        self.settled = settled;
+    }
+
+    close() is void {
+        if !settled.ready() {
+            channel.close();
+        }
+    }
+}
+
+// Says DONE when stop is set, and sets it when limit has passed.
+hidden object ImapIdleEnd {
+    has saying, timing is Future<int>;
+
+    ImapIdleEnd(channel is ImapChannel, stop is Event, clock is Timing, limit is Duration) {
+        let words = ImapIdleWords(channel, stop, clock, limit);
+        let say is async () is int = words.say;
+        let time is async () is int = words.time;
+        saying = spawn say();
+        timing = spawn time();
+    }
+
+    close() is void {
+        saying.cancel();
+        timing.cancel();
+    }
+}
+
+hidden object ImapIdleWords {
+    has channel is ImapChannel;
+    has stop is Event;
+    has clock is Timing;
+    has limit is Duration;
+
+    ImapIdleWords(channel is ImapChannel, stop is Event, clock is Timing, limit is Duration) {
+        self.channel = channel;
+        self.stop = stop;
+        self.clock = clock;
+        self.limit = limit;
+    }
+
+    async say() is int {
+        await stop.wait();
+        try {
+            await channel.send("DONE\r\n");
+        }
+        catch _gone is LinkError {
+            // Whoever reads the answers finds it out.
+        }
+        0;
+    }
+
+    async time() is int {
+        await clock.wait(limit);
+        stop.set();
+        0;
+    }
+}
+
+// From nothing to a session that is signed in.
+hidden object ImapOpening {
+    has server is MailServer;
+    has login is MailAuthenticating;
+
+    ImapOpening(server is MailServer, login is MailAuthenticating) {
+        self.server = server;
+        self.login = login;
+    }
+
+    async session() is ImapSession {
+        let first = await self.linked();
+        let ready = Event();
+        let plain = ImapChannel(first);
+        let closing = ImapUnsettled(plain, ready);
+        defer closing.close();
+        let greeting = await self.greeting(plain);
+        let offered = await self.capabilities(plain, greeting);
+        if server.security() != MailSecurity.start_tls {
+            let session = await self.signed(plain, offered, greeting.name() == "PREAUTH");
+            ready.set();
+            return session;
+        }
+        // Nobody can go on in TLS after signing in, and who has signed this connection in is not known (CVE-2021-33515).
+        confirm greeting.name() == "OK" && offered.has("STARTTLS")
+            else throw ImapError.missing("STARTTLS");
+        await self.asked(ImapStep.start_tls, plain, ImapPhrase("STARTTLS"));
+        let second = await self.secured(first);
+        ready.set();
+        let signed = Event();
+        let secure = ImapChannel(second);
+        let ending = ImapUnsettled(secure, signed);
+        defer ending.close();
+        // What was said in plain text is forgotten.
+        let anew = await self.capabilities(secure, ImapResponse("* OK"));
+        let session = await self.signed(secure, anew, false);
+        signed.set();
+        session;
+    }
+
+    hidden async linked() is MailLink {
+        try {
+            await server.link();
+        }
+        catch failure is LinkError {
+            throw ImapLost(ImapStep.connecting, failure).error();
+        }
+    }
+
+    hidden async secured(link is MailLink) is MailLink {
+        try {
+            await server.secured(link);
+        }
+        catch failure is LinkError {
+            throw ImapLost(ImapStep.start_tls, failure).error();
+        }
+    }
+
+    hidden async greeting(channel is ImapChannel) is ImapResponse {
+        let said = try {
+            await channel.response();
+        }
+        catch failure is LinkError {
+            throw ImapLost(ImapStep.greeting, failure).error();
+        };
+        confirm said.name() != "BYE" else throw ImapError.bye(said.text());
+        confirm said.tag() == "*" && (said.name() == "OK" || said.name() == "PREAUTH")
+            else throw ImapError.malformed(ImapStep.greeting, "the greeting is not OK or PREAUTH");
+        said;
+    }
+
+    hidden async asked(
+        step is ImapStep,
+        channel is ImapChannel,
+        command is ImapPhrase
+    ) is ImapAnswer {
+        let answer = try {
+            await channel.answer(command);
+        }
+        catch failure is LinkError {
+            throw ImapLost(step, failure).error();
+        }
+        catch ImapEnded.bye(text) {
+            throw ImapError.bye(text);
+        };
+        let final = answer.final();
+        confirm final.name() == "OK"
+            else throw ImapError.rejected(step, final.code(), final.text());
+        answer;
+    }
+
+    // The capabilities that said tells, or those the server tells when it is asked.
+    hidden async capabilities(channel is ImapChannel, said is ImapResponse) is ImapCapabilities {
+        if said.code() == "CAPABILITY" {
+            return ImapCapabilities(said.argument().split(" ")...);
+        }
+        let answer = await self.asked(ImapStep.capabilities, channel, ImapPhrase("CAPABILITY"));
+        self.told(answer) else throw ImapError.malformed(ImapStep.capabilities, "no CAPABILITY");
+    }
+
+    // The capabilities in an answer to another command.
+    hidden told(answer is ImapAnswer) is Maybe<ImapCapabilities> {
+        let lines = answer.named("CAPABILITY");
+        if lines.size() > 0 {
+            return Maybe.some(ImapCapabilities(lines.last().rest().split(" ")...));
+        }
+        match answer.code("CAPABILITY") {
+            case Maybe.some(text): Maybe.some(ImapCapabilities(text.split(" ")...));
+            case Maybe.none: Maybe<ImapCapabilities>.none;
+        }
+    }
+
+    // A session after signing in with the first mechanism of the login that the server has, or with LOGIN when it has none of
+    // them. already: the server knows who this is.
+    hidden async signed(
+        channel is ImapChannel,
+        offered is ImapCapabilities,
+        already is bool
+    ) is ImapSession {
+        let wanted = login.mechanisms();
+        let known = if already || wanted.size() == 0 {
+            offered;
+        }
+        else {
+            let answer = await self.admitted(channel, offered, wanted);
+            self.told(answer) else await self.capabilities(channel, answer.final());
+        };
+        confirm known.has("IMAP4REV1") else throw ImapError.missing("IMAP4REV1");
+        ImapSession(ImapWire(channel, known, server.clock()), known);
+    }
+
+    hidden async admitted(
+        channel is ImapChannel,
+        offered is ImapCapabilities,
+        wanted is @string
+    ) is ImapAnswer {
+        let step = ImapStep.authentication;
+        let common = wanted.filter() -> name { offered.mechanisms().contains(name); };
+        if common.size() == 0 {
+            confirm wanted.contains("LOGIN") && !offered.has("LOGINDISABLED")
+                else throw ImapError.missing("AUTH=" + wanted[0]);
+            let words = login.answers("LOGIN").map() -> answer { ImapSecret(answer).phrase(); };
+            return await self.asked(
+                step,
+                channel,
+                ImapPhrase("LOGIN ") + words[0] + " " + words[1]
+            );
+        }
+        let answers = login.answers(common[0])
+            .map() -> answer { Base64Encoded(answer.bytes()).string(); };
+        // The first answer may go with the command (SASL-IR). LOGIN has none that could.
+        let early = if offered.has("SASL-IR") && common[0] != "LOGIN": 1 else: 0;
+        let first = if early == 1: " " + answers[0] else: "";
+        try {
+            let told is Atomic<@ImapResponse> = Atomic([]);
+            let tag = channel.tag();
+            await channel.send(tag + " AUTHENTICATE " + common[0] + first + "\r\n");
+            // After the last answer another `+` brings the reason of a refusal (XOAUTH2), and an empty line asks for the refusal.
+            for early..answers.size() + 2 -> index {
+                let said = await channel.upto(tag, told);
+                if said.tag() == tag {
+                    confirm said.name() == "OK"
+                        else throw ImapError.rejected(step, said.code(), said.text());
+                    return ImapAnswer(told.value(), said);
+                }
+                await channel.send((if index < answers.size(): answers[index] else: "") + "\r\n");
+            }
+            throw ImapError.malformed(step, "the server asks without end");
+        }
+        catch failure is LinkError {
+            throw ImapLost(step, failure).error();
+        }
+        catch ImapEnded.bye(text) {
+            throw ImapError.bye(text);
+        }
+    }
+}
+
+// A word of a login in the command LOGIN.
+hidden object ImapSecret {
+    has secret is SecretBytes;
+
+    ImapSecret(secret is SecretBytes) {
+        self.secret = secret;
+    }
+
+    phrase() is ImapPhrase {
+        try {
+            ImapQuoted(secret.text()).phrase();
+        }
+        catch _other is EncodingError {
+            ImapPhrase(ImapLiteral(secret.bytes()));
+        }
+    }
+}
+
+hidden const IMAP_TEST_ALL = "* CAPABILITY IMAP4rev1 IDLE UIDPLUS MOVE ESEARCH LITERAL+\r\nO1 OK in\r\n";
+
+hidden const IMAP_TEST_SERVER = [
+    "<greeting>": "* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN SASL-IR] hi\r\n",
+    "O1 AUTHENTICATE PLAIN AGFkYQBzZWNyZXQ=": IMAP_TEST_ALL,
+    "O2 SELECT \"INBOX\"": "* FLAGS (\\Seen \\Deleted $Work)\r\n* OK [PERMANENTFLAGS (\\Seen \\*)] x\r\n* 3 EXISTS\r\n" +
+        "* 1 RECENT\r\n* OK [UNSEEN 2] x\r\n* OK [UIDVALIDITY 7] x\r\n* OK [UIDNEXT 30] x\r\nO2 OK [READ-WRITE] done\r\n"
+];
+
+hidden object ImapTestSink does AsyncWriting {
+    ImapTestSink();
+
+    async write(_bytes is @byte) is AsyncWriting { self; }
+
+    async write(_source is ByteSource) is AsyncWriting { self; }
+}
+
+// One session with a server of script: what is done with it, and what the server heard.
+hidden object ImapTestTrial {
+    has script is %string:string;
+    has security is MailSecurity;
+    has login is MailAuthenticating;
+
+    ImapTestTrial(
+        script is %string:string,
+        security is MailSecurity = MailSecurity.plaintext,
+        login is MailAuthenticating = MailLogin("ada", "secret")
+    ) {
+        self.script = script;
+        self.security = security;
+        self.login = login;
+    }
+
+    async told(work is async (ImapSession) is string) is string {
+        let listener = await TcpListening(port: 0).listener();
+        defer listener.close();
+        let serve is async () is string = MailTestServer(
+            listener,
+            script,
+            implicit: security == MailSecurity.implicit_tls,
+            upgrade: "O1 STARTTLS"
+        ).served;
+        let serving = spawn serve();
+        let outcome = try {
+            let session = await ImapConnecting(
+                host: "127.0.0.1",
+                port: listener::Local::port,
+                login: login,
+                security: security,
+                trust: TrustedCertificates(MAIL_TEST_CA),
+                timeout: Duration(seconds: rat(1, 2))
+            )
+                .session();
+            defer session.close();
+            let said = try {
+                await work(session);
+            }
+            catch failure is Error {
+                failure.text();
+            };
+            said + (if session.closed(): " | closed | " else: " | open | ");
+        }
+        catch failure is Error {
+            failure.text() + " | no session | ";
+        };
+        // What was sent to sign in is the same everywhere.
+        outcome + (await serving)
+            .replace("O1 AUTHENTICATE PLAIN AGFkYQBzZWNyZXQ=\n", "")
+            .replace("\n", " / ");
+    }
+
+    // The same with INBOX open.
+    async inside(work is async (ImapMailbox) is string) is string {
+        let told = await self.told(async (session is ImapSession) is string {
+            await work(await session.mailbox("inbox"));
+        });
+        told.replace("O2 SELECT \"INBOX\" / ", "");
+    }
+
+    // The same with nothing done.
+    async opened() is string {
+        await self.told(async (_session is ImapSession) is string {
+            "in";
+        });
+    }
+}
+
+// The error that something ends with, or what it gives.
+hidden object ImapTestAttempt {
+    has work is async () is string;
+
+    ImapTestAttempt(work is async () is string) {
+        self.work = work;
+    }
+
+    async text() is string {
+        try {
+            await work();
+        }
+        catch failure is Error {
+            failure.text();
+        }
+    }
+}
+
+// What a server says other than it should, and what comes of it.
+hidden object ImapTestCase {
+    has change is %string:string;
+    has wanted is string;
+
+    ImapTestCase(change is %string:string, wanted is string) {
+        self.change = change;
+        self.wanted = wanted;
+    }
+
+    change() is %string:string { change; }
+
+    wanted() is string { wanted; }
+}
+
+async test "a mailbox is opened, searched and read" {
+    let script = IMAP_TEST_SERVER + [
+        "O3 UID SEARCH RETURN (ALL) UNSEEN": "* ESEARCH (TAG \"O3\") UID ALL 17:18,20\r\nO3 OK\r\n",
+        "O4 UID FETCH 17:18,20 (UID FLAGS RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER])": "* 3 FETCH (FLAGS ($New) UID 20 RFC822.SIZE 90 " +
+            "INTERNALDATE \" 1-Nov-2026 10:00:00 +0500\" BODY[HEADER] {17}\r\nSubject: last\r\n\r\n)\r\n" +
+            "* 1 FETCH (UID 17 FLAGS (\\Seen) MODSEQ (4) INTERNALDATE \"never\" BODY[HEADER] \"\")\r\n" +
+            "* 1 FETCH (UID 17 RFC822.SIZE 70)\r\n" +
+            "* 2 FETCH (FLAGS (\\Deleted))\r\nO4 OK\r\n",
+        "O5 UID FETCH 17 (UID BODY.PEEK[])": "* 1 FETCH (UID 17 BODY[] {20}\r\nSubject: one\r\n\r\ntext)\r\nO5 OK\r\n",
+        "O6 UID FETCH 18 (UID BODY.PEEK[])": "O6 OK\r\n",
+        "O7 NOOP": "* 2 EXPUNGE\r\n* 4 EXISTS\r\nO7 OK\r\n",
+        "O8 LOGOUT": "* BYE see you\r\nO8 OK\r\n"
+    ];
+    let told = await ImapTestTrial(script).told(async (session is ImapSession) is string {
+        let inbox = await session.mailbox("inbox");
+        let (:count, :recent, :unseen, :following, :validity) = inbox.state()::Mailbox;
+        test.is([count, recent, unseen else -1, following else -1, validity], [3, 1, -1, 30, 7]);
+        test.is(inbox.name(), "INBOX");
+        test.is(inbox.flags().string(), "$Work \\Deleted \\Seen");
+        test.ok(inbox.keeps(MailFlag.seen) && inbox.keeps(MailFlag.keyword("x")));
+        test.ok(!inbox.keeps(MailFlag.draft) && !inbox.read_only() && !inbox.closed());
+        let uids = await inbox.search(UnseenMail());
+        test.is(uids.map($.string()), ["INBOX/7/17", "INBOX/7/18", "INBOX/7/20"]);
+        let listed = await inbox.fetch(uids);
+        let rows = listed.map() -> each {
+            let (:uid, :number, :flags, :size, :received) = each::Listed;
+            uid::Identity::number.string() + " " + number.string() + " " + (flags else MailFlags())
+                .string() + " " +
+                (size else 0).string() + " " + (received else MailDate("1 Jan 2001 00:00 GMT"))
+                .string();
+        };
+        test.is(
+            rows,
+            [
+                "17 1 \\Seen 70 Mon, 01 Jan 2001 00:00:00 +0000",
+                "20 3 $New 90 Sun, 01 Nov 2026 10:00:00 +0500"
+            ]
+        );
+        test.is(listed[1].message().subject(), "last");
+        let letter = await inbox.message(uids[0]);
+        let gone = await ImapTestAttempt(async () is string {
+            (await inbox.message(uids[1])).subject();
+        }).text();
+        let after = (await inbox.refresh())::Mailbox::count;
+        let happened = (await inbox.changes()).map() -> change { ImapTestChange(change).string(); };
+        await session.quit();
+        await session.quit();
+        letter.subject() + (letter.text() else "") + "; " + gone + "; " + after.string() + "; " +
+            happened.join(" ");
+    });
+    test.is(
+        told.split(" | ").take(2).join(" | "),
+        "onetext; ImapError.gone(\"INBOX/7/18\"); 4; flagged 2 ? \\Deleted removed 2 arrived 4 | closed"
+    );
+    test.ok(told.ends_with(" / O7 NOOP / O8 LOGOUT"));
+}
+
+// A change in one line.
+hidden object ImapTestChange {
+    has change is ImapChange;
+
+    ImapTestChange(change is ImapChange) {
+        self.change = change;
     }
 
     string() is string {
-        let bytes is @byte = Utf8Encoded(origin).bytes().map() -> octet {
-            let code = octet.int();
-            if code >= 97 && code <= 122 {
-                (code - 32).byte();
+        match change {
+            case ImapChange.arrived(count): "arrived " + count.string();
+            case ImapChange.removed(number): "removed " + number.string();
+            case ImapChange.flagged(number, uid, flags) {
+                let known = match uid {
+                    case Maybe.some(own): own::Identity::number.string();
+                    case Maybe.none: "?";
+                };
+                "flagged " + number.string() + " " + known + " " + flags.string();
             }
-            else {
-                octet;
-            }
-        };
-        Utf8Decoded(bytes).string();
+        }
     }
 }
 
-hidden object ImapCapabilitySnapshot {
-    has entries is @ImapCapability;
-    has names is Set<string>;
-    has features is Set<ImapFeature>;
-    has mechanisms is @string;
-    has wire is @byte;
+async test "messages are marked, copied, moved and removed" {
+    let script = IMAP_TEST_SERVER + [
+        "O3 UID STORE 17:18 +FLAGS.SILENT ($Work \\Seen)": "O3 OK\r\n",
+        "O4 UID STORE 17 -FLAGS.SILENT (\\Seen)": "O4 OK\r\n",
+        "O5 UID STORE 17 FLAGS.SILENT ()": "O5 OK\r\n",
+        "O6 UID COPY 17:18 \"&BBAEQARFBDgEMg-\"": "O6 OK [COPYUID 9 17:18 4,3] x\r\n",
+        "O7 UID MOVE 17 \"Old\"": "* OK [COPYUID 3 17 8] x\r\n* 1 EXPUNGE\r\nO7 OK\r\n",
+        "O8 UID STORE 18 +FLAGS.SILENT (\\Deleted)": "O8 OK\r\n",
+        "O9 UID EXPUNGE 18": "* 1 EXPUNGE\r\nO9 OK\r\n",
+        "O10 EXPUNGE": "O10 OK\r\n",
+        "O11 UID COPY 20 \"Old\"": "O11 OK\r\n",
+        "O12 UID COPY 20 \"New\"": "O12 NO [TRYCREATE] no mailbox\r\n"
+    ];
+    let told = await ImapTestTrial(script).inside(async (inbox is ImapMailbox) is string {
+        let one = ImapUid("INBOX", 7, 17);
+        let two = ImapUid("INBOX", 7, 18);
+        let three = ImapUid("INBOX", 7, 20);
+        await inbox.mark([two, one], MailFlag.seen, MailFlag.keyword("$Work"));
+        await inbox.mark([one]);
+        await inbox.unmark([one]);
+        await inbox.unmark([one], MailFlag.seen);
+        await inbox.flag([one], MailFlags());
+        let copied = (await inbox.copy([one, two], to: "Архив")).map() -> each {
+            let (:source, :target) = each::Copy;
+            source.string() + ">" + target.string();
+        };
+        let moved = await inbox.move([one], to: "Old");
+        await inbox.remove([two]);
+        await inbox.expunge();
+        await inbox.remove([]);
+        let silent = await inbox.copy([three], to: "Old");
+        let refused = await ImapTestAttempt(async () is string {
+            (await inbox.copy([three], to: "New")).size().string();
+        }).text();
+        copied.join(" ") + " " + moved[0]::Copy::target.string() + " " + silent.size().string() +
+            " " + inbox.state()::Mailbox::count.string() + " " + refused;
+    });
+    test.is(
+        told.split(" | ").take(2).join(" | "),
+        "INBOX/7/17>Архив/9/4 INBOX/7/18>Архив/9/3 Old/3/8 0 1 " +
+            "ImapError.rejected(ImapStep.copy, \"TRYCREATE\", \"no mailbox\") | open"
+    );
+    test.is(told.split(" / ").size(), 10);
+}
 
-    ImapCapabilitySnapshot(origin is Sequencing<string>, limits is ImapCapabilityLimits) {
-        let count = origin.size();
-        confirm count >= 0
-            else throw InvalidArgument.because("IMAP capability source size must be nonnegative");
-        confirm count > 0 else throw InvalidImapCapabilities.because("missing protocol revision");
-        confirm count <= limits::Limits::tokens
-            else throw ImapCapabilityLimitExceeded.kind("tokens");
-        confirm limits::Limits::wire_bytes >= 14
-            else throw ImapCapabilityLimitExceeded.kind("wire_bytes");
-        let buffer = ByteBuffer();
-        defer buffer.close();
-        buffer.write(Utf8Encoded("* CAPABILITY").bytes());
-        let all is MimeItems<string> = MimeItems();
-        let known is MimeItems<ImapFeature> = MimeItems();
-        let auth is MimeItems<string> = MimeItems();
-        let tokens is @ImapCapability = (0..count).map() -> index {
-            let token = ImapCapability(origin: origin.item(index), limits: limits);
-            let raw = token.string();
-            let name = token.name();
-            confirm raw.length() <= limits::Limits::wire_bytes - buffer.size() - 3
-                else throw ImapCapabilityLimitExceeded.kind("wire_bytes");
-            buffer.write(Utf8Encoded(" " + raw).bytes());
-            all = all.following(name);
-            let recognized = ImapKnownFeature(name).features();
-            if recognized.size() > 0 {
-                known = known.following(recognized[0]);
-            }
-            if name.starts_with("AUTH=") {
-                let mechanism = name.slice(5, name.length());
-                let present = auth.entries().contains(mechanism);
-                if !present {
-                    auth = auth.following(mechanism);
+async test "mailboxes are listed, made and filled" {
+    let script = IMAP_TEST_SERVER + [
+        "O2 LIST \"\" \"*\"": "* LIST (\\HasNoChildren) \"/\" INBOX\r\n* LIST (\\Sent) \"/\" \"&BB4EQgQ,-\"\r\n" +
+            "* LIST (\\Noselect) NIL {3}\r\na\"b\r\nO2 OK\r\n",
+        "O3 LSUB \"\" \"W/%\"": "O3 OK\r\n",
+        "O4 STATUS \"Work\" (MESSAGES RECENT UNSEEN UIDNEXT UIDVALIDITY)": "* STATUS Work (MESSAGES 5 UNSEEN 2 UIDVALIDITY 9 X (1))\r\nO4 OK\r\n",
+        "O5 CREATE \"A\"": "O5 OK\r\n",
+        "O6 RENAME \"A\" \"B\"": "O6 OK\r\n",
+        "O7 DELETE \"B\"": "O7 OK\r\n",
+        "O8 SUBSCRIBE \"C\"": "O8 OK\r\n",
+        "O9 UNSUBSCRIBE \"C\"": "O9 OK\r\n",
+        "O10 APPEND \"Sent\" (\\Seen) {15+}": "<hang>",
+        "Subject: x": "<hang>",
+        "": "<hang>",
+        "a": "O10 OK [APPENDUID 4 12] x\r\n"
+    ];
+    let told = await ImapTestTrial(script).told(async (session is ImapSession) is string {
+        let folders = await session.folders();
+        let rows = folders.map() -> folder {
+            let (:name, :delimiter, :attributes) = folder::Listed;
+            name + (delimiter else "-") + attributes.join(",") +
+                (if folder.selectable(): "" else: "!");
+        };
+        test.ok(folders[1].has("\\sent") && !folders[0].has("\\Sent"));
+        test.is((await session.folders("W/%", subscribed: true)).size(), 0);
+        let (:count, :unseen, :following, :validity) = (await session.state("Work"))::Mailbox;
+        test.is([count, unseen else -1, following else -1, validity], [5, 2, -1, 9]);
+        await session.create("A");
+        await session.rename("A", to: "B");
+        await session.delete("B");
+        await session.subscribe("C");
+        await session.unsubscribe("C");
+        let added = await session.add("Sent", ImapTestLetter().message(), MailFlags(MailFlag.seen));
+        rows.join(" ") + " " + (added else ImapUid("none", 1, 1)).string();
+    });
+    test.is(
+        told.split(" | ").take(2).join(" | "),
+        "INBOX/\\HasNoChildren Отп/\\Sent a\"b-\\Noselect! Sent/4/12 | open"
+    );
+}
+
+hidden object ImapTestLetter {
+    ImapTestLetter();
+
+    message() is MailMessage { ParsedMail(Utf8Encoded("Subject: x\r\n\r\na").bytes()).message(); }
+}
+
+async test "a message is added with its time, and a full mailbox refuses it before it is sent" {
+    let plain = IMAP_TEST_SERVER + [
+        "O1 AUTHENTICATE PLAIN AGFkYQBzZWNyZXQ=": "* CAPABILITY IMAP4rev1\r\nO1 OK\r\n",
+        "O2 APPEND \"Sent\" () \"1-Nov-2026 10:00:00 +0500\" {15}": "+ go\r\n",
+        "Subject: x": "<hang>",
+        "": "<hang>",
+        "a": "O2 OK\r\n",
+        "O3 APPEND \"Sent\" () {15}": "O3 NO [OVERQUOTA] full\r\n"
+    ];
+    let told = await ImapTestTrial(plain).told(async (session is ImapSession) is string {
+        let letter = ImapTestLetter().message();
+        let when = MailDate("Sun, 01 Nov 2026 10:00:00 +0500");
+        let added = await session.add("Sent", letter, MailFlags(), when);
+        let known = match added {
+            case Maybe.some(uid): uid.string();
+            case Maybe.none: "added";
+        };
+        let recent = await ImapTestAttempt(async () is string {
+            await session.add("Sent", letter, MailFlags(MailFlag.recent));
+            "";
+        }).text();
+        test.is(recent, "InvalidArgument.because(\"nobody can set the flag `recent`\")");
+        await session.add("Sent", letter);
+        known;
+    });
+    test.is(told, "ImapError.rejected(ImapStep.add, \"OVERQUOTA\", \"full\") | open | " +
+        "O2 APPEND \"Sent\" () \"1-Nov-2026 10:00:00 +0500\" {15} / Subject: x / + / +a / O3 APPEND \"Sent\" () {15}");
+}
+
+async test "a mailbox tells what happens in it, and a command does not wait for that" {
+    let script = IMAP_TEST_SERVER + [
+        "O3 IDLE": "+ idling\r\n* 4 EXISTS\r\n",
+        "DONE": "* 5 EXISTS\r\nO3 OK\r\n",
+        "O4 UID SEARCH RETURN (ALL) NOT UID 1:29": "* ESEARCH (TAG \"O4\") UID ALL 31\r\nO4 OK\r\n"
+    ];
+    let told = await ImapTestTrial(script).inside(async (inbox is ImapMailbox) is string {
+        let happened = (await inbox.changes()).map() -> change { ImapTestChange(change).string(); };
+        let found = await inbox.search(NewerMail(ImapUid("INBOX", 7, 29)));
+        happened.join(" ") + " " + found[0].string();
+    });
+    test.is(
+        told,
+        "arrived 5 INBOX/7/31 | open | O3 IDLE / DONE / O4 UID SEARCH RETURN (ALL) NOT UID 1:29"
+    );
+    let quiet = IMAP_TEST_SERVER + [
+        "O3 IDLE": "+\r\n",
+        "DONE": "O3 OK\r\n",
+        "O4 NOOP": "O4 OK\r\n",
+        "O5 IDLE": "* 1 FETCH (UID 17 FLAGS (\\Seen))\r\n+\r\n",
+        "DONE#2": "O5 OK\r\n"
+    ];
+    let shared = await ImapTestTrial(quiet).inside(async (inbox is ImapMailbox) is string {
+        let watch is async () is @ImapChange = inbox.changes;
+        let watching = spawn watch();
+        await SystemClock().wait(Duration(seconds: rat(1, 20)));
+        let count = (await inbox.refresh())::Mailbox::count;
+        let happened = (await watching).map() -> change { ImapTestChange(change).string(); };
+        count.string() + " " + happened.join(" ");
+    });
+    test.is(shared, "3 flagged 1 17 \\Seen | open | O3 IDLE / DONE / O4 NOOP / O5 IDLE / DONE");
+    let short = await ImapTestTrial(quiet).inside(async (inbox is ImapMailbox) is string {
+        (await inbox.changes(Duration(seconds: rat(1, 20)))).size().string();
+    });
+    test.is(short, "0 | open | O3 IDLE / DONE");
+}
+
+async test "what cannot be done is said before it is sent" {
+    let script = IMAP_TEST_SERVER + [
+        "O1 AUTHENTICATE PLAIN AGFkYQBzZWNyZXQ=": "* CAPABILITY IMAP4rev1\r\nO1 OK\r\n",
+        "O3 EXAMINE \"Old\"": "* 1 EXISTS\r\n* OK [UIDVALIDITY 2] x\r\nO3 OK [READ-ONLY] x\r\n",
+        "O4 SELECT \"No\"": "O4 NO [NONEXISTENT] no\r\n"
+    ];
+    let told = await ImapTestTrial(script).told(async (session is ImapSession) is string {
+        let inbox = await session.mailbox("INBOX");
+        let uid = ImapUid("INBOX", 7, 17);
+        let said is Atomic<@string> = Atomic([]);
+        for 0..6 -> index {
+            let text = await ImapTestAttempt(async () is string {
+                match index {
+                    case 0: (await inbox.move([uid], to: "x")).size().string();
+                    case 1 {
+                        await inbox.remove([uid]);
+                        "removed";
+                    }
+                    case 2: (await inbox.changes()).size().string();
+                    case 3: (await inbox.message(ImapUid("INBOX", 6, 17))).subject();
+                    case 4: (await inbox.search(NewerMail(ImapUid("Old", 7, 17)))).size().string();
+                    else {
+                        await session.create("");
+                        "made";
+                    }
                 }
-            }
-            token;
-        };
-        let unique is Set<string> = OrderedSet(all.entries());
-        confirm unique.membership("IMAP4REV1") || unique.membership("IMAP4REV2")
-            else throw InvalidImapCapabilities.because("missing supported protocol revision");
-        buffer.write(Utf8Encoded("\r\n").bytes());
-        entries = tokens;
-        names = unique;
-        features = OrderedSet(known.entries());
-        mechanisms = auth.entries();
-        wire = buffer.content();
-    }
-
-    tokens() is Sequencing<ImapCapability> { entries; }
-
-    names() is Set<string> { names; }
-
-    features() is Set<ImapFeature> { features; }
-
-    authentication() is Sequencing<string> { mechanisms; }
-
-    bytes() is @byte { wire; }
-}
-
-hidden object ImapCapabilityLine {
-    has origin is @byte;
-    has limits is ImapCapabilityLimits;
-
-    ImapCapabilityLine(origin is @byte, limits is ImapCapabilityLimits) {
-        self.origin = origin;
-        self.limits = limits;
-    }
-
-    capabilities() is ImapCapabilities {
-        confirm origin.size() <= limits::Limits::wire_bytes
-            else throw ImapCapabilityLimitExceeded.kind("wire_bytes");
-        confirm origin.size() >= 2
-            && origin[origin.size() - 2].int() == 13
-            && origin[origin.size() - 1].int() == 10
-            else throw InvalidImapCapabilities.because("response requires terminal CRLF");
-        for (0..origin.size() - 2) -> index {
-            confirm origin[index].int() >= 32 && origin[index].int() <= 126
-                else throw InvalidImapCapabilities.because(
-                    "response contains non-ASCII or control bytes"
-                );
+            }).text();
+            said.replace(said.value() + [text]);
         }
-        let text = Utf8Decoded(origin).string();
-        confirm text.length() > 15
-            && ImapCapabilityUpper(text.slice(0, 13)).string() == "* CAPABILITY "
-            else throw InvalidImapCapabilities.because("expected one untagged CAPABILITY response");
-        let entries = text.slice(13, text.length() - 2).split(" ");
-        ImapCapabilities(entries: entries, limits: limits);
+        let old = await session.mailbox("Old", read_only: true);
+        test.ok(inbox.closed() && old.read_only() && old.keeps(MailFlag.draft));
+        for 0..3 -> index {
+            let text = await ImapTestAttempt(async () is string {
+                match index {
+                    case 0 {
+                        await old.expunge();
+                        "removed";
+                    }
+                    case 1: (await inbox.search()).size().string();
+                    else { (await session.mailbox("No")).name(); }
+                }
+            }).text();
+            said.replace(said.value() + [text]);
+        }
+        test.ok(old.closed());
+        said.value().join("; ");
+    });
+    test.is(
+        told.split(" | ")[0],
+        "ImapError.missing(\"MOVE\"); ImapError.missing(\"UIDPLUS\"); ImapError.missing(\"IDLE\"); " +
+            "ImapError.stale(\"INBOX/6/17\"); ImapError.stale(\"Old/7/17\"); " +
+            "InvalidArgument.because(\"a mailbox has a name\"); " +
+            "InvalidState.because(\"the mailbox is open for reading only\"); ImapError.closed; " +
+            "ImapError.rejected(ImapStep.mailbox, \"NONEXISTENT\", \"no\")"
+    );
+    test.ok(told.ends_with("O2 SELECT \"INBOX\" / O3 EXAMINE \"Old\" / O4 SELECT \"No\""));
+}
+
+async test "the client signs in as the server lets it" {
+    let sign = "O1 AUTHENTICATE PLAIN AGFkYQBzZWNyZXQ=";
+    let old = "* OK [CAPABILITY IMAP4rev1] hi\r\n";
+    let token = MailToken("ada", "t");
+    let proof = "dXNlcj1hZGEBYXV0aD1CZWFyZXIgdAEB";
+    test.is(await ImapTestTrial(IMAP_TEST_SERVER).opened(), "in | open | " + sign);
+    test.is(
+        await ImapTestTrial(
+            [
+                "<greeting>": "* OK hi\r\n",
+                "O1 CAPABILITY": "* CAPABILITY IMAP4rev1 AUTH=PLAIN AUTH=LOGIN\r\nO1 OK\r\n",
+                "O2 AUTHENTICATE PLAIN": "+ \r\n",
+                "AGFkYQBzZWNyZXQ=": "O2 OK in\r\n",
+                "O3 CAPABILITY": "* CAPABILITY IMAP4rev1 IDLE\r\nO3 OK\r\n"
+            ]
+        )
+            .opened(),
+        "in | open | O1 CAPABILITY / O2 AUTHENTICATE PLAIN / AGFkYQBzZWNyZXQ= / O3 CAPABILITY"
+    );
+    test.is(
+        await ImapTestTrial(
+            [
+                "<greeting>": old,
+                "O1 LOGIN \"ada\" {8}": "+ go\r\n",
+                "пара": "O1 OK [CAPABILITY IMAP4rev1] in\r\n"
+            ],
+            login: MailLogin("ada", "пара")
+        )
+            .opened(),
+        "in | open | O1 LOGIN \"ada\" {8} / пара"
+    );
+    test.is(
+        await ImapTestTrial(["<greeting>": "* PREAUTH [CAPABILITY IMAP4rev1] hi\r\n"]).opened(),
+        "in | open | "
+    );
+    test.is(
+        await ImapTestTrial(["<greeting>": "* OK [CAPABILITY IMAP4rev1 LOGINDISABLED] hi\r\n"])
+            .opened(),
+        "ImapError.missing(\"AUTH=PLAIN\") | no session | "
+    );
+    test.is(
+        await ImapTestTrial(["<greeting>": old], login: token).opened(),
+        "ImapError.missing(\"AUTH=XOAUTH2\") | no session | "
+    );
+    test.is(
+        await ImapTestTrial(
+            [
+                "<greeting>": "* OK [CAPABILITY IMAP4rev1 SASL-IR AUTH=XOAUTH2] hi\r\n",
+                "O1 AUTHENTICATE XOAUTH2 " + proof: "+ eyJzdGF0dXMiOiI0MDAifQ==\r\n",
+                "": "O1 NO [AUTHENTICATIONFAILED] expired\r\n"
+            ],
+            login: token
+        )
+            .opened(),
+        "ImapError.rejected(ImapStep.authentication, \"AUTHENTICATIONFAILED\", \"expired\") | no session | " +
+            "O1 AUTHENTICATE XOAUTH2 " + proof + " / "
+    );
+    test.is(
+        await ImapTestTrial(IMAP_TEST_SERVER + [sign: "O1 OK [CAPABILITY IMAP4rev2] in\r\n"])
+            .opened(),
+        "ImapError.missing(\"IMAP4REV1\") | no session | " + sign
+    );
+}
+
+async test "TLS comes first, by STARTTLS or from the first byte" {
+    let inside = [
+        "<greeting>": "* OK [CAPABILITY IMAP4rev1 STARTTLS AUTH=PLAIN SASL-IR] hi\r\n",
+        "tls:O1 CAPABILITY": "* CAPABILITY IMAP4rev1 AUTH=PLAIN SASL-IR\r\nO1 OK\r\n",
+        "tls:O2 AUTHENTICATE PLAIN AGFkYQBzZWNyZXQ=": "O2 OK [CAPABILITY IMAP4rev1] in\r\n",
+        "tls:O1 AUTHENTICATE PLAIN AGFkYQBzZWNyZXQ=": "O1 OK [CAPABILITY IMAP4rev1] in\r\n",
+        "O1 STARTTLS": "O1 OK go\r\n"
+    ];
+    test.is(
+        await ImapTestTrial(inside, MailSecurity.start_tls).opened(),
+        "in | open | O1 STARTTLS / O1 CAPABILITY / O2 AUTHENTICATE PLAIN AGFkYQBzZWNyZXQ="
+    );
+    test.is(
+        await ImapTestTrial(inside, MailSecurity.implicit_tls).opened(),
+        "in | open | O1 AUTHENTICATE PLAIN AGFkYQBzZWNyZXQ="
+    );
+    for [
+        "* OK [CAPABILITY IMAP4rev1] hi\r\n",
+        "* PREAUTH [CAPABILITY IMAP4rev1 STARTTLS] hi\r\n"
+    ] -> greeting {
+        test.is(
+            await ImapTestTrial(["<greeting>": greeting], MailSecurity.start_tls).opened(),
+            "ImapError.missing(\"STARTTLS\") | no session | "
+        );
+    }
+    test.is(
+        await ImapTestTrial(
+            inside + ["O1 STARTTLS": "O1 OK go\r\n* OK more\r\n"],
+            MailSecurity.start_tls
+        )
+            .opened(),
+        "ImapError.malformed(ImapStep.start_tls, \"data after the STARTTLS reply\") | no session | O1 STARTTLS / <failed>"
+    );
+}
+
+async test "what is not IMAP closes the session" {
+    let work is async (ImapMailbox) is string = async (inbox is ImapMailbox) is string {
+        (await inbox.search()).size().string();
+    };
+    let search = "O3 UID SEARCH RETURN (ALL) ALL";
+    let cases = [
+        ImapTestCase(
+            ["<greeting>": "220 smtp\r\n"],
+            "ImapError.malformed(ImapStep.greeting, \"the greeting is not OK or PREAUTH\") | no session"
+        ),
+        ImapTestCase(["<greeting>": "* BYE busy\r\n"], "ImapError.bye(\"busy\") | no session"),
+        ImapTestCase([search: "<close>"], "ImapError.disconnected(ImapStep.search) | closed"),
+        ImapTestCase([search: "<hang>"], "ImapError.timed_out(ImapStep.search) | closed"),
+        ImapTestCase(
+            [search: "* BYE idle for too long\r\n"],
+            "ImapError.bye(\"idle for too long\") | closed"
+        ),
+        ImapTestCase(
+            [search: "* SEARCH x\r\nO3 OK\r\n"],
+            "ImapError.malformed(ImapStep.search, \"SEARCH without numbers\") | closed"
+        ),
+        ImapTestCase(
+            [search: "* SEARCH 0\r\nO3 OK\r\n"],
+            "ImapError.malformed(ImapStep.search, \"a UID out of range\") | closed"
+        ),
+        ImapTestCase(
+            [search: "O4 OK\r\n"],
+            "ImapError.malformed(ImapStep.search, \"an answer to another command\") | closed"
+        ),
+        ImapTestCase([search: "* 9 EXISTS\r\n* SEARCH 9 2 (MODSEQ 4)\r\nO3 OK\r\n"], "2 | open"),
+        ImapTestCase([search: "O3 OK\r\n"], "0 | open"),
+        ImapTestCase(
+            [search: "O3 BAD what\r\n"],
+            "ImapError.rejected(ImapStep.search, \"\", \"what\") | open"
+        ),
+        ImapTestCase(
+            ["O2 SELECT \"INBOX\"": "* 1 EXISTS\r\nO2 OK\r\n"],
+            "ImapError.malformed(ImapStep.mailbox, \"no UIDVALIDITY\") | closed"
+        )
+    ];
+    for cases -> each {
+        let told = await ImapTestTrial(IMAP_TEST_SERVER + each.change()).inside(work);
+        test.is(told.split(" | ").take(2).join(" | "), each.wanted());
     }
 }
 
-hidden object ImapKnownFeature {
-    has name is string;
-
-    ImapKnownFeature(name is string) {
-        self.name = name;
-    }
-
-    features() is @ImapFeature {
-        match name {
-            case "IMAP4REV1" { [ImapFeature.imap4rev1]; }
-            case "IMAP4REV2" { [ImapFeature.imap4rev2]; }
-            case "STARTTLS" { [ImapFeature.start_tls]; }
-            case "LOGINDISABLED" { [ImapFeature.login_disabled]; }
-            case "IDLE" { [ImapFeature.idle]; }
-            case "UIDPLUS" { [ImapFeature.uid_plus]; }
-            case "MOVE" { [ImapFeature.move]; }
-            case "ENABLE" { [ImapFeature.enable]; }
-            case "UTF8=ACCEPT" { [ImapFeature.utf8_accept]; }
-            case "UTF8=ONLY" { [ImapFeature.utf8_only]; }
-            case "LITERAL+" { [ImapFeature.literal_plus]; }
-            case "LITERAL-" { [ImapFeature.literal_minus]; }
-            case "SASL-IR" { [ImapFeature.sasl_ir]; }
-            case "CONDSTORE" { [ImapFeature.condstore]; }
-            case "QRESYNC" { [ImapFeature.qresync]; }
-            case "NAMESPACE" { [ImapFeature.namespace]; }
-            case "UNSELECT" { [ImapFeature.unselect]; }
-            case "BINARY" { [ImapFeature.binary]; }
-            else {
-                let empty is @ImapFeature = [];
-                empty;
+async test "commands that are started together do not mix; a cancelled one closes the session" {
+    let script = IMAP_TEST_SERVER + [
+        "O3 NOOP": "* 4 EXISTS\r\nO3 OK\r\n",
+        "O4 UID SEARCH RETURN (ALL) CHARSET UTF-8 TEXT {2+}": "<hang>",
+        "é": "* SEARCH 5\r\nO4 OK\r\n"
+    ];
+    let told = await ImapTestTrial(script).inside(async (inbox is ImapMailbox) is string {
+        let ask is async () is ImapState = inbox.refresh;
+        let look is async (MailMatching) is @ImapUid = inbox.search;
+        let first = spawn ask();
+        let second = spawn look(TextMail("é"));
+        (await second)[0].string() + " " + (await first)::Mailbox::count.string();
+    });
+    test.ok(told.starts_with("INBOX/7/5 4 | open | "));
+    let stopped = await ImapTestTrial(IMAP_TEST_SERVER + ["O3 NOOP": "<hang>"]).inside(
+        async (inbox is ImapMailbox) is string {
+            let ask is async () is ImapState = inbox.refresh;
+            let slow = spawn ask();
+            await SystemClock().wait(Duration(seconds: rat(1, 20)));
+            slow.cancel();
+            try {
+                await slow;
+                "answered";
+            }
+            catch _stopped is Cancelled {
+                "cancelled";
             }
         }
-    }
+    );
+    test.ok(stopped.starts_with("cancelled | closed | "));
 }
 
-test "IMAP advertisements retain unknown atoms without enabling features" {
-    let caps = ImapCapabilities(["IMAP4rev2", "X-Local=Value"]);
-    test.is(caps.tokens().last().string(), "X-Local=Value");
-    test.ok(caps.names().membership("X-LOCAL=VALUE"));
-    test.is(caps.features().size(), 1);
+test "what the server tells of a mailbox is made in a test too" {
+    let capabilities = ImapCapabilities("imap4rev1", "", "Auth=plain");
+    test.is(capabilities.names(), ["IMAP4REV1", "AUTH=PLAIN"]);
+    test.ok(capabilities.has("IMAP4rev1") && !capabilities.has("IDLE"));
+    test.is(capabilities.mechanisms(), ["PLAIN"]);
+    test.is(ImapFolder("a")::Listed::attributes.size(), 0);
+    test.is(ImapState(3, 7)::Mailbox::recent, 0);
+    let uid = ImapUid("INBOX", 7, 17);
+    test.is(ImapCopied(uid, uid)::Copy::source, uid);
+    let message = ImapMessage(uid, bytes: Maybe.some(Utf8Encoded("Subject: x\r\n\r\n").bytes()));
+    test.is(message.message().subject(), "x");
+    test.is((message.bytes() else []).size(), 14);
+    test.throws(InvalidState) {
+        ImapMessage(uid).message();
+    };
+    test.throws(InvalidArgument) {
+        ImapConnecting(host: "", login: MailLogin("ada", "secret"));
+    };
+    test.throws(InvalidArgument) {
+        ImapConnecting(host: "imap.example.test", port: 0, login: MailLogin("ada", "secret"));
+    };
 }
 
-test "IMAP AUTH mechanisms retain distinct first occurrences" {
-    let caps = ImapCapabilities(["IMAP4rev1", "AUTH=PLAIN", "AUTH=PLAIN", "AUTH=GSSAPI"]);
-    test.is(caps.authentication().size(), 2);
-    test.is(caps.authentication().last(), "GSSAPI");
+test "a mailbox is known by what is said of it" {
+    let opened = [
+        "* 2 EXISTS",
+        "* OK [UIDNEXT 9] x",
+        "* 2 EXISTS",
+        "* 3 EXISTS",
+        "* 4 EXISTS",
+        "* 1 EXPUNGE",
+        "* 2 RECENT",
+        "* FLAGS (\\Seen o{dd)",
+        "* OK [PERMANENTFLAGS (\\Seen)] x",
+        "* OK [READ-ONLY] x",
+        "* VANISHED 4"
+    ]
+        .reduce(ImapOpened(1, "INBOX", false)) -> all, line { all.observed(ImapResponse(line)); };
+    let (:count, :recent, :following) = opened.state()::Mailbox;
+    test.is([count, recent, following else -1], [3, 2, -1]);
+    test.is(
+        opened.changes().map() -> change { ImapTestChange(change).string(); },
+        ["arrived 4", "removed 1"]
+    );
+    test.is(opened.flags().string(), "\\Seen");
+    test.ok(opened.read_only() && !opened.keeps(MailFlag.keyword("x")));
+    test.throws(LinkError) {
+        opened.observed(ImapResponse("* OK [UIDNEXT x] x")).changes();
+    };
+}
+
+async test "the wire knows which mailbox is open and what happened there" {
+    let input = ByteBodyInput(
+        Utf8Encoded(
+            "* 2 EXISTS\r\n* OK [UIDVALIDITY 7] x\r\nO1 OK\r\n* 1 EXPUNGE\r\nO2 OK\r\nO3 NO [NOPERM] no\r\n"
+        )
+            .bytes()
+    );
+    let link = MailLink(input, ImapTestSink(), input, Duration(seconds: 1.rat()), SystemClock());
+    let wire = ImapWire(ImapChannel(link), ImapCapabilities("IMAP4rev1"), SystemClock());
+    let serial = await wire.open(ImapPhrase("SELECT INBOX"), "INBOX", false);
+    test.ok(wire.holds(serial) && !wire.holds(serial + 1));
+    await wire.run(ImapStep.refresh, ImapPhrase("NOOP"), serial);
+    test.is(wire.opened().state()::Mailbox::count, 1);
+    test.is(wire.happened(serial).size(), 1);
+    test.is(wire.happened(serial).size(), 0);
+    test.throws(ImapError) {
+        await wire.run(ImapStep.create, ImapPhrase("CREATE x"));
+    };
+    test.ok(!wire.closed());
+    test.throws(ImapError) {
+        await wire.open(ImapPhrase("SELECT x"), "x", false);
+    };
+    test.ok(wire.closed());
 }

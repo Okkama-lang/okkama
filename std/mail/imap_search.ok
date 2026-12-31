@@ -1,330 +1,326 @@
-module mail/imap_search v1.0.0;
+module mail/imap_search v2.0.0;
 
-// What to search for, as values: never as raw SEARCH text.
+// What to look for in a mailbox of an IMAP server.
 //
-//     let uids = await SearchedMail(origin: inbox, matching: AndMail(UnseenMail(), SinceMail(Date(2026, 11, 1)))).uids();
-//     NotMail(OrMail(left: a, right: b));
+//     await inbox.search(UnseenMail());
+//     await inbox.search(AndMail(HeaderMail("From", "ada"), SinceMail(Date(2026, 11, 1))));
+//     await inbox.search(OrMail(MarkedMail(MailFlag.flagged), NotMail(MarkedMail(MailFlag.answered))));
+//     await inbox.search(NewerMail(newest));            // what came after a message
+//     await inbox.search(ImapSearchKey("LARGER 1000000"));   // any other key of the protocol
 //
-// SINCE compares INTERNALDATE's day, inclusive, without time zones. A key is
-// bounded: 256 nodes, depth 32 and 8 KiB by default.
+// The server looks, and it knows only parts of words and whole days. Letters are the same large and small.
 
-import "collections/sequence" take Sequencing;
-import "time/date" take Date;
-import "encoding/utf" take Utf8Encoded;
-import "io/stream" take ByteSource;
 import "error" take InvalidArgument;
+import "mail/flags" take MailFlag, MailFlags;
+import "mail/imap_uid" take ImapUid;
+import "mail/internal/imap" take ImapPhrase, ImapQuoted, ImapSet;
+import "time/date" take Date;
 
-// Something that says what to search for.
+hidden const MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
+
+// Something that says what to look for.
 role MailMatching {
-    // The search key.
+    // The key of the protocol.
     key() is ImapSearchKey;
 }
 
-// ALL or UNSEEN.
-enum ImapSearchAtom = (all, unseen);
+// A key of the command SEARCH (RFC 3501, 6.4.4).
+object ImapSearchKey does MailMatching {
+    has phrase is ImapPhrase;
+    has uids is @ImapUid;
 
-// AND, OR or NOT.
-enum ImapSearchOperator = (conjunction, disjunction, negation);
-
-// How large a search key may be.
-object ImapSearchLimits {
-    has nodes, depth, wire_bytes is int;
-
-    // 256 nodes, depth 32, 8 KiB.
-    ImapSearchLimits() {
-        nodes = 256;
-        depth = 32;
-        wire_bytes = 8192;
-    }
-
-    // The limits as given.
-    ImapSearchLimits(nodes is int, depth is int, wire_bytes is int) {
-        confirm nodes >= 0 && depth >= 0 && wire_bytes >= 0
-            else throw InvalidArgument.because("IMAP search limits must be nonnegative");
-        self.nodes = nodes;
-        self.depth = depth;
-        self.wire_bytes = wire_bytes;
-    }
-
-    // Nodes, depth and bytes.
-    shows Limits {
-        nodes is int { nodes; }
-
-        depth is int { depth; }
-
-        wire_bytes is int { wire_bytes; }
-    }
-}
-
-// A key over a limit; kind says which.
-enum ImapSearchLimitExceeded is Error = (kind(kind is string));
-
-// A search key.
-object ImapSearchKey does ByteSource {
-    has value is string;
-    has count, height is int;
-
-    // The leaf constructors require named arguments to distinguish equal arity.
-    ImapSearchKey(atom is ImapSearchAtom, limits is ImapSearchLimits) {
-        let text = if atom == ImapSearchAtom.all {
-            "ALL";
-        }
-        else {
-            "UNSEEN";
+    // One key as the protocol writes it, "LARGER 1000000", with texts after it: `ImapSearchKey("HEADER", "List-Id", "okkama")`.
+    // InvalidArgument when words are not printable ASCII, or a text has a NUL.
+    ImapSearchKey(words is string, texts is ...string) {
+        confirm words =~ m/^[\x{21}-\x{7e}]+(?: [\x{21}-\x{7e}]+)*$/ && !words.contains("\n")
+            else throw InvalidArgument.because("a key is words of ASCII");
+        let given is @string = texts...;
+        phrase = given.reduce(ImapPhrase(words)) -> all, text {
+            all + " " + ImapQuoted(text).phrase();
         };
-        ImapSearchBound(limits).check(1, 1, text.length());
-        value = text;
-        count = 1;
-        height = 1;
+        uids = [];
     }
 
-    // SINCE date.
-    ImapSearchKey(date is Date, limits is ImapSearchLimits) {
-        let text = "SINCE " + ImapSearchDate(date).string();
-        ImapSearchBound(limits).check(1, 1, text.length());
-        value = text;
-        count = 1;
-        height = 1;
+    // Made by the objects of this module. uids are those that it names.
+    ImapSearchKey(phrase is ImapPhrase, uids is @ImapUid) {
+        self.phrase = phrase;
+        self.uids = uids;
     }
 
-    // operation over children; NOT takes one.
-    ImapSearchKey(
-        operation is ImapSearchOperator,
-        children is Sequencing<ImapSearchKey>,
-        limits is ImapSearchLimits
-    ) {
-        let size = children.size();
-        let unary = operation == ImapSearchOperator.negation;
-        confirm size == (if unary {
-            1;
-        }
-        else {
-            2;
-        })
-            else throw InvalidArgument.because("IMAP search operator arity mismatch");
-        let left = children.item(0);
-        let extra = if unary {
-            6;
-        }
-        else {
-            if operation == ImapSearchOperator.conjunction {
-                3;
-            }
-            else {
-                8;
-            }
-        };
-        confirm left.nodes() < limits::Limits::nodes
-            else throw ImapSearchLimitExceeded.kind("nodes");
-        confirm left.depth() < limits::Limits::depth
-            else throw ImapSearchLimitExceeded.kind("depth");
-        confirm extra <= limits::Limits::wire_bytes
-            && left.string().length() <= limits::Limits::wire_bytes - extra
-            else throw ImapSearchLimitExceeded.kind("wire_bytes");
-        if unary {
-            value = "NOT (" + left.string() + ")";
-            count = left.nodes() + 1;
-            height = left.depth() + 1;
-        }
-        else {
-            let right = children.item(1);
-            confirm right.nodes() <= limits::Limits::nodes - left.nodes() - 1
-                else throw ImapSearchLimitExceeded.kind("nodes");
-            confirm right.depth() < limits::Limits::depth
-                else throw ImapSearchLimitExceeded.kind("depth");
-            confirm right.string().length() <=
-                limits::Limits::wire_bytes - extra - left.string().length()
-                else throw ImapSearchLimitExceeded.kind("wire_bytes");
-            value = if operation == ImapSearchOperator.conjunction {
-                "(" + left.string() + " " + right.string() + ")";
-            }
-            else {
-                "OR (" + left.string() + ") (" + right.string() + ")";
-            };
-            count = left.nodes() + right.nodes() + 1;
-            height = 1 + (if left.depth() > right.depth() {
-                left.depth();
-            }
-            else {
-                right.depth();
-            });
-        }
-    }
+    key() is ImapSearchKey { self; }
 
-    // The key as SEARCH writes it.
-    string() is string { value; }
+    // The words of the command.
+    phrase() is ImapPhrase { phrase; }
 
-    // The same as bytes.
-    bytes() is @byte { Utf8Encoded(value).bytes(); }
-
-    // How many nodes.
-    nodes() is int { count; }
-
-    // How deep it goes.
-    depth() is int { height; }
+    // The messages that it names. The mailbox refuses those of another one.
+    uids() is @ImapUid { uids; }
 }
 
 // Every message.
 object AllMail does MailMatching {
-    // The matching.
     AllMail();
 
-    // ALL.
-    key() is ImapSearchKey { ImapSearchKey(atom: ImapSearchAtom.all, limits: ImapSearchLimits()); }
+    key() is ImapSearchKey { ImapSearchKey("ALL"); }
 }
 
-// Messages without \Seen.
+// Messages that nobody has read.
 object UnseenMail does MailMatching {
-    // The matching.
     UnseenMail();
 
-    // UNSEEN.
+    key() is ImapSearchKey { ImapSearchKey("UNSEEN"); }
+}
+
+// Messages with a flag.
+object MarkedMail does MailMatching {
+    has flag is MailFlag;
+
+    MarkedMail(flag is MailFlag) {
+        self.flag = flag;
+    }
+
     key() is ImapSearchKey {
-        ImapSearchKey(atom: ImapSearchAtom.unseen, limits: ImapSearchLimits());
+        let name = MailFlags(flag).string();
+        ImapSearchKey(
+            if name.starts_with("\\"): name.slice(1, name.length()).upper() else: "KEYWORD " + name
+        );
     }
 }
 
-// Messages received on or after a day.
+// Messages that came to the mailbox on a day or later. The day is that of the server.
 object SinceMail does MailMatching {
-    has origin is Date;
+    has day is Date;
 
-    // On or after origin.
-    SinceMail(origin is Date) {
-        self.origin = origin;
+    SinceMail(day is Date) {
+        self.day = day;
     }
 
-    // SINCE the day.
-    key() is ImapSearchKey { ImapSearchKey(date: origin, limits: ImapSearchLimits()); }
+    key() is ImapSearchKey { ImapSearchKey("SINCE " + SearchDay(day).string()); }
 }
 
-// Messages both match.
+// Messages that came before a day.
+object BeforeMail does MailMatching {
+    has day is Date;
+
+    BeforeMail(day is Date) {
+        self.day = day;
+    }
+
+    key() is ImapSearchKey { ImapSearchKey("BEFORE " + SearchDay(day).string()); }
+}
+
+// Messages with a text in a field of the head: `HeaderMail("Subject", "invoice")`. An empty text asks only for the field.
+object HeaderMail does MailMatching {
+    has name, text is string;
+
+    HeaderMail(name is string, text is string = "") {
+        self.name = name;
+        self.text = text;
+    }
+
+    key() is ImapSearchKey { ImapSearchKey("HEADER", name, text); }
+}
+
+// Messages with a text anywhere, in the head or in the body.
+object TextMail does MailMatching {
+    has text is string;
+
+    TextMail(text is string) {
+        self.text = text;
+    }
+
+    key() is ImapSearchKey { ImapSearchKey("TEXT", text); }
+}
+
+// Messages that came after one of the same mailbox, whether it is still there or not.
+object NewerMail does MailMatching {
+    has uid is ImapUid;
+
+    NewerMail(uid is ImapUid) {
+        self.uid = uid;
+    }
+
+    // `UID 18:*` would give the last message when there is no newer one.
+    key() is ImapSearchKey {
+        ImapSearchKey(ImapPhrase("NOT UID 1:" + uid::Identity::number.string()), [uid]);
+    }
+}
+
+// Messages of a list: to look only among those that are known.
+object ListedMail does MailMatching {
+    has uids is @ImapUid;
+
+    ListedMail(uids is @ImapUid) {
+        self.uids = uids;
+    }
+
+    key() is ImapSearchKey {
+        if uids.size() == 0 {
+            return ImapSearchKey("NOT ALL");
+        }
+        let numbers = uids.map() -> uid { uid::Identity::number; };
+        ImapSearchKey(ImapPhrase("UID " + ImapSet(numbers).texts(1000000000).join(",")), uids);
+    }
+}
+
+// Messages that all of these match; every message for none.
 object AndMail does MailMatching {
-    has value is ImapSearchKey;
+    has parts is @MailMatching;
 
-    // left and right.
-    AndMail(left is MailMatching, right is MailMatching) {
-        value = ImapSearchKey(
-            operation: ImapSearchOperator.conjunction,
-            children: [left.key(), right.key()],
-            limits: ImapSearchLimits()
-        );
+    AndMail(parts is ...MailMatching) {
+        let given is @MailMatching = parts...;
+        self.parts = given;
     }
 
-    // The same within limits.
-    AndMail(left is MailMatching, right is MailMatching, limits is ImapSearchLimits) {
-        value = ImapSearchKey(
-            operation: ImapSearchOperator.conjunction,
-            children: [left.key(), right.key()],
-            limits: limits
-        );
+    key() is ImapSearchKey {
+        let keys = parts.map($.key());
+        if keys.size() == 0 {
+            return AllMail().key();
+        }
+        let all = keys.drop(1)
+            .reduce(ImapPhrase("(") + keys[0].phrase()) -> phrase, key {
+                phrase + " " + key.phrase();
+            };
+        ImapSearchKey(all + ")", SearchUids(keys).items());
     }
-
-    // The two keys together.
-    key() is ImapSearchKey { value; }
 }
 
-// Messages either matches.
+// Messages that one or more of these match; no message for none.
 object OrMail does MailMatching {
-    has value is ImapSearchKey;
+    has parts is @MailMatching;
 
-    // left or right.
-    OrMail(left is MailMatching, right is MailMatching) {
-        value = ImapSearchKey(
-            operation: ImapSearchOperator.disjunction,
-            children: [left.key(), right.key()],
-            limits: ImapSearchLimits()
-        );
+    OrMail(parts is ...MailMatching) {
+        let given is @MailMatching = parts...;
+        self.parts = given;
     }
 
-    // The same within limits.
-    OrMail(left is MailMatching, right is MailMatching, limits is ImapSearchLimits) {
-        value = ImapSearchKey(
-            operation: ImapSearchOperator.disjunction,
-            children: [left.key(), right.key()],
-            limits: limits
-        );
+    key() is ImapSearchKey {
+        let keys = parts.map($.key());
+        if keys.size() == 0 {
+            return NotMail(AllMail()).key();
+        }
+        ImapSearchKey(self.either(keys), SearchUids(keys).items());
     }
 
-    // OR of the two keys.
-    key() is ImapSearchKey { value; }
+    // The protocol has only an OR of two. Halves keep it from going deep.
+    hidden either(keys is @ImapSearchKey) is ImapPhrase {
+        if keys.size() == 1 {
+            return keys[0].phrase();
+        }
+        let half = (keys.size() / 2).int();
+        ImapPhrase("OR ") + self.either(keys.take(half)) + " " + self.either(keys.drop(half));
+    }
 }
 
-// Messages that do not match.
+// Messages that it does not match.
 object NotMail does MailMatching {
-    has value is ImapSearchKey;
+    has part is MailMatching;
 
-    // Not origin.
-    NotMail(origin is MailMatching) {
-        value = ImapSearchKey(
-            operation: ImapSearchOperator.negation,
-            children: [origin.key()],
-            limits: ImapSearchLimits()
-        );
+    NotMail(part is MailMatching) {
+        self.part = part;
     }
 
-    // The same within limits.
-    NotMail(origin is MailMatching, limits is ImapSearchLimits) {
-        value = ImapSearchKey(
-            operation: ImapSearchOperator.negation,
-            children: [origin.key()],
-            limits: limits
-        );
-    }
-
-    // NOT of the key.
-    key() is ImapSearchKey { value; }
-}
-
-hidden object ImapSearchBound {
-    has limits is ImapSearchLimits;
-
-    ImapSearchBound(limits is ImapSearchLimits) {
-        self.limits = limits;
-    }
-
-    check(nodes is int, depth is int, wire_bytes is int) is void {
-        confirm nodes <= limits::Limits::nodes else throw ImapSearchLimitExceeded.kind("nodes");
-        confirm depth <= limits::Limits::depth else throw ImapSearchLimitExceeded.kind("depth");
-        confirm wire_bytes <= limits::Limits::wire_bytes
-            else throw ImapSearchLimitExceeded.kind("wire_bytes");
+    key() is ImapSearchKey {
+        let key = part.key();
+        ImapSearchKey(ImapPhrase("NOT ") + key.phrase(), key.uids());
     }
 }
 
-hidden object ImapSearchDate {
-    has origin is Date;
+// The messages that keys name.
+hidden object SearchUids {
+    has keys is @ImapSearchKey;
 
-    ImapSearchDate(origin is Date) {
-        self.origin = origin;
+    SearchUids(keys is @ImapSearchKey) {
+        self.keys = keys;
+    }
+
+    items() is @ImapUid {
+        let empty is @ImapUid = [];
+        keys.reduce(empty) -> all, key { all + key.uids(); };
+    }
+}
+
+// `1-Nov-2026`.
+hidden object SearchDay {
+    has day is Date;
+
+    SearchDay(day is Date) {
+        self.day = day;
     }
 
     string() is string {
-        let months = [
-            "Jan",
-            "Feb",
-            "Mar",
-            "Apr",
-            "May",
-            "Jun",
-            "Jul",
-            "Aug",
-            "Sep",
-            "Oct",
-            "Nov",
-            "Dec"
-        ];
-        let year = origin::Calendar::year.string();
-        let padding = "0000".slice(0, 4 - year.length());
-        origin::Calendar::day.string() + "-" + months[origin::Calendar::month - 1] + "-" + padding +
-            year;
+        let (:year, :month, :day as number) = day::Calendar;
+        `{number}-{MONTHS.slice(month * 3 - 3, month * 3)}-{year:04}`;
     }
 }
 
-test "IMAP search preserves grouping and uses internal date" {
-    let search = OrMail(
-        left: AndMail(UnseenMail(), SinceMail(Date(year: 2026, month: 9, day: 27))),
-        right: NotMail(AllMail())
-    );
-    test.is(search.key().string(), "OR ((UNSEEN SINCE 27-Sep-2026)) (NOT (ALL))");
-    test.is(search.key().nodes(), 6);
-    test.is(search.key().depth(), 3);
+hidden object SearchTest {
+    SearchTest();
+
+    text(matching is MailMatching) is string {
+        let phrase = matching.key().phrase();
+        phrase.texts().join("<" + phrase.literals().size().string() + ">");
+    }
+}
+
+test "what is looked for is said in the words of the protocol" {
+    let day = Date(2026, 11, 1);
+    let cases = [
+        SearchCase(AllMail(), "ALL"),
+        SearchCase(UnseenMail(), "UNSEEN"),
+        SearchCase(MarkedMail(MailFlag.flagged), "FLAGGED"),
+        SearchCase(MarkedMail(MailFlag.keyword("$Junk")), "KEYWORD $Junk"),
+        SearchCase(SinceMail(day), "SINCE 1-Nov-2026"),
+        SearchCase(BeforeMail(Date(987, 1, 31)), "BEFORE 31-Jan-0987"),
+        SearchCase(HeaderMail("Subject", "a \"b\""), "HEADER \"Subject\" \"a \\\"b\\\"\""),
+        SearchCase(HeaderMail("List-Id"), "HEADER \"List-Id\" \"\""),
+        SearchCase(TextMail("счёт"), "TEXT <1>"),
+        SearchCase(ImapSearchKey("LARGER 1000"), "LARGER 1000"),
+        SearchCase(NotMail(UnseenMail()), "NOT UNSEEN"),
+        SearchCase(AndMail(), "ALL"),
+        SearchCase(OrMail(), "NOT ALL"),
+        SearchCase(OrMail(AllMail()), "ALL"),
+        SearchCase(
+            AndMail(UnseenMail(), OrMail(AllMail(), SinceMail(day), TextMail("x"))),
+            "(UNSEEN OR ALL OR SINCE 1-Nov-2026 TEXT \"x\")"
+        )
+    ];
+    for cases -> each {
+        test.is(SearchTest().text(each.matching()), each.wanted());
+    }
+}
+
+hidden object SearchCase {
+    has matching is MailMatching;
+    has wanted is string;
+
+    SearchCase(matching is MailMatching, wanted is string) {
+        self.matching = matching;
+        self.wanted = wanted;
+    }
+
+    matching() is MailMatching { matching; }
+
+    wanted() is string { wanted; }
+}
+
+test "a key knows the messages that it names" {
+    let one = ImapUid("INBOX", 7, 17);
+    let two = ImapUid("INBOX", 7, 18);
+    let matching = OrMail(NewerMail(one), AndMail(NotMail(ListedMail([two, one]))));
+    test.is(SearchTest().text(matching), "OR NOT UID 1:17 (NOT UID 17:18)");
+    test.is(matching.key().uids(), [one, two, one]);
+    test.is(SearchTest().text(ListedMail([])), "NOT ALL");
+    let unseen is MailMatching = UnseenMail();
+    test.is(unseen.key().uids().size(), 0);
+}
+
+test "a key that would be another command is refused" {
+    for ["", " ALL", "ALL\r\nO9 LOGOUT", "ALL\n", "TEXT é"] -> bad {
+        test.throws(InvalidArgument) {
+            ImapSearchKey(bad);
+        };
+    }
+    test.throws(InvalidArgument) {
+        TextMail("\u{0}").key();
+    };
 }

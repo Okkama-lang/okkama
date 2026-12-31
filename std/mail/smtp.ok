@@ -31,8 +31,8 @@ module mail/smtp v2.0.0;
 //
 // SmtpError.rejected, a 4xx (not now) or a 5xx (no), leaves the session open, except for 421. Any other failure closes it. A
 // failure after the message began to go is SmtpError.uncertain: the server may have it, so do not send it again blindly.
-// Nothing is sent twice here. Every step (connecting, TLS, a command and its reply, the message) has the same timeout, five
-// minutes unless it is given.
+// Nothing is sent twice here. A server that is silent for longer than timeout, five minutes unless it is given, is
+// SmtpError.timed_out.
 
 import "async/atomic" take Atomic;
 import "async/event" take Event;
@@ -82,7 +82,7 @@ enum SmtpStep = (
 // - rejected: it refused a step, 4xx for now, 5xx for good;
 // - unexpected: it answered with a code that the step does not have;
 // - malformed: what it said is not SMTP;
-// - disconnected: it went away; timed_out: it was too slow;
+// - disconnected: it went away; timed_out: it was silent for too long;
 // - uncertain: the message went, and no answer to it came;
 // - missing: it does not offer an extension that the message or the login needs, such as "8BITMIME";
 // - too_large: the message has more bytes than it takes;

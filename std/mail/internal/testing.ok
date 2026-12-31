@@ -19,7 +19,7 @@ const MAIL_TEST_KEY = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqG
 
 // A server for one connection that says what its script has for a command: "<close>" goes away, "<hang>" says nothing, and a
 // command that is not there gets 500. "<greeting>" is the greeting, "." the answer to the message, and commands in TLS begin
-// with "tls:". served() is what it heard, a `+` before a command that came together with the one before.
+// with "tls:"; "DONE#2" is what it says to the second DONE. served() is what it heard, a `+` before a command that came together with the one before.
 object MailTestServer {
     has listener is TcpListener;
     has script is %string:string;
@@ -80,12 +80,14 @@ object MailTestServer {
             let line = await self.upto(input, "\r\n") else "<eof>";
             last false if line == "<eof>";
             heard.replace(heard.value() + [together + line]);
-            let answer = script[mark + line] else "500 what\r\n";
+            let times = heard.value().filter() -> said { said == line || said == "+" + line; };
+            let again = script[mark + line + "#" + times.size().string()] else "";
+            let answer = if again != "": again else: script[mark + line] else "500 what\r\n";
             last false if answer == "<close>";
             if answer != "<hang>" {
                 await self.say(output, answer);
             }
-            last true if line == upgrade && answer =~ m/^(?:220|\+OK)/;
+            last true if line == upgrade && answer =~ m/^(?:220|\+OK|O\d+ OK)/;
             if line == "DATA" && answer.starts_with("354") {
                 let data = await self.upto(input, "\r\n.\r\n") else "<eof>";
                 heard.replace(heard.value() + ["<data>" + data + "</data>"]);

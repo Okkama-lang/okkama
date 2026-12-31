@@ -8,7 +8,55 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
-## `mail`, part 4, POP3: #1820. In work, 2027-01-01
+## `mail`, part 5, IMAP: #1821. Done 2027-01-01
+
+**What was wrong.** Nothing connected or signed in. Each command was an object that began it in its constructor and gave a future; a number,
+a validity, a set, a name and a mailbox of numbers were five objects; about 25 error enums and seven objects of limits. An answer was read
+byte by byte and parsed three times. A line of more than 8 KiB was an error, so a search that found 4000 messages failed.
+
+**API.** The table is in the changelog. New: `ImapConnecting`, `ImapStep`, `ImapError`, `ImapDatum`, `ImapChange`, `ImapState`, `ImapFolder`,
+`ImapMessage`, `ImapCopied`; in `mail/imap_search` `MarkedMail`, `BeforeMail`, `HeaderMail`, `TextMail`, `NewerMail`, `ListedMail`. The names
+that are gone: the modules `mail/imap_command`, `imap_command_reading`, `imap_data`, `imap_exchange`, `imap_message`, `imap_metadata`,
+`imap_name`, `imap_reading`, `imap_response`, `imap_session`, `imap_state` with all that was in them, `mail/internal/gathering`,
+`ImapFeature`, `ImapCapability`, `ParsedImapCapabilities`, `ImapUidValidity`, `ImapSequence`, `ImapUidSet`, `MailboxUids`, and every
+`…Limits`. `ImapMailbox` was an entry of the list and is now the open mailbox. Internal: `mail/internal/imap` has the words of the
+protocol; `MailLink` got `line()`, `part()`, `wait_longer()`.
+
+**Behaves differently.**
+- `MailLink` limits the silence of a server, not a whole step; this holds for SMTP and POP3 too.
+- Everything is read with PEEK: only `mark()` and `flag()` change a flag.
+- An answer that is not known is left out, and what a server adds to a known one does not break it.
+- A message that went away is left out of `fetch()`; `message()` and `bytes()` say `gone`. What a server did not tell of a message is none
+  in it, and two answers about one message are joined.
+- A status may have a code and no text, as Gmail sends it, and any bytes in the text (#1822 has the same for 0.12).
+- An `ImapUid` of another mailbox, or of one that was numbered anew, is `stale` before anything is sent.
+- Commands that are started together wait for each other, and one that comes during `changes()` interrupts the waiting for its time.
+
+**Speed.** In memory, µs, best of 7:
+
+| | Before | After | Python |
+|---|---|---|---|
+| 1000 heads fetched, subjects read | 487708 | 18470 | 19400 |
+| A message of 4 MB | 17733 | 1866 | 160 |
+| 1000 messages searched | 3913 | 211 | 96 |
+| 4000 | an error | 573 | 301 |
+
+Python's figure is `imaplib`, which gives bytes: it does not read flags, dates and numbers, nor the message of 4 MB, and we do.
+
+**Decided.**
+- TLS from the first byte is the default (RFC 8314), as for POP3; the password goes over plaintext when that is asked for.
+- `move()` needs MOVE of the server: a copy and a removal are not one step, and a program that can live with that writes them.
+  `remove()` needs UIDPLUS for the same reason: without it, `expunge()` removes what others have marked too.
+- An `ImapUid` knows its mailbox and validity, so it can be kept between runs and cannot be used in a wrong place.
+- `changes()` gives what happened, the program's own changes too, and not the answers of the server. IDLE is begun anew every 29 minutes.
+- A server without IMAP4rev1 is refused. No limits: a server that a program signs in to is trusted with memory.
+- Literals up to 4096 bytes go without waiting with LITERAL+ or LITERAL-; the first answer of SASL goes with the command when SASL-IR is
+  offered; ESEARCH is used when offered. None of this is a parameter.
+- `ImapOpened` and `ImapWire` are public only because `ImapMailbox` takes them; nothing else needs them.
+
+**Left for later.** COMPRESS, CONDSTORE and QRESYNC, UTF8=ACCEPT, NAMESPACE, quotas, the parts of a message (BODYSTRUCTURE).
+
+## `mail`, part 4, POP3: #1820. Done 2027-01-01
 
 **What was wrong.** Nothing connected or signed in: the program did it, and gave the session seven arguments. A number of a message was an
 object in an object, an identifier could throw. Four modules, seven error enums, two objects of limits; more than 4096 messages were an

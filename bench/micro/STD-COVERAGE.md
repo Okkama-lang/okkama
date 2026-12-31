@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-293 of 355 non-runtime module files have an explicitly declared measured action.
+281 of 344 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -9,7 +9,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `archive` | archive-path, tar-round-trip, zip-round-trip, archive-metadata-work, archive-budget-work, archive-stream-write, archive-tar-stream, archive-zip-compression |
 | `archive/tar` | tar-round-trip, archive-stream-read, archive-stream-write, archive-tar-stream |
 | `archive/zip` | zip-round-trip, archive-zip-compression |
-| `async/atomic` | defer-observed, destroy-observed, imap-exchange-perform |
+| `async/atomic` | defer-observed, destroy-observed |
 | `async/barrier` | async-barrier |
 | `async/cancellation` | http-request-context-parameters, async-cancellation |
 | `async/channel` | async-channel-items, channel-next |
@@ -36,7 +36,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `collections/list` | heap-top, random-list-removal |
 | `collections/ordering` | sorted, collections-sorted, collections-ordering-search |
 | `collections/repetition` | repeated, collections-views-reversed |
-| `collections/sequence` | imap-metadata-uids |
+| `collections/sequence` | — |
 | `collections/set` | keyed-set, ordered-set-union, collections-set-union, collections-set-difference, collections-set-edits |
 | `collections/views` | views-filtered-chunked, collections-views-bounds, collections-views-transform, collections-views-reversed |
 | `compare` | compare-keys |
@@ -84,14 +84,14 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `encoding/hex` | hex-encode, hex-decode |
 | `encoding/pem` | pem-encode, pem-parse, encoding-pem-cursor |
 | `encoding/quoted_printable` | qp-encode, qp-decode |
-| `encoding/utf` | utf8-encode, utf16-encode, form-parse, plist-parse, imap-response, smtp-reply-fed, imap-reading-read, imap-message-uid, imap-state-messages, smtp-data-bytes, imap-exchange-perform, csv-input, encoding-byte-text, encoding-utf-work |
+| `encoding/utf` | utf8-encode, utf16-encode, form-parse, plist-parse, smtp-reply-fed, smtp-data-bytes, csv-input, encoding-byte-text, encoding-utf-work |
 | `error` | — |
 | `fs` | fs-temporary-tree, fs-stat-values, fs-file-bytes, fs-file-text, fs-entries, fs-files, fs-tree-links, fs-temp-file, fs-temp-finish, fs-root-stat, archive-metadata-work |
 | `fs/path` | unix-address, fs-path, fs-path-forms |
 | `fs/root` | fs-temporary-tree, fs-root-stat |
 | `fs/watch` | — |
 | `html` | html-escape, html-unescape, html-events, html-tag, html-page |
-| `http` | http-media-type, http-status-phrase, http-method-semantics, http-request-target, http-body-opening, http-cache-control-seconds, http-client-request, http-header-int, http1-head, http-message-new, http-token-valid, http-version, websocket-origin-allowed, web-reply-response, web-internal-reply-response, web-exception-response, http-cookie-client-context, http-trailers-check, websocket-reading-frame, websocket-upgrade-bytes, imap-reading-read, http-form-parameters, http-body-coding-contained, http-cookie-jar-store, http1-body-writing-output, http-conversation-response, http-redirect-response, http-cache-response, imap-exchange-perform, web-request-bodies, http-body-stream, http-body-content, http-header-queries, http-header-transforms, http-media-parameters, http-media-includes, http-target-forms, http-target-kind-errors, http1-response-head, http1-session-memory, http-exchange-body, http-form-read, websocket-server-memory, web-routing-dispatch, http1-exchange-body |
+| `http` | http-media-type, http-status-phrase, http-method-semantics, http-request-target, http-body-opening, http-cache-control-seconds, http-client-request, http-header-int, http1-head, http-message-new, http-token-valid, http-version, websocket-origin-allowed, web-reply-response, web-internal-reply-response, web-exception-response, http-cookie-client-context, http-trailers-check, websocket-reading-frame, websocket-upgrade-bytes, http-form-parameters, http-body-coding-contained, http-cookie-jar-store, http1-body-writing-output, http-conversation-response, http-redirect-response, http-cache-response, web-request-bodies, http-body-stream, http-body-content, http-header-queries, http-header-transforms, http-media-parameters, http-media-includes, http-target-forms, http-target-kind-errors, http1-response-head, http1-session-memory, http-exchange-body, http-form-read, websocket-server-memory, web-routing-dispatch, http1-exchange-body |
 | `http/auth` | http-auth-authorization, http-auth-challenge-values, http-auth-challenge-fields, http-auth-scoped |
 | `http/cache` | http-cache-response, http-cache-entry, http-cache-storage, http-cache-revalidate, http-cache-hit, http-cache-full |
 | `http/cache_control` | http-cache-control-seconds, http-cache-directives |
@@ -173,7 +173,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `io` | read-until-end, byte-input-lines, read-digest, json-stream-logs, io-reading-work, io-text-input, io-buffer-writing, io-transfer-work, io-input-work, io-async-reading, io-async-writing, io-timed-reading, archive-stream-read, archive-stream-write, archive-tar-stream, csv-record-next |
 | `io/stdin` | — |
 | `io/stdout` | — |
-| `io/stream` | imap-exchange-perform |
+| `io/stream` | — |
 | `json` | json-parse, json-round-trip, json-render, jwt-hs256-sign, json-log-line, json-node-reads, json-node-shape, json-maybe-reader, json-maybe-presence, json-presence-reader, json-streaming, json-changes, config-document-work |
 | `locale` | likely-locale, locale-matches, locale-fallbacks, locale-extensions, locale-fields, locales-chosen, system-locales |
 | `locale/case` | locale-case, locale-case-currency |
@@ -210,21 +210,10 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `mail/date` | mail-message-values |
 | `mail/error` | — |
 | `mail/flags` | mail-mailbox-membership, mail-flags-stored |
-| `mail/imap` | imap-name, imap-capabilities-construct |
-| `mail/imap_command` | imap-command-bytes, imap-exchange-perform, imap-session-search, imap-session-append |
-| `mail/imap_command_reading` | imap-command-bytes, imap-command-reading-string, imap-state-messages, imap-exchange-perform, imap-command-input |
-| `mail/imap_data` | imap-data-tokens, imap-data-values |
-| `mail/imap_exchange` | imap-exchange-perform, imap-session-select, imap-session-append, imap-idle-cancellation |
-| `mail/imap_message` | imap-message-uid, imap-fetch-fields |
-| `mail/imap_metadata` | imap-metadata-uids, imap-status-metadata, imap-fetch-fields |
-| `mail/imap_name` | imap-command-bytes, imap-name-wire-name, imap-session-expire, imap-exchange-perform, imap-name-decoded |
-| `mail/imap_reading` | imap-reading-read, mail-reply-snapshots |
-| `mail/imap_response` | imap-response, imap-message-uid, imap-state-messages, imap-response-decoder, imap-response-progress |
-| `mail/imap_search` | imap-search-key, imap-search-operators |
-| `mail/imap_session` | imap-session-expire, imap-session-select, imap-session-examine, imap-session-mailboxes, imap-session-search, imap-session-copy, imap-session-append, imap-session-events, imap-idle-cancellation, imap-copy-mapping |
-| `mail/imap_state` | imap-state-messages, imap-session-events |
-| `mail/imap_uid` | imap-metadata-uids, imap-uid-argument, imap-message-uid, imap-uid-scope |
-| `mail/internal/gathering` | — |
+| `mail/imap` | imap-session-select, imap-session-folders, imap-fetch-heads, imap-message, imap-session-flags, imap-session-copy, imap-session-add, imap-session-changes, imap-values |
+| `mail/imap_search` | imap-search-key |
+| `mail/imap_uid` | imap-values |
+| `mail/internal/imap` | imap-session-select, imap-session-folders, imap-fetch-heads, imap-session-copy, imap-search-key |
 | `mail/internal/link` | — |
 | `mail/internal/smtp_lines` | — |
 | `mail/internal/testing` | — |
@@ -328,7 +317,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `testing/time` | — |
 | `text/layout` | text-indent, text-layout-new |
 | `time/clock` | instant-shift, rfc3339-parse, time-clock-work, time-local-work |
-| `time/date` | date-shift, date-format, iso-date, imap-search-key, time-date-work, time-weekday, time-local-work, time-zone-work, time-fixed-today, calendar-month-items |
+| `time/date` | date-shift, date-format, iso-date, time-date-work, time-weekday, time-local-work, time-zone-work, time-fixed-today, calendar-month-items |
 | `time/day` | time-of-day, time-local-work, time-zone-work, time-fixed-today |
 | `time/duration` | instant-shift, duration-add, local-datetime-shift, rfc3339-parse, fixed-zone, http-server-policy-handling-timeout, http-sse-retry, websocket-server-protocols, time-clock-work, time-duration-work, time-local-work, time-fixed-today, io-timed-reading |
 | `time/format` | date-format, time-format-work |

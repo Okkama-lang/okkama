@@ -91,14 +91,7 @@ HTTP244_PROGRAMS = frozenset({
     'http-version', 'http-wire-bytes', 'http-xmlrpc-bytes',
     'http1-body-bytes', 'http1-body-writing-output', 'http1-chunk-size',
     'http1-framing-plan', 'http1-head', 'http1-message-writing-output',
-    'http1-reading-head', 'http1-writing-bytes', 
-    
-    
-    
-    'imap-command-bytes',
-    'imap-command-reading-string', 'imap-data-tokens', 'imap-exchange-perform', 'imap-message-uid',
-    'imap-metadata-uids', 'imap-name', 'imap-name-wire-name', 'imap-reading-read', 'imap-response',
-    'imap-search-key', 'imap-session-expire', 'imap-state-messages', 'imap-uid-argument',
+    'http1-reading-head', 'http1-writing-bytes',
     'mail-mailbox-membership', 'mail-message-string', 'mbox-string',
     'smtp-data-bytes', 'smtp-maximum-size',
     'smtp-reply-fed', 'smtp-session-response', 'web-around-routes', 'web-exception-response',
@@ -688,24 +681,6 @@ def http244_contribution(name, i):
     if name == 'websocket-origin-allowed': return v
     # XML-RPC сериализация и парсинг integer call
     if name == 'http-xmlrpc-bytes': return v
-    # Канонизация IMAP capability
-    if name == 'imap-name': return ord("X")
-    # Сериализация IMAP CREATE
-    if name == 'imap-command-bytes': return sum(('A1 CREATE "box'+x+'"\r\n').encode())
-    # Валидация IMAP command tag
-    if name == 'imap-command-reading-string': return len("A"+x)
-    # Лексинг IMAP списка number/NIL
-    if name == 'imap-data-tokens': return 4+len(x)
-    # IMAP modified UTF-7 с Unicode и ampersand (RFC 3501)
-    if name == 'imap-name-wire-name': return sum(("&"+base64.b64encode("Папка".encode("utf-16-be")).decode().rstrip("=").replace("/",",")+"-&-"+x).encode())
-    # Разворачивание диапазона IMAP UID
-    if name == 'imap-metadata-uids': return 3
-    # Разбор tagged IMAP response
-    if name == 'imap-response': return len("A"+x)+2
-    # Сортировка, дедупликация и рендеринг IMAP UID set
-    if name == 'imap-uid-argument': return len(str(v)+","+str(v+2))
-    # Рендеринг IMAP SINCE date
-    if name == 'imap-search-key': return len("SINCE "+str(i%28+1)+"-Nov-2026")
     # Набор mail flags и поиск keyword
     if name == 'mail-mailbox-membership': return v
     # Запись mbox: строка перед письмом и письмо
@@ -750,8 +725,6 @@ def http244_contribution(name, i):
     if name == 'websocket-reading-frame': return v%256
     # Чтение сохранённого prefix и следующего input
     if name == 'websocket-upgrade-bytes': return v%256+7
-    # Асинхронный ImapResponseReading на памяти
-    if name == 'imap-reading-read': return len("A"+x+" OK done\r\n")
     # Асинхронный SmtpReplyReading на памяти
     # URL-encoded form parser на памяти
     if name == 'http-form-parameters': return v
@@ -761,12 +734,6 @@ def http244_contribution(name, i):
     if name == 'http-body-coding-contained': return sum(("body"+x).encode())
     # RFC 7616 SHA-256 Digest response, фиксированный cnonce
     if name == 'http-digest-response-digest': return sum(hashlib.sha256((hashlib.sha256(("user"+x+":realm:pw").encode()).hexdigest()+":nonce:00000001:fixed:auth:"+hashlib.sha256(b"GET:/path").hexdigest()).encode()).hexdigest().encode())
-    # Разбор FETCH UID
-    if name == 'imap-message-uid': return v
-    # Инвалидация selection token без соединения
-    if name == 'imap-session-expire': return v
-    # Сборка SELECT state из EXISTS/FLAGS/UIDVALIDITY
-    if name == 'imap-state-messages': return v
     # SMTP DATA dot-stuffing и terminator
     if name == 'smtp-data-bytes': return sum(("Subject: x\r\n\r\n..line"+x+"\r\n.\r\n").encode())
     # Построение CORS preflight route
@@ -794,8 +761,6 @@ def http244_contribution(name, i):
     if name == 'http-cache-response': return v
     # CONNECT exchange с заданным ответом в памяти
     if name == 'http-proxy-tunnel-ready': return sum(("CONNECT site"+x+".test:443 HTTP/1.1\r\nHost: site"+x+".test:443\r\n\r\n").encode())
-    # IMAP command exchange с ответом в памяти
-    if name == 'imap-exchange-perform': return sum(('O1 CREATE "box'+x+'"\r\n').encode())
     raise ValueError("No independent HTTP oracle: " + name)
 # END #244 HTTP / WEB / MAIL
 
@@ -863,18 +828,18 @@ WORK244_ORACLES = {
     'web-session-memory': lambda i, v, x: v,
     'web-session-lifecycle': lambda i, v, x: len(x)+43+43+200+len("sid=; Path=/; SameSite=Lax; Secure; HttpOnly; Max-Age=0"),
     'web-around-auth': lambda i, v, x: 400+v,
-    'imap-uid-scope': lambda i, v, x: v+1,
-    'imap-search-operators': lambda i, v, x: len("OR ((ALL SINCE "+str(v%28+1)+"-Jan-2020)) (NOT (UNSEEN))")+9+len("SINCE "+str(v%28+1)+"-Jan-2020"),
-    'imap-data-values': lambda i, v, x: v+7+3*len(x),
-    'imap-response-decoder': lambda i, v, x: 18+3*len(x),
-    'imap-response-progress': lambda i, v, x: len("* 1 FETCH (BODY[TEXT] {"+str(len(x))+"}\r\n"+x+")\r\n")+len(x),
-    'imap-command-input': lambda i, v, x: 12+2*len(x),
-    'imap-capabilities-construct': lambda i, v, x: len("* CAPABILITY IMAP4rev1 X-"+x+"\r\n")+4,
-    'imap-status-metadata': lambda i, v, x: 2*v+15+len(x),
-    'mail-reply-snapshots': lambda i, v, x: 17+2*len(x),
-    'imap-name-decoded': lambda i, v, x: 4+len(x),
+    'mail-reply-snapshots': lambda i, v, x: 6+len(x),
+    'imap-session-select': lambda i, v, x: 2+5+v+4,
+    'imap-session-folders': lambda i, v, x: 3+len(x)+1+v,
+    'imap-fetch-heads': lambda i, v, x: 100*(v+len(x)),
+    'imap-message': lambda i, v, x: len("Subject: "+x+"\r\n\r\nbody\r\n")+len(x),
+    'imap-session-flags': lambda i, v, x: 1+5+2+1+v,
+    'imap-session-copy': lambda i, v, x: 40+41+v,
+    'imap-session-add': lambda i, v, x: v+2,
+    'imap-session-changes': lambda i, v, x: 4+2+v+1+5+6,
+    'imap-search-key': lambda i, v, x: len("(ALL UNSEEN OR SINCE "+str(v%28+1)+"-Nov-2026 BEFORE "+str(v%28+1)+"-Nov-2026 NOT FLAGGED HEADER \"Subject\" \""+x+"\" TEXT \""+x+"\" NOT UID 1:"+x+" UID "+x+" LARGER "+x+")")+2,
+    'imap-values': lambda i, v, x: len('INBOX/7/'+x)+1+4+1+v+v+1+v,
     'pop3-listing': lambda i, v, x: 5050*v+sum(2+len(str(k)) for k in range(1,101)),
-    'imap-fetch-fields': lambda i, v, x: v+len(x)+5,
     'http1-framing-fields': lambda i, v, x: 2*v+2,
     'http1-response-head': lambda i, v, x: 200+v,
     'http1-trailer-parse': lambda i, v, x: v+1,
@@ -898,15 +863,6 @@ WORK244_ORACLES = {
     'pop3-session-mail': lambda i, v, x: 2*len("Subject: "+x+"\r\n\r\n.body\r\n")+len(x),
     'smtp-session-submit': lambda i, v, x: v,
     'smtp-client-settings': lambda i, v, x: v+len(x),
-    'imap-session-select': lambda i, v, x: 3*v+4097,
-    'imap-session-examine': lambda i, v, x: v+1,
-    'imap-session-mailboxes': lambda i, v, x: 7*(3+len(x)),
-    'imap-session-search': lambda i, v, x: v+10,
-    'imap-session-copy': lambda i, v, x: v+3,
-    'imap-session-append': lambda i, v, x: 2*v+23+len(x)+len("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=us-ascii\r\n"),
-    'imap-session-events': lambda i, v, x: 2*v+4,
-    'imap-idle-cancellation': lambda i, v, x: v+3,
-    'imap-copy-mapping': lambda i, v, x: 2*v+1,
     'mail-message-roundtrip': lambda i, v, x: len("Lunch "+x)+len('"Hopper, Grace" <g'+x+'@example.test>')+len("Ada")+len("Shall we?\n"),
     'mail-message-values': lambda i, v, x: len("Subject: "+x+"\r\n\r\nhello\r\n")+len("Subject: "+x+"\nBcc: hidden@example.test\n\nhello\n")+len("Wed, 01 Jan 2020 00:00:00 +0000"),
     'mail-flags-stored': lambda i, v, x: 2+len("\\Seen key"+x)+len(x),

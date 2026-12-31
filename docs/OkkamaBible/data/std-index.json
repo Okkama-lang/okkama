@@ -616,59 +616,15 @@
    ],
    [
     "mail/imap",
-    "IMAP capabilities (RFC 3501, RFC 9051): what a CAPABILITY response advertises."
-   ],
-   [
-    "mail/imap_command",
-    "IMAP commands as values: a closed set, built from typed arguments and never from raw text."
-   ],
-   [
-    "mail/imap_command_reading",
-    "Reading every response of one command up to its tagged completion."
-   ],
-   [
-    "mail/imap_data",
-    "The structure of an untagged response: atoms, quoted strings, literals and parenthesized lists."
-   ],
-   [
-    "mail/imap_exchange",
-    "The command channel of an IMAP connection: tags, literals, responses in order."
-   ],
-   [
-    "mail/imap_message",
-    "What a FETCH brought back about a message."
-   ],
-   [
-    "mail/imap_metadata",
-    "Values read out of IMAP responses: response codes, LIST entries, flags, UID ranges and SEARCH results."
-   ],
-   [
-    "mail/imap_name",
-    "IMAP mailbox names and their modified UTF-7 (RFC 3501 §5.1.3)."
-   ],
-   [
-    "mail/imap_reading",
-    "Reading one IMAP response from a stream, literals included, keeping the bytes read past it."
-   ],
-   [
-    "mail/imap_response",
-    "IMAP server responses: tagged, untagged or continuation, with their literals framed (RFC 9051 §7)."
+    "Working with a mailbox on a server (IMAP: RFC 3501, RFC 9051)."
    ],
    [
     "mail/imap_search",
-    "What to search for, as values: never as raw SEARCH text."
-   ],
-   [
-    "mail/imap_session",
-    "An IMAP session after login: mailboxes, searching, fetching, flags, copies and moves, IDLE."
-   ],
-   [
-    "mail/imap_state",
-    "What SELECT or EXAMINE reports about a mailbox, kept up to date by later responses."
+    "What to look for in a mailbox of an IMAP server."
    ],
    [
     "mail/imap_uid",
-    "IMAP message numbers and UIDs: different types, so they cannot be mixed."
+    "The identifier of a message in a mailbox of an IMAP server."
    ],
    [
     "mail/login",

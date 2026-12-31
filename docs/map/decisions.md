@@ -1,5 +1,11 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A message on an IMAP server is known by its mailbox, validity and number (#1821, 2027-01-01)
+
+`ImapUid` has all three, so it can be kept between runs and is refused in a wrong mailbox. What a server cannot do in one step (MOVE, UID
+EXPUNGE) is an error, not something that is nearly the same. `timeout` of mail is the silence of a server. Part of the std revision:
+details in docs/std-revision-log.md.
+
 ## Taking mail begins in TLS (#1820, 2027-01-01)
 
 POP3 (and IMAP after it) connects to the port of implicit TLS by default, as RFC 8314 asks; SMTP stays on 587 with STARTTLS. Explicit

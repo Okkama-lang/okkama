@@ -18,8 +18,8 @@ module mail/pop3 v2.0.0;
 // (STLS). Over plaintext, when it is asked for, the password goes as it is. The certificate is checked against trust and the name
 // of the host: a failure is a TlsFailure or a CertificateError.
 //
-// PopError.rejected leaves the session open. Any other failure closes it, and then nothing is removed. Every step has the same
-// timeout, five minutes unless it is given.
+// PopError.rejected leaves the session open. Any other failure closes it, and then nothing is removed. A server that is silent for
+// longer than timeout, five minutes unless it is given, is PopError.timed_out.
 
 import "async/atomic" take Atomic;
 import "async/event" take Event;
@@ -60,7 +60,7 @@ enum PopStep = (
 // What goes wrong with a server:
 // - rejected: it refused a step. code is the word in brackets that some servers begin with, "IN-USE" or "AUTH", or empty;
 // - malformed: what it said is not POP3;
-// - disconnected: it went away; timed_out: it was too slow;
+// - disconnected: it went away; timed_out: it was silent for too long;
 // - missing: it does not offer what the connection or the login needs, such as "STLS";
 // - closed: the session is over.
 enum PopError is Error = (

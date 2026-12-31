@@ -2,8 +2,6 @@
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "encoding/utf" take Utf8Encoded;
-import "mail/imap_reading" take ImapResponseRead;
-import "mail/imap_response" take ImapResponseDecoder;
 import "mail/smtp_reply" take SmtpReply;
 
 object Bench {
@@ -12,9 +10,8 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let imap = ImapResponseRead(ImapResponseDecoder().fed(Utf8Encoded("A"+x+" OK done\r\n").bytes()));
         let smtp = SmtpReply(Utf8Encoded("250 "+x+"\r\n").bytes());
-        let contribution = imap.consumed()+smtp.bytes().size();
+        let contribution = smtp.bytes().size();
         self.run(i + 1, n, acc + contribution);
     }
 }

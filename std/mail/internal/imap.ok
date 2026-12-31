@@ -1,0 +1,779 @@
+module mail/internal/imap v1.0.0;
+
+// The words of IMAP (RFC 3501, RFC 9051): commands with their literals, answers with theirs, names of mailboxes, sets of numbers.
+//
+// Internal to the mail modules; programs do not import it.
+
+import "async/atomic" take Atomic;
+import "cell" take Cell;
+import "collections/ordering" take Sorted;
+import "encoding/base64" take Base64Decoded, Base64Encoded;
+import "encoding/charset" take Latin1Decoded;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded, Utf16Decoded, Utf16Encoded;
+import "error" take InvalidArgument;
+import "http" take ByteBodyInput;
+import "io/stream" take AsyncWriting, ByteSource, Closing;
+import "mail/internal/link" take LinkError, MailLink;
+import "operators" take Adding;
+import "strings/parse" take Number;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+
+// A list of 100000 numbers has 700 KB in one line.
+hidden const LONGEST_LINE = 16777216;
+
+hidden const LARGEST_LITERAL = 1073741824;
+
+// Up to here a literal goes without asking, when the server takes that (RFC 7888).
+hidden const QUICK_LITERAL = 4096;
+
+// Bytes that are sent with their size before them.
+object ImapLiteral {
+    has bytes is @byte;
+
+    ImapLiteral(bytes is @byte) {
+        self.bytes = bytes;
+    }
+
+    bytes() is @byte { bytes; }
+}
+
+// A command or a part of one: texts with literals between them.
+object ImapPhrase does Adding<ImapPhrase, ImapPhrase>, Adding<string, ImapPhrase> {
+    has texts is @string;
+    has literals is @ImapLiteral;
+
+    // Words as they are.
+    ImapPhrase(text is string) {
+        texts = [text];
+        literals = [];
+    }
+
+    // One literal.
+    ImapPhrase(literal is ImapLiteral) {
+        texts = ["", ""];
+        literals = [literal];
+    }
+
+    // One text more than literals.
+    ImapPhrase(texts is @string, literals is @ImapLiteral) {
+        self.texts = texts;
+        self.literals = literals;
+    }
+
+    texts() is @string { texts; }
+
+    literals() is @ImapLiteral { literals; }
+
+    // This and then other.
+    plus(other is ImapPhrase) is ImapPhrase {
+        let joined = [texts.last() + other.texts()[0]];
+        ImapPhrase(
+            texts.take(texts.size() - 1) + joined + other.texts().drop(1),
+            literals + other.literals()
+        );
+    }
+
+    plus(other is string) is ImapPhrase { self.plus(ImapPhrase(other)); }
+
+    // Whether all of it is ASCII.
+    plain() is bool {
+        literals.all() -> literal { literal.bytes().all() -> octet { octet.int() < 128; }; };
+    }
+}
+
+// Any text as an argument: in quotes when it can be, else a literal.
+object ImapQuoted {
+    has text is string;
+
+    // InvalidArgument for a NUL, which no server takes.
+    ImapQuoted(text is string) {
+        confirm !text.contains("\u{0}") else throw InvalidArgument.because("a text has no NUL");
+        self.text = text;
+    }
+
+    phrase() is ImapPhrase {
+        if text =~ m/^[\x{20}-\x{7e}]{0,1000}$/ && !text.contains("\n") {
+            return ImapPhrase("\"" + (text =~ s/([\x{22}\\])/\\$1/g) + "\"");
+        }
+        ImapPhrase(ImapLiteral(Utf8Encoded(text).bytes()));
+    }
+}
+
+// A name of a mailbox. On the wire what is not printable ASCII is in a UTF-7 of its own (RFC 3501, 5.1.3).
+object ImapName {
+    has text is string;
+
+    // InBoX is INBOX.
+    ImapName(text is string) {
+        self.text = if text.upper() == "INBOX": "INBOX" else: text;
+    }
+
+    string() is string { text; }
+
+    wire() is string {
+        let parts is @string = (text =~ m/&|[\x{20}-\x{25}\x{27}-\x{7e}]+|[^\x{20}-\x{7e}]+/g)
+            .map() -> found {
+                let piece = found.text();
+                if piece == "&" {
+                    "&-";
+                }
+                else {
+                    if piece =~ m/^[\x{20}-\x{7e}]/ {
+                        piece;
+                    }
+                    else {
+                        let coded = Base64Encoded(Utf16Encoded(piece).bytes(), padding: false)
+                            .string();
+                        "&" + coded.replace("/", ",") + "-";
+                    }
+                }
+            };
+        parts.join("");
+    }
+
+    phrase() is ImapPhrase { ImapQuoted(self.wire()).phrase(); }
+}
+
+// A name as a server writes it. One that is not in that UTF-7 is taken as it is: a list of mailboxes must not fail for one of them.
+object ImapWireName {
+    has wire is string;
+
+    ImapWireName(wire is string) {
+        self.wire = wire;
+    }
+
+    name() is string {
+        if !wire.contains("&") {
+            return ImapName(wire).string();
+        }
+        try {
+            let parts is @string = (wire =~ m/&[A-Za-z0-9+,]*-|[^&]+|&/g).map() -> found {
+                let piece = found.text();
+                if piece.starts_with("&") && piece.length() > 2 {
+                    let coded = piece.slice(1, piece.length() - 1).replace(",", "/");
+                    Utf16Decoded(Base64Decoded(coded, padding: false).bytes()).string();
+                }
+                else {
+                    if piece == "&-": "&" else: piece;
+                }
+            };
+            parts.join("");
+        }
+        catch _other is EncodingError {
+            wire;
+        }
+    }
+}
+
+// Numbers of messages as a set: `1:3,7`.
+object ImapSet {
+    has numbers is @int;
+
+    ImapSet(numbers is @int) {
+        self.numbers = numbers;
+    }
+
+    // Read from a set. The order is that of the server: in COPYUID the numbers of two sets answer each other.
+    ImapSet(text is string) {
+        let empty is @int = [];
+        numbers = text.split(",").reduce(empty) -> all, part {
+            confirm part =~ m/^(?<first>\d{1,10})(?::(?<final>\d{1,10}))?$/a
+                else throw LinkError.malformed("`" + part + "` is not a set of numbers");
+            let one = Number(first).int();
+            let other = Number(final else first).int();
+            let low = if one < other: one else: other;
+            let high = if one < other: other else: one;
+            confirm high - low < 10000000 && all.size() < 10000000
+                else throw LinkError.malformed("a set of too many numbers");
+            all + (low..high + 1).map() -> number { number; };
+        };
+    }
+
+    numbers() is @int { numbers; }
+
+    // The set in texts of about so many characters, in the order of the numbers, each once.
+    texts(length is int = 4000) is @string {
+        let ordered is @int = Sorted(numbers).map() -> number { number; };
+        let ranges = ordered.reduce(ImapRanges(length)) -> all, number { all.followed(number); };
+        ranges.texts();
+    }
+}
+
+// Ranges while they are gathered.
+hidden object ImapRanges {
+    has longest is int;
+    has done is @string;
+    has text is string;
+    has first, final is int;
+
+    ImapRanges(longest is int) {
+        self.longest = longest;
+        done = [];
+        text = "";
+        first = 0;
+        final = 0;
+    }
+
+    followed(number is int) is ^Self {
+        if number == final || number == final + 1 && final > 0 {
+            ^final = number;
+        }
+        else {
+            let written = self.written();
+            if written.length() >= longest {
+                ^done += [written];
+                ^text = "";
+            }
+            else {
+                ^text = written;
+            }
+            ^first = number;
+            ^final = number;
+        }
+    }
+
+    texts() is @string {
+        let written = self.written();
+        if written == "": done else: done + [written];
+    }
+
+    hidden written() is string {
+        if final == 0 {
+            return text;
+        }
+        let range = if first == final: first.string() else: first.string() + ":" + final.string();
+        if text == "": range else: text + "," + range;
+    }
+}
+
+// The words of an answer or of a part of it. In `items` a parenthesis is itself, a quoted string begins with `"`, a literal is a NUL
+// and its place among the literals; anything else is an atom.
+object ImapWords {
+    has items is @string;
+    has literals is @ImapLiteral;
+
+    // In text a NUL stands for each of literals.
+    ImapWords(text is string, literals is @ImapLiteral = []) {
+        let count = Atomic(0);
+        let read is @string = (text =~ m/\x{22}(?:[^\x{22}\\]|\\.)*\x{22}|[()\x{0}]|[^\s()\x{22}\x{0}\[]+(?:\[[^\]]*\][^\s()\x{22}\x{0}]*)?|\S/g)
+            .map() -> found {
+                let word = found.text();
+                if word.starts_with("\"") && word.length() > 1 {
+                    let inner = word.slice(0, word.length() - 1);
+                    if inner.contains("\\"): inner =~ s/\\(.)/$1/g else: inner;
+                }
+                else {
+                    if word == "\u{0}" {
+                        count.replace(count.value() + 1);
+                        "\u{0}" + (count.value() - 1).string();
+                    }
+                    else {
+                        word;
+                    }
+                }
+            };
+        items = read;
+        self.literals = literals;
+    }
+
+    size() is int { items.size(); }
+
+    // The text of the word at this place, however it is written; NIL is "NIL", and no word is empty.
+    text(at is int) is string {
+        if at >= items.size() {
+            return "";
+        }
+        let word = items[at];
+        if word.starts_with("\u{0}") {
+            return ImapText(self.literal(word)).string();
+        }
+        if word.starts_with("\""): word.slice(1, word.length()) else: word;
+    }
+
+    // Its bytes; none for NIL.
+    bytes(at is int) is Maybe<@byte> {
+        if at >= items.size() || items[at].upper() == "NIL" {
+            return Maybe<@byte>.none;
+        }
+        let word = items[at];
+        if word.starts_with("\u{0}") {
+            return Maybe.some(self.literal(word));
+        }
+        Maybe.some(Utf8Encoded(self.text(at)).bytes());
+    }
+
+    // The place after the value at this one: a list is one value.
+    after(at is int) is int {
+        if at >= items.size() || items[at] != "(" {
+            return at + 1;
+        }
+        let depth = Cell(0);
+        for at..items.size() -> place {
+            let word = items[place];
+            if word == "(" {
+                depth.replace(depth.value() + 1);
+            }
+            if word == ")" {
+                depth.replace(depth.value() - 1);
+                if depth.value() == 0 {
+                    return place + 1;
+                }
+            }
+        }
+        throw LinkError.malformed("a list without its end");
+    }
+
+    // The words of the list at this place, without the parentheses; none when it is not a list.
+    list(at is int) is @string {
+        if at >= items.size() || items[at] != "(": [] else: items.slice(at + 1, self.after(at) - 1);
+    }
+
+    // Where the values of the list at this place are, by the names before them in capitals: `(UID 7 FLAGS (\Seen))`.
+    places(at is int) is %string:int {
+        let end = self.after(at) - 1;
+        let empty is %string:int = [:];
+        let places = Cell(empty);
+        let place = Cell(at + 1);
+        loop {
+            let value = place.value() + 1;
+            last if value >= end;
+            places.replace(places.value() + [items[value - 1].upper(): value]);
+            place.replace(if items[value] == "(": self.after(value) else: value + 1);
+        }
+        places.value();
+    }
+
+    hidden literal(word is string) is @byte {
+        literals[Number(word.slice(1, word.length())).int()].bytes();
+    }
+}
+
+// Bytes as text: UTF-8, or else Latin-1.
+hidden object ImapText {
+    has bytes is @byte;
+
+    ImapText(bytes is @byte) {
+        self.bytes = bytes;
+    }
+
+    string() is string {
+        try {
+            Utf8Decoded(bytes).string();
+        }
+        catch _other is EncodingError {
+            Latin1Decoded(bytes).string();
+        }
+    }
+}
+
+// One answer of a server: `* 12 FETCH (…)`, `O3 OK [READ-WRITE] done`, `+ go on`.
+object ImapResponse {
+    has tag, name, rest is string;
+    has number is int;
+    has literals is @ImapLiteral;
+
+    // In text a NUL stands for each of literals. LinkError.malformed when it is not an answer.
+    ImapResponse(text is string, literals is @ImapLiteral = []) {
+        if text.starts_with("+") {
+            tag = "+";
+            name = "";
+            number = 0;
+            rest = text.slice(1, text.length()).trim();
+        }
+        else {
+            confirm text =~ m/^(?<tag>\S+) (?:(?<count>\d{1,18}) )?(?<name>\S+) ?/a
+                else throw LinkError.malformed(
+                    "`" + (text =~ m/^(.{0,80})/ else "") + "` is not an answer"
+                );
+            self.tag = tag;
+            self.name = name.upper();
+            number = Number(count else "0").int();
+            let digits = count else "";
+            let before = tag.length() + name.length() + 1 +
+                (if digits == "": 0 else: digits.length() + 1);
+            rest = text.slice(before, text.length()).trim();
+        }
+        self.literals = literals;
+    }
+
+    // "*" for one that no command has, "+" when the server waits for more, or the tag of a command.
+    tag() is string { tag; }
+
+    // In capitals: "OK", "FETCH".
+    name() is string { name; }
+
+    // The number before the name; 0 when it has none.
+    number() is int { number; }
+
+    // What follows the name.
+    rest() is string { rest; }
+
+    words() is ImapWords { ImapWords(rest, literals); }
+
+    // Whether it is OK, NO, BAD, BYE or PREAUTH, which have a text for people and may have a code.
+    status() is bool { ImapStatusName(name).known(); }
+
+    // The code in brackets that a status begins with, in capitals, or empty: "TRYCREATE".
+    code() is string {
+        if self.status(): (rest =~ m/^\[([^\s\]]+)/ else "").upper() else: "";
+    }
+
+    // What follows the code within the brackets.
+    argument() is string {
+        if self.status(): rest =~ m/^\[[^\s\]]+ ([^\]]*)\]/ else "" else: "";
+    }
+
+    // The text after the code.
+    text() is string { rest =~ s/^\[[^\]]*\] *//; }
+}
+
+hidden object ImapStatusName {
+    has name is string;
+
+    ImapStatusName(name is string) {
+        self.name = name;
+    }
+
+    known() is bool {
+        match name {
+            case "OK", "NO", "BAD", "BYE", "PREAUTH": true;
+            else { false; }
+        }
+    }
+}
+
+// What a server said to a command: answers without a tag, and the one that ends it.
+object ImapAnswer {
+    has told is @ImapResponse;
+    has final is ImapResponse;
+
+    ImapAnswer(told is @ImapResponse, final is ImapResponse) {
+        self.told = told;
+        self.final = final;
+    }
+
+    told() is @ImapResponse { told; }
+
+    final() is ImapResponse { final; }
+
+    // Those with this name, in order.
+    named(name is string) is @ImapResponse {
+        told.filter() -> response { response.name() == name; };
+    }
+
+    // The argument of a code, wherever it was said.
+    code(name is string) is Maybe<string> {
+        let found = (told + [final]).filter() -> response { response.code() == name; };
+        if found.size() == 0: Maybe<string>.none else: Maybe.some(found.last().argument());
+    }
+}
+
+// The server said goodbye.
+enum ImapEnded is Error = (bye(text is string));
+
+// Commands and answers over a link, one command at a time.
+object ImapChannel does Closing {
+    has link is MailLink;
+    has serial is Atomic<int>;
+    has quick is Atomic<bool>;
+
+    ImapChannel(link is MailLink) {
+        self.link = link;
+        serial = Atomic(0);
+        quick = Atomic(false);
+    }
+
+    closed() is bool { link.closed(); }
+
+    close() is void { link.close(); }
+
+    // Whether short literals go without asking from now on.
+    hurry(quick is bool) is void { self.quick.replace(quick); }
+
+    // The server may be silent for longer by more.
+    wait_longer(more is Duration) is void { link.wait_longer(more); }
+
+    // The tag of the next command.
+    tag() is string {
+        serial.replace(serial.value() + 1);
+        "O" + serial.value().string();
+    }
+
+    async send(text is string) is void { await link.send(Utf8Encoded(text).bytes()); }
+
+    // Sends the command and reads its answer.
+    async answer(command is ImapPhrase) is ImapAnswer {
+        let tag = self.tag();
+        let literals = command.literals();
+        let texts = command.texts();
+        let told is Atomic<@ImapResponse> = Atomic([]);
+        let line = Atomic(tag + " " + texts[0]);
+        for 0..literals.size() -> index {
+            let bytes = literals[index].bytes();
+            let short = quick.value() && bytes.size() <= QUICK_LITERAL;
+            let size = "{" + bytes.size().string() + (if short: "+}\r\n" else: "}\r\n");
+            await self.send(line.value() + size);
+            if !short {
+                let ready = await self.upto(tag, told);
+                if ready.tag() != "+" {
+                    // It refused the command before it had all of it.
+                    return ImapAnswer(told.value(), ready);
+                }
+            }
+            await link.send(bytes);
+            line.replace(texts[index + 1]);
+        }
+        await self.send(line.value() + "\r\n");
+        let final = await self.upto(tag, told);
+        confirm final.tag() == tag
+            else throw LinkError.malformed("the server waits for more of a whole command");
+        ImapAnswer(told.value(), final);
+    }
+
+    // The next answer with this tag or with `+`; those without a tag go to told.
+    async upto(tag is string, told is Atomic<@ImapResponse>) is ImapResponse {
+        loop {
+            let response = await self.response();
+            if response.tag() == "+" || response.tag() == tag {
+                return response;
+            }
+            confirm response.tag() == "*"
+                else throw LinkError.malformed("an answer to another command");
+            confirm response.name() != "BYE" else throw ImapEnded.bye(response.text());
+            told.replace(told.value() + [response]);
+        }
+    }
+
+    // The next answer with its literals.
+    async response() is ImapResponse {
+        let first = await link.line(LONGEST_LINE);
+        if !first.ends_with("}") || !first.starts_with("* ") {
+            return ImapResponse(first);
+        }
+        let text = Atomic("");
+        let line = Atomic(first);
+        let literals is Atomic<@ImapLiteral> = Atomic([]);
+        loop {
+            let read = line.value();
+            // The text of a status is for people, and what it ends with means nothing.
+            last if !read.ends_with("}") || first =~ m/^\* (?:OK|NO|BAD|BYE|PREAUTH) /i;
+            let mark = read =~ m/(~?\{\d{1,10}\})$/a else "";
+            last if mark == "";
+            let count = Number(mark =~ s/[^0-9]//g).int();
+            confirm count <= LARGEST_LITERAL else throw LinkError.too_long;
+            literals.replace(literals.value() + [ImapLiteral(await link.part(count))]);
+            text.replace(text.value() + read.slice(0, read.length() - mark.length()) + "\u{0}");
+            line.replace(await link.line(LONGEST_LINE));
+        }
+        ImapResponse(text.value() + line.value(), literals.value());
+    }
+}
+
+// Keeps what is sent to it.
+hidden object ImapTestSink does AsyncWriting, Closing {
+    has sent is Atomic<string>;
+
+    ImapTestSink() {
+        sent = Atomic("");
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        sent.replace(sent.value() + Latin1Decoded(bytes).string());
+        self;
+    }
+
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
+
+    sent() is string { sent.value(); }
+
+    closed() is bool { false; }
+
+    close() is void {}
+}
+
+hidden object ImapTestChannel {
+    has sink is ImapTestSink;
+
+    ImapTestChannel(sink is ImapTestSink = ImapTestSink()) {
+        self.sink = sink;
+    }
+
+    over(text is string) is ImapChannel {
+        ImapChannel(
+            MailLink(
+                ByteBodyInput(Utf8Encoded(text).bytes()),
+                sink,
+                sink,
+                Duration(seconds: 1.rat()),
+                SystemClock()
+            )
+        );
+    }
+}
+
+test "a text is quoted when it can be" {
+    test.is(ImapQuoted("a \"b\\").phrase().texts(), ["\"a \\\"b\\\\\""]);
+    test.is(ImapQuoted("").phrase().texts(), ["\"\""]);
+    let phrase = ImapPhrase("LOGIN ") + ImapQuoted("é").phrase() + " " + ImapQuoted("x").phrase();
+    test.is(phrase.texts(), ["LOGIN ", " \"x\""]);
+    test.is(phrase.literals()[0].bytes(), Utf8Encoded("é").bytes());
+    test.ok(!phrase.plain() && ImapPhrase("x").plain());
+    test.is(ImapQuoted("a\n").phrase().literals().size(), 1);
+    test.throws(InvalidArgument) {
+        ImapQuoted("\u{0}");
+    };
+}
+
+test "names of mailboxes go to UTF-7 and back" {
+    let pairs = [
+        "A&😀": "A&-&2D3eAA-",
+        "Входящие/Spam & Ham": "&BBIERQQ+BDQETwRJBDgENQ-/Spam &- Ham",
+        "inbox": "INBOX",
+        "Tab\t": "Tab&AAk-",
+        "": ""
+    ];
+    for pairs.keys() -> name {
+        let wire = pairs[name] else "";
+        test.is(ImapName(name).wire(), wire);
+        test.is(ImapWireName(wire).name(), ImapName(name).string());
+    }
+    test.is(ImapWireName("R&D").name(), "R&D");
+    test.is(ImapWireName("&2D3-").name(), "&2D3-");
+    test.is(ImapName("a\"b").phrase().texts(), ["\"a\\\"b\""]);
+}
+
+test "numbers are sent as ranges, in parts" {
+    test.is(ImapSet([9, 3, 1, 2, 3, 11, 10]).texts(), ["1:3,9:11"]);
+    test.is(ImapSet([5]).texts(), ["5"]);
+    let nothing is @int = [];
+    test.is(ImapSet(nothing).texts(), []);
+    test.is(ImapSet([1, 3, 5, 7, 9]).texts(3), ["1,3", "5,7", "9"]);
+    test.is(ImapSet("4:6,12:10,9").numbers(), [4, 5, 6, 10, 11, 12, 9]);
+    for ["", "1:", "a", "1,,2", "1:4294967295"] -> bad {
+        test.throws(LinkError) {
+            ImapSet(bad);
+        };
+    }
+}
+
+test "the words of an answer keep quotes, lists and literals apart" {
+    let words = ImapWords(
+        "(\\A (b)) NIL \"N\\\"IL\" BODY[HEADER.FIELDS (TO)]<0> \u{0} \u{0}",
+        [ImapLiteral(Utf8Encoded("é").bytes()), ImapLiteral([233.byte()])]
+    );
+    test.is(words.list(0), ["\\A", "(", "b", ")"]);
+    test.is(words.after(0), 6);
+    test.is(words.bytes(6) else [1.byte()], [1.byte()]);
+    test.is(words.text(7), "N\"IL");
+    test.is(words.text(8), "BODY[HEADER.FIELDS (TO)]<0>");
+    test.is([words.text(9), words.text(10), words.text(11)], ["é", "é", ""]);
+    test.is(words.bytes(10) else [], [233.byte()]);
+    test.is(words.list(6), []);
+    let fetched = ImapWords("(UID 7 modseq (3 (4)) FLAGS ())");
+    let places = fetched.places(0);
+    test.is(fetched.text(places["UID"] else 0), "7");
+    test.is(fetched.list(places["FLAGS"] else 0), []);
+    test.ok(places.has("MODSEQ") && !places.has("3"));
+    test.throws(LinkError) {
+        ImapWords("(a (b)").after(0);
+    };
+}
+
+test "an answer has a name, a number and a code" {
+    let fetch = ImapResponse("* 12 fetch (UID 1)");
+    test.is(
+        [fetch.tag(), fetch.name(), fetch.number().string(), fetch.rest(), fetch.code()],
+        ["*", "FETCH", "12", "(UID 1)", ""]
+    );
+    let refused = ImapResponse("O1 NO [trycreate] No such [x] mailbox");
+    test.is(
+        [refused.tag(), refused.code(), refused.argument(), refused.text()],
+        ["O1", "TRYCREATE", "", "No such [x] mailbox"]
+    );
+    test.is(ImapResponse("* OK [UIDVALIDITY 7] fine").argument(), "7");
+    test.is(ImapResponse("* SEARCH").rest(), "");
+    test.is(ImapResponse("+").tag(), "+");
+    test.is(ImapResponse("+ aGk=").rest(), "aGk=");
+    for ["", "*", "nonsense"] -> bad {
+        test.throws(LinkError) {
+            ImapResponse(bad);
+        };
+    }
+}
+
+test "a code is found wherever a server said it" {
+    let answer = ImapAnswer(
+        [ImapResponse("* OK [COPYUID 3 1 2] x"), ImapResponse("* 1 EXPUNGE")],
+        ImapResponse("O1 OK done")
+    );
+    test.is(answer.code("COPYUID") else "", "3 1 2");
+    test.is(answer.named("EXPUNGE")[0].number(), 1);
+    test.is(answer.told().size(), 2);
+    test.is(ImapAnswer([], answer.final()).code("COPYUID") else "none", "none");
+}
+
+async test "a channel numbers its commands and closes with its link" {
+    let sink = ImapTestSink();
+    let input = ByteBodyInput(Utf8Encoded("O2 OK x\r\n").bytes());
+    let channel = ImapChannel(
+        MailLink(input, sink, input, Duration(seconds: 1.rat()), SystemClock())
+    );
+    test.is([channel.tag(), channel.tag()], ["O1", "O2"]);
+    await channel.send("O2 NOOP\r\n");
+    test.is(sink.sent(), "O2 NOOP\r\n");
+    test.is((await channel.response()).tag(), "O2");
+    channel.close();
+    test.ok(channel.closed());
+}
+
+async test "literals are read, and a text for people is not one" {
+    let channel = ImapTestChannel()
+        .over(
+            "* OK see {3}\r\n* 1 FETCH (BODY[] {5}\r\na\r\nb) FLAGS () X ~{0}\r\n)\r\n* LIST () \"/\" {4}\r\nname\r\n"
+        );
+    test.is((await channel.response()).text(), "see {3}");
+    let fetch = (await channel.response()).words();
+    let places = fetch.places(0);
+    test.is(Utf8Decoded(fetch.bytes(places["BODY[]"] else 0) else []).string(), "a\r\nb)");
+    test.is((fetch.bytes(places["X"] else 0) else [1.byte()]).size(), 0);
+    test.is((await channel.response()).words().text(3), "name");
+}
+
+async test "a command waits before each literal, or does not where it may" {
+    let command = ImapPhrase("X ") + ImapQuoted("é").phrase() + " " + ImapQuoted("ü").phrase();
+    let slow = ImapTestSink();
+    let answer = await ImapTestChannel(slow)
+        .over("+ go\r\n* 1 EXISTS\r\n+\r\nO1 OK [A 1] x\r\n")
+        .answer(command);
+    test.is(slow.sent(), "O1 X {2}\r\n\u{c3}\u{a9} {2}\r\n\u{c3}\u{bc}\r\n");
+    test.is(answer.named("EXISTS").size(), 1);
+    test.is(answer.code("A") else "", "1");
+    test.is(answer.code("B") else "none", "none");
+    let sink = ImapTestSink();
+    let quick = ImapTestChannel(sink).over("O1 OK\r\n");
+    quick.hurry(true);
+    await quick.answer(command);
+    test.is(sink.sent(), "O1 X {2+}\r\n\u{c3}\u{a9} {2+}\r\n\u{c3}\u{bc}\r\n");
+    let refusing = await ImapTestChannel().over("O1 NO [OVERQUOTA] full\r\n").answer(command);
+    test.is(refusing.final().code(), "OVERQUOTA");
+}
+
+async test "goodbye and an answer that nobody waits for are errors" {
+    let told is async (string) is string = async (text is string) is string {
+        try {
+            (await ImapTestChannel().over(text).answer(ImapPhrase("NOOP"))).final().name();
+        }
+        catch failure is Error {
+            failure.text();
+        }
+    };
+    test.is(await told("* BYE too long\r\n"), "ImapEnded.bye(\"too long\")");
+    test.is(await told("O9 OK\r\n"), "LinkError.malformed(\"an answer to another command\")");
+    test.is(
+        await told("+ go\r\n"),
+        "LinkError.malformed(\"the server waits for more of a whole command\")"
+    );
+    test.is(await told("* 1 EXISTS\r\n"), "LinkError.disconnected");
+}

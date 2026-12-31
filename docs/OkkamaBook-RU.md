@@ -5746,15 +5746,21 @@ Multipart("mixed", MimePart("See the menu."), Attachment("menu.pdf", bytes))`
 прощается. `MailToken(user, token)` входит по OAuth. Результат говорит, каких
 получателей принял сервер. `session()` вместо `submission` держит соединение
 для нескольких писем, а `submission(message, sender:, recipients:)` отправляет
-не тем, кого называет письмо. `ImapSession` выбирает ящики и ищет через `UnseenMail()`,
-`SinceMail(date)`, `AndMail` и `OrMail`. Выбранный ящик отвечает
-`await box.copied(uids, to:)`, `moved` и `expunged`, сессия — `created`,
-`renamed`, `deleted` и `appended`, а `MailboxEvents` следит за изменениями.
+не тем, кого называет письмо.
+`await ImapConnecting(host:, login: MailLogin("ada", "secret")).session()`
+работает с ящиками на сервере: `folders()` даёт их список, а
+`await session.mailbox("INBOX")` открывает один. В нём `search(UnseenMail())`
+находит письма (что искать, говорят и `SinceMail(date)`,
+`HeaderMail("From", "ada")`, `AndMail`, `OrMail` и другие), `fetch(uids)`
+рассказывает их флаги, размеры и заголовки, `message(uid)` берёт письмо и
+оставляет его непрочитанным, `mark(uids, MailFlag.seen)`, `copy(uids, to:)`,
+`move(uids, to:)` и `remove(uids)` меняют их, а `changes()` ждёт, пока что-то
+произойдёт. `session.add("Sent", message)` кладёт письмо в ящик.
 `await PopConnecting(host:, login: MailLogin("ada", "secret")).session()`
 открывает ящик POP3 по TLS: `await box.messages()` даёт список,
 `message(listed)` берёт письмо, `remove(listed)` помечает его, а `quit()`
 удаляет помеченные. В `examples/mail/` письмо составляется, кладётся в Maildir,
-отправляется и забирается с сервера.
+отправляется и забирается с сервера, а ещё программа следит за ящиком.
 
 `strings/parse` читает текст как тип, который у него просят: `Number("42").int()`,
 `Number("ff").int(16)`, `Number("6/8").rat()`, `Number("3.0").float()`,

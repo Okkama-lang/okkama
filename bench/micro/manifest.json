@@ -3191,140 +3191,6 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "imap-command-bytes": {
-    "path": "std/imap-command-bytes.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_command",
-      "mail/imap_name",
-      "mail/imap_command_reading"
-    ],
-    "actions": [
-      "mail/imap_command:ImapCommand.bytes",
-      "mail/imap_command:ImapCommand.new",
-      "mail/imap_name:ImapMailboxName.new",
-      "mail/imap_command_reading:ImapTag.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "imap-command-reading-string": {
-    "path": "std/imap-command-reading-string.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_command_reading"
-    ],
-    "actions": [
-      "mail/imap_command_reading:ImapTag.string",
-      "mail/imap_command_reading:ImapTag.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "imap-data-tokens": {
-    "path": "std/imap-data-tokens.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_data"
-    ],
-    "actions": [
-      "mail/imap_data:ImapDataLexing.tokens",
-      "mail/imap_data:ImapDataLexing.new",
-      "mail/imap_data:ImapDataTokens.new",
-      "mail/imap_data:ImapDataLimits.new",
-      "mail/imap_data:ImapDataTokens.entries",
-      "mail/imap_data:ImapDataToken.bytes"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "imap-name-wire-name": {
-    "path": "std/imap-name-wire-name.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_name"
-    ],
-    "actions": [
-      "mail/imap_name:ImapMailboxName.wire_name",
-      "mail/imap_name:ImapMailboxName.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "imap-metadata-uids": {
-    "path": "std/imap-metadata-uids.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_metadata",
-      "mail/imap_uid",
-      "collections/sequence"
-    ],
-    "actions": [
-      "mail/imap_metadata:ImapUidRanges.uids",
-      "mail/imap_metadata:ImapUidRanges.new",
-      "mail/imap_uid:ImapUidSetLimits.new",
-      "mail/imap_uid:ImapUidSet.entries",
-      "collections/sequence:Sequencing.size"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "imap-response": {
-    "path": "std/imap-response.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_response",
-      "encoding/utf"
-    ],
-    "actions": [
-      "mail/imap_response:ParsedImapResponse.response",
-      "mail/imap_response:ParsedImapResponse.new",
-      "mail/imap_response:ImapResponse.tag",
-      "mail/imap_response:ImapResponse.name",
-      "encoding/utf:Utf8Encoded.new",
-      "encoding/utf:Utf8Encoded.bytes"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "imap-uid-argument": {
-    "path": "std/imap-uid-argument.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_uid"
-    ],
-    "actions": [
-      "mail/imap_uid:ImapUidSet.argument",
-      "mail/imap_uid:ImapUidSet.new",
-      "mail/imap_uid:ImapUid.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "imap-search-key": {
-    "path": "std/imap-search-key.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_search",
-      "time/date"
-    ],
-    "actions": [
-      "mail/imap_search:SinceMail.key",
-      "mail/imap_search:SinceMail.new",
-      "mail/imap_search:ImapSearchKey.string",
-      "time/date:Date.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
   "mail-mailbox-membership": {
     "path": "std/mail-mailbox-membership.ok",
     "unit": "iteration",
@@ -3509,20 +3375,6 @@
     "actions": [
       "http/websocket:WebSocketMessage.new",
       "http/websocket:WebSocketMessage.text"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "imap-name": {
-    "path": "std/imap-name.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap"
-    ],
-    "actions": [
-      "mail/imap:ImapCapability.name",
-      "mail/imap:ImapCapability.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3793,27 +3645,6 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "imap-reading-read": {
-    "path": "std/imap-reading-read.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_reading",
-      "http",
-      "encoding/utf"
-    ],
-    "actions": [
-      "mail/imap_reading:ImapResponseReading.read",
-      "mail/imap_reading:ImapResponseReading.new",
-      "mail/imap_reading:ImapResponseRead.consumed",
-      "http:ByteBodyInput.close",
-      "http:ByteBodyInput.new",
-      "encoding/utf:Utf8Encoded.new",
-      "encoding/utf:Utf8Encoded.bytes"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
   "http-form-parameters": {
     "path": "std/http-form-parameters.ok",
     "unit": "iteration",
@@ -3880,68 +3711,6 @@
     "actions": [
       "http/internal/digest_answer:DigestAnswer.new",
       "http/internal/digest_answer:DigestAnswer.header"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "imap-message-uid": {
-    "path": "std/imap-message-uid.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_message",
-      "mail/imap_response",
-      "encoding/utf",
-      "mail/imap_uid"
-    ],
-    "actions": [
-      "mail/imap_message:ImapFetch.uid",
-      "mail/imap_message:ImapFetch.new",
-      "mail/imap_response:ParsedImapResponse.new",
-      "mail/imap_response:ParsedImapResponse.response",
-      "encoding/utf:Utf8Encoded.new",
-      "encoding/utf:Utf8Encoded.bytes",
-      "mail/imap_uid:ImapUid.number"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "imap-session-expire": {
-    "path": "std/imap-session-expire.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_session",
-      "mail/imap_name"
-    ],
-    "actions": [
-      "mail/imap_session:ImapSelectionToken.expire",
-      "mail/imap_session:ImapSelectionToken.new",
-      "mail/imap_session:ImapSelectionToken.closed",
-      "mail/imap_session:ImapSelectionToken.generation",
-      "mail/imap_name:ImapMailboxName.new"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "imap-state-messages": {
-    "path": "std/imap-state-messages.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_state",
-      "mail/imap_command_reading",
-      "mail/imap_response",
-      "encoding/utf"
-    ],
-    "actions": [
-      "mail/imap_state:ImapMailboxState.messages",
-      "mail/imap_state:ImapMailboxState.new",
-      "mail/imap_command_reading:ImapCommandRead.new",
-      "mail/imap_response:ParsedImapResponse.new",
-      "mail/imap_response:ParsedImapResponse.response",
-      "encoding/utf:Utf8Encoded.new",
-      "encoding/utf:Utf8Encoded.bytes"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4205,39 +3974,6 @@
     "actions": [
       "http/internal/proxy_tunnel:HttpProxyTunnel.new",
       "http/internal/proxy_tunnel:HttpProxyTunnel.ready"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "imap-exchange-perform": {
-    "path": "std/imap-exchange-perform.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_exchange",
-      "mail/imap_command",
-      "mail/imap_name",
-      "mail/imap_command_reading",
-      "http",
-      "encoding/utf",
-      "async/atomic",
-      "io/stream"
-    ],
-    "actions": [
-      "mail/imap_exchange:ImapCommandChannel.perform",
-      "mail/imap_exchange:ImapCommandChannel.new",
-      "mail/imap_exchange:ImapCommandChannel.close",
-      "mail/imap_command:ImapCommand.new",
-      "mail/imap_name:ImapMailboxName.new",
-      "mail/imap_command_reading:ImapCommandLimits.new",
-      "mail/imap_command_reading:ImapCommandRead.successful",
-      "http:ByteBodyInput.new",
-      "encoding/utf:Utf8Encoded.new",
-      "encoding/utf:Utf8Encoded.bytes",
-      "async/atomic:Atomic.new",
-      "async/atomic:Atomic.replace",
-      "async/atomic:Atomic.value",
-      "io/stream:ByteSource.bytes"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -5989,179 +5725,16 @@
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
-  "imap-uid-scope": {
-    "path": "std/imap-uid-scope.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_uid"
-    ],
-    "actions": [
-      "mail/imap_uid:ImapSequence.new",
-      "mail/imap_uid:ImapSequence.order",
-      "mail/imap_uid:ImapUid.order",
-      "mail/imap_uid:ImapUidSet.empty",
-      "mail/imap_uid:ImapUidValidity.new",
-      "mail/imap_uid:ImapUidValidity.order",
-      "mail/imap_uid:MailboxUids.checked",
-      "mail/imap_uid:MailboxUids.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-search-operators": {
-    "path": "std/imap-search-operators.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_search"
-    ],
-    "actions": [
-      "mail/imap_search:AllMail.key",
-      "mail/imap_search:AndMail.new",
-      "mail/imap_search:ImapSearchKey.bytes",
-      "mail/imap_search:ImapSearchKey.new",
-      "mail/imap_search:ImapSearchLimits.new",
-      "mail/imap_search:NotMail.new",
-      "mail/imap_search:OrMail.new",
-      "mail/imap_search:UnseenMail.key"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-data-values": {
-    "path": "std/imap-data-values.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_data"
-    ],
-    "actions": [
-      "mail/imap_data:ImapDataTokens.following",
-      "mail/imap_data:ImapDataTree.item",
-      "mail/imap_data:ImapDataUpper.string",
-      "mail/imap_data:ImapValue.absent",
-      "mail/imap_data:ImapValue.bytes",
-      "mail/imap_data:ImapValue.entries",
-      "mail/imap_data:ImapValue.new",
-      "mail/imap_data:ImapValue.string",
-      "mail/imap_data:ParsedImapData.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-response-decoder": {
-    "path": "std/imap-response-decoder.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_response"
-    ],
-    "actions": [
-      "mail/imap_response:ImapResponseDecoder.fed",
-      "mail/imap_response:ImapResponseDecoder.finish",
-      "mail/imap_response:ImapResponseDecoder.new",
-      "mail/imap_response:ImapResponseDecoder.remainder",
-      "mail/imap_response:ImapResponseDecoder.response",
-      "mail/imap_response:ImapResponseHeader.new",
-      "mail/imap_response:ImapResponseLimits.new",
-      "mail/imap_response:ImapResponseQuote.accepted"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-response-progress": {
-    "path": "std/imap-response-progress.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_response"
-    ],
-    "actions": [
-      "mail/imap_response:ImapResponse.new",
-      "mail/imap_response:ImapResponseProgress.accepted",
-      "mail/imap_response:ImapResponseProgress.literal_fragment",
-      "mail/imap_response:ImapResponseProgress.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-command-input": {
-    "path": "std/imap-command-input.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_command_reading"
-    ],
-    "actions": [
-      "mail/imap_command_reading:ImapCommandInput.new",
-      "mail/imap_command_reading:ImapCommandInput.read",
-      "mail/imap_command_reading:ImapCommandRead.require_success",
-      "mail/imap_command_reading:ImapReplyMode.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-capabilities-construct": {
-    "path": "std/imap-capabilities-construct.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap"
-    ],
-    "actions": [
-      "mail/imap:ImapCapabilities.new",
-      "mail/imap:ImapCapabilityLimits.new",
-      "mail/imap:ParsedImapCapabilities.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-status-metadata": {
-    "path": "std/imap-status-metadata.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_metadata"
-    ],
-    "actions": [
-      "mail/imap_metadata:ImapMailbox.delimiter",
-      "mail/imap_metadata:ImapMailbox.new",
-      "mail/imap_metadata:ImapSearchResult.new",
-      "mail/imap_metadata:ImapStatusCode.arguments",
-      "mail/imap_metadata:ImapStatusCode.name",
-      "mail/imap_metadata:ImapStatusCode.new",
-      "mail/imap_metadata:ImapUnsigned.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
   "mail-reply-snapshots": {
     "path": "std/mail-reply-snapshots.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "mail/imap_reading",
       "mail/smtp_reply"
     ],
     "actions": [
-      "mail/imap_reading:ImapResponseRead.new",
       "mail/smtp_reply:SmtpReply.bytes"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-name-decoded": {
-    "path": "std/imap-name-decoded.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_name"
-    ],
-    "actions": [
-      "mail/imap_name:ImapNameLimits.new",
-      "mail/imap_name:ImapUtf7Decoded.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6176,30 +5749,6 @@
     "actions": [
       "mail/pop3:PopCapabilities.has",
       "mail/pop3:PopSession.messages"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-fetch-fields": {
-    "path": "std/imap-fetch-fields.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_message",
-      "mail/imap_metadata"
-    ],
-    "actions": [
-      "mail/imap_message:ImapFetch.attribute",
-      "mail/imap_message:ImapFetch.body",
-      "mail/imap_message:ImapFetch.contains",
-      "mail/imap_message:ImapFetch.flags",
-      "mail/imap_message:ImapFetch.has_body",
-      "mail/imap_message:ImapFetch.has_headers",
-      "mail/imap_message:ImapFetch.has_message",
-      "mail/imap_message:ImapFetch.headers",
-      "mail/imap_message:ImapFetch.message",
-      "mail/imap_message:ImapMessage.new",
-      "mail/imap_metadata:ImapFlagsValue.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6706,166 +6255,6 @@
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
-  "imap-session-select": {
-    "path": "std/imap-session-select.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_exchange",
-      "mail/imap_session"
-    ],
-    "actions": [
-      "mail/imap_exchange:ImapCommandChannel.abort",
-      "mail/imap_exchange:ImapCommandChannel.closed",
-      "mail/imap_session:ImapSession.abort",
-      "mail/imap_session:ImapSession.close",
-      "mail/imap_session:ImapSession.entry",
-      "mail/imap_session:ImapSession.event_capacity",
-      "mail/imap_session:ImapSession.mailbox",
-      "mail/imap_session:ImapSession.mailboxes",
-      "mail/imap_session:ImapSession.new",
-      "mail/imap_session:ImapSession.observation",
-      "mail/imap_session:ImapSession.run",
-      "mail/imap_session:ImapSessionReply.state",
-      "mail/imap_session:SelectedMailbox.closed",
-      "mail/imap_session:SelectedMailbox.state"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-session-examine": {
-    "path": "std/imap-session-examine.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_session"
-    ],
-    "actions": [
-      "mail/imap_session:ImapSession.examine",
-      "mail/imap_session:ImapSession.select"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-session-mailboxes": {
-    "path": "std/imap-session-mailboxes.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_session"
-    ],
-    "actions": [
-      "mail/imap_session:CreatedImapMailbox.new",
-      "mail/imap_session:ImapMailboxDeletion.new",
-      "mail/imap_session:ImapSession.created",
-      "mail/imap_session:ImapSession.deleted",
-      "mail/imap_session:ImapSession.renamed",
-      "mail/imap_session:ImapSubscription.new",
-      "mail/imap_session:RenamedImapMailbox.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-session-search": {
-    "path": "std/imap-session-search.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_command",
-      "mail/imap_session"
-    ],
-    "actions": [
-      "mail/imap_command:ImapCommand.name",
-      "mail/imap_command:ImapCommand.uid_operation",
-      "mail/imap_session:ChangedMailFlags.new",
-      "mail/imap_session:FetchedMail.new",
-      "mail/imap_session:SearchedMail.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-session-copy": {
-    "path": "std/imap-session-copy.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_session"
-    ],
-    "actions": [
-      "mail/imap_session:CopiedMail.new",
-      "mail/imap_session:ExpungedMail.new",
-      "mail/imap_session:ImapAssignedUids.uids",
-      "mail/imap_session:MovedMail.new",
-      "mail/imap_session:SelectedMailbox.copied",
-      "mail/imap_session:SelectedMailbox.expunged",
-      "mail/imap_session:SelectedMailbox.moved"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-session-append": {
-    "path": "std/imap-session-append.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_command",
-      "mail/imap_exchange",
-      "mail/imap_session"
-    ],
-    "actions": [
-      "mail/imap_command:ImapCommand.literal_bytes",
-      "mail/imap_exchange:ImapLiteralWriting.write",
-      "mail/imap_session:AppendedMail.new",
-      "mail/imap_session:ImapSession.appended"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-session-events": {
-    "path": "std/imap-session-events.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_session",
-      "mail/imap_state"
-    ],
-    "actions": [
-      "mail/imap_session:ImapEventObservation.new",
-      "mail/imap_session:ImapEventObservation.observed",
-      "mail/imap_session:ImapSelectedState.observed",
-      "mail/imap_session:MailboxEvent.flags",
-      "mail/imap_session:MailboxEvent.kind",
-      "mail/imap_session:MailboxEvent.sequence",
-      "mail/imap_session:MailboxEvent.uid",
-      "mail/imap_state:ImapMailboxState.observed"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-idle-cancellation": {
-    "path": "std/imap-idle-cancellation.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_exchange",
-      "mail/imap_session"
-    ],
-    "actions": [
-      "mail/imap_exchange:ImapCommandChannel.idle",
-      "mail/imap_exchange:ImapIdleContinuation.write",
-      "mail/imap_session:ImapIdleTask.new",
-      "mail/imap_session:ImapIdleTask.start",
-      "mail/imap_session:ImapSession.activate_idle",
-      "mail/imap_session:ImapSession.idle_run",
-      "mail/imap_session:MailboxEvents.close",
-      "mail/imap_session:MailboxEvents.closed",
-      "mail/imap_session:MailboxEvents.event",
-      "mail/imap_session:MailboxEvents.new",
-      "mail/imap_session:MailboxEvents.next"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
   "mail-message-roundtrip": {
     "path": "std/mail-message-roundtrip.ok",
     "unit": "iteration",
@@ -7247,19 +6636,6 @@
       "http/internal/http2_server:Http2ServerSession.drained",
       "http/internal/http2_server:Http2ServerSession.settled",
       "http/internal/http2_server:Http2ServerSession.closed"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "imap-copy-mapping": {
-    "path": "std/imap-copy-mapping.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/imap_session"
-    ],
-    "actions": [
-      "mail/imap_session:ImapCopiedUids.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -11082,5 +10458,216 @@
       "http/cache:MemoryCache.kept"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
+  },
+  "imap-session-select": {
+    "path": "std/imap-session-select.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "mail/imap",
+      "mail/internal/imap"
+    ],
+    "actions": [
+      "mail/imap:ImapMailbox.refresh",
+      "mail/imap:ImapMailbox.search",
+      "mail/imap:ImapMailbox.state",
+      "mail/imap:ImapOpened.new",
+      "mail/imap:ImapOpened.observed",
+      "mail/imap:ImapSession.mailbox",
+      "mail/imap:ImapSession.new",
+      "mail/imap:ImapSession.quit",
+      "mail/imap:ImapWire.holds",
+      "mail/imap:ImapWire.new",
+      "mail/imap:ImapWire.open",
+      "mail/imap:ImapWire.run",
+      "mail/internal/imap:ImapChannel.answer",
+      "mail/internal/imap:ImapChannel.new",
+      "mail/internal/imap:ImapChannel.send",
+      "mail/internal/imap:ImapChannel.tag",
+      "mail/internal/imap:ImapChannel.upto",
+      "mail/internal/imap:ImapPhrase.plain",
+      "mail/internal/imap:ImapResponse.argument",
+      "mail/internal/imap:ImapResponse.code",
+      "mail/internal/imap:ImapResponse.status"
+    ],
+    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
+  },
+  "imap-session-folders": {
+    "path": "std/imap-session-folders.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "mail/imap",
+      "mail/internal/imap"
+    ],
+    "actions": [
+      "mail/imap:ImapFolder.has",
+      "mail/imap:ImapFolder.selectable",
+      "mail/imap:ImapSession.create",
+      "mail/imap:ImapSession.delete",
+      "mail/imap:ImapSession.folders",
+      "mail/imap:ImapSession.rename",
+      "mail/imap:ImapSession.state",
+      "mail/imap:ImapSession.subscribe",
+      "mail/imap:ImapSession.unsubscribe",
+      "mail/internal/imap:ImapName.new",
+      "mail/internal/imap:ImapName.phrase",
+      "mail/internal/imap:ImapName.wire",
+      "mail/internal/imap:ImapWireName.name",
+      "mail/internal/imap:ImapWords.after",
+      "mail/internal/imap:ImapWords.list"
+    ],
+    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
+  },
+  "imap-fetch-heads": {
+    "path": "std/imap-fetch-heads.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "mail/imap",
+      "mail/internal/imap"
+    ],
+    "actions": [
+      "mail/imap:ImapMailbox.fetch",
+      "mail/imap:ImapMessage.message",
+      "mail/imap:ImapWire.noticed",
+      "mail/internal/imap:ImapAnswer.named",
+      "mail/internal/imap:ImapChannel.response",
+      "mail/internal/imap:ImapResponse.new",
+      "mail/internal/imap:ImapSet.new",
+      "mail/internal/imap:ImapSet.texts",
+      "mail/internal/imap:ImapWords.bytes",
+      "mail/internal/imap:ImapWords.new",
+      "mail/internal/imap:ImapWords.places",
+      "mail/internal/imap:ImapWords.text"
+    ],
+    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
+  },
+  "imap-message": {
+    "path": "std/imap-message.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "mail/imap"
+    ],
+    "actions": [
+      "mail/imap:ImapMailbox.bytes",
+      "mail/imap:ImapMailbox.message"
+    ],
+    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
+  },
+  "imap-session-flags": {
+    "path": "std/imap-session-flags.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "mail/imap"
+    ],
+    "actions": [
+      "mail/imap:ImapMailbox.expunge",
+      "mail/imap:ImapMailbox.flag",
+      "mail/imap:ImapMailbox.flags",
+      "mail/imap:ImapMailbox.keeps",
+      "mail/imap:ImapMailbox.mark",
+      "mail/imap:ImapMailbox.name",
+      "mail/imap:ImapMailbox.read_only",
+      "mail/imap:ImapMailbox.remove",
+      "mail/imap:ImapMailbox.unmark",
+      "mail/imap:ImapOpened.keeps"
+    ],
+    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
+  },
+  "imap-session-copy": {
+    "path": "std/imap-session-copy.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "mail/imap",
+      "mail/internal/imap"
+    ],
+    "actions": [
+      "mail/imap:ImapMailbox.copy",
+      "mail/imap:ImapMailbox.move",
+      "mail/internal/imap:ImapAnswer.code"
+    ],
+    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
+  },
+  "imap-session-add": {
+    "path": "std/imap-session-add.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "mail/imap"
+    ],
+    "actions": [
+      "mail/imap:ImapSession.add"
+    ],
+    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
+  },
+  "imap-session-changes": {
+    "path": "std/imap-session-changes.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "mail/imap"
+    ],
+    "actions": [
+      "mail/imap:ImapMailbox.changes",
+      "mail/imap:ImapWire.happened",
+      "mail/imap:ImapWire.wait"
+    ],
+    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
+  },
+  "imap-search-key": {
+    "path": "std/imap-search-key.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "mail/imap_search",
+      "mail/internal/imap"
+    ],
+    "actions": [
+      "mail/imap_search:AndMail.key",
+      "mail/imap_search:BeforeMail.key",
+      "mail/imap_search:ImapSearchKey.new",
+      "mail/imap_search:ListedMail.key",
+      "mail/imap_search:MarkedMail.key",
+      "mail/imap_search:NewerMail.key",
+      "mail/imap_search:NotMail.key",
+      "mail/imap_search:OrMail.key",
+      "mail/imap_search:SinceMail.key",
+      "mail/internal/imap:ImapPhrase.plus",
+      "mail/internal/imap:ImapQuoted.new",
+      "mail/internal/imap:ImapQuoted.phrase"
+    ],
+    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
+  },
+  "imap-values": {
+    "path": "std/imap-values.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "mail/imap",
+      "mail/imap_uid"
+    ],
+    "actions": [
+      "mail/imap:ImapCapabilities.has",
+      "mail/imap:ImapCapabilities.mechanisms",
+      "mail/imap:ImapCapabilities.new",
+      "mail/imap_uid:ImapUid.new",
+      "mail/imap_uid:ImapUid.order",
+      "mail/imap_uid:ImapUid.string"
+    ],
+    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   }
 }

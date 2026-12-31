@@ -1,0 +1,45 @@
+// #1821: письмо в ящик, без даты и с датой.
+module bench/micro v1.0.0;
+
+import "../support/harness" take Measurement;
+import "io/stream" take AsyncWriting, ByteSource;
+import "http" take ByteBodyInput;
+import "encoding/utf" take Utf8Encoded;
+import "mail/date" take MailDate;
+import "mail/flags" take MailFlags;
+import "mail/imap" take ImapCapabilities, ImapSession;
+import "mail/message" take ParsedMail;
+
+object Sink does AsyncWriting { Sink(); async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); } async write(bytes is @byte) is AsyncWriting { self; } }
+object Sum { has total is int; Sum(:total); add(value is int) is ^Sum { ^total = total + value; } total() is int { total; } }
+object Bench {
+    Bench();
+    async run(n is int) is int {
+        let sum = Sum(total: 0);
+        for 0..n -> i {
+            let v = i % 251 + 1;
+            let x = v.string();
+            let mail = ParsedMail(Utf8Encoded("Subject: "+x+"\r\n\r\nhi\r\n").bytes()).message();
+            let when = MailDate("Thu, 12 Nov 2026 20:26:19 +0500");
+            let input = ByteBodyInput(Utf8Encoded("O1 OK [APPENDUID 7 "+x+"] done\r\nO2 OK done\r\n").bytes());
+            let session = ImapSession(input,Sink(),input,ImapCapabilities("IMAP4rev1","LITERAL+"));
+            let known = await session.add("Sent",mail);
+            let silent = await session.add("Sent",mail,MailFlags(),when);
+            let number = match known { case Maybe.some(uid): uid::Identity::number; else { 0; } };
+            let contribution = number+match silent { case Maybe.none: 2; else { 1; } };
+            session.close();
+            sum = sum.add(contribution);
+        }
+        sum.total();
+    }
+}
+async main() is int {
+    let measure = Measurement();
+    let bench = Bench();
+    let n = measure.n();
+    let warm = await bench.run(measure.warmup());
+    let before = measure.start();
+    let check = await bench.run(n);
+    measure.finish(before, check, warm);
+    0;
+}

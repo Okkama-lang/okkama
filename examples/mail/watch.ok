@@ -1,0 +1,117 @@
+module examples/mail/watch v1.0.0;
+
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "io" take ByteInput;
+import "io/stdout" take Stdout;
+import "mail/flags" take MailFlag;
+import "mail/imap" take ImapChange, ImapConnecting;
+import "mail/imap_search" take UnseenMail;
+import "mail/login" take MailLogin, MailSecurity;
+import "net/tcp" take TcpListener, TcpListening;
+
+// Work with a mailbox that stays on a server: list what is unread, read a
+// message, mark it, move it to another mailbox, and wait for new mail. A real
+// program talks to its provider over TLS:
+//
+//     ImapConnecting(host: "imap.example.test", login: MailLogin("ada", password))
+//
+// This one runs a tiny server on 127.0.0.1 with two messages, in plaintext.
+
+async main() is int {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let server = TinyServer(listener);
+    let serve is async () is int = server.serve;
+    let serving = spawn serve();
+
+    let out = Stdout();
+    let session = await ImapConnecting(
+        host: "127.0.0.1",
+        port: listener::Local::port,
+        login: MailLogin("ada", "secret"),
+        security: MailSecurity.plaintext
+    )
+        .session();
+    defer session.close();
+    for (await session.folders()) -> folder {
+        out.writeln("mailbox ", folder::Listed::name);
+    }
+
+    let inbox = await session.mailbox("INBOX");
+    out.writeln(inbox.state()::Mailbox::count, " messages");
+    let unread = await inbox.search(UnseenMail());
+    for (await inbox.fetch(unread)) -> listed {
+        out.writeln(listed::Listed::uid.string(), " ", listed.message().subject());
+    }
+
+    let letter = await inbox.message(unread[0]);
+    out.writeln("the first says: ", (letter.text() else "").trim());
+    await inbox.mark([unread[0]], MailFlag.seen);
+    for (await inbox.move([unread[0]], to: "Archive")) -> moved {
+        out.writeln("now it is ", moved::Copy::target.string());
+    }
+
+    // The move is a change too. Then nothing is new until the server tells.
+    for 0..2 -> _round {
+        for (await inbox.changes()) -> change {
+            out.writeln(match change {
+                case ImapChange.arrived(count): `new mail: {count} messages now`;
+                case ImapChange.removed(number): `message {number} went away`;
+                case ImapChange.flagged(number, _, flags): `message {number} is {flags}`;
+            });
+        }
+    }
+    await session.quit();
+    await serving;
+    0;
+}
+
+// A server for one client, which hears commands and has an answer for each.
+object TinyServer {
+    has listener is TcpListener;
+
+    TinyServer(listener is TcpListener) {
+        self.listener = listener;
+    }
+
+    async serve() is int {
+        let client = await listener.connection();
+        defer client.close();
+        let lunch = "Subject: Lunch?\r\n\r\nAt one?\r\n";
+        let answers = [
+            "CAPABILITY": "* CAPABILITY IMAP4rev1 IDLE MOVE UIDPLUS SASL-IR AUTH=PLAIN\r\n",
+            "LIST": "* LIST () \"/\" INBOX\r\n* LIST (\\Archive) \"/\" Archive\r\n",
+            "SELECT": "* 2 EXISTS\r\n* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY 7] ok\r\n",
+            "UID SEARCH": "* SEARCH 11 12\r\n",
+            "UID FETCH 11:12": "* 1 FETCH (UID 11 FLAGS () RFC822.SIZE 28 INTERNALDATE \"12-Nov-2026 20:26:19 +0500\"" +
+                " BODY[HEADER] {19}\r\nSubject: Lunch?\r\n\r\n)\r\n" +
+                "* 2 FETCH (UID 12 FLAGS () RFC822.SIZE 30 INTERNALDATE \"12-Nov-2026 20:30:00 +0500\"" +
+                " BODY[HEADER] {20}\r\nSubject: Invoice\r\n\r\n)\r\n",
+            "UID FETCH 11": "* 1 FETCH (UID 11 BODY[] {" + lunch.length().string() + "}\r\n" +
+                lunch + ")\r\n",
+            "UID MOVE": "* OK [COPYUID 3 11 40] moved\r\n* 1 EXPUNGE\r\n",
+            "LOGOUT": "* BYE see you\r\n"
+        ];
+        let input = ByteInput(client.input());
+        let output = client.output();
+        await output.write(Utf8Encoded("* OK tiny IMAP\r\n").bytes());
+        loop {
+            let line = Utf8Decoded(await input.line([13.byte(), 10.byte()], 1000) else []).string();
+            last if line == "";
+            confirm line =~ m/^(?<tag>\S+) (?<command>.*)$/ else panic "a command has a tag";
+            if command == "IDLE" {
+                // A message comes while the client waits; the client then ends the waiting.
+                await output.write(Utf8Encoded("+ waiting\r\n* 2 EXISTS\r\n").bytes());
+                await input.line([13.byte(), 10.byte()], 1000);
+            }
+            let known = answers.keys().filter() -> key { command.starts_with(key); };
+            let longest = known.reduce("") -> best, key {
+                if key.length() > best.length(): key else: best;
+            };
+            let answer = (answers[longest] else "") + tag + " OK done\r\n";
+            await output.write(Utf8Encoded(answer).bytes());
+            last if command == "LOGOUT";
+        }
+        0;
+    }
+}

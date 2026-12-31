@@ -5537,16 +5537,21 @@ sends and says QUIT. `MailToken(user, token)` signs in with OAuth. The result
 tells which recipients the server accepted. `session()` in place of
 `submission` keeps the connection for several messages, and
 `submission(message, sender:, recipients:)` sends to others than the message
-names. `ImapSession` selects mailboxes and
-searches with `UnseenMail()`, `SinceMail(date)`, `AndMail` and `OrMail`. A
-selected mailbox answers `await box.copied(uids, to:)`, `moved` and
-`expunged`, the session answers `created`, `renamed`, `deleted` and
-`appended`, and `MailboxEvents` follows changes. `await PopConnecting(host:,
+names. `await ImapConnecting(host:, login: MailLogin("ada", "secret"))
+.session()` works with the mailboxes of a server: `folders()` lists them, and
+`await session.mailbox("INBOX")` opens one. There `search(UnseenMail())`
+finds messages (`SinceMail(date)`, `HeaderMail("From", "ada")`, `AndMail`,
+`OrMail` and others say which), `fetch(uids)` tells their flags, sizes and
+heads, `message(uid)` takes one and leaves it unread, `mark(uids,
+MailFlag.seen)`, `copy(uids, to:)`, `move(uids, to:)` and `remove(uids)`
+change them, and `changes()` waits until something happens.
+`session.add("Sent", message)` puts a message into a mailbox.
+`await PopConnecting(host:,
 login: MailLogin("ada", "secret")).session()` opens a POP3 mailbox in TLS:
 `await box.messages()` lists it, `message(listed)` takes one,
 `remove(listed)` marks it and `quit()` removes what is marked.
-`examples/mail/` composes a message, keeps it in a Maildir, sends one and
-fetches others.
+`examples/mail/` composes a message, keeps it in a Maildir, sends one, fetches
+others and watches a mailbox.
 
 `strings/parse` reads text as the type asked for: `Number("42").int()`,
 `Number("ff").int(16)`, `Number("6/8").rat()`, `Number("3.0").float()`,

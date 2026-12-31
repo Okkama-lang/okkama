@@ -61,6 +61,46 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **IMAP connects, signs in and works with a mailbox (#1821).** `mail/imap` is the whole client. It speaks TLS on 993 unless
+  another `security` is given, signs in with a `MailLogin` or a `MailToken`, and has no limit on how much a mailbox holds.
+
+  ```okkama
+  import "mail/flags" take MailFlag;
+  import "mail/imap" take ImapConnecting;
+  import "mail/imap_search" take UnseenMail;
+
+  let session = await ImapConnecting(host: "imap.example.test", login: MailLogin("ada", "secret")).session();
+  let inbox = await session.mailbox("INBOX");
+  let unread = await inbox.search(UnseenMail());
+  for (await inbox.fetch(unread)) -> listed {
+      out.writeln(listed.message().subject());
+  }
+  await inbox.move(unread, to: "Archive");
+  await inbox.changes();                          // waits until something happens
+  ```
+
+  | Before | Now |
+  |---|---|
+  | A program opened TCP and TLS and sent CAPABILITY, STARTTLS and LOGIN itself | `await ImapConnecting(host:, login:).session()` |
+  | `ImapSession(…)` with limits, an account and capabilities as parsed bytes | `ImapSession(input, output, owner, ImapCapabilities("IMAP4rev1", "IDLE"))` |
+  | `await session.mailboxes()`, `ImapMailbox` | `await session.folders()`, `ImapFolder`: `folder::Listed::name`, `has("\\Sent")` |
+  | `await session.mailbox(ImapMailboxName("Work"))`, `.examine(name)`; `SelectedMailbox` | `await session.mailbox("Work")`, `session.mailbox("Work", read_only: true)`; `ImapMailbox` |
+  | `await box.state()`, `ImapMailboxState` | `box.state()::Mailbox::count`; `await session.state("Work")` without opening it |
+  | `SearchedMail(…).uids()`, a future of `MailboxUids` | `await box.search(UnseenMail())`, `@ImapUid` |
+  | `AndMail(@matching, limits)` | `AndMail(UnseenMail(), SinceMail(day))`; new `MarkedMail`, `BeforeMail`, `HeaderMail`, `TextMail`, `NewerMail`, `ListedMail`, `ImapSearchKey("LARGER 1000000")` |
+  | `FetchedMail(…).messages()`, `ImapFetchAttribute`, `ImapFetch` | `await box.fetch(uids, ImapDatum.flags, ImapDatum.header)`, `ImapMessage`; `await box.message(uid)`, `await box.bytes(uid)` |
+  | `ChangedMailFlags(…)` | `await box.mark(uids, MailFlag.seen)`, `unmark(uids, MailFlag.seen)`, `flag(uids, flags)` |
+  | `await box.copied(uids, to:)`, `moved(uids, to:)`, `ImapCopiedUids`, `ImapAssignedUids` | `await box.copy(uids, to: "Archive")`, `move(uids, to:)`, `@ImapCopied` |
+  | `await box.expunged(uids)` | `await box.remove(uids)`, `await box.expunge()` |
+  | `await session.created(name)`, `renamed(name, to:)`, `deleted(name)`, `appended(…)`, `ImapSubscription` | `await session.create("Work")`, `rename("Work", to: "Old")`, `delete("Old")`, `add("Sent", message, flags)`, `subscribe("Work")` |
+  | `MailboxEvents(…)`, `await events.event()`, `MailboxEvent.kind()` | `await box.changes()`, `box.changes(limit)`: `ImapChange.arrived(count)`, `removed(number)`, `flagged(number, uid, flags)` |
+  | `ImapUid(5)`, `ImapUidValidity(7)`, `ImapUidSet`, `MailboxUids(…)` | `ImapUid("INBOX", 7, 5)`, `uid::Identity::number` |
+  | `capabilities.features()`, `authentication()` | `capabilities.has("MOVE")`, `mechanisms()`, `names()` |
+  | `ImapCommandRejected`, `StaleImapUids`, `MissingAssignedImapUids`, `ImapUidLimitExceeded` and about twenty more | `ImapError`: `rejected(step, code, text)`, `malformed`, `disconnected`, `bye`, `timed_out`, `missing`, `gone`, `stale`, `closed` |
+
+  Eleven modules are gone, from `mail/imap_command` to `mail/imap_state`. `mail/smtp` and `mail/pop3` changed in one thing: `timeout`
+  is now how long a server may be silent, so a long message on a slow line does not fail.
+
 - **POP3 connects, signs in and gives messages (#1820).** `mail/pop3` is the whole client. It speaks TLS on 995 unless another
   `security` is given, signs in with a `MailLogin` or a `MailToken`, and has no limit on the size of a mailbox.
 

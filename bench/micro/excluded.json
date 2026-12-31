@@ -26,6 +26,7 @@
   "http/internal/selected_connection:HttpSelectedConnecting.acquisition": "Opens TCP/TLS through a concrete socket transport; no injectable in-memory transport.",
   "mail/smtp:SmtpConnecting.session": "Opens TCP/TLS through a concrete socket transport; no injectable in-memory transport.",
   "mail/pop3:PopConnecting.session": "Opens TCP/TLS through a concrete socket transport; no injectable in-memory transport.",
+  "mail/imap:ImapConnecting.session": "Opens TCP/TLS through a concrete socket transport; no injectable in-memory transport.",
   "http/internal/acquisition:HttpUnpublishedTcp.close": "Requires an already opened concrete TcpConnection/TlsConnection; cannot adopt an in-memory stream.",
   "http/internal/acquisition:HttpUnpublishedTls.close": "Requires an already opened concrete TcpConnection/TlsConnection; cannot adopt an in-memory stream.",
   "http/internal/selected_connection:HttpConversationAdopting.new": "Requires an already opened concrete TcpConnection/TlsConnection; cannot adopt an in-memory stream.",

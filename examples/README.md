@@ -242,3 +242,4 @@ itself, so it needs no network, and drains its server at the end.
 |---|---|
 | `mail/compose.ok` | compose a message with headers and a text body, render it, parse it back, keep it in a Maildir |
 | `mail/fetch.ok` | sign in to a POP3 server, keep its messages in a Maildir and remove them from the server |
+| `mail/watch.ok` | sign in to an IMAP server: list unread mail, read, mark and move a message, and wait for a new one |

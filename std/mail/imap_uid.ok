@@ -1,293 +1,81 @@
-module mail/imap_uid v1.0.0;
+module mail/imap_uid v2.0.0;
 
-// IMAP message numbers and UIDs: different types, so they cannot be mixed.
+// The identifier of a message in a mailbox of an IMAP server.
 //
-//     let set = ImapUidSet(ImapUid((4)), ImapUid((5)), ImapUid((9)));
-//     set.argument();                          // for UID FETCH, UID STORE …
-//     MailboxUids(mailbox: inbox, validity: state.uid_validity(), uids: set).checked(mailbox: inbox, validity: now);
+//     let newest = found.last();
+//     let (:mailbox, :validity, :number) = newest::Identity;       // to keep between runs
+//     ImapUid(mailbox, validity, number);                          // and back
 //
-// UIDs mean something only with their mailbox's UIDVALIDITY: MailboxUids keeps
-// them together and refuses stale ones StaleImapUids. UIDs are nonzero 32-bit
-// numbers; sets hold at most 4096 by default.
+// It is the same in every session, and is never given to another message. When a server numbers a mailbox anew, the validity
+// changes, and the identifiers from before are of no use: `ImapError.stale`.
 
-import "collections/sequence" take Sequencing;
-import "collections/set" take OrderedSet;
 import "compare" take Comparing, Order;
-import "mail/internal/gathering" take MimeItems, MimePosition;
-import "mail/imap_name" take ImapMailboxName;
 import "error" take InvalidArgument;
 
-// A message UID: 1 to 2³²−1.
+// A message by its mailbox, the validity of the numbers there and its number.
 object ImapUid does Comparing<ImapUid> {
-    has value is int;
+    has mailbox is string;
+    has validity, number is int;
 
-    // Checks origin; InvalidImapIdentifier outside the range.
-    ImapUid(origin is int) {
-        ImapUidNumber(origin).validate();
-        value = origin;
+    // InvalidArgument for an empty name, and for a number that is not 1 to 4294967295.
+    ImapUid(mailbox is string, validity is int, number is int) {
+        confirm mailbox != "" else throw InvalidArgument.because("a mailbox has a name");
+        confirm validity > 0
+            && validity <= 4294967295
+            && number > 0
+            && number <= 4294967295
+            else throw InvalidArgument.because("a number of a message is 1 to 4294967295");
+        self.mailbox = if mailbox.upper() == "INBOX": "INBOX" else: mailbox;
+        self.validity = validity;
+        self.number = number;
     }
 
-    // The number.
-    number() is int { value; }
+    // What it is made of.
+    shows Identity {
+        // The name of the mailbox.
+        mailbox is string { mailbox; }
 
-    // Its decimal text.
-    string() is string { value.string(); }
+        // UIDVALIDITY of the mailbox.
+        validity is int { validity; }
 
-    // Smaller first.
-    order(other is ImapUid) is Order { value.order(other.number()); }
-}
-
-// A UIDVALIDITY value: 1 to 2³²−1.
-object ImapUidValidity does Comparing<ImapUidValidity> {
-    has value is int;
-
-    // Checks origin; InvalidImapIdentifier outside the range.
-    ImapUidValidity(origin is int) {
-        ImapUidNumber(origin).validate();
-        value = origin;
+        // Its number there: a later message has a larger one.
+        number is int { number; }
     }
 
-    // The number.
-    number() is int { value; }
+    // For people: `INBOX/3857529045/17`.
+    string() is string { mailbox + "/" + validity.string() + "/" + number.string(); }
 
-    // Its decimal text.
-    string() is string { value.string(); }
-
-    // Smaller first.
-    order(other is ImapUidValidity) is Order { value.order(other.number()); }
-}
-
-// A message sequence number: 1 to 2³²−1.
-object ImapSequence does Comparing<ImapSequence> {
-    has value is int;
-
-    // Checks origin; InvalidImapIdentifier outside the range.
-    ImapSequence(origin is int) {
-        confirm origin > 0 && origin <= 4294967295
-            else throw InvalidImapIdentifier.because("sequence outside 1..4294967295");
-        value = origin;
-    }
-
-    // The number.
-    number() is int { value; }
-
-    // Its decimal text.
-    string() is string { value.string(); }
-
-    // Smaller first.
-    order(other is ImapSequence) is Order { value.order(other.number()); }
-}
-
-// How large a UID set may be.
-object ImapUidSetLimits {
-    has entries, wire_bytes is int;
-
-    // 4096 UIDs, 64 KiB as an argument.
-    ImapUidSetLimits() {
-        entries = 4096;
-        wire_bytes = 65536;
-    }
-
-    // The limits as given.
-    ImapUidSetLimits(entries is int, wire_bytes is int) {
-        confirm entries >= 0 && wire_bytes >= 0
-            else throw InvalidArgument.because("IMAP UID set limits must be nonnegative");
-        self.entries = entries;
-        self.wire_bytes = wire_bytes;
-    }
-
-    // UIDs and argument bytes.
-    shows Limits {
-        entries is int { entries; }
-
-        wire_bytes is int { wire_bytes; }
-    }
-}
-
-// A set of UIDs.
-object ImapUidSet {
-    has value is ImapUidSnapshot;
-
-    // The UIDs, within the default limits.
-    ImapUidSet(origin is Sequencing<ImapUid>) {
-        value = ImapUidSnapshot(origin: origin, limits: ImapUidSetLimits());
-    }
-
-    // The same, one argument per part: ImapUidSet(a, b).
-    ImapUidSet(origin is ...ImapUid) {
-        let listed is @ImapUid = origin...;
-        value = ImapUidSnapshot(origin: listed, limits: ImapUidSetLimits());
-    }
-
-    // The UIDs within limits.
-    ImapUidSet(origin is Sequencing<ImapUid>, limits is ImapUidSetLimits) {
-        value = ImapUidSnapshot(origin: origin, limits: limits);
-    }
-
-    // The UIDs.
-    entries() is Sequencing<ImapUid> { value.entries(); }
-
-    // Whether it has none.
-    empty() is bool { value.entries().size() == 0; }
-
-    // The set as a command argument; InvalidImapIdentifier when empty.
-    argument() is string {
-        confirm !self.empty()
-            else throw InvalidImapIdentifier.because("empty UID set has no command argument");
-        value.string();
-    }
-}
-
-// UIDs with the mailbox and UIDVALIDITY they belong to.
-object MailboxUids {
-    has name is ImapMailboxName;
-    has epoch is ImapUidValidity;
-    has value is ImapUidSet;
-    has account is string;
-
-    // As given.
-    MailboxUids(mailbox is ImapMailboxName, validity is ImapUidValidity, uids is ImapUidSet) {
-        name = mailbox;
-        epoch = validity;
-        value = uids;
-        account = "";
-    }
-
-    // As given, for account.
-    MailboxUids(
-        mailbox is ImapMailboxName,
-        validity is ImapUidValidity,
-        uids is ImapUidSet,
-        account is string
-    ) {
-        confirm account.length() > 0 && account.length() <= 4096
-            else throw InvalidArgument.because(
-                "IMAP UID account scope must contain 1..4096 characters"
-            );
-        name = mailbox;
-        epoch = validity;
-        value = uids;
-        self.account = account;
-    }
-
-    // The mailbox.
-    mailbox() is ImapMailboxName { name; }
-
-    // Its UIDVALIDITY.
-    validity() is ImapUidValidity { epoch; }
-
-    // The UIDs.
-    uids() is ImapUidSet { value; }
-
-    // The account, "" for none.
-    account() is string { account; }
-
-    // The UIDs if mailbox and validity are theirs; StaleImapUids otherwise.
-    checked(mailbox is ImapMailboxName, validity is ImapUidValidity) is ImapUidSet {
-        // Exact name identity is intentionally conservative, including INBOX.
-        confirm account == ""
-            && name.string() == mailbox.string()
-            && epoch.order(validity) == Order.equal
-            else throw StaleImapUids.stale;
-        value;
-    }
-
-    // The same, the account too.
-    checked(
-        mailbox is ImapMailboxName,
-        validity is ImapUidValidity,
-        account is string
-    ) is ImapUidSet {
-        confirm account != ""
-            && self.account == account
-            && name.string() == mailbox.string()
-            && epoch.order(validity) == Order.equal
-            else throw StaleImapUids.stale;
-        value;
-    }
-}
-
-// A number or UID out of range, or one not known; reason says why.
-enum InvalidImapIdentifier is Error = (because(reason is string));
-
-// A UID set over a limit; kind says which.
-enum ImapUidLimitExceeded is Error = (kind(kind is string));
-
-// The UIDs belong to another mailbox or UIDVALIDITY.
-enum StaleImapUids is Error = (stale);
-
-hidden object ImapUidNumber {
-    has origin is int;
-
-    ImapUidNumber(origin is int) {
-        self.origin = origin;
-    }
-
-    validate() is void {
-        confirm origin.sign() > 0 && origin <= 4294967295
-            else throw InvalidImapIdentifier.because("UID value outside 1..4294967295");
-    }
-}
-
-hidden object ImapUidSnapshot {
-    has entries is @ImapUid;
-    has wire is string;
-
-    ImapUidSnapshot(origin is Sequencing<ImapUid>, limits is ImapUidSetLimits) {
-        let size = origin.size();
-        confirm size >= 0
-            else throw InvalidArgument.because("IMAP UID source size must be nonnegative");
-        confirm size <= limits::Limits::entries else throw ImapUidLimitExceeded.kind("entries");
-        let all is MimeItems<ImapUid> = MimeItems();
-        let texts is MimeItems<string> = MimeItems();
-        let seen = ImapUidSeen();
-        let used = MimePosition(0);
-        for (0..size) -> index {
-            let uid = origin.item(index);
-            let text = uid.string();
-            if !seen.membership(text) {
-                let separator = if used.index() == 0 {
-                    0;
-                }
-                else {
-                    1;
-                };
-                confirm separator <= limits::Limits::wire_bytes - used.index()
-                    && text.length() <= limits::Limits::wire_bytes - used.index() - separator
-                    else throw ImapUidLimitExceeded.kind("wire_bytes");
-                used = used.following(used.index() + separator + text.length());
-                all = all.following(uid);
-                texts = texts.following(text);
-                seen = seen.addition(text);
-            }
+    // By the mailbox, the validity and the number, so in one mailbox by the time of coming.
+    order(other is ImapUid) is Order {
+        let (:mailbox as place, :validity as age, :number as at) = other::Identity;
+        if mailbox != place {
+            return mailbox.order(place);
         }
-        entries = all.entries();
-        wire = texts.entries().join(",");
-    }
-
-    entries() is @ImapUid { entries; }
-
-    string() is string { wire; }
-}
-
-hidden object ImapUidSeen {
-    has value is OrderedSet<string>;
-
-    ImapUidSeen() {
-        let empty is @string = [];
-        value = OrderedSet(empty);
-    }
-
-    membership(origin is string) is bool { value.membership(origin); }
-
-    addition(origin is string) is ^ImapUidSeen {
-        let extended = value + origin;
-        ^value = extended;
+        if validity != age: validity.order(age) else: number.order(at);
     }
 }
 
-test "UID snapshots deduplicate and preserve stable identifiers" {
-    let uids = ImapUidSet(ImapUid((4294967295)), ImapUid((1)), ImapUid((1)));
-    test.is(uids.argument(), "4294967295,1");
-    test.is(uids.entries().size(), 2);
+test "an identifier has its parts and its order" {
+    let uid = ImapUid("inbox", 7, 20);
+    test.is(uid.string(), "INBOX/7/20");
+    let (:mailbox, :validity, :number) = uid::Identity;
+    test.is(ImapUid(mailbox, validity, number), uid);
+    test.ok(uid.order(ImapUid("INBOX", 7, 21)) == Order.less);
+    test.ok(uid.order(ImapUid("INBOX", 6, 21)) == Order.greater);
+    test.ok(uid.order(ImapUid("Sent", 1, 1)) == Order.less);
+    test.ok(uid.order(uid) == Order.equal);
+}
+
+test "a number out of its range is refused" {
+    for [0, -1, 4294967296] -> bad {
+        test.throws(InvalidArgument) {
+            ImapUid("INBOX", bad, 1);
+        };
+        test.throws(InvalidArgument) {
+            ImapUid("INBOX", 1, bad);
+        };
+    }
+    test.throws(InvalidArgument) {
+        ImapUid("", 1, 1);
+    };
 }
