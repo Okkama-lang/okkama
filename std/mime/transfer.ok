@@ -1,286 +1,295 @@
-module mime/transfer v1.0.0;
+module mime/transfer v2.0.0;
 
-// Content-Transfer-Encoding (RFC 2045): base64 and quoted-printable for 7-bit
-// transports.
+// Content-Transfer-Encoding (RFC 2045 6): how the bytes of a part pass through a mail server that takes lines of ASCII.
 //
-//     let wire = TransferEncodedBody(origin: ByteSnapshot(data), encoding: TransferEncoding.base64).bytes();
-//     let data = TransferDecodedBody(origin: ByteSnapshot(wire), encoding: TransferEncoding.base64).bytes();
+//     let sent = TransferEncoded(photo, TransferEncoding.base64).bytes();      // in lines of 76
+//     TransferDecoded(sent, TransferEncoding.base64).bytes();                   // photo
+//     TransferEncodingName("Quoted-Printable").encoding();                      // TransferEncoding.quoted_printable
+//
+// Writing is strict: bytes that the encoding cannot carry are an error. Reading takes what mail programs send: spaces and other
+// characters inside Base64 say nothing, and a wrong `=` of quoted-printable stays as it is written (RFC 2045 6.7, 6.8).
 
-import "io" take ByteBuffer, ByteSnapshot;
-import "io/stream" take ByteSource;
+import "encoding/base64" take Base64Decoded, Base64Encoded;
+import "encoding/charset" take Latin1Decoded, Latin1Encoded;
 import "encoding/error" take EncodingError;
-import "encoding/base64" take Base64Encoded, Base64Decoded;
-import "encoding/quoted_printable" take QuotedPrintableEncoded, QuotedPrintableDecoded;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "error" take InvalidArgument;
+import "encoding/hex" take HexDecoded;
+import "encoding/quoted_printable" take QuotedPrintableDecoded, QuotedPrintableEncoded;
+import "encoding/utf" take Utf8Encoded;
+import "io/stream" take ByteSource;
+import "mime/error" take MimeError;
 
-// Deferred, borrowed ByteSource views. Each observation reads the source once;
-// no source is closed, cached or normalized. See docs/std/mime-transfer.md.
+// How bytes are written. The first three write them as they are: seven_bit is ASCII in lines of 998 at most, eight_bit any
+// bytes but NUL in such lines, binary any bytes at all.
 enum TransferEncoding = (seven_bit, eight_bit, binary, base64, quoted_printable);
 
-// Bytes encoded for transfer.
-object TransferEncodedBody does ByteSource {
-    has origin is ByteSource;
+// The name of an encoding, as Content-Transfer-Encoding has it.
+object TransferEncodingName {
     has encoding is TransferEncoding;
-    has maximum is int;
 
-    // origin encoded with encoding.
-    TransferEncodedBody(origin is ByteSource, encoding is TransferEncoding) {
-        self.origin = origin;
+    // The name of encoding.
+    TransferEncodingName(encoding is TransferEncoding) {
         self.encoding = encoding;
-        maximum = 16777216;
     }
 
-    // The same, at most maximum_bytes.
-    TransferEncodedBody(origin is ByteSource, encoding is TransferEncoding, maximum_bytes is int) {
-        confirm maximum_bytes >= 0
-            else throw InvalidArgument.because("transfer byte limit must be nonnegative");
-        self.origin = origin;
-        self.encoding = encoding;
-        maximum = maximum_bytes;
-    }
-
-    // The encoded bytes.
-    bytes() is @byte {
-        let snapshot = origin.bytes();
-        confirm snapshot.size() <= maximum else throw TransferLimitExceeded.kind("input");
-        let result is @byte = if encoding == TransferEncoding.base64 {
-            MimeBase64Encoded(snapshot).bytes();
-        }
-        else {
-            if encoding == TransferEncoding.quoted_printable {
-                QuotedPrintableEncoded(snapshot).bytes();
-            }
-            else {
-                TransferProfile(origin: snapshot, encoding: encoding).bytes();
-            }
+    // Reads text in any case; MimeError.malformed for a name that is not known.
+    TransferEncodingName(text is string) {
+        encoding = match (text =~ s/\([^()]*\)//g).trim().lower() {
+            case "7bit": TransferEncoding.seven_bit;
+            case "8bit": TransferEncoding.eight_bit;
+            case "binary": TransferEncoding.binary;
+            case "base64": TransferEncoding.base64;
+            case "quoted-printable": TransferEncoding.quoted_printable;
+            case _: throw MimeError.malformed("a transfer encoding", 0, "not known: " + text);
         };
-        confirm result.size() <= maximum else throw TransferLimitExceeded.kind("output");
-        result;
-    }
-}
-
-// Bytes decoded from transfer.
-object TransferDecodedBody does ByteSource {
-    has origin is ByteSource;
-    has encoding is TransferEncoding;
-    has maximum is int;
-
-    // origin decoded with encoding.
-    TransferDecodedBody(origin is ByteSource, encoding is TransferEncoding) {
-        self.origin = origin;
-        self.encoding = encoding;
-        maximum = 16777216;
     }
 
-    // The same, at most maximum_bytes.
-    TransferDecodedBody(origin is ByteSource, encoding is TransferEncoding, maximum_bytes is int) {
-        confirm maximum_bytes >= 0
-            else throw InvalidArgument.because("transfer byte limit must be nonnegative");
-        self.origin = origin;
-        self.encoding = encoding;
-        maximum = maximum_bytes;
+    // The encoding.
+    encoding() is TransferEncoding {
+        encoding;
     }
 
-    // The decoded bytes; InvalidTransferEncoding for bad input.
-    bytes() is @byte {
-        let snapshot = origin.bytes();
-        confirm snapshot.size() <= maximum else throw TransferLimitExceeded.kind("input");
-        let result is @byte = if encoding == TransferEncoding.base64 {
-            MimeBase64Decoded(snapshot).bytes();
-        }
-        else {
-            if encoding == TransferEncoding.quoted_printable {
-                try {
-                    QuotedPrintableDecoded(snapshot).bytes();
-                }
-                catch EncodingError.malformed(_, offset) {
-                    throw InvalidTransferEncoding.located(offset, "invalid quoted-printable");
-                }
-            }
-            else {
-                TransferProfile(origin: snapshot, encoding: encoding).bytes();
-            }
+    // Its name: "7bit", "8bit", "binary", "base64" or "quoted-printable".
+    string() is string {
+        match encoding {
+            case TransferEncoding.seven_bit: "7bit";
+            case TransferEncoding.eight_bit: "8bit";
+            case TransferEncoding.binary: "binary";
+            case TransferEncoding.base64: "base64";
+            case TransferEncoding.quoted_printable: "quoted-printable";
         };
-        confirm result.size() <= maximum else throw TransferLimitExceeded.kind("output");
-        result;
     }
 }
 
-// Bytes that do not decode; offset says where.
-enum InvalidTransferEncoding is Error = (located(offset is int, reason is string));
-
-// The result would exceed the limit.
-enum TransferLimitExceeded is Error = (kind(kind is string));
-
-hidden object TransferPosition {
-    has index is int;
-
-    TransferPosition(index is int) {
-        self.index = index;
-    }
-
-    index() is int {
-        index;
-    }
-
-    following(index is int) is ^TransferPosition {
-        ^index = index;
-    }
-}
-
-hidden object TransferProfile {
+// Bytes as they are sent.
+object TransferEncoded does ByteSource {
     has origin is @byte;
     has encoding is TransferEncoding;
 
-    TransferProfile(origin is @byte, encoding is TransferEncoding) {
+    // origin in encoding.
+    TransferEncoded(origin is @byte, encoding is TransferEncoding) {
         self.origin = origin;
         self.encoding = encoding;
     }
 
+    // The bytes. MimeError.malformed for seven_bit and eight_bit when they cannot carry origin: for a line over 998 bytes, for a
+    // CR or an LF alone, for NUL, and for a byte over 127 in seven_bit.
     bytes() is @byte {
-        if encoding == TransferEncoding.binary {
-            return origin;
-        }
-        let line = TransferPosition(0);
-        for (0..origin.size()) -> index {
-            let code = origin[index].int();
-            confirm code != 0
-                else throw InvalidTransferEncoding.located(index, "NUL outside binary profile");
-            confirm encoding != TransferEncoding.seven_bit || code <= 127
-                else throw InvalidTransferEncoding.located(index, "byte outside seven-bit profile");
-            if code == 13 {
-                confirm index + 1 < origin.size() && origin[index + 1].int() == 10
-                    else throw InvalidTransferEncoding.located(index, "bare CR");
+        match encoding {
+            case TransferEncoding.base64 {
+                let text = Base64Encoded(origin).string();
+                let lines is @string = (0..((text.length() + 75) / 76).int()).map() -> index {
+                    let end = (index + 1) * 76;
+                    text.slice(index * 76, if end < text.length(): end else: text.length());
+                };
+                Utf8Encoded(lines.join("\r\n")).bytes();
             }
-            else {
-                if code == 10 {
-                    confirm index > 0 && origin[index - 1].int() == 13
-                        else throw InvalidTransferEncoding.located(index, "bare LF");
-                    line = line.following(index + 1);
-                }
-                else {
-                    confirm index - line.index() < 998
-                        else throw InvalidTransferEncoding.located(index, "line exceeds 998 bytes");
-                }
+            case TransferEncoding.quoted_printable: QuotedPrintableEncoded(origin).bytes();
+            case TransferEncoding.binary: origin;
+            case TransferEncoding.seven_bit, TransferEncoding.eight_bit {
+                let text = Latin1Decoded(origin).string();
+                let lines = PlainLines(text, encoding == TransferEncoding.seven_bit);
+                confirm lines.good()
+                    else throw MimeError.malformed(
+                        TransferEncodingName(encoding).string() + " text",
+                        lines.fault(),
+                        "a byte or a line that it cannot carry"
+                    );
+                origin;
             }
         }
-        origin;
     }
 }
 
-hidden object MimeBase64Encoded {
-    has origin is @byte;
+// Lines of 998 characters at most that end with CRLF, without NUL, and in ASCII when ascii is true.
+hidden object PlainLines {
+    has text is string;
+    has ascii is bool;
 
-    MimeBase64Encoded(origin is @byte) {
-        self.origin = origin;
+    PlainLines(text is string, ascii is bool) {
+        self.text = text;
+        self.ascii = ascii;
     }
 
-    bytes() is @byte {
-        let encoded = Base64Encoded(origin).string();
-        let count = ((encoded.length() + 75) / 76).int();
-        let lines is @string = (0..count).map() -> index {
-            let end = if (index + 1) * 76 < encoded.length() {
-                (index + 1) * 76;
-            }
-            else {
-                encoded.length();
+    good() is bool {
+        let lines = text.split("\r\n");
+        let letters = lines.join("");
+        let wrong = if ascii: letters =~ m/[^\x{1}-\x{9}\x{b}\x{c}\x{e}-\x{7f}]/ else: letters =~ m/[\x{0}\r\n]/;
+        !wrong
+            && lines.reduce(true) -> short, line {
+                short && line.length() <= 998;
             };
-            encoded.slice(index * 76, end);
+    }
+
+    // Where the first thing is that is not good.
+    fault() is int {
+        let good = if ascii {
+            text =~ m/^((?:[\x{1}-\x{9}\x{b}\x{c}\x{e}-\x{7f}]{0,998}\r\n)*[\x{1}-\x{9}\x{b}\x{c}\x{e}-\x{7f}]{0,998})/ else "";
+        }
+        else {
+            text =~ m/^((?:[\x{1}-\x{9}\x{b}\x{c}\x{e}-\x{ff}]{0,998}\r\n)*[\x{1}-\x{9}\x{b}\x{c}\x{e}-\x{ff}]{0,998})/ else "";
         };
-        Utf8Encoded(lines.join("\r\n")).bytes();
+        good.length();
     }
 }
 
-hidden object MimeBase64Decoded {
+// Bytes as they were before they were sent.
+object TransferDecoded does ByteSource {
     has origin is @byte;
+    has encoding is TransferEncoding;
 
-    MimeBase64Decoded(origin is @byte) {
+    // origin, written in encoding.
+    TransferDecoded(origin is @byte, encoding is TransferEncoding) {
         self.origin = origin;
+        self.encoding = encoding;
     }
 
+    // The bytes. MimeError.malformed for Base64 that is cut off.
     bytes() is @byte {
-        let buffer = ByteBuffer();
-        defer buffer.close();
-        let line = TransferPosition(0);
-        for (0..origin.size()) -> index {
-            let code = origin[index].int();
-            if code == 13 {
-                confirm index + 1 < origin.size() && origin[index + 1].int() == 10
-                    else throw InvalidTransferEncoding.located(index, "bare CR");
+        match encoding {
+            case TransferEncoding.base64: self.base64();
+            case TransferEncoding.quoted_printable: self.quoted_printable();
+            case _: origin;
+        };
+    }
+
+    hidden base64() is @byte {
+        let text = Latin1Decoded(origin).string().replace("\r\n", "");
+        try {
+            Base64Decoded(text).bytes();
+        }
+        catch failure is EncodingError {
+            // What stands between the letters says nothing, and the = at the end may be missing.
+            let letters = text =~ s/[^A-Za-z0-9+\/]+//g;
+            try {
+                Base64Decoded(origin: letters, padding: false).bytes();
             }
-            else {
-                if code == 10 {
-                    confirm index > 0 && origin[index - 1].int() == 13
-                        else throw InvalidTransferEncoding.located(index, "bare LF");
-                    line = line.following(index + 1);
+            catch wrong is EncodingError {
+                throw MimeError.malformed(
+                    "a Base64 text",
+                    origin.size(),
+                    "the last bytes are missing"
+                );
+            }
+        }
+    }
+
+    hidden quoted_printable() is @byte {
+        try {
+            QuotedPrintableDecoded(origin).bytes();
+        }
+        catch failure is EncodingError {
+            // The spaces at the end of a line are not of the text, and = at its end joins it to the next one.
+            let lines = Latin1Decoded(origin).string() =~ s/[ \t]+(\r?\n|$)/$1/g;
+            let pieces = (lines =~ s/=(?:\r?\n|$)//g).split("=");
+            let texts is @string = (0..pieces.size()).map() -> index {
+                let piece = pieces[index];
+                if index == 0 {
+                    piece;
+                }
+                else if piece =~ m/^(?<digits>[0-9A-Fa-f]{2})/ {
+                    Latin1Decoded(HexDecoded(digits).bytes()).string() + piece.slice(
+                        2,
+                        piece.length()
+                    );
                 }
                 else {
-                    confirm index - line.index() < 76
-                        else throw InvalidTransferEncoding.located(
-                            index,
-                            "Base64 line exceeds 76 bytes"
-                        );
-                    confirm code <= 127
-                        else throw InvalidTransferEncoding.located(index, "non-ASCII Base64 byte");
-                    if code != 9 && code != 32 {
-                        buffer.write([origin[index]]);
-                    }
+                    "=" + piece;
                 }
-            }
+            };
+            Latin1Encoded(texts.join("")).bytes();
         }
-        try {
-            Base64Decoded(Utf8Decoded(buffer.content()).string()).bytes();
-        }
-        catch EncodingError.malformed(_, offset) {
-            throw InvalidTransferEncoding.located(self.source_offset(offset), "invalid Base64");
-        }
-    }
-
-    hidden source_offset(compact is int) is int {
-        let position = TransferPosition(0);
-        for (0..origin.size()) -> index {
-            let code = origin[index].int();
-            if code != 9 && code != 32 && code != 13 && code != 10 {
-                if position.index() == compact {
-                    return index;
-                }
-                position = position.following(position.index() + 1);
-            }
-        }
-        origin.size();
     }
 }
 
-test "MIME binary preserves arbitrary bytes" {
-    test.is(
-        TransferEncodedBody(
-            origin: ByteSnapshot([0.byte(), 255.byte()]),
-            encoding: TransferEncoding.binary
-        ).bytes(),
-        [0.byte(), 255.byte()]
-    );
-}
-
-test "seven bit rejects high bytes and empty Base64 stays empty" {
-    let offset = try {
-        TransferEncodedBody(
-            origin: ByteSnapshot([255.byte()]),
-            encoding: TransferEncoding.seven_bit
-        ).bytes();
-        -1;
-    }
-    catch InvalidTransferEncoding.located(offset, _) {
-        offset;
+test "bytes come back as they were" {
+    let every is @byte = (0..256).map() -> code {
+        code.byte();
     };
-    test.is(offset, 0);
-    let empty is @byte = [];
+    for [
+        TransferEncoding.base64,
+        TransferEncoding.quoted_printable,
+        TransferEncoding.binary
+    ] -> encoding {
+        let sent = TransferEncoded(every, encoding).bytes();
+        test.is(TransferDecoded(sent, encoding).bytes(), every);
+        test.is(TransferEncoded([], encoding).bytes().size(), 0);
+        test.is(TransferDecoded([], encoding).bytes().size(), 0);
+    }
+    let lines = Latin1Decoded(TransferEncoded(every, TransferEncoding.base64).bytes())
+        .string()
+        .split("\r\n");
     test.is(
-        TransferEncodedBody(
-            origin: ByteSnapshot(empty),
-            encoding: TransferEncoding.base64,
-            maximum_bytes: 0
-        ).bytes().size(),
-        0
+        lines.map() -> line {
+            line.length();
+        },
+        [76, 76, 76, 76, 40]
     );
+}
+
+test "a text that needs no encoding is checked when it is written" {
+    let plain = Utf8Encoded("a\r\n" + "b".repeat(998) + "\r\n").bytes();
+    test.is(TransferEncoded(plain, TransferEncoding.seven_bit).bytes(), plain);
+    for [
+        ["a\nb", "1"],
+        ["a\rb", "1"],
+        ["a\r\nb\u{0}", "4"],
+        ["b".repeat(999), "998"],
+        ["caf\u{e9}", "3"]
+    ] -> given {
+        try {
+            TransferEncoded(Latin1Encoded(given[0]).bytes(), TransferEncoding.seven_bit).bytes();
+            test.fail("taken");
+        }
+        catch MimeError.malformed(_, offset, _) {
+            test.is(offset.string(), given[1]);
+        }
+    }
+    test.is(TransferEncoded([233.byte()], TransferEncoding.eight_bit).bytes(), [233.byte()]);
+    test.is(
+        TransferDecoded([233.byte(), 10.byte()], TransferEncoding.seven_bit).bytes(),
+        [233.byte(), 10.byte()]
+    );
+}
+
+test "what mail programs send is read" {
+    for [
+        ["aGVs bG8\nsIHdv\r\ncmxk", "hello, world"],
+        ["aGk", "hi"],
+        ["aGk=\r\n", "hi"],
+        ["--aGk=--", "hi"],
+        ["", ""]
+    ] -> given {
+        let read = TransferDecoded(Latin1Encoded(given[0]).bytes(), TransferEncoding.base64)
+            .bytes();
+        test.is(Latin1Decoded(read).string(), given[1]);
+    }
+    for [
+        ["a=3Db", "a=b"],
+        ["a = b", "a = b"],
+        ["one  \r\ntwo=\n three", "one\r\ntwo three"],
+        ["x=zz=e9", "x=zz\u{e9}"],
+        ["end=", "end"]
+    ] -> given {
+        let read = TransferDecoded(
+            Latin1Encoded(given[0]).bytes(),
+            TransferEncoding.quoted_printable
+        ).bytes();
+        test.is(Latin1Decoded(read).string(), given[1]);
+    }
+    test.throws(MimeError) {
+        TransferDecoded(Latin1Encoded("aGkaa").bytes(), TransferEncoding.base64).bytes();
+    };
+}
+
+test "an encoding has a name" {
+    for ["7bit", "8bit", "binary", "base64", "quoted-printable"] -> name {
+        test.is(
+            TransferEncodingName(TransferEncodingName(" " + name.upper() + " (x)").encoding())
+                .string(),
+            name
+        );
+    }
+    test.throws(MimeError) {
+        TransferEncodingName("uuencode");
+    };
 }

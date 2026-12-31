@@ -1,19 +1,20 @@
-// Deterministic composite iteration; see oracles.py for the independent checksum.
-// MediaType.new(origin is string) is MediaType | MediaType.new(origin is string, limits is MediaTypeLimits) is MediaType | MediaType.new(type is string, subtype is string, parameters is MimeParameters) is MediaType
+// A media type read from its text, and one of its parameters.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "mime/media_type" take MediaType, MimeParameters;
-
+import "mime/media_type" take MediaType;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
-        let value = MediaType("text/plain; charset=utf-8; id=" + i.string());
-        let contribution = value.parameters().first("id").length();
-        self.run(i + 1, n, acc + contribution % 7);
+        if i == n {
+            return acc;
+        }
+        let type = MediaType("text/plain; charset=utf-8; id=" + i.string());
+        let total = (type.parameter("id") else "").length();
+        self.run(i + 1, n, acc + total % 7);
     }
 }
 

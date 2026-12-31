@@ -15,7 +15,7 @@ import "io" take ByteBuffer;
 import "mail/imap_response" take ParsedImapResponse;
 
 import "mail/imap_response" take ImapResponse, ImapResponseKind, ImapResponsePartKind;
-import "mime/media_type" take MimeItems, MimePosition;
+import "mail/internal/gathering" take MimeItems, MimePosition;
 import "collections/sequence" take Sequencing;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "error" take InvalidArgument, InvalidState;

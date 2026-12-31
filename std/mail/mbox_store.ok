@@ -318,8 +318,7 @@ hidden object MboxSnapshot {
             StoredMail(
                 identifier: identifiers[index],
                 message: values[index].message(),
-                flags: flags,
-                limits: limits.mime()
+                flags: flags
             );
         };
         self.wire = wire;

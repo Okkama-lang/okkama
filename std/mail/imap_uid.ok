@@ -13,7 +13,7 @@ module mail/imap_uid v1.0.0;
 import "collections/sequence" take Sequencing;
 import "collections/set" take OrderedSet;
 import "compare" take Comparing, Order;
-import "mime/media_type" take MimeItems, MimePosition;
+import "mail/internal/gathering" take MimeItems, MimePosition;
 import "mail/imap_name" take ImapMailboxName;
 import "error" take InvalidArgument;
 

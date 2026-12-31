@@ -19,7 +19,7 @@ import "collections/sequence" take Sequencing;
 import "collections/set" take Set, OrderedSet;
 import "encoding/utf" take Utf8Encoded;
 import "encoding/charset" take Latin1Decoded;
-import "mime/media_type" take MimeItems;
+import "mail/internal/gathering" take MimeItems;
 import "error" take InvalidArgument;
 
 // The CAPA features std uses: UIDL and TOP.

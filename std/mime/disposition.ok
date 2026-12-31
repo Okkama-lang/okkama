@@ -1,102 +1,95 @@
-module mime/disposition v1.0.0;
+module mime/disposition v2.0.0;
 
-// Content-Disposition (RFC 6266, RFC 2183): inline or attachment, and a file
-// name.
+// Content-Disposition (RFC 2183): whether a part is shown in its place or is a file to save, and the name of the file.
 //
-//     let disposition = ContentDisposition("attachment; filename=\"report.pdf\"");
-//     disposition::Disposition::kind;                          // "attachment"
-//     disposition.parameters().first("filename");             // "report.pdf"
+//     let given = ContentDisposition("attachment; filename=\"report.pdf\"");
+//     given::Disposition::kind;                                  // "attachment"
+//     given.parameter("filename") else "untitled";               // "report.pdf"
+//     ContentDisposition("attachment", ["filename": "отчёт.pdf"]).string();   // the name in UTF-8, RFC 2231
 
-import "mime/media_type" take MimeParameters, MimeToken, MimeScanning, InvalidMediaType;
+import "mime/error" take MimeError;
+import "mime/internal/parameters" take MimeToken, ReadParameters, WrittenParameters;
 
-// A Content-Disposition value.
+// The value of Content-Disposition.
 object ContentDisposition {
-    has token is string;
-    has entries is MimeParameters;
+    has kind is string;
+    has parameters is %string:string;
 
-    // Reads origin; InvalidContentDisposition says where it is wrong.
-    ContentDisposition(origin is string) {
-        let parsed = try {
-            MimeScanning(origin: origin, maximum_parameters: 256, maximum_bytes: 1048576)
-                .disposition();
-        }
-        catch InvalidMediaType.located(offset, reason) {
-            throw InvalidContentDisposition.located(offset, reason);
+    // Reads text; MimeError.malformed when it is not one.
+    ContentDisposition(text is string) {
+        let given = text =~ m/^([ \t]*[!#$%&'*+.^_`{|}~A-Za-z0-9-]+[ \t]*(?:\([^()]*\)[ \t]*)*)(?:;|$)/ else throw MimeError.malformed(
+            "a disposition",
+            0,
+            "the kind is missing"
+        );
+        kind = (given =~ s/\(.*|[ \t]+//g).lower();
+        parameters = ReadParameters("a disposition", text, given.length()).values();
+    }
+
+    // kind, "inline" or "attachment", with parameters.
+    ContentDisposition(kind is string, parameters is %string:string) {
+        confirm MimeToken(kind).valid()
+            else throw MimeError.malformed("a disposition", 0, "the kind is not a token");
+        self.kind = kind.lower();
+        let empty is %string:string = [:];
+        let lowered = parameters.keys().reduce(empty) -> kept, key {
+            kept + [key.lower(): parameters[key]];
         };
-        token = parsed.type();
-        entries = parsed.parameters();
+        WrittenParameters("a disposition", lowered).string();
+        self.parameters = lowered;
     }
 
-    // kind with parameters.
-    ContentDisposition(kind is string, parameters is MimeParameters) {
-        token = try {
-            MimeToken(kind).string();
-        }
-        catch InvalidMediaType.located(offset, reason) {
-            throw InvalidContentDisposition.located(offset, reason);
-        };
-        entries = parameters;
+    // The value of a parameter, or none.
+    parameter(name is string) is Maybe<string> {
+        let key = name.lower();
+        if parameters.has(key): Maybe.some(parameters[key]) else: Maybe<string>.none;
     }
 
-    // Reads origin within these limits.
-    ContentDisposition(origin is string, maximum_parameters is int, maximum_bytes is int) {
-        let parsed = try {
-            MimeScanning(
-                origin: origin,
-                maximum_parameters: maximum_parameters,
-                maximum_bytes: maximum_bytes
-            ).disposition();
-        }
-        catch InvalidMediaType.located(offset, reason) {
-            throw InvalidContentDisposition.located(offset, reason);
-        };
-        token = parsed.type();
-        entries = parsed.parameters();
+    // Every parameter by its name.
+    parameters() is %string:string {
+        parameters;
     }
 
-    // Its parameters.
-    parameters() is MimeParameters {
-        entries;
-    }
-
-    // The value as a header writes it.
+    // The value as a field has it, the parameters in the order of their names.
     string() is string {
-        token + if entries.entries().size() == 0 {
-            "";
-        }
-        else {
-            "; " + entries.string();
-        };
+        kind + WrittenParameters("a disposition", parameters).string();
     }
 
-    // `inline`, `attachment` or another kind.
+    // "inline", "attachment" or another kind, in lower case.
     cap Disposition {
         kind is string {
-            token;
+            kind;
         }
     }
 }
 
-// A value that is not a disposition; offset says where.
-enum InvalidContentDisposition is Error = (located(offset is int, reason is string));
-
-// There is no Content-Disposition.
-enum MissingContentDisposition is Error = (missing);
-
-test "content disposition retains filename data" {
+test "a disposition is read and written" {
+    let given = ContentDisposition("Attachment; FileName=report.txt; size=12");
+    test.is(given::Disposition::kind, "attachment");
+    test.is(given.parameter("filename") else "", "report.txt");
+    test.is(given.parameters().size(), 2);
+    test.is(given.string(), "attachment; filename=report.txt; size=12");
+    test.is(ContentDisposition("inline").string(), "inline");
     test.is(
-        ContentDisposition("attachment; filename=report.txt").parameters().first("filename"),
-        "report.txt"
+        ContentDisposition("attachment", ["filename": "a b.txt"]).string(),
+        "attachment; filename=\"a b.txt\""
     );
+    let named = ContentDisposition("attachment", ["Filename": "отчёт.pdf"]);
+    test.ok(named.string().starts_with("attachment; filename*=UTF-8''%D0"));
+    test.is(ContentDisposition(named.string()).parameter("filename") else "", "отчёт.pdf");
 }
 
-test "malformed disposition keeps the source offset" {
-    let offset = try {
-        ContentDisposition("attachment; =x");
-        -1;
+test "what is not a disposition is an error" {
+    for [["", "0"], ["a b", "0"], ["attachment; =x", "12"]] -> given {
+        try {
+            ContentDisposition(given[0]);
+            test.fail("taken: " + given[0]);
+        }
+        catch MimeError.malformed(_, offset, _) {
+            test.is(offset.string(), given[1]);
+        }
     }
-    catch InvalidContentDisposition.located(offset, _) {
-        offset;
+    test.throws(MimeError) {
+        ContentDisposition("attachment", ["filename": "a\nb"]);
     };
-    test.is(offset, 12);
 }

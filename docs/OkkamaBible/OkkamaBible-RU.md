@@ -23956,8 +23956,7 @@ import "uuid/value" take UuidText;
 import "uuid/generation" take Uuid5, Uuid4s;
 import "random/source" take SecureRandom;
 import "mime/media_type" take MediaType;
-import "mime/types" take StandardMediaTypes;
-import "fs/path" take Path;
+import "mime/types" take MediaTypes;
 import "io/stdout" take Stdout;
 
 main() is int {
@@ -23968,9 +23967,9 @@ main() is int {
     out.writeln("stable: " + Uuid5(namespace: dns, name: "example.com").string());
     out.writeln("drawn: version " + Uuid4s(random: SecureRandom()).sample().version().string());
     let page = MediaType("text/html; charset=UTF-8");
-    out.writeln(page::Type::type + " / " + page::Type::subtype + ", charset " + page.parameters().first("charset"));
-    let types = StandardMediaTypes();
-    out.writeln("report.pdf is " + types.type(Path("report.pdf")).string());
+    out.writeln(page::Type::type + " / " + page::Type::subtype + ", charset " + (page.parameter("charset") else "none"));
+    let types = MediaTypes();
+    out.writeln("report.pdf is " + (types.type("report.pdf") else MediaType("application/octet-stream")).string());
     0;
 }
 ```
@@ -23981,7 +23980,7 @@ main() is int {
 550e8400-e29b-41d4-a716-446655440000, version 4
 stable: cfbff0d1-9375-5685-968c-48ce8b15ae17
 drawn: version 4
-text / html, charset UTF-8
+text / html, charset utf-8
 report.pdf is application/pdf
 ```
 
@@ -23993,10 +23992,13 @@ UUID, прочитанный из текста, отвечает в канони
 программа передаёт сама (`Uuid4s(random: SecureRandom())`): ничто в
 библиотеке не берёт случайные биты за спиной программы (раздел 22.6). Тип
 данных (media type) разбирается на тип, подтип и параметры; значения
-параметров сохраняют регистр, в котором даны. Сопоставление имени файла с
-типом — таблица, которую выбирает программа: `StandardMediaTypes` — таблица,
-встроенная в библиотеку, `SystemMediaTypes` читает файлы хоста, а чего там нет,
-ищет в запасной таблице, и программа сама говорит, какой из них доверяет.
+параметров сохраняют регистр, в котором даны, кроме `charset`: регистр в
+имени кодировки ничего не значит, и оно отдаётся строчными. Сопоставление имени файла с
+типом — таблица, которую выбирает программа: `MediaTypes()` — таблица,
+встроенная в библиотеку, `MediaTypes(["okk": "text/x-okkama"])` — своя, тот же
+конструктор читает текст файла `mime.types`, а `+` их соединяет, и более
+поздняя смотрится первой. У имени, которого нет ни в одной таблице, типа нет:
+`type` отвечает `Maybe`, и программа сама говорит, чем считать такой файл.
 
 ### Числа: `math`, `statistics`, `locale`
 
@@ -30218,12 +30220,13 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
-| `mime/disposition` | Content-Disposition (RFC 6266, RFC 2183): inline or attachment, and a file name. |
-| `mime/media_type` | Media types (RFC 2045, RFC 6838) and their parameters. |
-| `mime/part` | MIME messages and parts (RFC 2045, RFC 2046): bodies, multipart bodies, parsing and writing. |
-| `mime/transfer` | Content-Transfer-Encoding (RFC 2045): base64 and quoted-printable for 7-bit transports. |
-| `mime/types` | Media types guessed from file name extensions. |
-| `mime/word` | RFC 2047 encoded words, for non-ASCII text in mail header fields. |
+| `mime/disposition` | Content-Disposition (RFC 2183): whether a part is shown in its place or is a file to save, and the name of the file. |
+| `mime/error` | What the modules of mime throw: |
+| `mime/media_type` | The media types of mail (RFC 2045), the value of Content-Type. |
+| `mime/part` | The parts of a mail (RFC 2045, RFC 2046): a text, a file, or several parts together. |
+| `mime/transfer` | Content-Transfer-Encoding (RFC 2045 6): how the bytes of a part pass through a mail server that takes lines of ASCII. |
+| `mime/types` | The media type that the name of a file says. |
+| `mime/word` | Encoded words (RFC 2047): text beyond ASCII in the fields of a mail. |
 
 ### `net`
 

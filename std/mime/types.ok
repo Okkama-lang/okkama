@@ -1,611 +1,277 @@
-module mime/types v1.0.0;
+module mime/types v2.0.0;
 
-// Media types guessed from file name extensions.
+// The media type that the name of a file says.
 //
-//     let types is MediaIdentifying = StandardMediaTypes();
-//     types.type(Path("report.pdf"));                       // application/pdf
-//     types.extensions(MediaType("image/png"));             // ["png"]
+//     let types = MediaTypes();
+//     types.type(Path("report.pdf")) else MediaType("application/octet-stream");   // application/pdf
+//     types.extensions(MediaType("image/jpeg"));                                   // ["jpeg", "jpg"]
+//     let mine = types + ["okk": "text/x-okkama"];                                 // what is added counts first
+//     let host = types + MediaTypes(File("/etc/mime.types").text());               // a table in the form of mime.types
 //
-// Only the name is looked at, never the file. SystemMediaTypes reads the host's
-// mime.types files on top of a fallback.
+// Only the name is looked at, never the file.
 
-import "io" take ByteBuffer;
-import "mime/media_type" take MediaType, MimeItems, MimePosition, InvalidMediaType;
 import "fs/path" take Path, PathStyle;
-import "fs" take File, FileError;
-import "collections/sequence" take Sequencing;
-import "collections/list" take List, EmptyList;
-import "encoding/error" take EncodingError;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "error" take InvalidArgument;
+import "mime/error" take MimeError;
+import "mime/media_type" take MediaType;
+import "operators" take Adding;
 
-// Something that maps extensions to media types.
+// The usual types by extension, as registered with IANA.
+hidden const USUAL is %string:string = [
+    "txt": "text/plain",
+    "text": "text/plain",
+    "log": "text/plain",
+    "html": "text/html",
+    "htm": "text/html",
+    "css": "text/css",
+    "csv": "text/csv",
+    "md": "text/markdown",
+    "markdown": "text/markdown",
+    "ics": "text/calendar",
+    "vcf": "text/vcard",
+    "js": "text/javascript",
+    "mjs": "text/javascript",
+    "json": "application/json",
+    "map": "application/json",
+    "webmanifest": "application/manifest+json",
+    "xml": "application/xml",
+    "yaml": "application/yaml",
+    "yml": "application/yaml",
+    "pdf": "application/pdf",
+    "rtf": "application/rtf",
+    "zip": "application/zip",
+    "gz": "application/gzip",
+    "tar.gz": "application/gzip",
+    "tgz": "application/gzip",
+    "zst": "application/zstd",
+    "tar.zst": "application/zstd",
+    "tar": "application/x-tar",
+    "wasm": "application/wasm",
+    "sql": "application/sql",
+    "epub": "application/epub+zip",
+    "doc": "application/msword",
+    "xls": "application/vnd.ms-excel",
+    "ppt": "application/vnd.ms-powerpoint",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "odt": "application/vnd.oasis.opendocument.text",
+    "ods": "application/vnd.oasis.opendocument.spreadsheet",
+    "png": "image/png",
+    "apng": "image/apng",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "gif": "image/gif",
+    "svg": "image/svg+xml",
+    "webp": "image/webp",
+    "avif": "image/avif",
+    "heic": "image/heic",
+    "bmp": "image/bmp",
+    "tif": "image/tiff",
+    "tiff": "image/tiff",
+    "ico": "image/vnd.microsoft.icon",
+    "woff": "font/woff",
+    "woff2": "font/woff2",
+    "ttf": "font/ttf",
+    "otf": "font/otf",
+    "mp3": "audio/mpeg",
+    "m4a": "audio/mp4",
+    "oga": "audio/ogg",
+    "ogg": "audio/ogg",
+    "opus": "audio/ogg",
+    "wav": "audio/wav",
+    "flac": "audio/flac",
+    "mp4": "video/mp4",
+    "m4v": "video/mp4",
+    "webm": "video/webm",
+    "mov": "video/quicktime",
+    "eml": "message/rfc822",
+];
+
+// Something that knows the types of files, as StaticFiles of `http/static` asks it.
 role MediaIdentifying {
-    // The type of path's extension; UnknownMediaType when there is none.
-    type(path is Path) is MediaType;
-    // The extensions of type.
-    extensions(type is MediaType) is Sequencing<string>;
+    // The type of the file at path, or none when it is not known.
+    type(path is Path) is Maybe<MediaType>;
+    // The extensions of the files of type, without a dot.
+    extensions(type is MediaType) is @string;
 }
 
-// One extension and its media type.
-object MediaTypeExtension {
-    has suffix is string;
-    has value is MediaType;
+// Media types by extension. The longest extension counts: `a.tar.gz` is of the type of `tar.gz` when there is one.
+object MediaTypes does MediaIdentifying, Adding<MediaTypes, MediaTypes>,
+    Adding<%string:string, MediaTypes> {
+    has names is %string:string;
 
-    // extension maps to type.
-    MediaTypeExtension(extension is string, type is MediaType) {
-        confirm extension.length() > 0 && extension.length() <= 255
-            else throw InvalidMediaExtension.extension(extension);
-        for extension.split(".") -> part {
-            confirm part != "" else throw InvalidMediaExtension.extension(extension);
-        }
-        for (0..extension.length()) -> index {
-            confirm "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_+-.".split(
-                extension.slice(index, index + 1)
-            ).size() == 2
-                else throw InvalidMediaExtension.extension(extension);
-        }
-        suffix = MediaAsciiLower(extension).string();
-        value = type;
+    // The usual types of the web.
+    MediaTypes() {
+        names = USUAL;
     }
 
-    // The type.
-    type() is MediaType {
-        value;
-    }
-
-    // The extension, without the dot.
-    cap Extension {
-        extension is string {
-            suffix;
-        }
-    }
-}
-
-// A fixed map of extensions, falling back to another.
-object MappedMediaTypes does MediaIdentifying {
-    has entries is @MediaTypeExtension;
-    has fallback is MediaIdentifying;
-    has maximum is int;
-
-    // entries, then fallback.
-    MappedMediaTypes(entries is Sequencing<MediaTypeExtension>, fallback is MediaIdentifying) {
-        self.entries = MediaMappingSnapshot(entries: entries, maximum: 10000).entries();
-        self.fallback = fallback;
-        maximum = 10000;
-    }
-
-    // At most maximum_entries entries, then fallback.
-    MappedMediaTypes(
-        entries is Sequencing<MediaTypeExtension>,
-        fallback is MediaIdentifying,
-        maximum_entries is int
-    ) {
-        self.entries = MediaMappingSnapshot(entries: entries, maximum: maximum_entries).entries();
-        self.fallback = fallback;
-        maximum = maximum_entries;
-    }
-
-    // The type from entries, else from fallback.
-    type(path is Path) is MediaType {
-        let index = MediaMatch(entries: entries, name: MediaFileName(path).string()).index();
-        if index >= 0 {
-            entries[index].type();
-        }
-        else {
-            fallback.type(path);
-        }
-    }
-
-    // The extensions from entries, else from fallback.
-    extensions(type is MediaType) is Sequencing<string> {
-        let output = MediaAliases(maximum);
-        for entries -> entry {
-            let index = MediaMatch(entries: entries, name: "x." + entry::Extension::extension)
-                .index();
-            if MediaTypeKey(entries[index].type()).string() == MediaTypeKey(type).string()
-                && !output.membership(entry::Extension::extension) {
-                output = output.addition(entry::Extension::extension);
-            }
-        }
-        let other = fallback.extensions(type);
-        let size = other.size();
-        confirm size >= 0
-            else throw InvalidArgument.because("media extension source size must be nonnegative");
-        confirm size <= maximum else throw MediaTypeLimitExceeded.kind("entries");
-        for (0..size) -> position {
-            let extension = MediaTypeExtension(
-                extension: other.item(position),
-                type: type
-            )::Extension::extension;
-            let index = MediaMatch(entries: entries, name: "x." + extension).index();
-            let shadowed = index >= 0
-                && MediaTypeKey(entries[index].type()).string() != MediaTypeKey(type).string();
-            if !shadowed && !output.membership(extension) {
-                output = output.addition(extension);
-            }
-        }
-        output.entries();
-    }
-}
-
-// The common web types, built in.
-object StandardMediaTypes does MediaIdentifying {
-    has table is MappedMediaTypes;
-
-    // The built-in map.
-    StandardMediaTypes() {
-        table = MappedMediaTypes(
-            entries: StandardMediaEntries().entries(),
-            fallback: EmptyMediaTypes()
-        );
-    }
-
-    // The type of the extension.
-    type(path is Path) is MediaType {
-        table.type(path);
-    }
-
-    // The extensions of the type.
-    extensions(type is MediaType) is Sequencing<string> {
-        table.extensions(type);
-    }
-}
-
-// The host's mime.types files, over a fallback.
-object SystemMediaTypes does MediaIdentifying {
-    has table is MappedMediaTypes;
-
-    // /etc/mime.types on POSIX hosts (none elsewhere), then fallback.
-    SystemMediaTypes(fallback is MediaIdentifying) {
-        let files is @Path = if Path("/")::Grammar::style == PathStyle.posix {
-            [Path("/etc/mime.types")];
-        }
-        else {
-            [];
+    // These alone, each the name of a type by an extension without a dot: ["okk": "text/x-okkama"]. MimeError.malformed for
+    // what is not an extension or not a type.
+    MediaTypes(names is %string:string) {
+        let empty is %string:string = [:];
+        self.names = names.keys().reduce(empty) -> kept, extension {
+            kept + [MediaExtension(extension).string(): MediaType(names[extension])::Type::name];
         };
-        table = MappedMediaTypes(
-            entries: SystemMediaSnapshot(files, MediaTypeFileLimits()).entries(),
-            fallback: fallback
+    }
+
+    // Those of a text in the form of /etc/mime.types: on each line a type and its extensions, and comments after `#`.
+    // MimeError.malformed says at which character a line is wrong.
+    MediaTypes(text is string) {
+        names = MediaTypeTable(text).names();
+    }
+
+    // The type of the file at path, or none.
+    type(path is Path) is Maybe<MediaType> {
+        self.type(
+            if path::Grammar::style == PathStyle.windows: path.name() =~ s/^[A-Za-z]:// else: path.name()
         );
     }
 
-    // These files, then fallback.
-    SystemMediaTypes(fallback is MediaIdentifying, files is Sequencing<Path>) {
-        table = MappedMediaTypes(
-            entries: SystemMediaSnapshot(files, MediaTypeFileLimits()).entries(),
-            fallback: fallback
-        );
+    // The type of a file with this name, or none.
+    type(name is string) is Maybe<MediaType> {
+        let parts = name.lower().split(".");
+        for (1..parts.size()) -> index {
+            let extension = parts.slice(index, parts.size()).join(".");
+            // "a.": the name before the extension may not be empty, `.png` is a hidden file.
+            if names.has(extension) && (index > 1 || parts[0] != "") {
+                return Maybe.some(MediaType(names[extension]));
+            }
+        }
+        Maybe<MediaType>.none;
     }
 
-    // These files within limits, then fallback.
-    SystemMediaTypes(
-        fallback is MediaIdentifying,
-        files is Sequencing<Path>,
-        limits is MediaTypeFileLimits
-    ) {
-        table = MappedMediaTypes(
-            entries: SystemMediaSnapshot(files, limits).entries(),
-            fallback: fallback,
-            maximum_entries: limits.entries()
-        );
+    // The extensions of type, in the order of the alphabet. Its parameters do not matter.
+    extensions(type is MediaType) is @string {
+        names.keys().filter() -> extension {
+            names[extension] == type::Type::name;
+        };
     }
 
-    // The type from the files, else from fallback.
-    type(path is Path) is MediaType {
-        table.type(path);
+    // types + more: where both know an extension, more counts.
+    plus(more is MediaTypes) is MediaTypes {
+        self.joined(more::Table::names);
     }
 
-    // The extensions from the files, else from fallback.
-    extensions(type is MediaType) is Sequencing<string> {
-        table.extensions(type);
-    }
-}
-
-// How much of the mime.types files is read.
-object MediaTypeFileLimits {
-    has maximum_files, maximum_bytes, maximum_entries is int;
-
-    // The default limits.
-    MediaTypeFileLimits() {
-        maximum_files = 16;
-        maximum_bytes = 1048576;
-        maximum_entries = 10000;
+    // types + ["okk": "text/x-okkama"].
+    plus(more is %string:string) is MediaTypes {
+        self.plus(MediaTypes(more));
     }
 
-    // The limits as given.
-    MediaTypeFileLimits(files is int, bytes is int, entries is int) {
-        confirm files >= 0 && bytes >= 0 && entries >= 0
-            else throw InvalidArgument.because("media table limits must be nonnegative");
-        maximum_files = files;
-        maximum_bytes = bytes;
-        maximum_entries = entries;
+    hidden joined(more is %string:string) is ^MediaTypes {
+        ^names = names + more;
     }
 
-    // How many files.
-    files() is int {
-        maximum_files;
-    }
-
-    // How many bytes per file.
-    bytes() is int {
-        maximum_bytes;
-    }
-
-    // How many entries in all.
-    entries() is int {
-        maximum_entries;
+    // The name of a type by its extension.
+    cap Table {
+        names is %string:string {
+            names;
+        }
     }
 }
 
-// No type is known for the path.
-enum UnknownMediaType is Error = (path(path is string));
+hidden object MediaExtension {
+    has text is string;
 
-// An extension with a dot or a space.
-enum InvalidMediaExtension is Error = (extension(extension is string));
-
-// A mime.types line that cannot be read.
-enum InvalidMediaTypeDatabase is Error = (located(line is int, reason is string));
-
-// The files went over a limit.
-enum MediaTypeLimitExceeded is Error = (kind(kind is string));
-
-// A map with nothing in it, for the end of a fallback chain.
-object EmptyMediaTypes does MediaIdentifying {
-    // The empty map.
-    EmptyMediaTypes() {}
-
-    // UnknownMediaType.
-    type(path is Path) is MediaType {
-        throw UnknownMediaType.path(path.string());
-    }
-
-    // None.
-    extensions(type is MediaType) is Sequencing<string> {
-        let empty is @string = [];
-        empty;
-    }
-}
-
-hidden object MediaAsciiLower {
-    has origin is string;
-
-    MediaAsciiLower(origin is string) {
-        self.origin = origin;
+    MediaExtension(text is string) {
+        confirm text =~ m/^[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*$/ && text.length() <= 255
+            else throw MimeError.malformed(
+                "an extension",
+                0,
+                "not letters, digits, _, + and -: " + text
+            );
+        self.text = text.lower();
     }
 
     string() is string {
-        let bytes is @byte = Utf8Encoded(origin).bytes().map() -> octet {
-            let code = octet.int();
-            if code >= 65 && code <= 90 {
-                (code + 32).byte();
-            }
-            else {
-                octet;
-            }
-        };
-        Utf8Decoded(bytes).string();
+        text;
     }
 }
 
-hidden object MediaFileName {
-    has origin is Path;
+hidden object MediaTypeTable {
+    has text is string;
 
-    MediaFileName(origin is Path) {
-        self.origin = origin;
+    MediaTypeTable(text is string) {
+        self.text = text;
     }
 
-    string() is string {
-        let text = origin.string();
-        let windows = origin::Grammar::style == PathStyle.windows;
-        let start = MimePosition(0);
-        for (0..text.length()) -> index {
-            let char = text.slice(index, index + 1);
-            if char == "/" || (windows && char == "\\") {
-                start = start.following(index + 1);
-            }
-        }
-        let name = text.slice(start.index(), text.length());
-        if windows
-            && start.index() == 0
-            && name.length() >= 2
-            && name.slice(1, 2) == ":"
-            && "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-            .split(name.slice(0, 1))
-            .size() == 2 {
-            MediaAsciiLower(name.slice(2, name.length())).string();
-        }
-        else {
-            MediaAsciiLower(name).string();
-        }
-    }
-}
-
-// The entry for an extension; used inside mime/types.
-object MediaMatch {
-    has entries is @MediaTypeExtension;
-    has name is string;
-
-    // Looks name up in entries.
-    MediaMatch(entries is @MediaTypeExtension, name is string) {
-        self.entries = entries;
-        self.name = name;
-    }
-
-    // Its index, or -1.
-    index() is int {
-        let selected = MimePosition(-1);
-        let longest = MimePosition(0);
-        for (0..entries.size()) -> index {
-            let suffix = "." + entries[index]::Extension::extension;
-            if name.length() > suffix.length()
-                && suffix.length() > longest.index()
-                && name.slice(name.length() - suffix.length(), name.length()) == suffix {
-                selected = selected.following(index);
-                longest = longest.following(suffix.length());
-            }
-        }
-        selected.index();
-    }
-}
-
-hidden object MediaTypeKey {
-    has origin is MediaType;
-
-    MediaTypeKey(origin is MediaType) {
-        self.origin = origin;
-    }
-
-    string() is string {
-        origin::Type::type + "/" + origin::Type::subtype;
-    }
-}
-
-hidden object MediaMappingSnapshot {
-    has values is @MediaTypeExtension;
-
-    MediaMappingSnapshot(entries is Sequencing<MediaTypeExtension>, maximum is int) {
-        confirm maximum >= 0
-            else throw InvalidArgument.because("media entry limit must be nonnegative");
-        let size = entries.size();
-        confirm size >= 0
-            else throw InvalidArgument.because("media entry source size must be nonnegative");
-        confirm size <= maximum else throw MediaTypeLimitExceeded.kind("entries");
-        let snapshot is @MediaTypeExtension = (0..size).map() -> index {
-            entries.item(index);
-        };
-        values = snapshot;
-    }
-
-    entries() is @MediaTypeExtension {
-        values;
-    }
-}
-
-hidden object MediaAliases {
-    has reversed is List<string>;
-    has maximum is int;
-
-    MediaAliases(maximum is int) {
-        let empty is List<string> = EmptyList();
-        reversed = empty;
-        self.maximum = maximum;
-    }
-
-    membership(value is string) is bool {
-        reversed.reduce(false) -> found, entry {
-            found || entry == value;
-        };
-    }
-
-    addition(value is string) is ^MediaAliases {
-        confirm reversed.size() < maximum else throw MediaTypeLimitExceeded.kind("entries");
-        ^reversed = reversed.prefix(value);
-    }
-
-    entries() is @string {
-        let reverse is @string = reversed.map() -> entry {
-            entry;
-        };
-        let values is @string = (0..reverse.size()).map() -> index {
-            reverse[reverse.size() - index - 1];
-        };
-        values;
-    }
-}
-
-hidden object SystemMediaSnapshot {
-    has values is @MediaTypeExtension;
-
-    SystemMediaSnapshot(files is Sequencing<Path>, limits is MediaTypeFileLimits) {
-        let size = files.size();
-        confirm size >= 0
-            else throw InvalidArgument.because("media file source size must be nonnegative");
-        confirm size <= limits.files() else throw MediaTypeLimitExceeded.kind("files");
-        let paths is @Path = (0..size).map() -> index {
-            files.item(index);
-        };
-        let count = MimePosition(0);
-        let output is MimeItems<MediaTypeExtension> = MimeItems();
-        for paths -> path {
-            let bytes = OptionalMediaFile(path: path, maximum: limits.bytes() - count.index())
-                .bytes();
-            count = count.following(count.index() + bytes.size());
-            let entries = MediaDatabaseEntries(
-                origin: bytes,
-                maximum: limits.entries() - output.size()
-            ).entries();
-            for entries -> entry {
-                output = output.following(entry);
-            }
-        }
-        values = output.entries();
-    }
-
-    entries() is @MediaTypeExtension {
-        values;
-    }
-}
-
-hidden object OptionalMediaFile {
-    has path is Path;
-    has maximum is int;
-
-    OptionalMediaFile(path is Path, maximum is int) {
-        self.path = path;
-        self.maximum = maximum;
-    }
-
-    bytes() is @byte {
-        let file = File(path).opened();
-        defer file.close();
-        let buffer = ByteBuffer();
-        defer buffer.close();
-        try {
-            loop {
-                let remaining = maximum - buffer.size();
-                let amount = if remaining < 65536 {
-                    remaining + 1;
-                }
-                else {
-                    65536;
-                };
-                let bytes = file.bytes(amount);
-                last if bytes.size() == 0;
-                confirm bytes.size() <= remaining else throw MediaTypeLimitExceeded.kind("bytes");
-                buffer.write(bytes);
-            }
-            buffer.content();
-        }
-        catch FileError.not_found(_) {
-            [];
-        }
-    }
-}
-
-hidden object MediaDatabaseEntries {
-    has origin is @byte;
-    has maximum is int;
-
-    MediaDatabaseEntries(origin is @byte, maximum is int) {
-        self.origin = origin;
-        self.maximum = maximum;
-    }
-
-    entries() is @MediaTypeExtension {
-        let text = try {
-            Utf8Decoded(origin).string();
-        }
-        catch failure is EncodingError {
-            throw InvalidMediaTypeDatabase.located(0, "invalid UTF-8 input");
-        };
-        let lines = text.split("\n");
-        let output is MimeItems<MediaTypeExtension> = MimeItems();
-        for (0..lines.size()) -> index {
-            let raw = lines[index];
-            let line = if index + 1 < lines.size()
-                && raw.length() > 0
-                && raw.ends_with("\r") {
-                raw.slice(0, raw.length() - 1);
-            }
-            else {
-                raw;
+    names() is %string:string {
+        let good = text =~ m/^((?:[ \t]*(?:[!#$%&'*+.^_`{|}~A-Za-z0-9-]+\/[!#$%&'*+.^_`{|}~A-Za-z0-9-]+(?:[ \t]+[A-Za-z0-9_+.-]+)*[ \t]*)?(?:#[^\n]*)?\r?(?:\n|$))*)/ else "";
+        confirm good.length() == text.length()
+            else throw MimeError.malformed(
+                "a table of media types",
+                good.length(),
+                "a line is a type and its extensions"
+            );
+        let empty is %string:string = [:];
+        text.split("\n").reduce(empty) -> names, line {
+            let words = ((line =~ s/(?:^|[ \t])#.*$//) =~ s/[ \t\r]+/ /g).trim().split(" ");
+            (1..words.size()).reduce(names) -> known, index {
+                known + [MediaExtension(words[index]).string(): words[0].lower()];
             };
-            confirm !line.contains("\r")
-                else throw InvalidMediaTypeDatabase.located(index + 1, "bare CR");
-            let content = line.split("#")[0];
-            let fields is @string = content.replace("\t", " ").split(" ").filter() -> field {
-                field != "";
-            };
-            if fields.size() > 0 {
-                let type = try {
-                    MediaType(fields[0]);
-                }
-                catch failure is InvalidMediaType {
-                    throw InvalidMediaTypeDatabase.located(index + 1, "invalid media type");
-                };
-                confirm type.parameters().entries().size() == 0
-                    else throw InvalidMediaTypeDatabase.located(
-                        index + 1,
-                        "parameters are not supported"
-                    );
-                for (1..fields.size()) -> position {
-                    confirm output.size() < maximum
-                        else throw MediaTypeLimitExceeded.kind("entries");
-                    let entry = try {
-                        MediaTypeExtension(extension: fields[position], type: type);
-                    }
-                    catch failure is InvalidMediaExtension {
-                        throw InvalidMediaTypeDatabase.located(index + 1, "invalid extension");
-                    };
-                    output = output.following(entry);
-                }
-            }
-        }
-        output.entries();
+        };
     }
 }
 
-hidden object StandardMediaEntries {
-    StandardMediaEntries() {}
-
-    entries() is @MediaTypeExtension {
-        // Registered media names, with an explicit small suffix policy.
-        let rows = [
-            "text/plain txt text",
-            "text/html html htm",
-            "text/css css",
-            "text/csv csv",
-            "text/markdown md markdown",
-            "text/javascript js mjs",
-            "application/json json",
-            "application/xml xml",
-            "application/pdf pdf",
-            "application/zip zip",
-            "application/gzip gz tar.gz tgz",
-            "application/zstd zst tar.zst",
-            "application/wasm wasm",
-            "image/png png",
-            "image/jpeg jpg jpeg",
-            "image/gif gif",
-            "image/svg+xml svg",
-            "image/webp webp",
-            "image/avif avif",
-            "font/woff woff",
-            "font/woff2 woff2",
-            "font/ttf ttf",
-            "font/otf otf",
-            "audio/mpeg mp3",
-            "audio/ogg oga ogg",
-            "video/mp4 mp4"
-        ];
-        MediaDatabaseEntries(origin: Utf8Encoded(rows.join("\n")).bytes(), maximum: 10000)
-            .entries();
+test "the name of a file says its type" {
+    let types = MediaTypes();
+    for [
+        ["report.pdf", "application/pdf"],
+        ["missing/archive.TAR.GZ", "application/gzip"],
+        ["a.b.png", "image/png"],
+        ["site.v2/index.html", "text/html"],
+        ["png", "none"],
+        [".png", "none"],
+        ["a.", "none"],
+        ["a.unknown", "none"],
+    ] -> given {
+        let type = match types.type(Path(given[0], PathStyle.posix)) {
+            case Maybe.some(known): known.string();
+            case Maybe.none: "none";
+        };
+        test.is(type, given[1]);
     }
-}
-
-test "standard media types identify names without inspecting files" {
+    test.is((types.type("photo.JPG") else MediaType("a/b")).string(), "image/jpeg");
     test.is(
-        StandardMediaTypes().type(Path("missing/archive.TAR.GZ", PathStyle.posix)).string(),
-        "application/gzip"
+        (types.type(Path("c:photo.jpg", PathStyle.windows)) else MediaType("a/b")).string(),
+        "image/jpeg"
     );
+    test.is(types.extensions(MediaType("image/jpeg; q=1")), ["jpeg", "jpg"]);
+    test.is(types.extensions(MediaType("image/none")).size(), 0);
 }
 
-test "media mappings prefer a longer compound suffix and reject invalid extensions" {
-    let types = MappedMediaTypes(
-        entries: [
-            MediaTypeExtension("gz", MediaType("application/gzip")),
-            MediaTypeExtension("tar.gz", MediaType("application/x-archive"))
-        ],
-        fallback: EmptyMediaTypes()
-    );
-    test.is(types.type(Path("file.tar.gz")).string(), "application/x-archive");
-    let invalid = try {
-        MediaTypeExtension(extension: ".bad", type: MediaType("text/plain"));
-        false;
-    }
-    catch failure is InvalidMediaExtension {
-        true;
+test "what is added counts first" {
+    let types = MediaTypes() + ["GZ": "application/x-own", "okk": "Text/X-Okkama"];
+    test.is((types.type("a.gz") else MediaType("a/b")).string(), "application/x-own");
+    test.is((types.type("a.tar.gz") else MediaType("a/b")).string(), "application/gzip");
+    test.is((types.type("a.okk") else MediaType("a/b")).string(), "text/x-okkama");
+    let own = MediaTypes(["okk": "text/x-okkama"]);
+    test.is((own.type("a.png") else MediaType("a/b")).string(), "a/b");
+    test.throws(MimeError) {
+        MediaTypes([".bad": "text/plain"]);
     };
-    test.ok(invalid);
+    test.throws(MimeError) {
+        MediaTypes(["bad": "text"]);
+    };
+}
+
+test "a table is read as /etc/mime.types has it" {
+    let types = MediaTypes(
+        "# a comment\ntext/x-a aa  AB # more\r\n\nimage/x-b\tbb\napplication/x-none\n"
+    ) + MediaTypes("text/x-c bb");
+    test.is((types.type("f.ab") else MediaType("a/b")).string(), "text/x-a");
+    test.is((types.type("f.bb") else MediaType("a/b")).string(), "text/x-c");
+    test.is(types.extensions(MediaType("text/x-a")), ["aa", "ab"]);
+    try {
+        MediaTypes("text/x-a aa\nwrong bb\n");
+        test.fail("taken");
+    }
+    catch MimeError.malformed(_, offset, _) {
+        test.is(offset, 12);
+    }
+}
+
+test "types of your own stand where any types can" {
+    let types is MediaIdentifying = MediaTypes(["okk": "text/x-okkama"]);
+    test.is((types.type(Path("a.okk")) else MediaType("text/plain")).string(), "text/x-okkama");
+    test.ok(types.type(Path("a.png")) == Maybe<MediaType>.none);
 }

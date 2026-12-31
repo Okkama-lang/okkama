@@ -15,8 +15,9 @@ module mail/mbox v1.0.0;
 
 import "io" take ByteBuffer;
 import "mail/message" take MailMessage, ParsedMail;
-import "mime/part" take MimePart, MimeLimits, MimeLimitFailure;
-import "mime/media_type" take MimeItems, MimePosition;
+import "mime/error" take MimeError;
+import "mime/part" take MimeLimits;
+import "mail/internal/gathering" take MimeItems, MimePosition;
 import "collections/sequence" take Sequencing;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "io/stream" take ByteSource;
@@ -155,12 +156,9 @@ object MboxArchive does ByteSource {
             kind: "wire_bytes"
         );
         for records -> record {
-            let message = record.message();
-            let wire = MimePart(
-                headers: message.headers(),
-                body: message.body(),
-                limits: limits.mime()
-            ).bytes();
+            let wire = record.message().bytes();
+            confirm wire.size() <= limits.mime()::Limits::bytes
+                else throw MimeError.too_many("bytes");
             output.write(Utf8Encoded(record.separator().string() + "\n").bytes());
             let start = MimePosition(0);
             loop {
@@ -244,7 +242,7 @@ hidden object MboxOutput {
     write(bytes is @byte) is void {
         if bytes.size() > maximum - buffer.size() {
             if kind == "message_bytes" {
-                throw MimeLimitFailure.kind("body_bytes");
+                throw MimeError.too_many("bytes");
             }
             throw MboxLimitExceeded.kind(kind);
         }
@@ -483,7 +481,7 @@ hidden object MboxDecodedRecord {
         defer buffer.close();
         let output = MboxOutput(
             buffer: buffer,
-            maximum: limits::Limits::body_bytes,
+            maximum: limits::Limits::bytes,
             kind: "message_bytes"
         );
         let position = MimePosition(start);

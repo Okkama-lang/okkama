@@ -7,8 +7,7 @@ import "uuid/value" take UuidText;
 import "uuid/generation" take Uuid5, Uuid4s;
 import "random/source" take SecureRandom;
 import "mime/media_type" take MediaType;
-import "mime/types" take StandardMediaTypes;
-import "fs/path" take Path;
+import "mime/types" take MediaTypes;
 import "io/stdout" take Stdout;
 
 main() is int {
@@ -19,8 +18,8 @@ main() is int {
     out.writeln("stable: " + Uuid5(namespace: dns, name: "example.com").string());
     out.writeln("drawn: version " + Uuid4s(random: SecureRandom()).sample().version().string());
     let page = MediaType("text/html; charset=UTF-8");
-    out.writeln(page::Type::type + " / " + page::Type::subtype + ", charset " + page.parameters().first("charset"));
-    let types = StandardMediaTypes();
-    out.writeln("report.pdf is " + types.type(Path("report.pdf")).string());
+    out.writeln(page::Type::type + " / " + page::Type::subtype + ", charset " + (page.parameter("charset") else "none"));
+    let types = MediaTypes();
+    out.writeln("report.pdf is " + (types.type("report.pdf") else MediaType("application/octet-stream")).string());
     0;
 }

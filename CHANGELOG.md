@@ -24,6 +24,40 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **A mail is a text, files and parts, read when they are asked for (#1793).**
+
+  ```okkama
+  import "mime/part" take Attachment, MimePart, Multipart, ParsedMime;
+
+  let mail = Multipart("mixed", MimePart("See the menu."), Attachment("menu.pdf", bytes)).part();
+  mail.bytes();                                            // types, encodings and the boundary are chosen
+
+  let read = ParsedMime(mail.bytes()).part();
+  read.parts()[0].text();                                  // "See the menu."
+  for read.leaves() -> part {
+      part.filename() else "a text";
+      part.content();                                      // decoded
+  }
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `MimePart(headers:, body: TextBody(origin:, charset:))`, `BinaryBody(bytes)` | `MimePart("Hello")`, `MimePart(page, "text/html")`, `MimePart(bytes, "image/png")`, `Attachment(name, bytes)`, `MimePart(headers, bytes)` |
+  | `MultipartBody(subtype:, boundary:, parts:)`, then a `MimePart` with the same boundary in its header | `Multipart("mixed", a, b)`; `Multipart(subtype:, parts:, boundary:, preamble:, epilogue:)` |
+  | `part.body().bytes()`, `ParsedMime(bytes).node().children()`, `MimeContent(part)`, `MimeMetadata(headers)` | `part.content()`, `part.text()`, `part.parts()`, `part.leaves()`, `part.type()`, `part.encoding()`, `part.disposition()`, `part.filename()` |
+  | `part.headers(headers:, bounds:)` | `part + field`, `part - "Bcc"`, `part.replaced(field)`, `part.headed(headers)` |
+  | `MediaType(type:, subtype:, parameters: MimeParameters(MimeParameter(…)))`, `parameters().first("charset")` | `MediaType("text/html", ["charset": "utf-8"])`, `parameter("charset")` is a `Maybe`, `parameters()` is a map; the same of `ContentDisposition` |
+  | `StandardMediaTypes()`, `MappedMediaTypes(entries:, fallback:)`, `SystemMediaTypes(fallback:, files:)`, `EmptyMediaTypes()` | `MediaTypes()`, `types + ["okk": "text/x-okkama"]`, `MediaTypes(File("/etc/mime.types").text())`, `MediaTypes([:])` |
+  | `types.type(path)` throws `UnknownMediaType` | `types.type(path)` and `types.type("menu.pdf")` are a `Maybe<MediaType>`, also in a `MediaIdentifying` of your own |
+  | `EncodedWord(text, charset, maximum)`, `ParsedEncodedWord(text, offset)` | `EncodedWord(text)`, `DecodedWords(text)`, which never fails |
+  | `TransferEncodedBody(source, encoding)`, `TransferDecodedBody(source, encoding)` | `TransferEncoded(bytes, encoding)`, `TransferDecoded(bytes, encoding)` |
+  | `MimeLimits(header_bytes:, line_bytes:, parts:, depth:, body_bytes:)`, `MediaTypeLimits`, `MediaTypeFileLimits` | `MimeLimits(bytes:, header_bytes:, parts:, levels:)`, each with a default |
+  | `InvalidMime`, `InvalidMediaType`, `MimeLimitFailure`, `UnsupportedMimeCharset` and others | `MimeError.malformed(what, offset, reason)`, `.charset(name)`, `.too_many(what)` |
+  | `MailMessage(headers, TextBody(…))`, `message.body()`, `message.limits()` | `MailMessage(headers, MimePart("Hello"))` or a `Multipart`, `message.part().text()` |
+
+  A part that was read is written exactly as it came, which signatures need, and a broken attachment no longer hides the rest of the
+  mail. A mail of 41 KB with a photo is read in 12 µs instead of 3.3 ms and written in 0.17 ms instead of 3.5; Python takes 0.57 and
+  0.43. A text that is sent in SMTP may end without a line break.
 - **The fields of a mail are asked by name, and a head is read from bytes (#1792).**
 
   ```okkama

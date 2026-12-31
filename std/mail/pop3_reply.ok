@@ -12,7 +12,7 @@ module mail/pop3_reply v1.0.0;
 
 import "encoding/charset" take Latin1Encoded, Latin1Decoded;
 import "encoding/utf" take Utf8Encoded;
-import "mime/media_type" take MimePosition;
+import "mail/internal/gathering" take MimePosition;
 import "error" take InvalidArgument, InvalidState;
 
 // Whether the reply has a multiline body.

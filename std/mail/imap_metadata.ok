@@ -16,7 +16,7 @@ import "mail/imap_command_reading" take ImapTag;
 import "mail/mailbox" take MailFlag, MailFlags, SystemFlag, SystemMailFlag, KeywordFlag;
 import "collections/sequence" take Sequencing;
 import "collections/set" take Set, OrderedSet;
-import "mime/media_type" take MimeItems, MimePosition;
+import "mail/internal/gathering" take MimeItems, MimePosition;
 import "error" take InvalidState;
 
 // The response code of a status response, `[UIDVALIDITY 3857529045]`.

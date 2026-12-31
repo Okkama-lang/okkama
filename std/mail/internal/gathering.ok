@@ -1,0 +1,66 @@
+module mail/internal/gathering v1.0.0;
+
+// What the readers of mail protocols gather while they go through a text.
+
+import "collections/list" take List, EmptyList;
+
+// Items gathered one at a time while parsing; used inside mail.
+object MimeItems<T> {
+    has reversed is List<T>;
+
+    // No items.
+    MimeItems() {
+        let empty is List<T> = EmptyList();
+        reversed = empty;
+    }
+
+    // How many.
+    size() is int {
+        reversed.size();
+    }
+
+    // These items and one more.
+    following(item is T) is ^MimeItems<T> {
+        ^reversed = reversed.prefix(item);
+    }
+
+    // The items.
+    entries() is @T {
+        let reverse is @T = reversed.map() -> item {
+            item;
+        };
+        let ordered is @T = (0..reverse.size()).map() -> index {
+            reverse[reverse.size() - index - 1];
+        };
+        ordered;
+    }
+}
+
+// A position while parsing; used inside mail.
+object MimePosition {
+    has index is int;
+
+    // At index.
+    MimePosition(index is int) {
+        self.index = index;
+    }
+
+    // The index.
+    index() is int {
+        index;
+    }
+
+    // At index.
+    following(index is int) is ^MimePosition {
+        ^index = index;
+    }
+}
+
+test "items are gathered in order, and a position moves" {
+    let empty is MimeItems<int> = MimeItems();
+    let items = empty.following(1).following(2);
+    test.is(items.entries(), [1, 2]);
+    test.is(items.size(), 2);
+    let position = MimePosition(3);
+    test.is(position.following(5).index(), 5);
+}

@@ -1,25 +1,30 @@
+// A type, a disposition and encoded words as mail programs write them.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "mime/media_type" take MimeParameters, MimeParameter, MimeScanning, MimeToken;
-import "mime/word" take DecodedWords, ParsedEncodedWord;
+import "mime/disposition" take ContentDisposition;
+import "mime/media_type" take MediaType;
+import "mime/word" take DecodedWords;
 
-// Media types and dispositions scanned into parts; repeated parameter values; a token; RFC 2047 encoded words decoded.
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
-        let v = i % 9 + 1;
-        let x = v.string();
-        let scan = MimeScanning(origin: "Text/HTML; Charset=\"utf-8\"; level=" + x, maximum_parameters: 8, maximum_bytes: 1000);
-        let parsed = scan.media_type();
-        let disposition = MimeScanning(origin: "attachment; filename=\"r" + x + ".pdf\"", maximum_parameters: 8, maximum_bytes: 1000).disposition();
-        let params = MimeParameters(MimeParameter(name: "k", value: "1"), MimeParameter(name: "k", value: x), MimeParameter(name: "j", value: "2"));
-        let words = DecodedWords("=?utf-8?B?" + ["0J/RgNC40LLQtdGC", "aGVsbG8="][i % 2] + "?= =?utf-8?Q?_w" + x + "?=");
-        let total = parsed.type().length() + 10 * parsed.subtype().length() + 100 * parsed.parameters().entries().size()
-            + 1000 * disposition.type().length() + 10000 * params.values("k").size() + 100000 * MimeToken("tok" + x).string().length()
-            + 1000000 * words.string().length() + 10000000 * ParsedEncodedWord("=?utf-8?Q?a=3Db" + x + "?=", 0).string().length();
+        if i == n {
+            return acc;
+        }
+        let x = (i % 9 + 1).string();
+        let type = MediaType("Text/HTML; Charset=\"utf-8\"; level=" + x);
+        let file = ContentDisposition("attachment; filename=\"r" + x + ".pdf\"");
+        let words = DecodedWords(
+            "=?utf-8?B?" + ["0J/RgNC40LLQtdGC", "aGVsbG8="][i % 2] + "?= =?utf-8?Q?_w" + x + "?="
+        );
+        let total = type::Type::name.length() +
+            10 * type.parameters().size() +
+            100 * file::Disposition::kind.length() +
+            1000 * (file.parameter("filename") else "").length() +
+            10000 * words.string().length();
         self.run(i + 1, n, acc + total % 7);
     }
 }

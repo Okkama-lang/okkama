@@ -17,7 +17,6 @@ import "mail/imap_command" take ImapDatum, FlagChange;
 import "mail/mailbox" take MailFlags;
 import "mail/message" take MailMessage;
 import "message/header" take MessageHeader, MessageHeaders;
-import "mime/part" take TextBody;
 import "async/event" take Event;
 import "async/channel" take Channel;
 import "async/scope" take FutureGroup;

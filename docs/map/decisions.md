@@ -12,6 +12,13 @@ the session's memory; older rulings live in the commits and tickets named.
 - The contrasts in code (a view and a wider result, open and reserved creation, a file split and an export, one owner and a copied
   rule) are tests in `okkama-cli/tests/agents.rs`. The owner's calibration cases, keys and model logs never enter the repository.
 
+## A part of a mail is bytes, read when asked and written as they came (#1793, 2026-12-27)
+
+- `MimePart` chooses the charset, the transfer encoding and the boundary; a body object and a header that repeats it are gone.
+- Reading is lenient and lazy, writing is strict. A part that was read is written byte for byte, so signatures hold.
+- `mime/media_type` and the `MediaType` of `http` have the same actions and stay two objects: RFC 2231 is of mail only.
+- A file name that no table knows has no type: `MediaIdentifying.type` is a `Maybe`, and who asks says what to do.
+
 ## A field of a mail is asked by its name, and is ASCII (#1792, 2026-12-27)
 
 - `message/header` has the words of `Headers` of `http`: `text`, `has`, `maybe`, `items`, `+`, `-`, `replaced`. No object for a name.

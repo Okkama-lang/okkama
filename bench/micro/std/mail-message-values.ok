@@ -17,7 +17,7 @@ object Bench {
         let x = v.string();
         let bytes = Utf8Encoded("Subject: "+x+"\r\nBcc: hidden@example.test\r\n\r\nhello\r\n").bytes();
         let parsed = ParsedMail(bytes).message();
-        let mail = MailMessage(parsed.headers(),parsed.body());
+        let mail = MailMessage(parsed.part());
         let delivered = DeliveredMail(mail).bytes();
         let date = ParsedMailDate("Wed, 01 Jan 2020 00:00:00 +0000");
         let printed = MailDate(date.date_time(),date.offset_known()).string();

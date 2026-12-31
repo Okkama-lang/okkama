@@ -22,8 +22,9 @@ import "collections/set" take Set;
 import "collections/sequence" take Sequencing;
 import "collections/iteration" take Cursor, Iterating;
 import "io" take ByteBuffer;
-import "mime/media_type" take MimeItems, MimePosition;
-import "mime/part" take MimePart, MimeLimits, MimeLimitFailure;
+import "mail/internal/gathering" take MimeItems, MimePosition;
+import "mime/error" take MimeError;
+import "mime/part" take MimeLimits;
 import "mail/message" take MailMessage, ParsedMail;
 import "error" take InvalidArgument, InvalidState;
 import "fs/path" take Path, PathStyle;
@@ -369,20 +370,7 @@ object StoredMail {
         MailStorageIdentifier(identifier).validate();
         self.identifier = identifier;
         marks = MailFlags(MailSetEntries(flags).values());
-        content = StoredMailContent(origin: message, limits: message.limits()).message();
-    }
-
-    // As given, within limits.
-    StoredMail(
-        identifier is string,
-        message is MailMessage,
-        flags is Set<MailFlag>,
-        limits is MimeLimits
-    ) {
-        MailStorageIdentifier(identifier).validate();
-        self.identifier = identifier;
-        marks = MailFlags(MailSetEntries(flags).values());
-        content = StoredMailContent(origin: message, limits: limits).message();
+        content = message;
     }
 
     // The message.
@@ -400,24 +388,6 @@ object StoredMail {
         identifier is string {
             identifier;
         }
-    }
-}
-
-hidden object StoredMailContent {
-    has origin is MailMessage;
-    has limits is MimeLimits;
-
-    StoredMailContent(origin is MailMessage, limits is MimeLimits) {
-        self.origin = origin;
-        self.limits = limits;
-    }
-
-    message() is MailMessage {
-        ParsedMail(
-            origin: MimePart(headers: origin.headers(), body: origin.body(), limits: limits)
-                .bytes(),
-            limits: limits
-        ).message();
     }
 }
 
@@ -609,7 +579,7 @@ object Maildir {
         for entries -> entry {
             let bytes = MaildirFileBytes(
                 path: entry.path(),
-                maximum: bounds.mime()::Limits::body_bytes,
+                maximum: bounds.mime()::Limits::bytes,
                 aggregate: bounds::Limits::wire_bytes - total.index()
             ).bytes();
             total = total.following(total.index() + bytes.size());
@@ -617,8 +587,7 @@ object Maildir {
                 StoredMail(
                     identifier: entry.name().identifier(),
                     message: ParsedMail(bytes, bounds.mime()).message(),
-                    flags: entry.name().flags(),
-                    limits: bounds.mime()
+                    flags: entry.name().flags()
                 )
             );
         }
@@ -686,11 +655,9 @@ hidden object MaildirDelivery {
             .values();
         confirm entries.size() < limits::Limits::messages
             else throw MailboxLimitExceeded.kind("messages");
-        let bytes = MimePart(
-            headers: message.headers(),
-            body: message.body(),
-            limits: limits.mime()
-        ).bytes();
+        let bytes = message.bytes();
+        confirm bytes.size() <= limits.mime()::Limits::bytes
+            else throw MimeError.too_many("bytes");
         confirm bytes.size() <= limits::Limits::wire_bytes
             else throw MailboxLimitExceeded.kind("wire_bytes");
         let temporary = TemporaryFile(
@@ -820,14 +787,13 @@ object ChangedMaildirFlags {
             if entry.name().identifier() == identifier {
                 let bytes = MaildirFileBytes(
                     path: entry.path(),
-                    maximum: limits.mime()::Limits::body_bytes,
+                    maximum: limits.mime()::Limits::bytes,
                     aggregate: limits::Limits::wire_bytes
                 ).bytes();
                 let result = StoredMail(
                     identifier: identifier,
                     message: ParsedMail(bytes, limits.mime()).message(),
-                    flags: marks,
-                    limits: limits.mime()
+                    flags: marks
                 );
                 let destination = origin.path().child("cur").child(name.string());
                 if entry.path().string() != destination.string() {
@@ -1036,7 +1002,7 @@ hidden object MaildirFileBytes {
             let bytes = file.bytes(amount);
             last if bytes.size() == 0;
             confirm bytes.size() <= maximum - buffer.size()
-                else throw MimeLimitFailure.kind("body_bytes");
+                else throw MimeError.too_many("bytes");
             confirm bytes.size() <= aggregate - buffer.size()
                 else throw MailboxLimitExceeded.kind("wire_bytes");
             buffer.write(bytes);
@@ -1082,7 +1048,7 @@ test "stored messages retain content and protocol flags" {
         message: ParsedMail(Utf8Encoded("\r\nbody").bytes()).message(),
         flags: MailFlags(KeywordFlag("Tag"))
     );
-    test.is(Utf8Decoded(stored.message().body().bytes()).string(), "body");
+    test.is(stored.message().part().text(), "body");
     test.ok(stored.flags().membership(KeywordFlag("TAG")));
 }
 

@@ -1,381 +1,235 @@
-module mime/word v1.0.0;
+module mime/word v2.0.0;
 
-// RFC 2047 encoded words, for non-ASCII text in mail header fields.
+// Encoded words (RFC 2047): text beyond ASCII in the fields of a mail.
 //
-//     EncodedWord("Grüße").string();                    // "=?UTF-8?B?R3LDvMOfZQ==?="
-//     DecodedWords("=?utf-8?b?R3LDvMOfZQ==?=").string(); // "Grüße"
+//     EncodedWord("Grüße").string();                          // "=?UTF-8?B?R3LDvMOfZQ==?="
+//     DecodedWords("=?utf-8?b?R3LDvMOfZQ==?= an alle").string();   // "Grüße an alle"
+//
+// What is not an encoded word, or cannot be read as one, stays as it is written, as RFC 2047 6.3 asks: a field never fails.
 
-import "io" take ByteBuffer;
-import "mime/media_type" take MimeToken, InvalidMediaType, MimeItems, MimePosition;
+import "encoding/base64" take Base64Encoded;
+import "encoding/charset" take Charset, Latin1Encoded;
 import "encoding/error" take EncodingError;
-import "encoding/base64" take Base64Encoded, Base64Decoded;
-import "encoding/hex" take HexDecoded;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "error" take InvalidArgument;
+import "encoding/utf" take Utf8Encoded;
+import "mime/error" take MimeError;
+import "mime/transfer" take TransferDecoded, TransferEncoding;
 
-// Where words are decoded: in unstructured text, or where they are not allowed.
-enum EncodedWordContext = (unstructured, forbidden);
-
-// Text as an RFC 2047 encoded word.
+// Text as encoded words, in UTF-8.
 object EncodedWord {
-    has origin, charset is string;
-    has maximum is int;
+    has origin is string;
 
-    // origin encoded as UTF-8.
+    // Encodes origin. MimeError.malformed for a control other than a tab.
     EncodedWord(origin is string) {
-        WordText(origin: origin, charset: "UTF-8", offset: 0).validate();
+        let good = origin =~ m/^([^\x{0}-\x{8}\x{a}-\x{1f}\x{7f}]*)/ else "";
+        confirm good.length() == origin.length()
+            else throw MimeError.malformed("a text of a field", good.length(), "a control");
         self.origin = origin;
-        charset = "UTF-8";
-        maximum = 1048576;
     }
 
-    // origin encoded in charset.
-    EncodedWord(origin is string, charset is string) {
-        let label = WordCharset(origin: charset, offset: 0).string();
-        WordText(origin: origin, charset: label, offset: 0).validate();
-        self.origin = origin;
-        self.charset = label;
-        maximum = 1048576;
-    }
-
-    // The same, at most maximum_bytes.
-    EncodedWord(origin is string, charset is string, maximum_bytes is int) {
-        confirm maximum_bytes >= 0
-            else throw InvalidArgument.because("encoded-word limit must be nonnegative");
-        let label = WordCharset(origin: charset, offset: 0).string();
-        WordText(origin: origin, charset: label, offset: 0).validate();
-        self.origin = origin;
-        self.charset = label;
-        maximum = maximum_bytes;
-    }
-
-    // The encoded word, or several when it is long.
+    // The word, or several with a space between them: one has at most 75 characters. MessageHeaders.bytes() of `message/header`
+    // puts them on lines.
     string() is string {
-        confirm Utf8Encoded(origin).bytes().size() <= maximum
-            else throw EncodedWordLimitExceeded.kind("input");
-        let start = MimePosition(0);
-        let count = MimePosition(0);
-        let words is MimeItems<string> = MimeItems();
-        // Code points by code (#162): their UTF-8 width from the code.
-        let characters = origin.characters();
-        for (0..characters.size()) -> index {
-            let code = characters[index].code();
-            let width = if code < 128 {
-                1;
-            }
-            else if code < 2048 {
-                2;
-            }
-            else if code < 65536 {
-                3;
-            }
-            else {
-                4;
-            };
-            if count.index() + width > 45 {
-                words = words.following(self.word(origin.slice(start.index(), index)));
-                start = start.following(index);
-                count = count.following(0);
-            }
-            count = count.following(count.index() + width);
+        if Utf8Encoded(origin).bytes().size() <= 45 {
+            return EncodedWords("", origin, 0).string();
         }
-        if start.index() < origin.length() {
-            words = words.following(self.word(origin.slice(start.index(), origin.length())));
+        let words = EncodedWords("", "", 0);
+        for origin.characters() -> letter {
+            let code = letter.code();
+            words = words.followed(
+                letter.string(),
+                if code < 128: 1 else: if code < 2048: 2 else: if code < 65536: 3 else: 4
+            );
         }
-        let text = words.entries().join("\r\n ");
-        confirm text.length() <= maximum else throw EncodedWordLimitExceeded.kind("output");
-        text;
-    }
-
-    hidden word(text is string) is string {
-        "=?" + charset + "?B?" + Base64Encoded(Utf8Encoded(text).bytes()).string() + "?=";
+        words.string();
     }
 }
 
-// A field body with its encoded words decoded.
+hidden object EncodedWords {
+    has done, held is string;
+    has size is int;
+
+    EncodedWords(done is string, held is string, size is int) {
+        self.done = done;
+        self.held = held;
+        self.size = size;
+    }
+
+    // With letter of width bytes; 45 bytes make a word of 72 characters.
+    followed(letter is string, width is int) is ^EncodedWords {
+        if size + width > 45 {
+            ^done = self.string() + " ";
+            ^held = letter;
+            ^size = width;
+        }
+        else {
+            ^held = held + letter;
+            ^size = size + width;
+        }
+    }
+
+    string() is string {
+        if held == "" {
+            return done;
+        }
+        done + "=?UTF-8?B?" + Base64Encoded(Utf8Encoded(held).bytes()).string() + "?=";
+    }
+}
+
+// The text of a field with its encoded words decoded.
 object DecodedWords {
     has origin is string;
-    has context is EncodedWordContext;
-    has maximum is int;
 
-    // Decodes origin as unstructured text.
+    // Decodes origin.
     DecodedWords(origin is string) {
         self.origin = origin;
-        context = EncodedWordContext.unstructured;
-        maximum = 1048576;
     }
 
-    // Decodes origin in context.
-    DecodedWords(origin is string, context is EncodedWordContext) {
-        self.origin = origin;
-        self.context = context;
-        maximum = 1048576;
-    }
-
-    // The same, at most maximum_bytes.
-    DecodedWords(origin is string, context is EncodedWordContext, maximum_bytes is int) {
-        confirm maximum_bytes >= 0
-            else throw InvalidArgument.because("encoded-word limit must be nonnegative");
-        self.origin = origin;
-        self.context = context;
-        maximum = maximum_bytes;
-    }
-
-    // The decoded text.
+    // The text. Spaces between two encoded words are not of it, and a letter may begin in one word and end in the next.
     string() is string {
-        confirm Utf8Encoded(origin).bytes().size() <= maximum
-            else throw EncodedWordLimitExceeded.kind("input");
-        if context == EncodedWordContext.forbidden {
+        if !origin.contains("=?") {
             return origin;
         }
-        WordText(origin: origin, charset: "US-ASCII", offset: 0).validate();
-        let output = ByteBuffer();
-        defer output.close();
-        let characters = origin.characters();
-        let position = MimePosition(0);
-        let previous = WordPrevious(false);
-        loop {
-            let space = position.index();
-            loop {
-                let index = position.index();
-                last if index == characters.size();
-                let code = characters[index].code();
-                last if code != 32 && code != 9;
-                position = position.following(index + 1);
-            }
-            let start = position.index();
-            if start == origin.length() {
-                output.write(Utf8Encoded(origin.slice(space, start)).bytes());
-                last;
-            }
-            loop {
-                let index = position.index();
-                last if index == characters.size();
-                let code = characters[index].code();
-                last if code == 32 || code == 9;
-                position = position.following(index + 1);
-            }
-            let token = origin.slice(start, position.index());
-            let encoded = token.starts_with("=?");
-            if !previous.encoded() || !encoded {
-                output.write(Utf8Encoded(origin.slice(space, start)).bytes());
-            }
-            let text = if encoded {
-                ParsedEncodedWord(origin: token, offset: start).string();
-            }
-            else {
-                token;
-            };
-            output.write(Utf8Encoded(text).bytes());
-            previous = previous.following(encoded);
-            confirm output.size() <= maximum
-                else throw EncodedWordLimitExceeded.kind("output");
+        let read = DecodedRun("", "", "", [], 0);
+        for origin =~ m/=\?(?<charset>[^?*\s]+)(?:\*[^?\s]*)?\?(?<kind>[BbQq])\?(?<text>[^?]*)\?=/g -> found {
+            let start = found.range()::Bounds::start;
+            let between = origin.slice(read.end(), start);
+            let encoded = found.text("text");
+            let bytes = WordBytes(found.text("kind").lower(), found.text("text")).bytes();
+            read = read.followed(
+                between: between,
+                word: found.text(),
+                charset: if bytes == Maybe.none: "" else: found.text("charset").lower(),
+                bytes: bytes else [],
+                end: found.range()::Bounds::end
+            );
         }
-        let bytes = output.content();
-        confirm bytes.size() <= maximum else throw EncodedWordLimitExceeded.kind("output");
-        Utf8Decoded(bytes).string();
+        read.text() + origin.slice(read.end(), origin.length());
     }
 }
 
-// Text that is not an encoded word; offset says where.
-enum InvalidEncodedWord is Error = (located(offset is int, reason is string));
+// The bytes of the text of a word, or none when they cannot be read.
+hidden object WordBytes {
+    has kind, text is string;
 
-// The text went over the limit.
-enum EncodedWordLimitExceeded is Error = (kind(kind is string));
-
-hidden object WordPrevious {
-    has encoded is bool;
-
-    WordPrevious(encoded is bool) {
-        self.encoded = encoded;
+    WordBytes(kind is string, text is string) {
+        self.kind = kind;
+        self.text = text;
     }
 
-    encoded() is bool {
-        encoded;
-    }
-
-    following(encoded is bool) is ^WordPrevious {
-        ^encoded = encoded;
-    }
-}
-
-hidden object WordCharset {
-    has label is string;
-
-    WordCharset(origin is string, offset is int) {
-        let name = try {
-            MimeToken(origin).string();
+    bytes() is Maybe<@byte> {
+        let sent = if kind == "b": text else: text.replace("_", "=20");
+        let encoding = if kind == "b": TransferEncoding.base64 else: TransferEncoding.quoted_printable;
+        try {
+            Maybe.some(TransferDecoded(Latin1Encoded(sent).bytes(), encoding).bytes());
         }
-        catch failure is InvalidMediaType {
-            throw InvalidEncodedWord.located(offset, "invalid charset");
-        };
-        confirm name == "utf-8" || name == "us-ascii"
-            else throw InvalidEncodedWord.located(offset, "unsupported charset");
-        label = if name == "utf-8" {
-            "UTF-8";
-        }
-        else {
-            "US-ASCII";
-        };
-    }
-
-    string() is string {
-        label;
-    }
-}
-
-hidden object WordText {
-    has origin, charset is string;
-    has offset is int;
-
-    WordText(origin is string, charset is string, offset is int) {
-        self.origin = origin;
-        self.charset = charset;
-        self.offset = offset;
-    }
-
-    validate() is void {
-        let characters = origin.characters();
-        for (0..characters.size()) -> index {
-            let code = characters[index].code();
-            confirm code == 9 || (code >= 32 && code != 127)
-                else throw InvalidEncodedWord.located(offset + index, "control in word text");
-            confirm charset != "US-ASCII" || code <= 127
-                else throw InvalidEncodedWord.located(offset + index, "non-ASCII text");
-        }
-    }
-}
-
-// One encoded word read at an offset; used inside mime/word.
-object ParsedEncodedWord {
-    has origin is string;
-    has offset is int;
-
-    // Reads the word at offset of origin.
-    ParsedEncodedWord(origin is string, offset is int) {
-        self.origin = origin;
-        self.offset = offset;
-    }
-
-    // Its decoded text.
-    string() is string {
-        confirm origin.length() <= 75
-            else throw InvalidEncodedWord.located(offset, "word exceeds 75 characters");
-        let fields = origin.split("?");
-        confirm fields.size() == 5 && fields[0] == "=" && fields[4] == "=" && fields[3] != ""
-            else throw InvalidEncodedWord.located(offset, "malformed word delimiters");
-        let charset = WordCharset(origin: fields[1], offset: offset).string();
-        let encoding = fields[2];
-        let begin = fields[1].length() + fields[2].length() + 4;
-        let bytes is @byte = if encoding == "B" || encoding == "b" {
-            try {
-                Base64Decoded(fields[3]).bytes();
-            }
-            catch EncodingError.malformed(_, offset) {
-                throw InvalidEncodedWord.located(offset + begin + offset, "invalid B encoding");
-            }
-        }
-        else {
-            confirm encoding == "Q" || encoding == "q"
-                else throw InvalidEncodedWord.located(offset, "unsupported word encoding");
-            QWordBytes(origin: fields[3], offset: offset + begin).bytes();
-        };
-        let text = try {
-            Utf8Decoded(bytes).string();
+        catch failure is MimeError {
+            Maybe<@byte>.none;
         }
         catch failure is EncodingError {
-            throw InvalidEncodedWord.located(offset, "invalid UTF-8 word");
-        };
+            Maybe<@byte>.none;
+        }
+    }
+}
+
+// The text so far, and the bytes of the words in one charset at its end, which are decoded together.
+hidden object DecodedRun {
+    has done, words, charset is string;
+    has bytes is @byte;
+    has end is int;
+
+    DecodedRun(done is string, words is string, charset is string, bytes is @byte, end is int) {
+        self.done = done;
+        self.words = words;
+        self.charset = charset;
+        self.bytes = bytes;
+        self.end = end;
+    }
+
+    end() is int {
+        end;
+    }
+
+    // With a word after the text between it and the last one.
+    followed(
+        between is string,
+        word is string,
+        charset is string,
+        bytes is @byte,
+        end is int
+    ) is ^DecodedRun {
+        let joined = words != "" && !(between =~ m/[^ \t\r\n]/);
+        if joined && charset == self.charset {
+            ^words = words + between + word;
+            ^bytes = self.bytes + bytes;
+        }
+        else {
+            ^done = self.text() + if joined: "" else: between;
+            ^words = word;
+            ^charset = charset;
+            ^bytes = bytes;
+        }
+        ^end = end;
+    }
+
+    // Words that cannot be decoded stay as they are written.
+    text() is string {
+        if words == "" {
+            return done;
+        }
         try {
-            WordText(origin: text, charset: charset, offset: 0).validate();
+            done + Charset(charset).decoded(bytes);
         }
-        catch failure is InvalidEncodedWord {
-            throw InvalidEncodedWord.located(offset, "invalid decoded word text");
+        catch failure is EncodingError {
+            done + words;
         }
-        text;
     }
 }
 
-hidden object QWordBytes {
-    has origin is string;
-    has offset is int;
-
-    QWordBytes(origin is string, offset is int) {
-        self.origin = origin;
-        self.offset = offset;
-    }
-
-    bytes() is @byte {
-        let output = ByteBuffer();
-        defer output.close();
-        let characters = origin.characters();
-        let position = MimePosition(0);
-        loop {
-            let index = position.index();
-            last if index == characters.size();
-            let code = characters[index].code();
-            if code == 61 {
-                confirm index + 3 <= origin.length()
-                    else throw InvalidEncodedWord.located(offset + index, "incomplete Q escape");
-                let bytes = try {
-                    HexDecoded(origin.slice(index + 1, index + 3)).bytes();
-                }
-                catch failure is EncodingError {
-                    throw InvalidEncodedWord.located(offset + index, "invalid Q escape");
-                };
-                output.write(bytes);
-                position = position.following(index + 3);
-            }
-            else {
-                confirm code >= 33 && code <= 126 && code != 63
-                    else throw InvalidEncodedWord.located(offset + index, "invalid Q literal");
-                output.write([if code == 95 {
-                    32.byte();
-                }
-                else {
-                    code.byte();
-                }]);
-                position = position.following(index + 1);
-            }
-        }
-        output.content();
-    }
-}
-
-test "encoded-word UTF-8 round trip" {
-    test.is(DecodedWords(EncodedWord("чай").string()).string(), "чай");
-}
-
-test "encoded words obey explicit context and reject malformed Q escapes" {
-    test.is(
-        DecodedWords(origin: "=?UTF-8?Q?text?=", context: EncodedWordContext.forbidden).string(),
-        "=?UTF-8?Q?text?="
-    );
-    let offset = try {
-        DecodedWords("=?UTF-8?Q?=GG?=").string();
-        -1;
-    }
-    catch InvalidEncodedWord.located(offset, _) {
-        offset;
-    };
-    test.is(offset, 10);
-}
-
-test "encoded words split long text, keep spacing and decode Q" {
+test "text goes into words and comes back" {
+    test.is(EncodedWord("Grüße").string(), "=?UTF-8?B?R3LDvMOfZQ==?=");
+    test.is(EncodedWord("").string(), "");
     let long = "Длинная строка заголовка с кириллицей и emoji 😀 чтобы разбиться на слова";
-    let encoded = EncodedWord(long).string();
-    test.ok(encoded.split("\r\n ").size() > 2);
-    test.is(DecodedWords(encoded.replace("\r\n ", " ")).string(), long);
+    let words = EncodedWord(long).string();
+    test.ok(words.split(" ").size() > 2);
     test.is(
-        DecodedWords("plain  =?UTF-8?Q?a_b=C3=A9?=\t=?UTF-8?Q?_c?= end").string(),
-        "plain  a bé c end"
+        words.split(" ").filter() -> word {
+            word.length() > 75;
+        }.size(),
+        0
     );
-    let offset = try {
-        DecodedWords("x =?UTF-8?Q?a?b?=").string();
-        -1;
-    }
-    catch InvalidEncodedWord.located(at, _reason) {
-        at;
+    test.is(DecodedWords(words).string(), long);
+    test.is(DecodedWords(words.replace(" ", "\r\n ")).string(), long);
+    test.throws(MimeError) {
+        EncodedWord("a\r\nBcc: b");
     };
-    test.is(offset, 2);
+}
+
+test "words are read as mail programs write them" {
+    for [
+        ["plain text", "plain text"],
+        ["plain  =?UTF-8?Q?a_b=C3=A9?=\t=?UTF-8?Q?_c?= end", "plain  a bé c end"],
+        ["=?iso-8859-1?q?caf=E9?=", "café"],
+        ["=?utf-8*en?Q?a?=", "a"],
+        ["(=?utf-8?Q?a?=) <a@example.test>", "(a) <a@example.test>"],
+        ["=?utf-8?B?0J8=?= =?utf-8?B?0YA=?=", "Пр"],
+        ["=?utf-8?B?0A==?= =?utf-8?B?nw==?=", "П"],
+        ["=?utf-8?Q?a?= =?us-ascii?Q?b?=", "ab"],
+        ["=?utf-8?Q?a?= b", "a b"],
+        ["=?utf-8?Q?two words?=", "two words"],
+    ] -> given {
+        test.is(DecodedWords(given[0]).string(), given[1]);
+    }
+}
+
+test "what cannot be read stays as it is written" {
+    for [
+        "=?no-such?Q?a?=",
+        "x =?utf-8?Q?a?b?=",
+        "=?utf-8?Q?=FF?= end",
+        "=?utf-8?X?a?=",
+        "=?",
+        "a =? b ?="
+    ] -> text {
+        test.is(DecodedWords(text).string(), text);
+    }
 }

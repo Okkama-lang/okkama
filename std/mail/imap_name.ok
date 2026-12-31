@@ -15,7 +15,7 @@ import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded, Utf16Encoded, Utf16Decoded;
 import "encoding/base64" take Base64Encoded, Base64Decoded;
 import "io" take ByteBuffer;
-import "mime/media_type" take MimePosition;
+import "mail/internal/gathering" take MimePosition;
 import "error" take InvalidArgument;
 
 // How long a mailbox name may be.

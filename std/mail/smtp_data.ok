@@ -9,7 +9,8 @@ module mail/smtp_data v1.0.0;
 //
 // The message is read once: Bcc and Resent-Bcc are removed, lines are checked
 // for CRLF and length, 8-bit content needs the server's 8BITMIME, leading dots
-// are doubled and the terminator added. Nothing is recoded to 7 bits and
+// are doubled and the terminator added, after a line break when the last line
+// has none. Nothing is recoded to 7 bits and
 // nothing is sent. By default a message may have 64 MiB and lines of 1000
 // bytes.
 
@@ -17,10 +18,10 @@ import "io" take ByteBuffer;
 import "mail/message" take MailMessage, DeliveredMail, ParsedMail;
 import "mail/smtp" take SmtpCapabilities, SmtpFeature;
 import "mail/smtp_reply" take SmtpLimitExceeded, SmtpReply;
-import "mime/part" take MimeLimits, MimeLimitFailure, ParsedMime, MimePart, MimeMultipartParsing,
-    MimeContent, MimeMetadata, MimeParsedNode;
+import "mime/part" take MimePart;
+import "message/header" take MessageHeader, MessageHeaders;
 import "mime/transfer" take TransferEncoding;
-import "mime/media_type" take MimePosition;
+import "mail/internal/gathering" take MimePosition;
 import "compare" take Order;
 import "io/stream" take ByteSource;
 import "error" take InvalidArgument;
@@ -116,56 +117,19 @@ hidden object SmtpDataValue {
         capabilities is SmtpCapabilities,
         limits is SmtpDataLimits
     ) {
-        let encoding = MimeMetadata(origin.headers()).encoding();
-        confirm encoding != TransferEncoding.binary
-            else throw InvalidSmtpData.located(0, "binary MIME requires BDAT, not DATA");
-        let original = origin.limits();
-        let maximum = if original::Limits::body_bytes < limits::Limits::message_bytes {
-            original::Limits::body_bytes;
-        }
-        else {
-            limits::Limits::message_bytes;
-        };
-        let mime = MimeLimits(
-            header_bytes: original::Limits::header_bytes,
-            line_bytes: original::Limits::line_bytes,
-            parts: original::Limits::parts,
-            depth: original::Limits::depth,
-            body_bytes: maximum
-        );
-        let rendered = try {
-            DeliveredMail(MailMessage(headers: origin.headers(), body: origin.body(), limits: mime))
-                .bytes();
-        }
-        catch failure is MimeLimitFailure {
-            match failure {
-                case MimeLimitFailure.kind(kind) {
-                    if kind == "body_bytes" && maximum < original::Limits::body_bytes {
-                        throw SmtpLimitExceeded.kind("message_bytes");
-                    }
-                }
-            }
-            throw failure;
-        };
-        let terminated = rendered.size() >= 2
+        let declared = SmtpDataPart(origin.part()).eight_bit();
+        let rendered = DeliveredMail(origin).bytes();
+        let ended = rendered.size() >= 2
             && rendered[rendered.size() - 2].int() == 13
             && rendered[rendered.size() - 1].int() == 10;
-        let content is @byte = if !terminated
-            && encoding == TransferEncoding.base64 {
-            if rendered.size() > maximum - 2 {
-                if maximum < original::Limits::body_bytes {
-                    throw SmtpLimitExceeded.kind("message_bytes");
-                }
-                throw MimeLimitFailure.kind("body_bytes");
-            }
-            rendered + [13.byte(), 10.byte()];
+        let content is @byte = if ended {
+            rendered;
         }
         else {
-            rendered;
+            rendered + [13.byte(), 10.byte()];
         };
-        let declared = SmtpDataMime(mime).requires_eight_bit(
-            ParsedMime(origin: content, limits: mime).node()
-        );
+        confirm content.size() <= limits::Limits::message_bytes
+            else throw SmtpLimitExceeded.kind("message_bytes");
         let high = content.reduce(false) -> found, octet {
             found || octet.int() > 127;
         };
@@ -192,10 +156,7 @@ hidden object SmtpDataValue {
             if content[start.index()].int() == 46 {
                 output.write([46.byte()]);
             }
-            let line is @byte = (start.index()..end + 2).map() -> index {
-                content[index];
-            };
-            output.write(line);
+            output.write(content.slice(start.index(), end + 2));
             start = start.following(end + 2);
         }
         output.write([46.byte(), 13.byte(), 10.byte()]);
@@ -222,55 +183,29 @@ hidden object SmtpDataValue {
     }
 }
 
-hidden object SmtpDataMime {
-    // Parsed nodes retain the inspected child tree. No concrete MimeBody
-    // downcast or recursive re-serialization is needed to observe nested CTE.
-    has limits is MimeLimits;
+// What the parts of a message need of the server.
+hidden object SmtpDataPart {
+    has part is MimePart;
 
-    SmtpDataMime() {
-        limits = MimeLimits();
+    SmtpDataPart(part is MimePart) {
+        self.part = part;
     }
 
-    SmtpDataMime(limits is MimeLimits) {
-        self.limits = limits;
+    // Whether a part says that it is 8bit; DATA cannot carry one that is binary.
+    eight_bit() is bool {
+        // Counts the parts and the levels before going down.
+        part.leaves();
+        self.declared(part);
     }
 
-    requires_eight_bit(part is MimePart) is bool {
-        let metadata = MimeContent(part);
-        let encoding = metadata.encoding();
+    hidden declared(part is MimePart) is bool {
+        let encoding = part.encoding();
         confirm encoding != TransferEncoding.binary
-            else throw InvalidSmtpData.located(0, "binary MIME part requires BDAT");
-        let type = metadata.type();
-        if type::Type::type != "multipart" {
-            return encoding == TransferEncoding.eight_bit;
-        }
-        let bytes = part.body().bytes();
-        let parsed = MimeMultipartParsing(
-            origin: bytes,
-            start: 0,
-            stop: bytes.size(),
-            type: type,
-            limits: limits,
-            depth: 0,
-            remaining_parts: limits::Limits::parts - 1,
-            remaining_bytes: limits::Limits::body_bytes
-        ).multipart();
-        let nested = parsed.children().reduce(false) -> found, child {
-            let required = self.requires_eight_bit(child);
-            found || required;
+            else throw InvalidSmtpData.located(0, "a binary part requires BDAT, not DATA");
+        part.parts().reduce(encoding == TransferEncoding.eight_bit) -> found, child {
+            let own = self.declared(child);
+            found || own;
         };
-        encoding == TransferEncoding.eight_bit || nested;
-    }
-
-    requires_eight_bit(node is MimeParsedNode) is bool {
-        let encoding = MimeContent(node.part()).encoding();
-        confirm encoding != TransferEncoding.binary
-            else throw InvalidSmtpData.located(0, "binary MIME part requires BDAT");
-        let nested = node.children().reduce(false) -> found, child {
-            let required = self.requires_eight_bit(child);
-            found || required;
-        };
-        encoding == TransferEncoding.eight_bit || nested;
     }
 }
 
@@ -345,5 +280,21 @@ test "SMTP DATA terminates base64 and enforces declared transport encoding" {
         .message();
     test.throws(InvalidSmtpData) {
         PreparedSmtpData(binary, capabilities);
+    };
+}
+
+test "SMTP DATA ends the last line of a text and says what an 8-bit part needs" {
+    let plain = SmtpCapabilities(SmtpReply(250, ["server"]));
+    let message = MailMessage(MessageHeaders(MessageHeader("Subject", "x")), MimePart("Hello"));
+    let sent = Utf8Decoded(PreparedSmtpData(message, plain).bytes()).string();
+    test.ok(sent.ends_with("\r\n\r\nHello\r\n.\r\n"));
+    let inside = ParsedMail(
+        Utf8Encoded(
+            "Content-Type: multipart/mixed; boundary=b\r\n\r\n" +
+                "--b\r\nContent-Transfer-Encoding: 8bit\r\n\r\nHi\r\n--b--\r\n"
+        ).bytes()
+    ).message();
+    test.throws(MissingSmtpExtension) {
+        PreparedSmtpData(inside, plain);
     };
 }

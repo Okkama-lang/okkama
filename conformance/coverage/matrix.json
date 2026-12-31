@@ -21012,6 +21012,42 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.MAIL.INTERNAL.GATHERING",
+   "discrepancies": [],
+   "family": "Standard library: mail",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/mail/internal/gathering.ok"
+   ],
+   "status": "mandatory",
+   "title": "std mail/internal/gathering public contract (MimeItems, MimePosition)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.MAIL.MAILBOX",
    "discrepancies": [],
    "family": "Standard library: mail",
@@ -21650,7 +21686,79 @@
     "std/mime/disposition.ok"
    ],
    "status": "mandatory",
-   "title": "std mime/disposition public contract (ContentDisposition, InvalidContentDisposition, MissingContentDisposition)"
+   "title": "std mime/disposition public contract (ContentDisposition)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.MIME.ERROR",
+   "discrepancies": [],
+   "family": "Standard library: mime",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/mime/error.ok"
+   ],
+   "status": "mandatory",
+   "title": "std mime/error public contract (MimeError)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.MIME.INTERNAL.PARAMETERS",
+   "discrepancies": [],
+   "family": "Standard library: mime",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/mime/internal/parameters.ok"
+   ],
+   "status": "mandatory",
+   "title": "std mime/internal/parameters public contract (MimeToken, ReadParameters, WrittenParameters)"
   },
   {
    "aspects": {
@@ -21686,7 +21794,7 @@
     "std/mime/media_type.ok"
    ],
    "status": "mandatory",
-   "title": "std mime/media_type public contract (InvalidMediaType, MediaType, MediaTypeLimits, MimeCharacter, MimeItems, MimeLimitExceeded, MimeParameter, MimeParameters, MimeParsed, MimePosition, MimeScanning, MimeToken, MissingMimeParameter)"
+   "title": "std mime/media_type public contract (MediaType)"
   },
   {
    "aspects": {
@@ -21722,7 +21830,7 @@
     "std/mime/part.ok"
    ],
    "status": "mandatory",
-   "title": "std mime/part public contract (BinaryBody, InvalidMime, MimeBody, MimeContent, MimeLimitFailure, MimeLimits, MimeMetadata, MimeMultipartParsing, MimeParsedMultipart, MimeParsedNode, MimePart, MimeRendered, MultipartBody, ParsedMime, TextBody, UnsupportedMimeCharset)"
+   "title": "std mime/part public contract (Attachment, MimeEntity, MimeLimits, MimePart, Multipart, ParsedMime)"
   },
   {
    "aspects": {
@@ -21758,7 +21866,7 @@
     "std/mime/transfer.ok"
    ],
    "status": "mandatory",
-   "title": "std mime/transfer public contract (InvalidTransferEncoding, TransferDecodedBody, TransferEncodedBody, TransferEncoding, TransferLimitExceeded)"
+   "title": "std mime/transfer public contract (TransferDecoded, TransferEncoded, TransferEncoding, TransferEncodingName, encoding, string)"
   },
   {
    "aspects": {
@@ -21794,7 +21902,7 @@
     "std/mime/types.ok"
    ],
    "status": "mandatory",
-   "title": "std mime/types public contract (EmptyMediaTypes, InvalidMediaExtension, InvalidMediaTypeDatabase, MappedMediaTypes, MediaIdentifying, MediaMatch, MediaTypeExtension, MediaTypeFileLimits, MediaTypeLimitExceeded, StandardMediaTypes, SystemMediaTypes, UnknownMediaType)"
+   "title": "std mime/types public contract (MediaIdentifying, MediaTypes)"
   },
   {
    "aspects": {
@@ -21830,7 +21938,7 @@
     "std/mime/word.ok"
    ],
    "status": "mandatory",
-   "title": "std mime/word public contract (DecodedWords, EncodedWord, EncodedWordContext, EncodedWordLimitExceeded, InvalidEncodedWord, ParsedEncodedWord)"
+   "title": "std mime/word public contract (DecodedWords, EncodedWord)"
   },
   {
    "aspects": {
@@ -33000,6 +33108,9 @@
    "STD.MAIL.IMAP_UID [normal]",
    "STD.MAIL.IMAP_UID [boundary]",
    "STD.MAIL.IMAP_UID [invalid]",
+   "STD.MAIL.INTERNAL.GATHERING [normal]",
+   "STD.MAIL.INTERNAL.GATHERING [boundary]",
+   "STD.MAIL.INTERNAL.GATHERING [invalid]",
    "STD.MAIL.MAILBOX [normal]",
    "STD.MAIL.MAILBOX [boundary]",
    "STD.MAIL.MAILBOX [invalid]",
@@ -33046,6 +33157,12 @@
    "STD.MIME.DISPOSITION [normal]",
    "STD.MIME.DISPOSITION [boundary]",
    "STD.MIME.DISPOSITION [invalid]",
+   "STD.MIME.ERROR [normal]",
+   "STD.MIME.ERROR [boundary]",
+   "STD.MIME.ERROR [invalid]",
+   "STD.MIME.INTERNAL.PARAMETERS [normal]",
+   "STD.MIME.INTERNAL.PARAMETERS [boundary]",
+   "STD.MIME.INTERNAL.PARAMETERS [invalid]",
    "STD.MIME.MEDIA_TYPE [normal]",
    "STD.MIME.MEDIA_TYPE [boundary]",
    "STD.MIME.MEDIA_TYPE [invalid]",
@@ -33478,6 +33595,7 @@
    "STD.MAIL.IMAP_SESSION",
    "STD.MAIL.IMAP_STATE",
    "STD.MAIL.IMAP_UID",
+   "STD.MAIL.INTERNAL.GATHERING",
    "STD.MAIL.MAILBOX",
    "STD.MAIL.MBOX",
    "STD.MAIL.MBOX_STORE",
@@ -33494,6 +33612,8 @@
    "STD.MATH.CONSTANTS",
    "STD.MESSAGE.HEADER",
    "STD.MIME.DISPOSITION",
+   "STD.MIME.ERROR",
+   "STD.MIME.INTERNAL.PARAMETERS",
    "STD.MIME.MEDIA_TYPE",
    "STD.MIME.PART",
    "STD.MIME.TRANSFER",
@@ -33577,5 +33697,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "62e944394b181780c56577811c4ff8a93be7a96b0bb5febdca2f976584f12492"
+ "suite_tree_sha256": "e404bc0327abe21867e10aba43f61142a79dbbd97a49a7cae6526f8bd2baedad"
 }

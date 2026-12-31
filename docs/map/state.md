@@ -156,6 +156,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   one regex over `locale/internal/iana`), `locale/system` (`SystemLocales`). Part 2 (#1781): `locale/number` (`LocaleNumbers`, `LocaleMoney`, `NumberFormat`, `Currency`; hidden `NumberData`, `NumberWriter`,
   `NumberReader`, `MoneyWriting`). Part 3 (#1783): `locale/date` (`LocaleDates`; hidden `DateData`, `DatePattern`, `ZoneNames`); both take the
   digits from `locale/internal/digits`. Part 4 (#1784): `locale/list`, `locale/case`, `locale/sorting` (`LocaleSorting`, `SortKey`). Benchmarks `locale-*`, `locales-chosen`, `likely-locale`, `system-locales`.
+- `mime` (#1793): `mime/{error,media_type,disposition,transfer,word,types,part}` and `mime/internal/parameters`. `MimePart` keeps the head
+  and the encoded body as bytes; hidden `MultipartDivision` of `mime/part` finds the boundaries when `parts()` is asked. Benchmarks
+  `mime-*`. `mail/internal/gathering` is what `mail` took from it until its own revision.
 - `message` (#1792): `message/header` has `MessageHeader`, `MessageHeaders`, `MessageHead` and `MessageError`; `mime/part` reads heads
   with `MessageHead`, and `mail` takes Bcc away with `headers - "Bcc"`.
 - `math` (#1791): `math/decimal` (`Decimal`, `Rounding`, `DecimalError`) and `math/aggregate` over `runtime/decimal` and

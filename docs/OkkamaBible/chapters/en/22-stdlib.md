@@ -674,11 +674,13 @@ machine; that is the one to use for keys derived from data. A random UUID is
 a distribution over a source of randomness that the program passes in
 (`Uuid4s(random: SecureRandom())`): nothing in the library draws random bits
 behind the program's back (Section 22.6). A media type is read into its type,
-subtype and parameters; parameter values keep their case as given. Mapping a
-file name to a media type is a table the program chooses:
-`StandardMediaTypes` is the library's built-in table, `SystemMediaTypes`
-reads the host's files and falls back to another table, and the program says
-which one it trusts.
+subtype and parameters; the values keep their case, all but a charset, whose
+name has none and is given in lower case. Mapping a
+file name to a media type is a table the program chooses: `MediaTypes()` is
+the library's built-in table, `MediaTypes(["okk": "text/x-okkama"])` one of
+the program's own, the same constructor reads the text of a `mime.types` file,
+and `+` joins them, the later one first. A name that no table knows has no
+type, so `type` answers a `Maybe`, and the program says what such a file is.
 
 ### Numbers: `math`, `statistics`, `locale`
 

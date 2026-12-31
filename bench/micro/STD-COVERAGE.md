@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-295 of 350 non-runtime module files have an explicitly declared measured action.
+295 of 353 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -87,7 +87,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `encoding/utf` | utf8-encode, utf16-encode, form-parse, plist-parse, imap-response, pop3-size, pop3-reply, smtp-reply-fed, imap-reading-read, smtp-reading-read, pop3-reading-read, imap-message-uid, imap-state-messages, smtp-data-bytes, imap-exchange-perform, csv-input, encoding-byte-text, encoding-utf-work |
 | `error` | — |
 | `fs` | fs-temporary-tree, fs-stat-values, fs-file-bytes, fs-file-text, fs-entries, fs-files, fs-tree-links, fs-temp-file, fs-temp-finish, fs-root-stat, archive-metadata-work |
-| `fs/path` | mime-extension, unix-address, fs-path, fs-path-forms |
+| `fs/path` | unix-address, fs-path, fs-path-forms |
 | `fs/root` | fs-temporary-tree, fs-root-stat |
 | `fs/watch` | — |
 | `html` | html-escape, html-unescape, html-events, html-tag, html-page |
@@ -170,7 +170,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `i18n` | message-catalog, i18n-catalog-entries, i18n-fallback-plural |
 | `i18n/gettext` | gettext-catalog, i18n-gettext-metadata, i18n-gettext-rule, i18n-po-build, i18n-mo-membership |
 | `i18n/plural` | plural-ru, i18n-plural-operands |
-| `io` | mime-transfer, read-until-end, byte-input-lines, read-digest, json-stream-logs, io-reading-work, io-text-input, io-buffer-writing, io-transfer-work, io-input-work, io-async-reading, io-async-writing, io-timed-reading, archive-stream-read, archive-stream-write, archive-tar-stream, csv-record-next |
+| `io` | read-until-end, byte-input-lines, read-digest, json-stream-logs, io-reading-work, io-text-input, io-buffer-writing, io-transfer-work, io-input-work, io-async-reading, io-async-writing, io-timed-reading, archive-stream-read, archive-stream-write, archive-tar-stream, csv-record-next |
 | `io/stdin` | — |
 | `io/stdout` | — |
 | `io/stream` | imap-exchange-perform |
@@ -220,6 +220,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `mail/imap_session` | imap-session-expire, imap-session-select, imap-session-examine, imap-session-mailboxes, imap-session-search, imap-session-copy, imap-session-append, imap-session-events, imap-idle-cancellation, imap-copy-mapping |
 | `mail/imap_state` | imap-state-messages, imap-session-events |
 | `mail/imap_uid` | imap-metadata-uids, imap-uid-argument, imap-message-uid, imap-uid-scope |
+| `mail/internal/gathering` | — |
 | `mail/mailbox` | mail-mailbox-membership, mail-flags-stored, mail-maildir-files |
 | `mail/mbox` | mbox-string, mail-mbox-roundtrip |
 | `mail/mbox_store` | mail-mbox-roundtrip |
@@ -237,10 +238,12 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `math/constants` | — |
 | `math/decimal` | locale-decimal, decimal-plus, shortest-float, math-decimal-arithmetic |
 | `message/header` | message-header, message-header-work, message-head |
-| `mime/disposition` | mime-disposition |
+| `mime/disposition` | mime-disposition, mime-parameters, mime-scanning |
+| `mime/error` | — |
+| `mime/internal/parameters` | — |
 | `mime/media_type` | mime-media-type, mime-extension, mime-parameters, mime-scanning |
-| `mime/part` | mime-text-body, mime-part-build, mime-parse, mime-validate |
-| `mime/transfer` | mime-transfer, mime-validate |
+| `mime/part` | mime-text-body, mime-part-build, mime-parse |
+| `mime/transfer` | mime-transfer |
 | `mime/types` | mime-extension, mime-types-map, mime-system-types |
 | `mime/word` | mime-encoded-word, mime-scanning |
 | `net/dns` | dns-fixed-record |

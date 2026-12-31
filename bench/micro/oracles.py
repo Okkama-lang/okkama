@@ -249,7 +249,7 @@ def contribution(name, i):
     if name == 'mime-disposition': return (len('attachment; filename=file'+str(i)+'.txt')) % 7
     if name == 'mime-media-type': return (len(str(i))) % 7
     if name == 'mime-text-body': return (len(('Привет '+str(i)).encode('utf-8'))) % 7
-    if name == 'mime-transfer': return (base64.b64encode(bytes([i % 256, 1, 2]))[0]) % 7
+    if name == 'mime-transfer': return (base64.b64encode(bytes([i % 256, 1, 2]))[0] + 10*(2 if i % 2 else 4)) % 7
     if name == 'mime-extension': return (len('image/png' if i % 2 == 0 else 'application/pdf')) % 7
     if name == 'mime-encoded-word': return (len('=?UTF-8?B?'+base64.b64encode(('café '+str(i)).encode()).decode()+'?=')) % 7
     if name == 'dns-fixed-record': return (len('node'+str(i)+'.example')) % 7
@@ -914,7 +914,7 @@ WORK244_ORACLES = {
     'imap-session-mailboxes': lambda i, v, x: 7*(3+len(x)),
     'imap-session-search': lambda i, v, x: v+10,
     'imap-session-copy': lambda i, v, x: v+3,
-    'imap-session-append': lambda i, v, x: 2*v+23+len(x),
+    'imap-session-append': lambda i, v, x: 2*v+23+len(x)+len("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=us-ascii\r\n"),
     'imap-session-events': lambda i, v, x: 2*v+4,
     'imap-idle-cancellation': lambda i, v, x: v+3,
     'imap-copy-mapping': lambda i, v, x: 2*v+1,
@@ -2160,34 +2160,29 @@ def _w244_fs_root_stat(i):
 def _w244_mime_part_build(i):
     """mime-part-build"""
     v = i % 9 + 1
-    return 2 + 10 * v + 100 * 1 + 1000 + 10000 + 100000 * 1
+    # RFC 2046: the boundary stands before each part and after the last one.
+    edge = "--=_okkama_0_"
+    mail = ('Content-Type: multipart/mixed; boundary="=_okkama_0_"\r\n\r\n'
+            + edge + "\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nhi %d\r\n" % v
+            + edge + "\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n"
+            + "Content-Disposition: attachment; filename=d.bin\r\n\r\n"
+            + base64.b64encode(bytes(range(v))).decode() + "\r\n" + edge + "--\r\n")
+    return len(mail) + 10
 
 
 def _w244_mime_parse(i):
     """mime-parse"""
     x = str(i % 9 + 1)
-    # The root and its two parts; AQID is three bytes.
-    return 3 + 10 * 1 + 100 * 2 + 1000 * 3 + 10000 + 20000 + 100000 * len("inline; filename=p" + x + ".png")
-
-
-def _w244_mime_validate(i):
-    """mime-validate"""
-    x = str(i % 9 + 1)
-    odd = i % 2 == 1
-    decoded = base64.b64decode("aGk=") if odd else ("h\u00e9" + x).encode()
-    # A text body fits text/*, a binary body any non-multipart type, a multipart body only multipart/* with its boundary.
-    return (2 if odd else 1) + (8 if odd else 4) + (32 if odd else 16) + 64 + 1000 * len("t" + x) + 10000 * len(decoded)
+    # The text and the file; AQID is three bytes.
+    return 2 + 10 * 1 + 100 * len("hello " + x) + 1000 * 3 + 10000 * len("d" + x + ".bin")
 
 
 def _w244_mime_parameters(i):
     """mime-parameters"""
-    v = i % 9 + 1
-    x = str(v)
-    # RFC 2045: values that are not tokens are quoted; tspecials and space are not token characters.
-    written = 'charset=utf-8; name="a b%s"; q=%s' % (x, x)
-    token = {"a": 1, " ": 0, "(": 0, "~": 1, "/": 0, "Z": 1}[["a", " ", "(", "~", "/", "Z"][i % 6]]
-    limited = 2 if i % 3 == 2 else 9
-    return (1 if i % 2 == 0 else 0) + 10 * len(written) + 1000 * token + 10000 * v + 100000 * limited
+    x = str(i % 9 + 1)
+    # RFC 2045: a value that is not a token is quoted; RFC 2231 carries the letters of a file name.
+    written = 'text/plain; charset=utf-8; name="a b%s"; q=%s' % (x, x)
+    return len(written) + 10 * 3 + 100 * len("r\u00e9sum\u00e9 " + x + ".pdf") + 1000 * (1 if i % 2 == 0 else 0)
 
 
 def _w244_mime_scanning(i):
@@ -2196,23 +2191,16 @@ def _w244_mime_scanning(i):
     import email.header
     decoded = "".join(part.decode(cs) if isinstance(part, bytes) else part for part, cs in
                       email.header.decode_header("=?utf-8?B?%s?= =?utf-8?Q?_w%s?=" % (["0J/RgNC40LLQtdGC", "aGVsbG8="][i % 2], x)))
-    return (len("text") + 10 * len("html") + 100 * 2 + 1000 * len("attachment") + 10000 * 2 + 100000 * len("tok" + x)
-            + 1000000 * len(decoded) + 10000000 * len("a=b" + x))
+    return (len("text/html") + 10 * 2 + 100 * len("attachment") + 1000 * len("r" + x + ".pdf")
+            + 10000 * len(decoded))
 
 
 def _w244_mime_types_map(i):
     """mime-types-map"""
     v = i % 9 + 1
-    name = ["a.okk", "b.ok" + str(v), "c.png", "d.pdf"][i % 4]
-    # Own entries first (extensions compared case-insensitively), then the fallback; unknown is application/octet-stream.
-    if name.endswith(".okk") or name.endswith(".ok" + str(v)):
-        t = "text/x-okkama"
-    elif name.endswith(".png"):
-        t = "image/x-own"
-    else:
-        t = "application/pdf" if i % 2 == 0 else "???"
-    # An unknown name is UnknownMediaType (counted as 3).
-    return len(t) + 100 * 2 + 1000 * 2 + 10000 * 3 + 1000000 * v
+    # Types of your own come first, whatever the case of the extension; a name that none knows has no type.
+    t = ["text/x-okkama", "text/x-okkama", "image/x-own", "application/pdf" if i % 2 == 0 else "???"][i % 4]
+    return len(t) + 100 * 2
 
 
 def _w244_mime_system_types(i):
@@ -2423,7 +2411,6 @@ WORK244 = {
     'fs-root-stat': _w244_fs_root_stat,
     'mime-part-build': _w244_mime_part_build,
     'mime-parse': _w244_mime_parse,
-    'mime-validate': _w244_mime_validate,
     'mime-parameters': _w244_mime_parameters,
     'mime-scanning': _w244_mime_scanning,
     'mime-types-map': _w244_mime_types_map,

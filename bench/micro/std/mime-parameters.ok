@@ -1,23 +1,26 @@
+// A type and a disposition written from maps, with values that need quotes, and read back.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "mime/media_type" take MediaTypeLimits, MimeCharacter, MimeItems, MimeParameter, MimeParameters, MediaType, MimeLimitExceeded;
+import "mime/disposition" take ContentDisposition;
+import "mime/media_type" take MediaType;
 
-// MIME parameters built, probed and written with quoting; token characters; item lists; media types parsed under tight limits.
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
-        let v = i % 9 + 1;
-        let x = v.string();
-        let params = MimeParameters(MimeParameter(name: "charset", value: "utf-8"), MimeParameter(name: "name", value: "a b" + x), MimeParameter(name: "q", value: x));
-        let empty is MimeItems<int> = MimeItems();
-        let items = empty.following(v).following(2);
-        let chars is @string = ["a", " ", "(", "~", "/", "Z"];
-        let limited = try { MediaType("text/plain; a=1; b=" + x, MediaTypeLimits(parameters: i % 3, bytes: 100)).parameters().entries().size(); } catch e is MimeLimitExceeded { 9; };
-        let total = (if params.membership(["charset", "zz"][i % 2]) { 1; } else { 0; }) + 10 * params.string().length()
-            + 1000 * (if MimeCharacter(chars[i % 6]).token() { 1; } else { 0; }) + 10000 * items.entries()[0] + 100000 * limited;
+        if i == n {
+            return acc;
+        }
+        let x = (i % 9 + 1).string();
+        let type = MediaType("text/plain", ["charset": "utf-8", "name": "a b" + x, "q": x]);
+        let file = ContentDisposition("attachment", ["filename": "résumé " + x + ".pdf"]);
+        let read = ContentDisposition(file.string());
+        let total = type.string().length() +
+            10 * type.parameters().size() +
+            100 * (read.parameter("filename") else "").length() +
+            1000 * (if type.parameter(["charset", "zz"][i % 2]) == Maybe<string>.none: 0 else: 1);
         self.run(i + 1, n, acc + total % 7);
     }
 }

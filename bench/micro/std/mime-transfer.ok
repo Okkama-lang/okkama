@@ -1,20 +1,25 @@
-// Deterministic composite iteration; see oracles.py for the independent checksum.
-// TransferEncodedBody.new(origin is ByteSource, encoding is TransferEncoding) is TransferEncodedBody | TransferEncodedBody.new(origin is ByteSource, encoding is TransferEncoding, maximum_bytes is int) is TransferEncodedBody
+// Three bytes in Base64, and a text read from Base64 or quoted-printable.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "io" take ByteSnapshot;
-import "mime/transfer" take TransferEncodedBody, TransferEncoding;
-
+import "encoding/utf" take Utf8Encoded;
+import "mime/transfer" take TransferDecoded, TransferEncoded, TransferEncoding;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
-        let source = ByteSnapshot([byte(i % 256), byte(1), byte(2)]);
-        let contribution = TransferEncodedBody(source, TransferEncoding.base64).bytes()[0].int();
-        self.run(i + 1, n, acc + contribution % 7);
+        if i == n {
+            return acc;
+        }
+        let packed = TransferEncoded([byte(i % 256), byte(1), byte(2)], TransferEncoding.base64)
+            .bytes();
+        let odd = i % 2 == 1;
+        let written = Utf8Encoded(if odd: "aGk=" else: "h=C3=A9" + (i % 9).string()).bytes();
+        let encoding = if odd: TransferEncoding.base64 else: TransferEncoding.quoted_printable;
+        let total = packed[0].int() + 10 * TransferDecoded(written, encoding).bytes().size();
+        self.run(i + 1, n, acc + total % 7);
     }
 }
 

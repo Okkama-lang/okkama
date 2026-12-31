@@ -24,7 +24,7 @@ import "mail/mailbox" take MailFlags;
 import "mail/message" take MailMessage, ParsedMail;
 import "message/header" take MessageHeaders;
 import "collections/sequence" take Sequencing;
-import "mime/media_type" take MimeItems;
+import "mail/internal/gathering" take MimeItems;
 
 // One FETCH item: a name and its value.
 object ImapFetchAttribute {

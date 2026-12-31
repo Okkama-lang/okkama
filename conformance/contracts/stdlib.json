@@ -3717,6 +3717,22 @@
       }
     },
     {
+      "id": "STD.MAIL.INTERNAL.GATHERING",
+      "title": "std mail/internal/gathering public contract (MimeItems, MimePosition)",
+      "family": "Standard library: mail",
+      "spec_refs": [
+        "std/mail/internal/gathering.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.MATH.AGGREGATE",
       "title": "std math/aggregate public contract (Extremes, ExtremesBy, Numbers, Vectors)",
       "family": "Standard library: math",
@@ -3782,7 +3798,7 @@
     },
     {
       "id": "STD.MIME.DISPOSITION",
-      "title": "std mime/disposition public contract (ContentDisposition, InvalidContentDisposition, MissingContentDisposition)",
+      "title": "std mime/disposition public contract (ContentDisposition)",
       "family": "Standard library: mime",
       "spec_refs": [
         "std/mime/disposition.ok"
@@ -3797,8 +3813,24 @@
       }
     },
     {
+      "id": "STD.MIME.ERROR",
+      "title": "std mime/error public contract (MimeError)",
+      "family": "Standard library: mime",
+      "spec_refs": [
+        "std/mime/error.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.MIME.MEDIA_TYPE",
-      "title": "std mime/media_type public contract (InvalidMediaType, MediaType, MediaTypeLimits, MimeCharacter, MimeItems, MimeLimitExceeded, MimeParameter, MimeParameters, MimeParsed, MimePosition, MimeScanning, MimeToken, MissingMimeParameter)",
+      "title": "std mime/media_type public contract (MediaType)",
       "family": "Standard library: mime",
       "spec_refs": [
         "std/mime/media_type.ok"
@@ -3814,7 +3846,7 @@
     },
     {
       "id": "STD.MIME.PART",
-      "title": "std mime/part public contract (BinaryBody, InvalidMime, MimeBody, MimeContent, MimeLimitFailure, MimeLimits, MimeMetadata, MimeMultipartParsing, MimeParsedMultipart, MimeParsedNode, MimePart, MimeRendered, MultipartBody, ParsedMime, TextBody, UnsupportedMimeCharset)",
+      "title": "std mime/part public contract (Attachment, MimeEntity, MimeLimits, MimePart, Multipart, ParsedMime)",
       "family": "Standard library: mime",
       "spec_refs": [
         "std/mime/part.ok"
@@ -3830,7 +3862,7 @@
     },
     {
       "id": "STD.MIME.TRANSFER",
-      "title": "std mime/transfer public contract (InvalidTransferEncoding, TransferDecodedBody, TransferEncodedBody, TransferEncoding, TransferLimitExceeded)",
+      "title": "std mime/transfer public contract (TransferDecoded, TransferEncoded, TransferEncoding, TransferEncodingName, encoding, string)",
       "family": "Standard library: mime",
       "spec_refs": [
         "std/mime/transfer.ok"
@@ -3846,7 +3878,7 @@
     },
     {
       "id": "STD.MIME.TYPES",
-      "title": "std mime/types public contract (EmptyMediaTypes, InvalidMediaExtension, InvalidMediaTypeDatabase, MappedMediaTypes, MediaIdentifying, MediaMatch, MediaTypeExtension, MediaTypeFileLimits, MediaTypeLimitExceeded, StandardMediaTypes, SystemMediaTypes, UnknownMediaType)",
+      "title": "std mime/types public contract (MediaIdentifying, MediaTypes)",
       "family": "Standard library: mime",
       "spec_refs": [
         "std/mime/types.ok"
@@ -3862,10 +3894,26 @@
     },
     {
       "id": "STD.MIME.WORD",
-      "title": "std mime/word public contract (DecodedWords, EncodedWord, EncodedWordContext, EncodedWordLimitExceeded, InvalidEncodedWord, ParsedEncodedWord)",
+      "title": "std mime/word public contract (DecodedWords, EncodedWord)",
       "family": "Standard library: mime",
       "spec_refs": [
         "std/mime/word.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.MIME.INTERNAL.PARAMETERS",
+      "title": "std mime/internal/parameters public contract (MimeToken, ReadParameters, WrittenParameters)",
+      "family": "Standard library: mime",
+      "spec_refs": [
+        "std/mime/internal/parameters.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

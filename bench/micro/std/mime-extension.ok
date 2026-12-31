@@ -1,21 +1,25 @@
-// Deterministic composite iteration; see oracles.py for the independent checksum.
-// StandardMediaTypes.type(path is Path) is MediaType
+// The type of a file by its name.
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "mime/types" take StandardMediaTypes;
-import "fs/path" take Path;
-
+import "error" take InvalidState;
+import "mime/types" take MediaTypes;
 
 object Bench {
-    has types is StandardMediaTypes;
-    Bench() { types = StandardMediaTypes(); }
+    has types is MediaTypes;
+
+    Bench() {
+        types = MediaTypes();
+    }
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
-        let path = Path("file" + i.string() + (if i % 2 == 0 { ".png"; } else { ".pdf"; }));
-        let contribution = types.type(path).string().length();
-        self.run(i + 1, n, acc + contribution % 7);
+        if i == n {
+            return acc;
+        }
+        let name = "file" + i.string() + (if i % 2 == 0: ".png" else: ".pdf");
+        let total = (types.type(name) else throw InvalidState.because(name)).string().length();
+        self.run(i + 1, n, acc + total % 7);
     }
 }
 

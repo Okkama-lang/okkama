@@ -1,0 +1,297 @@
+module mime/internal/parameters v1.0.0;
+
+// The parameters after a media type and after a disposition, `; charset=utf-8; name="a b"`, as mail has them: a value may be
+// written in parts and in a charset (RFC 2231), and comments in parentheses say nothing (RFC 2045 5.1).
+
+import "encoding/charset" take Charset;
+import "encoding/error" take EncodingError;
+import "mime/error" take MimeError;
+import "url/percent" take InvalidPercentEncoding, PercentDecoded, PercentEncoded, UrlComponent;
+
+// A token of MIME: a type, the name of a parameter, a value without quotes.
+object MimeToken {
+    has text is string;
+
+    // Asks about text.
+    MimeToken(text is string) {
+        self.text = text;
+    }
+
+    // Whether it is one: visible ASCII but ()<>@,;:\"/[]?=.
+    valid() is bool {
+        text =~ m/^[!#$%&'*+.^_`{|}~A-Za-z0-9-]+$/;
+    }
+}
+
+// The parameters of a text, read from start.
+object ReadParameters {
+    has what, text is string;
+    has start is int;
+
+    // what names the thing in an error.
+    ReadParameters(what is string, text is string, start is int) {
+        self.what = what;
+        self.text = text;
+        self.start = start;
+    }
+
+    // The values by their names in lowercase. Of two parameters with one name the first counts. MimeError.malformed for one
+    // without a value.
+    values() is %string:string {
+        let rest = text.slice(start, text.length());
+        let empty is %string:string = [:];
+        if rest == "" {
+            return empty;
+        }
+        let read = ParameterTable(empty, 0);
+        for rest =~ m/;[ \t]*(?:(?<name>[!#$%&'*+.^_`{|}~A-Za-z0-9-]+)[ \t]*=[ \t]*(?<value>"(?:[^"\\]|\\.)*"|[^;"(]*)[ \t]*(?:\([^()]*\)[ \t]*)*)?/g -> found {
+            let place = found.range();
+            last if place::Bounds::start != read.end();
+            read = read.following(place::Bounds::end);
+            match found.maybe("name").text() {
+                case Maybe.some(name) {
+                    let written = found.text("value");
+                    let value = if written.starts_with("\"") {
+                        written.slice(1, written.length() - 1) =~ s/\\(.)/$1/g;
+                    }
+                    else {
+                        written.trim();
+                    };
+                    read = read.kept(name.lower(), value);
+                }
+                case Maybe.none {}
+            }
+        }
+        confirm read.end() == rest.length()
+            else throw MimeError.malformed(what, start + read.end(), "a parameter is name=value");
+        if rest.contains("*"): SplitParameters(read.values()).values() else: read.values();
+    }
+}
+
+hidden object ParameterTable {
+    has values is %string:string;
+    has end is int;
+
+    ParameterTable(values is %string:string, end is int) {
+        self.values = values;
+        self.end = end;
+    }
+
+    end() is int {
+        end;
+    }
+
+    // Read up to end.
+    following(end is int) is ^ParameterTable {
+        ^end = end;
+    }
+
+    values() is %string:string {
+        values;
+    }
+
+    kept(name is string, value is string) is ^ParameterTable {
+        ^values = if values.has(name): values else: values + [name: value];
+    }
+}
+
+// Parameters whose names have a `*`: `title*` has a charset, `title*0` and `title*1` are the parts of one value, and in
+// `title*0*` it is both. What cannot be read so stays as it is written.
+hidden object SplitParameters {
+    has written is %string:string;
+
+    SplitParameters(written is %string:string) {
+        self.written = written;
+    }
+
+    values() is %string:string {
+        let empty is %string:string = [:];
+        written.keys().reduce(empty) -> values, key {
+            let at = key.find("*") else key.length();
+            let name = key.slice(0, at);
+            match key.slice(at, key.length()) {
+                case "": if values.has(name): values else: values + [name: written[key]];
+                case "*": values + [name: ExtendedText(written[key], written[key]).string()];
+                case "*0", "*0*": values + [name: self.joined(name)];
+                case _: values;
+            };
+        };
+    }
+
+    // The parts of name, each after `%` and hexadecimal digits when its own name ends with `*`.
+    hidden joined(name is string) is string {
+        let parts = (0..written.size()).reduce(ParameterParts("", "", false)) -> parts, index {
+            let part = name + "*" + index.string();
+            if parts.done() {
+                parts;
+            }
+            else if written.has(part + "*") {
+                parts.followed(written[part + "*"], written[part + "*"]);
+            }
+            else if written.has(part) {
+                parts.followed(
+                    PercentEncoded(written[part], UrlComponent.data).string(),
+                    written[part]
+                );
+            }
+            else {
+                parts.ended();
+            };
+        };
+        if written.has(name + "*0*"): ExtendedText(parts.encoded(), parts.plain())
+            .string() else: parts.plain();
+    }
+}
+
+hidden object ParameterParts {
+    has encoded, plain is string;
+    has done is bool;
+
+    ParameterParts(encoded is string, plain is string, done is bool) {
+        self.encoded = encoded;
+        self.plain = plain;
+        self.done = done;
+    }
+
+    encoded() is string {
+        encoded;
+    }
+
+    plain() is string {
+        plain;
+    }
+
+    done() is bool {
+        done;
+    }
+
+    followed(encoded is string, plain is string) is ^ParameterParts {
+        ^encoded = self.encoded + encoded;
+        ^plain = self.plain + plain;
+    }
+
+    ended() is ^ParameterParts {
+        ^done = true;
+    }
+}
+
+// `UTF-8'en'na%C3%AFve`: a charset, a language that is not kept, and the text; other for what is not that.
+hidden object ExtendedText {
+    has text, other is string;
+
+    ExtendedText(text is string, other is string) {
+        self.text = text;
+        self.other = other;
+    }
+
+    string() is string {
+        if text =~ m/^(?<charset>[^']*)'[^']*'(?<encoded>[^']*)$/ {
+            try {
+                Charset(if charset == "": "UTF-8" else: charset).decoded(
+                    PercentDecoded(encoded).bytes()
+                );
+            }
+            catch failure is EncodingError {
+                other;
+            }
+            catch failure is InvalidPercentEncoding {
+                other;
+            }
+        }
+        else {
+            other;
+        }
+    }
+}
+
+// Parameters as a field has them, each after "; ", in the order of their names.
+object WrittenParameters {
+    has what is string;
+    has values is %string:string;
+
+    // what names the thing in an error.
+    WrittenParameters(what is string, values is %string:string) {
+        self.what = what;
+        self.values = values;
+    }
+
+    // The text; "" without parameters. A value beyond ASCII is written in UTF-8 after RFC 2231. MimeError.malformed for a name
+    // that is not a token and for a value with a control.
+    string() is string {
+        values.keys().map() -> name {
+            let value = values[name];
+            confirm MimeToken(name).valid() && !name.contains("*")
+                else throw MimeError.malformed(what, 0, "a parameter cannot be named " + name);
+            confirm !(value =~ m/[\x{0}-\x{8}\x{a}-\x{1f}\x{7f}]/)
+                else throw MimeError.malformed(what, 0, "a control in the parameter " + name);
+            "; " + name + if value =~ m/[^\t\x{20}-\x{7e}]/ {
+                "*=UTF-8''" + PercentEncoded(value, UrlComponent.data).string();
+            }
+            else if MimeToken(value).valid() {
+                "=" + value;
+            }
+            else {
+                "=\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+            };
+        }.join("");
+    }
+}
+
+test "parameters are read with quotes, comments and spaces" {
+    let text = "; charset=utf-8 (plain (nested is not)) ; Name = \"a \\\"b\\\\ c;d\"; x=; y=two words;name=late;";
+    let values = ReadParameters(
+        "a media type",
+        "; charset=utf-8 (plain) ; Name = \"a \\\"b\\\\ c;d\"; x=; y=two words;name=late;",
+        0
+    ).values();
+    test.is(values.keys().join(","), "charset,name,x,y");
+    test.is(values["charset"], "utf-8");
+    test.is(values["name"], "a \"b\\ c;d");
+    test.is(values["x"], "");
+    test.is(values["y"], "two words");
+    test.is(ReadParameters("a media type", "text/plain", 10).values().size(), 0);
+    for [["; a", "2"], ["; a=1; =2", "7"], ["x", "0"], ["; a=\"open", "4"], [text, "16"]] -> given {
+        try {
+            ReadParameters("a media type", given[0], 0).values();
+            test.fail("taken: " + given[0]);
+        }
+        catch MimeError.malformed(_, offset, _) {
+            test.is(offset.string(), given[1]);
+        }
+    }
+}
+
+test "a value in a charset and in parts is put together" {
+    for [
+        ["; title*=UTF-8''caf%C3%A9", "café"],
+        ["; title*=iso-8859-1'en'caf%E9", "café"],
+        ["; title=cafe; title*=UTF-8''caf%C3%A9", "café"],
+        ["; title*0=\"long \"; title*1=\"name\"", "long name"],
+        ["; title*1*=%C3%A9; title*0*=UTF-8''caf%C3%A9%20; title*2=\" 100%25\"", "café é 100%25"],
+        ["; title*=UTF-8''%ZZ", "UTF-8''%ZZ"],
+        ["; title*=no-such''a", "no-such''a"],
+        ["; title*=plain", "plain"],
+    ] -> given {
+        test.is(ReadParameters("a media type", given[0], 0).values()["title"], given[1]);
+    }
+}
+
+test "written parameters read back" {
+    let values = ["a": "token", "b": "two words", "c": "\"q\" \\", "d": "отчёт 1.pdf", "e": ""];
+    let text = WrittenParameters("a disposition", values).string();
+    test.ok(text.starts_with("; a=token; b=\"two words\"; c=\"\\\"q\\\" \\\\\"; d*=UTF-8''%D0"));
+    test.is(ReadParameters("a disposition", text, 0).values(), values);
+    let empty is %string:string = [:];
+    test.is(WrittenParameters("a disposition", empty).string(), "");
+    for [["a": "x\r\nBcc: y"], ["a b": "x"], ["a*": "x"]] -> wrong {
+        test.throws(MimeError) {
+            WrittenParameters("a disposition", wrong).string();
+        };
+    }
+    test.ok(
+        MimeToken("text").valid()
+            && !MimeToken("te/xt").valid()
+            && !MimeToken("").valid()
+            && !MimeToken("a\n").valid()
+    );
+}

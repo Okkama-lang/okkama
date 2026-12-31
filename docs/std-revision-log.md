@@ -8,6 +8,58 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `mime`: #1793. Done 2026-12-27
+
+**What was wrong.** A part needed a body object, a header that says the same as the body, and for a multipart the same boundary twice.
+Reading made the whole tree with every body decoded, checked everything, and lost the bytes that came. Parameters were a list of
+objects. Four objects for the types of file names, and an exception for a name that none knows. Ten error enums, five objects of
+limits. Parsing went character by character.
+
+**API.** The table is in the changelog. The names that are gone: `MimeBody`, `TextBody`, `BinaryBody`, `MultipartBody`, `MimeContent`,
+`MimeMetadata`, `MimeParsedNode`, `MimeMultipartParsing`, `MimeRendered`, `MimeParameter`, `MimeParameters`, `MediaTypeLimits`,
+`MimeCharacter`, `MimeScanning`, `MimeParsed`, `StandardMediaTypes`, `MappedMediaTypes`, `SystemMediaTypes`, `EmptyMediaTypes`,
+`MediaTypeExtension`, `MediaMatch`, `MediaTypeFileLimits`, `ParsedEncodedWord`, `TransferEncodedBody`, `TransferDecodedBody`. Hidden from
+the user: `mime/internal/parameters`. `MimeItems` and `MimePosition` moved to `mail/internal/gathering`, whose modules use them; the
+revision of `mail` removes them.
+
+**Behaves differently.**
+- Reading is lenient: comments, a `;` at the end, loose words, a parameter given twice (the first counts), RFC 2231 in parts. Writing is
+  strict.
+- `ParsedMime.part()` reads the header only. What is wrong in a body is an error when that body is asked for.
+- A part that was read is written byte for byte. A change of a header field keeps the body, unless it changes the encoding.
+- A text is sent as it is when it is ASCII in lines of 998, else in quoted-printable or Base64, whichever is shorter. It was always
+  quoted-printable (#935).
+- `text()` ends lines with LF; `content()` keeps what was sent.
+- The charset of a `MediaType` is in lower case, as in `http`.
+- In `mail`: a `StoredMail` keeps the message, it is not read again; the limits of MIME count the bytes of a whole message. SMTP DATA adds
+  the last line break to any message, not to Base64 alone.
+
+**Speed.** ns, best of 5 runs:
+
+| | Before | After | Python |
+|---|---|---|---|
+| Read a text of 12 KB | 103716 | 6005 | 83411 |
+| Read a text and a photo of 30 KB | 3349972 | 12236 | 565050 |
+| The same, and decode both | | 44889 | 625389 |
+| Write a text and a photo of 30 KB | 3540638 | 168195 | 429679 |
+| A media type with a charset | 1487 | 573 | 2901 |
+| The type of a file name | 2187 | 777 | 1806 |
+| A table of types | 43746 | 133 | |
+| An encoded word | 435 | 324 | 11774 |
+| Read two words | 3819 | 3158 | 5142 |
+
+**Decided.**
+- `MediaType` of `mime` has the actions of the one of `http` and stays apart from it: parameters of mail may be split and have a charset
+  (RFC 2231), those of HTTP may not.
+- The boundary is found, not drawn: the same parts make the same bytes, and tests need no source of randomness.
+- Encoded words never fail (RFC 2047, 6.3).
+- The name of a file loses the path before it: it comes from outside.
+
+**Left for later.** `Charset` knows only UTF and Latin-1, so a text in windows-1251 or KOI8-R is `MimeError.charset`; `content()` gives its
+bytes.
+
+**Tests.** Inline. Micro benchmarks `mime-*`; `mime-validate` is gone with what it measured.
+
 ## `message`: #1792. Done 2026-12-27
 
 **What was wrong.** A name was an object, `MessageHeaderName`, at every question. The questions had words of their own: `first`,

@@ -1,0 +1,32 @@
+module mime/error v1.0.0;
+
+// What the modules of mime throw:
+//
+//     let photo = try {
+//         part.content();
+//     }
+//     catch MimeError.malformed(what, offset, reason) {
+//         log(what + " is broken at " + offset.string() + ": " + reason);
+//         [];
+//     };
+
+// Why something is not taken.
+enum MimeError is Error = (
+    // What was read is not one: what names it, "a media type" or "a multipart", and offset is where it is wrong, in characters of
+    // a text and in bytes of bytes.
+    malformed(what is string, offset is int, reason is string),
+    // No charset has this name.
+    charset(name is string),
+    // More than the limit of what: "bytes", "parts", "levels".
+    too_many(what is string)
+);
+
+test "an error says what is wrong and where" {
+    let said = try {
+        throw MimeError.malformed("a multipart", 12, "no last boundary");
+    }
+    catch MimeError.malformed(what, offset, reason) {
+        what + " " + offset.string() + " " + reason;
+    };
+    test.is(said, "a multipart 12 no last boundary");
+}

@@ -17,7 +17,7 @@ import "strings/parse" take Number;
 import "mail/smtp_reply" take SmtpReply;
 import "collections/sequence" take Sequencing;
 import "collections/set" take Set, OrderedSet;
-import "mime/media_type" take MimeItems;
+import "mail/internal/gathering" take MimeItems;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 
 // The extensions std knows by name.

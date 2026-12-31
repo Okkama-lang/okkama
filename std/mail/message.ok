@@ -15,12 +15,17 @@ module mail/message v1.0.0;
 //
 // MailMessage(from:, to:, subject:, text:) adds Date, a fresh Message-ID,
 // MIME-Version and a UTF-8 Content-Type. Text beyond ASCII, or with a line
-// longer than 998 octets, goes out quoted-printable, which every transport
-// carries (RFC 2045 §6.7); other text stays 7bit. A message knows nothing of the SMTP
-// envelope; DeliveredMail is the copy to hand to a server, without Bcc.
+// longer than 998 octets, goes out quoted-printable or in Base64, whichever is
+// shorter, which every transport carries; other text stays as it is. For a
+// message with files give the parts of `mime/part`:
+//
+//     MailMessage(headers, Multipart("mixed", MimePart("See the menu."), Attachment("menu.pdf", bytes)));
+//
+// A message knows nothing of the SMTP envelope; DeliveredMail is the copy to
+// hand to a server, without Bcc.
 
-import "mime/part" take MimeBody, MimePart, MimeLimits, ParsedMime, InvalidMime, BinaryBody,
-    TextBody;
+import "mime/error" take MimeError;
+import "mime/part" take Attachment, MimeEntity, MimeLimits, MimePart, Multipart, ParsedMime;
 import "mime/word" take EncodedWord;
 import "random/source" take Randomizing, SecureRandom, PcgRandom;
 import "time/clock" take Timing, SystemClock, Instant;
@@ -35,37 +40,32 @@ import "time/date" take Date, Weekday, InvalidDate;
 import "time/day" take TimeOfDay, InvalidTimeOfDay;
 import "time/local_datetime" take LocalDateTime;
 import "time/duration" take Duration;
-import "mime/media_type" take MimeItems, MimePosition;
+import "mail/internal/gathering" take MimeItems, MimePosition;
 import "error" take InvalidArgument;
 
 // An e-mail: header fields and a MIME body.
 object MailMessage does ByteSource {
     has content is MimePart;
-    has bounds is MimeLimits;
 
     // The message part is.
     MailMessage(part is MimePart) {
         content = part;
-        bounds = part.limits();
     }
 
-    // headers with body, within the default MIME limits.
-    MailMessage(headers is MessageHeaders, body is MimeBody) {
-        let limits = MimeLimits();
-        bounds = limits;
-        content = MimePart(headers: headers, body: body, limits: limits);
-    }
-
-    // The same within limits.
-    MailMessage(headers is MessageHeaders, body is MimeBody, limits is MimeLimits) {
-        bounds = limits;
-        content = MimePart(headers: headers, body: body, limits: limits);
+    // headers before the text, the file or the parts that the message is. MIME-Version is added when it is not there.
+    MailMessage(headers is MessageHeaders, content is MimeEntity) {
+        let fields = if headers.has("MIME-Version") {
+            headers;
+        }
+        else {
+            headers + MessageHeader("MIME-Version", "1.0");
+        };
+        self.content = content.part().headed(fields);
     }
 
     // MailMessage(from: "Ada <ada@example.test>", to: ["grace@example.test"],
     // subject: "Lunch?", text: "Shall we?"): Date is now, Message-ID is fresh
-    // and the body is UTF-8 text, quoted-printable when it is not ASCII or
-    // has a line over 998 octets.
+    // and the body is UTF-8 text.
     // clock: and random: fix them, as tests do.
     MailMessage(
         from is string,
@@ -119,34 +119,8 @@ object MailMessage does ByteSource {
                     .string()
             ),
             MessageHeader(name: "MIME-Version", value: "1.0"),
-            MessageHeader(name: "Content-Type", value: "text/plain; charset=utf-8"),
         );
-        let unaccented = Utf8Encoded(text).bytes().reduce(true) -> seven, octet {
-            seven && octet.int() < 128;
-        };
-        // A 7bit line holds at most 998 octets before its CRLF (RFC 5322 2.1.1).
-        let short = text.split("\n").reduce(true) -> fits, line {
-            let ending = if line.ends_with("\r") {
-                1;
-            }
-            else {
-                0;
-            };
-            fits && line.length() - ending <= 998;
-        };
-        let fields = if unaccented && short {
-            headers;
-        }
-        else {
-            headers + (MessageHeader(name: "Content-Transfer-Encoding", value: "quoted-printable"));
-        };
-        let limits = MimeLimits();
-        bounds = limits;
-        content = MimePart(
-            headers: fields,
-            body: TextBody(origin: text, charset: "utf-8"),
-            limits: limits
-        );
+        content = MimePart(text).headed(headers);
     }
 
     // The message as a MIME part.
@@ -157,16 +131,6 @@ object MailMessage does ByteSource {
     // Its header fields.
     headers() is MessageHeaders {
         content.headers();
-    }
-
-    // Its body.
-    body() is MimeBody {
-        content.body();
-    }
-
-    // Its MIME limits.
-    limits() is MimeLimits {
-        bounds;
     }
 
     // The message on the wire: RFC 5322 bytes with CRLF.
@@ -186,25 +150,18 @@ object ParsedMail {
     has origin is @byte;
     has limits is MimeLimits;
 
-    // Reads origin within the default MIME limits.
-    ParsedMail(origin is @byte) {
-        self.origin = origin;
-        limits = MimeLimits();
-    }
-
     // Reads origin within limits.
-    ParsedMail(origin is @byte, limits is MimeLimits) {
+    ParsedMail(origin is @byte, limits is MimeLimits = MimeLimits()) {
         self.origin = origin;
         self.limits = limits;
     }
 
-    // The message; InvalidMime or InvalidMail says where the bytes are wrong.
+    // The message; InvalidMail says where its header is wrong. The body is looked at when a part of it is asked for.
     message() is MailMessage {
         try {
-            let part = ParsedMime(origin: origin, limits: limits).part();
-            MailMessage(part);
+            MailMessage(ParsedMime(origin, limits).part());
         }
-        catch InvalidMime.located(offset, reason) {
+        catch MimeError.malformed(_, offset, reason) {
             throw InvalidMail.located(offset, reason);
         }
     }
@@ -221,10 +178,7 @@ object DeliveredMail does ByteSource {
 
     // The bytes.
     bytes() is @byte {
-        content.part().headers(
-            headers: content.headers() - "Bcc" - "Resent-Bcc",
-            bounds: content.limits()
-        ).bytes();
+        (content.part() - "Bcc" - "Resent-Bcc").bytes();
     }
 }
 
@@ -783,9 +737,12 @@ test "delivery preparation retains the source message" {
     let fields = MessageHeaders(
         MessageHeader(name: "Bcc", value: "private@example.test")
     );
-    let message = MailMessage(headers: fields, body: BinaryBody([]));
-    test.is(DeliveredMail(message).bytes().size(), 2);
-    test.is(message.headers().items().size(), 1);
+    let message = MailMessage(headers: fields, content: MimePart(""));
+    test.is(
+        Utf8Decoded(DeliveredMail(message).bytes()).string(),
+        "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
+    );
+    test.is(message.headers().text("Bcc"), "private@example.test");
 }
 
 test "message identifiers preserve case and literal spelling" {
@@ -850,9 +807,9 @@ test "a message from its fields sets its date, identifier and content type" {
     };
 }
 
-test "a text beyond ASCII goes out quoted-printable and comes back whole (#935)" {
+test "a text beyond ASCII goes out in letters that every server takes and comes back whole (#935)" {
     let clock = ManualClock(Instant(Duration(seconds: 1700000000.rat())));
-    let text = "Café à midi? = oui\r\n" + "é".repeat(60) + "\r\n";
+    let text = "Café à midi? = oui\r\n" + "Nous mangeons dehors. ".repeat(6) + "\r\n";
     let message = MailMessage(
         from: "Ada <ada@example.test>",
         to: ["grace@example.test"],
@@ -871,7 +828,17 @@ test "a text beyond ASCII goes out quoted-printable and comes back whole (#935)"
     });
     test.ok(message.string().contains("\n\nCaf=C3=A9 =C3=A0 midi? =3D oui\n"));
     let back = ParsedMail(wire).message();
-    test.is(Utf8Decoded(back.body().bytes()).string(), text);
+    test.is(Utf8Decoded(back.part().content()).string(), text);
+    let russian = MailMessage(
+        from: "a@b.test",
+        to: ["c@d.test"],
+        subject: "x",
+        text: "Привет".repeat(30),
+        clock: clock,
+        random: PcgRandom(1)
+    );
+    test.is(russian.headers().text("Content-Transfer-Encoding"), "base64");
+    test.is(ParsedMail(russian.bytes()).message().part().text(), "Привет".repeat(30));
     let ascii = MailMessage(
         from: "a@b.test",
         to: ["c@d.test"],
@@ -909,7 +876,7 @@ test "an ASCII line over 998 octets goes out quoted-printable; 998 stays 7bit (#
         };
     };
     test.ok(widest <= 76);
-    test.is(Utf8Decoded(ParsedMail(wire).message().body().bytes()).string(), long);
+    test.is(Utf8Decoded(ParsedMail(wire).message().part().content()).string(), long);
     let edge = MailMessage(
         from: "a@b.test",
         to: ["c@d.test"],
@@ -920,7 +887,7 @@ test "an ASCII line over 998 octets goes out quoted-printable; 998 stays 7bit (#
     );
     test.ok(!edge.headers().has("Content-Transfer-Encoding"));
     test.is(
-        Utf8Decoded(ParsedMail(edge.bytes()).message().body().bytes()).string(),
+        Utf8Decoded(ParsedMail(edge.bytes()).message().part().content()).string(),
         "b".repeat(998) + "\r\n"
     );
     let bare = MailMessage(
@@ -1035,4 +1002,19 @@ test "mail date tokens and message identifiers are read by position" {
         }
     };
     test.is(identifiers, [-1, -1, -1, 0, 1, 3, 1, 3, 2, 2, 1, 5, 6, 1, 4, 4, 2, 4]);
+}
+
+test "a message with a file is made of parts" {
+    let message = MailMessage(
+        MessageHeaders(MessageHeader("Subject", "Menu")),
+        Multipart("mixed", MimePart("See the menu."), Attachment("menu.txt", "Soup"))
+    );
+    let parts = ParsedMail(message.bytes()).message().part().parts();
+    test.is(message.headers().items()[0].value(), "Menu");
+    test.is(message.headers().text("MIME-Version"), "1.0");
+    test.is(parts[0].text(), "See the menu.");
+    test.is(parts[1].filename() else "", "menu.txt");
+    test.throws(InvalidMail) {
+        ParsedMail(Utf8Encoded("no field\r\n\r\n").bytes()).message();
+    };
 }

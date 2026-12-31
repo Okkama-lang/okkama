@@ -35,7 +35,7 @@ import "mail/imap_uid" take ImapUidSet, ImapUidSetLimits, ImapUidValidity, ImapU
     MailboxUids, StaleImapUids;
 import "mail/mailbox" take MailFlags;
 import "collections/sequence" take Sequencing;
-import "mime/media_type" take MimeItems;
+import "mail/internal/gathering" take MimeItems;
 import "compare" take Order;
 import "async/lock" take Lock, LockGuard;
 import "async/channel" take Channel, Sending, ChannelClosed;

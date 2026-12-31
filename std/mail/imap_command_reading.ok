@@ -18,7 +18,7 @@ import "mail/imap_reading" take ImapResponseReading;
 import "mail/imap_response" take ImapResponse, ImapResponseKind, ImapResponseLimits,
     ImapResponseHeader;
 import "collections/sequence" take Sequencing;
-import "mime/media_type" take MimeItems, MimePosition;
+import "mail/internal/gathering" take MimeItems, MimePosition;
 import "error" take InvalidArgument;
 import "async/event" take Event;
 

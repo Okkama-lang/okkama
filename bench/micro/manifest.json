@@ -1456,8 +1456,7 @@
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "mime/media_type:MediaType.new",
-      "mime/media_type:MediaType.parameters",
-      "mime/media_type:MimeParameters.first"
+      "mime/media_type:MediaType.parameter"
     ]
   },
   "mime-text-body": {
@@ -1470,8 +1469,8 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "mime/part:TextBody.new",
-      "mime/part:TextBody.bytes"
+      "mime/part:MimePart.new",
+      "mime/part:MimePart.content"
     ]
   },
   "mime-transfer": {
@@ -1480,14 +1479,14 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "io",
       "mime/transfer"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "mime/transfer:TransferEncodedBody.new",
-      "mime/transfer:TransferEncodedBody.bytes",
-      "io:ByteSnapshot.new"
+      "mime/transfer:TransferEncoded.new",
+      "mime/transfer:TransferEncoded.bytes",
+      "mime/transfer:TransferDecoded.new",
+      "mime/transfer:TransferDecoded.bytes"
     ]
   },
   "mime-extension": {
@@ -1496,14 +1495,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "fs/path",
       "mime/media_type",
       "mime/types"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "mime/types:StandardMediaTypes.type",
-      "fs/path:Path.new",
+      "mime/types:MediaTypes.type",
       "mime/media_type:MediaType.string"
     ]
   },
@@ -9116,14 +9113,12 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "mime/part:MimeContent.new",
+      "mime/part:Attachment.new",
+      "mime/part:Attachment.part",
       "mime/part:MimePart.bytes",
-      "mime/part:MimePart.headers",
-      "mime/part:MimePart.multipart",
       "mime/part:MimePart.new",
-      "mime/part:MultipartBody.bytes",
-      "mime/part:MultipartBody.new",
-      "mime/part:MultipartBody.part"
+      "mime/part:Multipart.new",
+      "mime/part:Multipart.part"
     ]
   },
   "mime-parse": {
@@ -9136,35 +9131,12 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "mime/part:MimeMetadata.disposition",
-      "mime/part:MimeMetadata.encoding",
-      "mime/part:MimeMetadata.new",
-      "mime/part:MimeMetadata.type",
-      "mime/part:MimeMultipartParsing.multipart",
+      "mime/part:MimePart.content",
+      "mime/part:MimePart.filename",
+      "mime/part:MimePart.leaves",
+      "mime/part:MimePart.text",
       "mime/part:ParsedMime.new",
-      "mime/part:ParsedMime.node",
       "mime/part:ParsedMime.part"
-    ]
-  },
-  "mime-validate": {
-    "path": "std/mime-validate.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "mime/part",
-      "mime/transfer"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "mime/part:BinaryBody.validate",
-      "mime/part:MimeLimits.new",
-      "mime/part:MimeMetadata.validate",
-      "mime/part:MimePart.render_body",
-      "mime/part:MultipartBody.validate",
-      "mime/part:TextBody.validate",
-      "mime/transfer:TransferDecodedBody.bytes",
-      "mime/transfer:TransferDecodedBody.new"
     ]
   },
   "mime-parameters": {
@@ -9173,18 +9145,17 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
+      "mime/disposition",
       "mime/media_type"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "mime/media_type:MediaTypeLimits.new",
-      "mime/media_type:MimeCharacter.token",
-      "mime/media_type:MimeItems.entries",
-      "mime/media_type:MimeItems.new",
-      "mime/media_type:MimeParameter.new",
-      "mime/media_type:MimeParameters.membership",
-      "mime/media_type:MimeParameters.new",
-      "mime/media_type:MimeParameters.string"
+      "mime/disposition:ContentDisposition.new",
+      "mime/disposition:ContentDisposition.parameter",
+      "mime/disposition:ContentDisposition.string",
+      "mime/media_type:MediaType.new",
+      "mime/media_type:MediaType.parameters",
+      "mime/media_type:MediaType.string"
     ]
   },
   "mime-scanning": {
@@ -9193,19 +9164,16 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
+      "mime/disposition",
       "mime/media_type",
       "mime/word"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "mime/media_type:MimeParameters.values",
-      "mime/media_type:MimeScanning.disposition",
-      "mime/media_type:MimeScanning.media_type",
-      "mime/media_type:MimeScanning.new",
-      "mime/media_type:MimeToken.new",
+      "mime/disposition:ContentDisposition.new",
+      "mime/media_type:MediaType.new",
       "mime/word:DecodedWords.new",
-      "mime/word:DecodedWords.string",
-      "mime/word:ParsedEncodedWord.string"
+      "mime/word:DecodedWords.string"
     ]
   },
   "mime-types-map": {
@@ -9218,14 +9186,10 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "mime/types:EmptyMediaTypes.type",
-      "mime/types:MappedMediaTypes.extensions",
-      "mime/types:MappedMediaTypes.new",
-      "mime/types:MappedMediaTypes.type",
-      "mime/types:MediaMatch.index",
-      "mime/types:MediaTypeExtension.new",
-      "mime/types:MediaTypeFileLimits.new",
-      "mime/types:StandardMediaTypes.new"
+      "mime/types:MediaTypes.extensions",
+      "mime/types:MediaTypes.new",
+      "mime/types:MediaTypes.plus",
+      "mime/types:MediaTypes.type"
     ]
   },
   "mime-system-types": {
@@ -9238,7 +9202,9 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "mime/types:SystemMediaTypes.new"
+      "mime/types:MediaTypes.extensions",
+      "mime/types:MediaTypes.new",
+      "mime/types:MediaTypes.type"
     ]
   },
   "logging-writers": {

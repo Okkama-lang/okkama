@@ -1,1655 +1,1059 @@
-module mime/part v1.0.0;
+module mime/part v2.0.0;
 
-// MIME messages and parts (RFC 2045, RFC 2046): bodies, multipart bodies,
-// parsing and writing.
+// The parts of a mail (RFC 2045, RFC 2046): a text, a file, or several parts together.
 //
-//     let part = ParsedMime(message_bytes).part();
-//     let content = MimeContent(part);
-//     content.type();                          // MediaType
-//     match part.body() { … }                  // a TextBody, BinaryBody or MultipartBody
+//     let mail = Multipart("mixed",
+//         MimePart("Shall we try the new place?"),
+//         Attachment("menu.pdf", File("menu.pdf").bytes()),
+//     ).part();
+//     mail.bytes();                                    // headers and body, as they are sent
 //
-//     let mixed = MultipartBody("mixed", boundary, [text_part, attachment]);
+//     let read = ParsedMime(mail.bytes()).part();
+//     read.type()::Type::name;                         // "multipart/mixed"
+//     for read.leaves() -> part {                      // every part that is not made of others
+//         part.filename() else "a text";
+//         part.content();                              // the bytes, decoded
+//     }
+//     read.parts()[0].text();                          // "Shall we try the new place?"
 //
-// Bodies hold decoded bytes; the Content-Transfer-Encoding is applied when the
-// part is written and undone when it is read.
+// A part that was read is written exactly as it came, which signatures need. The body is looked at when it is asked for, so a
+// mail with a broken attachment can still be read.
 
-import "io" take ByteBuffer, ByteSnapshot;
-import "mime/media_type" take MediaType, MimeToken, MimePosition, MimeItems, InvalidMediaType;
-import "mime/disposition" take ContentDisposition, InvalidContentDisposition,
-    MissingContentDisposition;
-import "mime/transfer" take TransferEncoding, TransferEncodedBody, TransferDecodedBody,
-    InvalidTransferEncoding, TransferLimitExceeded;
-import "message/header" take MessageError, MessageHead, MessageHeaders;
+import "encoding/binary" take ByteSearch;
+import "encoding/charset" take Charset, Latin1Decoded, Latin1Encoded;
 import "encoding/error" take EncodingError;
-import "encoding/utf" take Utf8Encoded;
-import "encoding/charset" take Charset, Latin1Decoded;
-import "encoding/hex" take HexEncoded;
-import "io/stream" take ByteSource;
-import "collections/sequence" take Sequencing;
-import "collections/iteration" take Cursor;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "error" take InvalidArgument;
-import "random/source" take Randomizing;
+import "io" take ByteBuffer;
+import "io/stream" take ByteSource;
+import "message/header" take MessageError, MessageHead, MessageHeader, MessageHeaders;
+import "mime/disposition" take ContentDisposition;
+import "mime/error" take MimeError;
+import "mime/media_type" take MediaType;
+import "mime/transfer" take TransferDecoded, TransferEncoded, TransferEncoding,
+    TransferEncodingName;
+import "mime/types" take MediaTypes;
+import "mime/word" take DecodedWords;
+import "operators" take Adding, Subtracting;
 
-// The body of a MIME part, decoded.
-role MimeBody {
-    // The decoded bytes.
-    bytes() is @byte;
-    // Throws when the body does not fit type.
-    validate(type is MediaType) is void;
+// What can stand in a Multipart: a MimePart, an Attachment, another Multipart.
+role MimeEntity {
+    // The part it is.
+    part() is MimePart;
 }
 
-// A body of bytes.
-object BinaryBody does MimeBody, ByteSource {
-    has origin is @byte;
+// One part: header fields and a body.
+object MimePart does MimeEntity, ByteSource, Adding<MessageHeader, MimePart>,
+    Subtracting<string, MimePart> {
+    has headers is MessageHeaders;
+    has head, body is @byte;
+    has fallback is string;
+    has limits is MimeLimits;
+    has level is int;
 
-    // The bytes.
-    BinaryBody(origin is @byte) {
-        self.origin = origin;
-    }
-
-    // The bytes.
-    bytes() is @byte {
-        origin;
-    }
-
-    // Refuses a multipart type.
-    validate(type is MediaType) is void {
-        confirm type::Type::type != "multipart"
-            else throw InvalidMime.located(0, "multipart requires a multipart body");
-    }
-}
-
-// A body of text in a charset.
-object TextBody does MimeBody, ByteSource {
-    has text, encoding is string;
-    has origin is @byte;
-
-    // origin in charset; UnsupportedMimeCharset for one std does not encode.
-    TextBody(origin is string, charset is string) {
-        let known = MimeCharset(charset).charset();
-        text = origin;
-        encoding = known.name();
-        self.origin = known.encoded(origin);
-    }
-
-    // The text.
-    string() is string {
-        text;
-    }
-
-    // The charset.
-    charset() is string {
-        encoding;
-    }
-
-    // The text encoded in its charset.
-    bytes() is @byte {
-        origin;
-    }
-
-    // Requires a text type.
-    validate(type is MediaType) is void {
-        confirm type::Type::type == "text"
-            else throw InvalidMime.located(0, "text body requires a text media type");
-        let values = type.parameters().values("charset");
-        confirm values.size() <= 1 else throw InvalidMime.located(0, "duplicate text charset");
-        let charset = if values.size() == 0 {
-            "US-ASCII";
+    // A text. Its lines may end with LF; they are sent with CRLF. The charset is UTF-8 unless type names one:
+    // MimePart("<p>Hi</p>", "text/html"). The encoding is the shortest that every mail server takes.
+    MimePart(text is string, type is string = "text/plain") {
+        let given = MediaType(type);
+        let label = given.parameter("charset") else "utf-8";
+        let lines = if text.contains("\n"): text =~ s/\r?\n/\r\n/g else: text;
+        let content = try {
+            Charset(label).encoded(lines);
         }
-        else {
-            MimeCharset(values.item(0)).charset().name();
+        catch EncodingError.unknown(name) {
+            throw MimeError.charset(name);
+        }
+        catch EncodingError.unrepresentable(_, offset) {
+            throw MimeError.malformed(
+                "a text",
+                offset,
+                "a character that " + label + " does not have"
+            );
         };
-        confirm charset == encoding
-            else throw InvalidMime.located(0, "text body charset differs from content type");
-    }
-}
-
-// A charset std does not encode or decode.
-enum UnsupportedMimeCharset is Error = (charset(charset is string));
-
-// A MIME part: its headers and body.
-object MimePart does ByteSource {
-    has fields is MessageHeaders;
-    has payload is MimeBody;
-    has limits is MimeLimits;
-    has fallback is MediaType;
-    has structured is @MultipartBody;
-
-    // A part with the default limits.
-    MimePart(headers is MessageHeaders, body is MimeBody) {
-        let metadata = MimeMetadata(headers);
-        metadata.validate();
-        body.validate(metadata.type());
-        fields = headers;
-        payload = body;
-        structured = [];
-        limits = MimeLimits();
-        fallback = MediaType("text/plain; charset=US-ASCII");
-    }
-
-    // A part within limits.
-    MimePart(headers is MessageHeaders, body is MimeBody, limits is MimeLimits) {
-        let metadata = MimeMetadata(headers);
-        metadata.validate();
-        body.validate(metadata.type());
-        fields = headers;
-        payload = body;
-        structured = [];
-        self.limits = limits;
-        fallback = MediaType("text/plain; charset=US-ASCII");
-    }
-
-    // A part whose type is default_type when its headers name none.
-    MimePart(
-        headers is MessageHeaders,
-        body is MimeBody,
-        limits is MimeLimits,
-        default_type is MediaType
-    ) {
-        let metadata = MimeMetadata(headers: headers, default_type: default_type);
-        metadata.validate();
-        body.validate(metadata.type());
-        fields = headers;
-        payload = body;
-        structured = [];
-        self.limits = limits;
-        fallback = default_type;
-    }
-
-    // This part with body as its multipart body.
-    multipart(body is MultipartBody) is ^MimePart {
-        let metadata = MimeMetadata(headers: fields, default_type: fallback);
-        metadata.validate();
-        body.validate(metadata.type());
-        ^payload = body;
-        ^structured = [body];
-    }
-
-    // This part with headers and bounds.
-    headers(headers is MessageHeaders, bounds is MimeLimits) is MimePart {
-        let part = MimePart(
-            headers: headers,
-            body: payload,
-            limits: bounds,
-            default_type: fallback
+        let encoding = SuitingEncoding(content).text();
+        let fields = MessageHeaders(
+            MessageHeader(
+                "Content-Type",
+                MediaType(given::Type::name, given.parameters() + ["charset": label]).string()
+            )
         );
-        if structured.size() == 1 {
-            part.multipart(structured[0]);
+        let kept = if encoding == TransferEncoding.seven_bit {
+            fields;
         }
         else {
-            part;
-        }
-    }
-
-    // Its limits.
-    limits() is MimeLimits {
-        limits;
-    }
-
-    // Its headers.
-    headers() is MessageHeaders {
-        fields;
-    }
-
-    // Its body.
-    body() is MimeBody {
-        payload;
-    }
-
-    // The type assumed when its headers name none.
-    default_type() is MediaType {
-        fallback;
-    }
-
-    // The part written out, headers and encoded body.
-    bytes() is @byte {
-        MimeRendering(
-            origin: self,
-            limits: limits,
-            depth: 0,
-            remaining_parts: limits::Limits::parts,
-            remaining_bytes: limits::Limits::body_bytes
-        ).rendered().bytes();
-    }
-
-    // Whether its body is multipart.
-    structured_body() is bool {
-        structured.size() == 1;
-    }
-
-    // Writes the body within the remaining bounds; used inside mime.
-    render_body(bounds is MimeLimits, depth is int, parts is int, bytes is int) is MimeRendered {
-        if structured.size() == 1 && fields.has("Content-Type") {
-            MimeBodyRendering(
-                limits: bounds,
-                depth: depth,
-                remaining_parts: parts,
-                remaining_bytes: bytes,
-                inspect: true
-            ).render(structured[0]);
-        }
-        else {
-            MimeBodyRendering(
-                limits: bounds,
-                depth: depth,
-                remaining_parts: parts,
-                remaining_bytes: bytes
-            ).render(
-                payload,
-                MimeMetadata(headers: fields, default_type: fallback).type()
+            fields + MessageHeader(
+                "Content-Transfer-Encoding",
+                TransferEncodingName(encoding).string()
             );
-        }
-    }
-}
-
-// A multipart body: parts between boundary lines.
-object MultipartBody does MimeBody, ByteSource {
-    has kind, delimiter is string;
-    has entries is @MimePart;
-    has before, after is @byte;
-    has limits is MimeLimits;
-
-    // `multipart/subtype` of parts with boundary.
-    MultipartBody(subtype is string, boundary is string, parts is Sequencing<MimePart>) {
-        kind = MimeMultipartKind(subtype).string();
-        delimiter = MimeBoundary(boundary).string();
-        entries = MimePartsSnapshot(parts: parts, limits: MimeLimits()).entries();
-        before = [];
-        after = [];
+        };
+        headers = kept;
+        head = PartHead(kept).bytes();
+        body = TransferEncoded(content, encoding).bytes();
+        fallback = "text/plain";
         limits = MimeLimits();
+        level = 0;
     }
 
-    // `multipart/subtype` of parts with boundary, within limits.
-    MultipartBody(
-        subtype is string,
-        boundary is string,
-        parts is Sequencing<MimePart>,
-        limits is MimeLimits
-    ) {
-        kind = MimeMultipartKind(subtype).string();
-        delimiter = MimeBoundary(boundary).string();
-        entries = MimePartsSnapshot(parts: parts, limits: limits).entries();
-        before = [];
-        after = [];
-        self.limits = limits;
+    // Bytes of a type: MimePart(photo, "image/png"). They are sent in Base64, but a mail inside a mail, "message/rfc822", as
+    // it is.
+    MimePart(content is @byte, type is string) {
+        let given = MediaType(type);
+        let encoding = if given::Type::type == "message" || given::Type::type == "multipart" {
+            SuitingEncoding(content).plain();
+        }
+        else {
+            TransferEncoding.base64;
+        };
+        let fields = MessageHeaders(
+            MessageHeader("Content-Type", given.string()),
+            MessageHeader("Content-Transfer-Encoding", TransferEncodingName(encoding).string()),
+        );
+        headers = fields;
+        head = PartHead(fields).bytes();
+        body = TransferEncoded(content, encoding).bytes();
+        fallback = "text/plain";
+        limits = MimeLimits();
+        level = 0;
     }
 
-    // The same with a preamble and an epilogue.
-    MultipartBody(
-        subtype is string,
-        boundary is string,
-        parts is Sequencing<MimePart>,
-        preamble is @byte,
-        epilogue is @byte,
-        limits is MimeLimits
-    ) {
-        kind = MimeMultipartKind(subtype).string();
-        delimiter = MimeBoundary(boundary).string();
-        confirm preamble.size() <= limits::Limits::body_bytes
-            && epilogue.size() <= limits::Limits::body_bytes - preamble.size()
-            else throw MimeLimitFailure.kind("body_bytes");
-        entries = MimePartsSnapshot(parts: parts, limits: limits).entries();
-        before = preamble;
-        after = epilogue;
-        self.limits = limits;
+    // Headers of your own and the content, which is sent in the encoding that they name. MimeError.malformed when it cannot
+    // carry it.
+    MimePart(headers is MessageHeaders, content is @byte) {
+        self.headers = headers;
+        head = PartHead(headers).bytes();
+        body = TransferEncoded(content, PartEncoding(headers).encoding()).bytes();
+        fallback = "text/plain";
+        limits = MimeLimits();
+        level = 0;
     }
 
-    // This body as a part with headers.
-    part(headers is MessageHeaders) is MimePart {
-        MimePart(headers: headers, body: self).multipart(self);
+    // Made by ParsedMime.part(); not constructed directly.
+    MimePart(origin is ParsedMime) {
+        let bytes = origin::Source::bytes;
+        let read = try {
+            MessageHead(bytes, origin::Source::limits::Limits::header_bytes);
+        }
+        catch MessageError.field(_, offset, reason) {
+            throw MimeError.malformed("a header", offset, reason);
+        }
+        catch failure is MessageError {
+            throw MimeError.too_many("header bytes");
+        };
+        headers = read.headers();
+        head = bytes.slice(0, read.end());
+        body = bytes.slice(read.end(), bytes.size());
+        fallback = origin::Source::fallback;
+        limits = origin::Source::limits;
+        level = origin::Source::level;
     }
 
-    // This body as a part with headers, within limits.
-    part(headers is MessageHeaders, limits is MimeLimits) is MimePart {
-        MimePart(headers: headers, body: self, limits: limits).multipart(self);
+    // This part.
+    part() is MimePart {
+        self;
     }
 
-    // The same with a default type for its parts.
-    part(headers is MessageHeaders, limits is MimeLimits, default_type is MediaType) is MimePart {
-        MimePart(headers: headers, body: self, limits: limits, default_type: default_type)
-            .multipart(
-                self
-            );
+    // The header fields.
+    headers() is MessageHeaders {
+        headers;
     }
 
-    // Its parts.
-    parts() is Sequencing<MimePart> {
-        entries;
-    }
-
-    // Walks its parts.
-    cursor() is Cursor<MimePart> {
-        entries.cursor();
-    }
-
-    // Requires a multipart type with this boundary.
-    validate(type is MediaType) is void {
-        confirm type::Type::type == "multipart" && type::Type::subtype == kind
-            else throw InvalidMime.located(0, "multipart subtype differs from content type");
-        let boundaries = type.parameters().values("boundary");
-        confirm boundaries.size() == 1 && boundaries.item(0) == delimiter
-            else throw InvalidMime.located(0, "multipart boundary differs from content type");
-    }
-
-    // The body written out.
+    // The part as it is sent: the header, an empty line and the encoded body.
     bytes() is @byte {
-        confirm limits::Limits::parts > 0 else throw MimeLimitFailure.kind("parts");
-        MimeBodyRendering(
-            limits: limits,
-            depth: 0,
-            remaining_parts: limits::Limits::parts - 1,
-            remaining_bytes: limits::Limits::body_bytes
-        ).render(self).bytes();
+        head + body;
     }
 
-    // Its subtype, boundary, preamble and epilogue.
-    cap Multipart {
-        subtype is string {
-            kind;
-        }
+    // Its type; "text/plain" when no field names one. MimeError.malformed for a Content-Type that is not one.
+    type() is MediaType {
+        MediaType(headers.maybe("Content-Type").text() else fallback);
+    }
 
-        boundary is string {
-            delimiter;
-        }
+    // Whether it is made of parts.
+    multipart() is bool {
+        self.type()::Type::type == "multipart";
+    }
 
-        preamble is @byte {
-            before;
-        }
+    // How the body is encoded; seven_bit when no field says.
+    encoding() is TransferEncoding {
+        PartEncoding(headers).encoding();
+    }
 
-        epilogue is @byte {
-            after;
+    // Its Content-Disposition, or none.
+    disposition() is Maybe<ContentDisposition> {
+        match headers.maybe("Content-Disposition").text() {
+            case Maybe.some(text): Maybe.some(ContentDisposition(text));
+            case Maybe.none: Maybe<ContentDisposition>.none;
+        };
+    }
+
+    // The name of the file that it is, or none. A path before the name is left out: it comes from outside, and "../" in it is
+    // nobody's business.
+    filename() is Maybe<string> {
+        let given = match self.disposition() {
+            case Maybe.some(disposition): disposition.parameter("filename");
+            case Maybe.none: Maybe<string>.none;
+        };
+        let named = given else (self.type().parameter("name") else "");
+        let name = DecodedWords(named).string() =~ s/^.*[\/\\]//s;
+        if name == "": Maybe<string>.none else: Maybe.some(name);
+    }
+
+    // The bytes of the body as they were before they were sent.
+    content() is @byte {
+        TransferDecoded(body, self.encoding()).bytes();
+    }
+
+    // The body as a text, in the charset that Content-Type names, UTF-8 when it names none. Its lines end with LF.
+    // MimeError.charset for one that std does not know.
+    text() is string {
+        let label = self.type().parameter("charset") else "utf-8";
+        // Texts that say US-ASCII and have other letters are common, and are UTF-8.
+        let charset = if label == "us-ascii": "utf-8" else: label;
+        let text = try {
+            Charset(charset).decoded(self.content());
         }
+        catch EncodingError.unknown(name) {
+            throw MimeError.charset(name);
+        }
+        catch EncodingError.malformed(_, offset) {
+            throw MimeError.malformed("a text", offset, "not " + charset);
+        };
+        text.replace("\r\n", "\n");
+    }
+
+    // The parts that it is made of; none when it is not a multipart. MimeError.malformed for a multipart whose boundaries are
+    // wrong, and too_many for more than the limits of ParsedMime.
+    parts() is @MimePart {
+        if self.multipart(): self.division().parts() else: [];
+    }
+
+    // The parts that are not made of others, at any depth, in order: the texts and the files. A part that is not a multipart
+    // gives itself.
+    leaves() is @MimePart {
+        if !self.multipart() {
+            return [self];
+        }
+        confirm level < limits::Limits::levels else throw MimeError.too_many("levels");
+        let empty is @MimePart = [];
+        let found = self.parts().reduce(empty) -> found, part {
+            found + part.leaves();
+        };
+        confirm found.size() <= limits::Limits::parts else throw MimeError.too_many("parts");
+        found;
+    }
+
+    // What stands before the first part and after the last one of a multipart, which mail programs do not show.
+    preamble() is @byte {
+        if self.multipart(): self.division().preamble() else: [];
+    }
+
+    // What stands after the last part.
+    epilogue() is @byte {
+        if self.multipart(): self.division().epilogue() else: [];
+    }
+
+    // part + field: with one more field. A field that says the encoding has the body encoded anew.
+    plus(field is MessageHeader) is MimePart {
+        self.having(headers + field);
+    }
+
+    // part - name: without the fields of the name.
+    minus(name is string) is MimePart {
+        self.having(headers - name);
+    }
+
+    // With field in place of every field of its name.
+    replaced(field is MessageHeader) is MimePart {
+        self.having(headers.replaced(field));
+    }
+
+    // With the fields of a mail before its own: MimePart("Hello").headed(headers). A field that both have, such as
+    // Content-Type, is that of the part, which says what the body is.
+    headed(headers is MessageHeaders) is ^MimePart {
+        let own = self.headers.items();
+        let above = own.reduce(headers) -> fields, field {
+            fields - field.name();
+        };
+        let fields = own.reduce(above) -> fields, field {
+            fields + field;
+        };
+        ^headers = fields;
+        ^head = PartHead(fields).bytes();
+    }
+
+    hidden division() is MultipartDivision {
+        once let division = MultipartDivision(
+            body: self.content(),
+            type: self.type(),
+            limits: limits,
+            level: level
+        );
+        division;
+    }
+
+    hidden having(fields is MessageHeaders) is ^MimePart {
+        let encoding = PartEncoding(fields).encoding();
+        ^headers = fields;
+        ^head = PartHead(fields).bytes();
+        ^body = if encoding == self.encoding(): body else: TransferEncoded(self.content(), encoding)
+            .bytes();
     }
 }
 
-hidden object GeneratedBoundary {
-    has value is string;
+// A file in a mail. Its type is that of its name unless given: Attachment("menu.pdf", bytes) is an "application/pdf".
+object Attachment does MimeEntity {
+    has name is string;
+    has content is MimePart;
 
-    GeneratedBoundary(random is Randomizing) {
-        value = BoundaryCandidate(random).string();
+    // The bytes of the file.
+    Attachment(name is string, content is @byte) {
+        self.name = name;
+        self.content = MimePart(content, FileType(name).string());
     }
 
-    GeneratedBoundary(random is Randomizing, parts is Sequencing<MimePart>) {
-        let entries = MimePartsSnapshot(parts: parts, limits: MimeLimits()).entries();
-        let snapshots = BoundarySnapshots(
-            entries: entries,
-            maximum: MimeLimits()::Limits::body_bytes
-        ).values();
-        value = BoundarySelection(random: random, snapshots: snapshots).string();
+    // The bytes of a file of a type.
+    Attachment(name is string, content is @byte, type is string) {
+        self.name = name;
+        self.content = MimePart(content, type);
+    }
+
+    // The text of the file: Attachment("report.csv", table).
+    Attachment(name is string, text is string) {
+        self.name = name;
+        self.content = MimePart(text, FileType(name).string());
+    }
+
+    // The text of a file of a type.
+    Attachment(name is string, text is string, type is string) {
+        self.name = name;
+        self.content = MimePart(text, type);
+    }
+
+    // The part, with Content-Disposition: attachment.
+    part() is MimePart {
+        content + MessageHeader(
+            "Content-Disposition",
+            ContentDisposition("attachment", ["filename": name]).string()
+        );
+    }
+}
+
+hidden object FileType {
+    has name is string;
+
+    FileType(name is string) {
+        self.name = name;
     }
 
     string() is string {
-        value;
+        (MediaTypes().type(name) else MediaType("application/octet-stream")).string();
     }
 }
 
-// What a part's headers say about its content.
-object MimeContent {
-    has metadata is MimeMetadata;
+// Several parts together: "mixed" for a text and files, "alternative" for one text in several forms, the best one last,
+// "related" for a page and its pictures.
+object Multipart does MimeEntity {
+    has subtype, given, preamble, epilogue is string;
+    has parts is @MimePart;
 
-    // The content of origin.
-    MimeContent(origin is MimePart) {
-        metadata = MimeMetadata(headers: origin.headers(), default_type: origin.default_type());
+    // The parts one by one: Multipart("alternative", MimePart(text), MimePart(page, "text/html")).
+    Multipart(subtype is string, parts is ...MimeEntity) {
+        let entities is @MimeEntity = parts...;
+        confirm entities.size() > 0 else throw InvalidArgument.because("a multipart needs a part");
+        self.subtype = subtype;
+        self.parts = entities.map() -> entity {
+            entity.part();
+        };
+        given = "";
+        preamble = "";
+        epilogue = "";
     }
 
-    // Its media type; the part's default type when none is named.
-    type() is MediaType {
-        metadata.type();
-    }
-
-    // Its disposition.
-    disposition() is ContentDisposition {
-        metadata.disposition();
-    }
-
-    // Its transfer encoding.
-    encoding() is TransferEncoding {
-        metadata.encoding();
-    }
-}
-
-// A MIME message read from bytes.
-object ParsedMime {
-    has origin is @byte;
-    has limits is MimeLimits;
-
-    // Reads origin with the default limits.
-    ParsedMime(origin is @byte) {
-        self.origin = origin;
-        limits = MimeLimits();
-    }
-
-    // Reads origin within limits.
-    ParsedMime(origin is @byte, limits is MimeLimits) {
-        self.origin = origin;
-        self.limits = limits;
-    }
-
-    // The parsed tree with its counts.
-    node() is MimeParsedNode {
-        confirm origin.size() <= limits::Limits::body_bytes
-            else throw MimeLimitFailure.kind("body_bytes");
-        MimeParsing(
-            origin: origin,
-            start: 0,
-            stop: origin.size(),
-            limits: limits,
-            depth: 0,
-            remaining_parts: limits::Limits::parts,
-            remaining_bytes: limits::Limits::body_bytes,
-            default_type: MediaType("text/plain; charset=US-ASCII")
-        ).part();
-    }
-
-    // The message as a part; InvalidMime says where it is wrong.
-    part() is MimePart {
-        self.node().part();
-    }
-}
-
-// How large a MIME message may be: header bytes, line bytes, parts, depth and
-// body bytes.
-object MimeLimits {
-    has header_bytes, line_bytes, parts, depth, body_bytes is int;
-
-    // The default limits.
-    MimeLimits() {
-        header_bytes = 65536;
-        line_bytes = 998;
-        parts = 1000;
-        depth = 16;
-        body_bytes = 16777216;
-    }
-
-    // The limits as given; header lines are at most 998 bytes.
-    MimeLimits(
-        header_bytes is int,
-        line_bytes is int,
-        parts is int,
-        depth is int,
-        body_bytes is int
+    // The parts in an array. The boundary between them is chosen so that no part has it, unless one is given. preamble and
+    // epilogue are texts that mail programs do not show.
+    Multipart(
+        subtype is string,
+        parts is @MimeEntity,
+        boundary is string = "",
+        preamble is string = "",
+        epilogue is string = ""
     ) {
-        confirm header_bytes >= 0
-            && line_bytes >= 0
-            && line_bytes <= 998
-            && parts >= 0
-            && depth >= 0
-            && body_bytes >= 0
+        confirm parts.size() > 0 else throw InvalidArgument.because("a multipart needs a part");
+        confirm boundary =~ m/^(?:[0-9A-Za-z'()+_,.\/:=? -]{0,69}[0-9A-Za-z'()+_,.\/:=?-])?$/
             else throw InvalidArgument.because(
-                "MIME bounds must be nonnegative and header lines at most 998 bytes"
+                "a boundary has 1 to 70 letters, digits and '()+_,-./:=? and no space at its end"
             );
+        self.subtype = subtype;
+        self.parts = parts.map() -> entity {
+            entity.part();
+        };
+        given = boundary;
+        self.preamble = preamble;
+        self.epilogue = epilogue;
+    }
+
+    // The part that they make. InvalidArgument when the boundary that was given stands in a part.
+    part() is MimePart {
+        let texts is @@byte = [Utf8Encoded(preamble).bytes()] + (parts.map() -> part {
+            part.bytes();
+        });
+        let boundary = FreeBoundary(texts, given).string();
+        let output = ByteBuffer();
+        defer output.close();
+        if preamble != "" {
+            output.write(texts[0]);
+            output.write([13.byte(), 10.byte()]);
+        }
+        let line = Utf8Encoded("--" + boundary + "\r\n").bytes();
+        for (1..texts.size()) -> index {
+            output.write(line);
+            output.write(texts[index]);
+            output.write([13.byte(), 10.byte()]);
+        }
+        output.write(Utf8Encoded("--" + boundary + "--\r\n" + epilogue).bytes());
+        let fields = MessageHeaders(
+            MessageHeader(
+                "Content-Type",
+                MediaType("multipart/" + subtype, ["boundary": boundary]).string()
+            )
+        );
+        // A multipart says 8bit or binary when a part in it does.
+        let widest = parts.reduce(TransferEncoding.seven_bit) -> widest, part {
+            let own = part.encoding();
+            if own == TransferEncoding.binary || widest == TransferEncoding.binary {
+                TransferEncoding.binary;
+            }
+            else if own == TransferEncoding.eight_bit {
+                own;
+            }
+            else {
+                widest;
+            };
+        };
+        let headers = if widest == TransferEncoding.seven_bit {
+            fields;
+        }
+        else {
+            fields + MessageHeader(
+                "Content-Transfer-Encoding",
+                TransferEncodingName(widest).string()
+            );
+        };
+        MimePart(headers, output.content());
+    }
+}
+
+// A boundary that stands in none of the texts.
+hidden object FreeBoundary {
+    has texts is @@byte;
+    has given is string;
+
+    FreeBoundary(texts is @@byte, given is string) {
+        self.texts = texts;
+        self.given = given;
+    }
+
+    string() is string {
+        if given != "" {
+            confirm self.free(given)
+                else throw InvalidArgument.because("the boundary " + given + " stands in a part");
+            return given;
+        }
+        for (0..100000) -> number {
+            let candidate = "=_okkama_" + number.string() + "_";
+            if self.free(candidate) {
+                return candidate;
+            }
+        }
+        throw InvalidArgument.because("no boundary is free");
+    }
+
+    hidden free(boundary is string) is bool {
+        let line = Utf8Encoded("--" + boundary).bytes();
+        texts.reduce(true) -> free, text {
+            free && ByteSearch(text, line).from(0) < 0;
+        };
+    }
+}
+
+// Which encoding suits bytes that are to be sent.
+hidden object SuitingEncoding {
+    has content is @byte;
+
+    SuitingEncoding(content is @byte) {
+        self.content = content;
+    }
+
+    // Of a text: as it is when it is ASCII in short lines, else the shorter of quoted-printable and Base64.
+    text() is TransferEncoding {
+        if self.carried(TransferEncoding.seven_bit) {
+            return TransferEncoding.seven_bit;
+        }
+        // A byte that is not ASCII takes three characters in the one, and each byte 1.37 in the other.
+        let ascii = (Latin1Decoded(content).string() =~ s/[^\x{0}-\x{7f}]+//g).length();
+        if (content.size() - ascii) * 6 > content.size() {
+            TransferEncoding.base64;
+        }
+        else {
+            TransferEncoding.quoted_printable;
+        }
+    }
+
+    // Of a mail in a mail, whose bytes must stay as they are.
+    plain() is TransferEncoding {
+        if self.carried(TransferEncoding.seven_bit) {
+            TransferEncoding.seven_bit;
+        }
+        else if self.carried(TransferEncoding.eight_bit) {
+            TransferEncoding.eight_bit;
+        }
+        else {
+            TransferEncoding.binary;
+        }
+    }
+
+    hidden carried(encoding is TransferEncoding) is bool {
+        try {
+            TransferEncoded(content, encoding).bytes();
+            true;
+        }
+        catch failure is MimeError {
+            false;
+        }
+    }
+}
+
+hidden object PartHead {
+    has headers is MessageHeaders;
+
+    PartHead(headers is MessageHeaders) {
+        self.headers = headers;
+    }
+
+    // The fields and the empty line.
+    bytes() is @byte {
+        headers.bytes() + [13.byte(), 10.byte()];
+    }
+}
+
+hidden object PartEncoding {
+    has headers is MessageHeaders;
+
+    PartEncoding(headers is MessageHeaders) {
+        self.headers = headers;
+    }
+
+    encoding() is TransferEncoding {
+        match headers.maybe("Content-Transfer-Encoding").text() {
+            case Maybe.some(name): TransferEncodingName(name).encoding();
+            case Maybe.none: TransferEncoding.seven_bit;
+        };
+    }
+}
+
+// How much of a mail is read: bytes in all, bytes of one header, parts in one multipart and under one part, and multiparts
+// inside each other.
+object MimeLimits {
+    has bytes, header_bytes, parts, levels is int;
+
+    // 64 MiB, 64 KiB, 1000 parts and 16 levels unless told.
+    MimeLimits(
+        bytes is int = 67108864,
+        header_bytes is int = 65536,
+        parts is int = 1000,
+        levels is int = 16
+    ) {
+        confirm bytes >= 0 && header_bytes >= 0 && parts >= 0 && levels >= 0
+            else throw InvalidArgument.because("MIME limits must be nonnegative");
+        self.bytes = bytes;
         self.header_bytes = header_bytes;
-        self.line_bytes = line_bytes;
         self.parts = parts;
-        self.depth = depth;
-        self.body_bytes = body_bytes;
+        self.levels = levels;
     }
 
     // The limits.
     cap Limits {
-        header_bytes is int {
-            header_bytes;
+        bytes is int {
+            bytes;
         }
 
-        line_bytes is int {
-            line_bytes;
+        header_bytes is int {
+            header_bytes;
         }
 
         parts is int {
             parts;
         }
 
-        depth is int {
-            depth;
-        }
-
-        body_bytes is int {
-            body_bytes;
+        levels is int {
+            levels;
         }
     }
 }
 
-// Bytes that are not MIME; offset says where.
-enum InvalidMime is Error = (located(offset is int, reason is string));
+// A part read from bytes, such as a whole mail.
+object ParsedMime {
+    has origin is @byte;
+    has limits is MimeLimits;
+    has fallback is string;
+    has level is int;
 
-// The message went over a limit; kind says which.
-enum MimeLimitFailure is Error = (kind(kind is string));
-
-// A part and what parsing it cost; used inside mime.
-object MimeParsedNode {
-    has part is MimePart;
-    has nodes, decoded is int;
-    has children is @MimeParsedNode;
-
-    // A leaf.
-    MimeParsedNode(part is MimePart, nodes is int, decoded is int) {
-        self.part = part;
-        self.nodes = nodes;
-        self.decoded = decoded;
-        let empty is @MimeParsedNode = [];
-        children = empty;
+    // Reads origin within limits.
+    ParsedMime(origin is @byte, limits is MimeLimits = MimeLimits()) {
+        self.origin = origin;
+        self.limits = limits;
+        fallback = "text/plain";
+        level = 0;
     }
 
-    // A part with children.
-    MimeParsedNode(part is MimePart, nodes is int, decoded is int, children is @MimeParsedNode) {
-        self.part = part;
-        self.nodes = nodes;
-        self.decoded = decoded;
-        self.children = children;
+    // The part in a multipart: its type when it names none, and how many multiparts it is in. Used inside mime.
+    inside(fallback is string, level is int) is ^ParsedMime {
+        ^fallback = fallback;
+        ^level = level;
     }
 
-    // The part.
+    // The part. Its header is read here: MimeError.malformed when it is not one, too_many over the limits. The body is read
+    // when it is asked for.
     part() is MimePart {
-        part;
+        confirm origin.size() <= limits::Limits::bytes else throw MimeError.too_many("bytes");
+        MimePart(self);
     }
 
-    // How many parts in all.
-    nodes() is int {
-        nodes;
-    }
-
-    // How many bytes decoded in all.
-    decoded() is int {
-        decoded;
-    }
-
-    // Its child nodes.
-    children() is @MimeParsedNode {
-        children;
-    }
-}
-
-hidden object MimeParsedBody {
-    has body is MimeBody;
-    has nodes, decoded is int;
-    has children is @MimeParsedNode;
-    has structured is @MultipartBody;
-
-    MimeParsedBody(body is MimeBody, nodes is int, decoded is int) {
-        self.body = body;
-        structured = [];
-        self.nodes = nodes;
-        self.decoded = decoded;
-        let empty is @MimeParsedNode = [];
-        children = empty;
-    }
-
-    MimeParsedBody(body is MimeBody, nodes is int, decoded is int, children is @MimeParsedNode) {
-        self.body = body;
-        structured = [];
-        self.nodes = nodes;
-        self.decoded = decoded;
-        self.children = children;
-    }
-
-    multipart(body is MultipartBody) is ^MimeParsedBody {
-        ^body = body;
-        ^structured = [body];
-    }
-
-    part(headers is MessageHeaders, limits is MimeLimits, fallback is MediaType) is MimePart {
-        if structured.size() == 1 {
-            structured[0].part(headers, limits, fallback);
+    // What a part is made from; used inside mime.
+    cap Source {
+        bytes is @byte {
+            origin;
         }
-        else {
-            MimePart(headers: headers, body: body, limits: limits, default_type: fallback);
+
+        limits is MimeLimits {
+            limits;
         }
-    }
 
-    body() is MimeBody {
-        body;
-    }
-
-    nodes() is int {
-        nodes;
-    }
-
-    decoded() is int {
-        decoded;
-    }
-
-    children() is @MimeParsedNode {
-        children;
-    }
-}
-
-// A parsed multipart body and its cost; used inside mime.
-object MimeParsedMultipart {
-    has body is MultipartBody;
-    has nodes, decoded is int;
-    has children is @MimeParsedNode;
-
-    // A body with no children.
-    MimeParsedMultipart(body is MultipartBody, nodes is int, decoded is int) {
-        self.body = body;
-        self.nodes = nodes;
-        self.decoded = decoded;
-        let empty is @MimeParsedNode = [];
-        children = empty;
-    }
-
-    // A body with children.
-    MimeParsedMultipart(
-        body is MultipartBody,
-        nodes is int,
-        decoded is int,
-        children is @MimeParsedNode
-    ) {
-        self.body = body;
-        self.nodes = nodes;
-        self.decoded = decoded;
-        self.children = children;
-    }
-
-    // The body.
-    body() is MultipartBody {
-        body;
-    }
-
-    // How many parts.
-    nodes() is int {
-        nodes;
-    }
-
-    // How many bytes decoded.
-    decoded() is int {
-        decoded;
-    }
-
-    // Its child nodes.
-    children() is @MimeParsedNode {
-        children;
-    }
-}
-
-hidden object MimeParsing {
-    has origin is @byte;
-    has start, stop, depth, remaining_parts, remaining_bytes is int;
-    has limits is MimeLimits;
-    has fallback is MediaType;
-
-    MimeParsing(
-        origin is @byte,
-        start is int,
-        stop is int,
-        limits is MimeLimits,
-        depth is int,
-        remaining_parts is int,
-        remaining_bytes is int,
-        default_type is MediaType
-    ) {
-        self.origin = origin;
-        self.start = start;
-        self.stop = stop;
-        self.limits = limits;
-        self.depth = depth;
-        self.remaining_parts = remaining_parts;
-        self.remaining_bytes = remaining_bytes;
-        fallback = default_type;
-    }
-
-    part() is MimeParsedNode {
-        confirm remaining_parts > 0 else throw MimeLimitFailure.kind("parts");
-        confirm depth <= limits::Limits::depth else throw MimeLimitFailure.kind("depth");
-        let section = try {
-            MessageHead(
-                origin: origin,
-                start: start,
-                stop: stop,
-                limit: limits::Limits::header_bytes
-            );
+        fallback is string {
+            fallback;
         }
-        catch MessageError.field(_, offset, reason) {
-            throw InvalidMime.located(offset, reason);
-        }
-        catch failure is MessageError {
-            throw MimeLimitFailure.kind("header_bytes");
-        };
-        let metadata = try {
-            let content = MimeMetadata(headers: section.headers(), default_type: fallback);
-            content.validate();
-            content;
-        }
-        catch InvalidMime.located(offset, reason) {
-            throw InvalidMime.located(start + offset, reason);
-        };
-        let type = metadata.type();
-        let parsed is MimeParsedBody = if type::Type::type == "multipart" {
-            let body = MimeMultipartParsing(
-                origin: origin,
-                start: section.end(),
-                stop: stop,
-                type: type,
-                limits: limits,
-                depth: depth,
-                remaining_parts: remaining_parts - 1,
-                remaining_bytes: remaining_bytes
-            ).multipart();
-            // Identity profile validation follows separation; no transfer
-            // decoding is allowed to reinterpret delimiter bytes.
-            self.decoded(section.end(), metadata.encoding());
-            MimeParsedBody(
-                body: body.body(),
-                nodes: body.nodes(),
-                decoded: body.decoded(),
-                children: body.children()
-            ).multipart(
-                body.body()
-            );
-        }
-        else {
-            let bytes = self.decoded(section.end(), metadata.encoding());
-            confirm bytes.size() <= remaining_bytes else throw MimeLimitFailure.kind("body_bytes");
-            let body is MimeBody = if type::Type::type == "text" {
-                let charsets = type.parameters().values("charset");
-                confirm charsets.size() <= 1
-                    else throw InvalidMime.located(start, "duplicate text charset");
-                let charset = if charsets.size() == 0 {
-                    "US-ASCII";
-                }
-                else {
-                    charsets.item(0);
-                };
-                let text = MimeDecodedText(origin: bytes, charset: charset, offset: section.end())
-                    .string();
-                TextBody(origin: text, charset: charset);
-            }
-            else {
-                BinaryBody(bytes);
-            };
-            MimeParsedBody(body: body, nodes: 0, decoded: bytes.size());
-        };
-        MimeParsedNode(
-            part: parsed.part(section.headers(), limits, fallback),
-            nodes: parsed.nodes() + 1,
-            decoded: parsed.decoded(),
-            children: parsed.children()
-        );
-    }
 
-    hidden decoded(from is int, encoding is TransferEncoding) is @byte {
-        try {
-            TransferDecodedBody(
-                origin: ByteSnapshot(origin.slice(from, stop)),
-                encoding: encoding,
-                maximum_bytes: limits::Limits::body_bytes
-            ).bytes();
-        }
-        catch InvalidTransferEncoding.located(offset, _) {
-            throw InvalidMime.located(from + offset, "invalid transfer body");
-        }
-        catch failure is TransferLimitExceeded {
-            throw MimeLimitFailure.kind("body_bytes");
+        level is int {
+            level;
         }
     }
 }
 
-// The parser of one multipart body; used inside mime.
-object MimeMultipartParsing {
-    has origin is @byte;
-    has start, stop, depth, remaining_parts, remaining_bytes is int;
-    has type is MediaType;
-    has limits is MimeLimits;
+// The body of a multipart, divided at its boundaries (RFC 2046 5.1).
+hidden object MultipartDivision {
+    has parts is @MimePart;
+    has preamble, epilogue is @byte;
 
-    // Parses origin from start to stop within the remaining bounds.
-    MimeMultipartParsing(
-        origin is @byte,
-        start is int,
-        stop is int,
-        type is MediaType,
-        limits is MimeLimits,
-        depth is int,
-        remaining_parts is int,
-        remaining_bytes is int
-    ) {
-        self.origin = origin;
-        self.start = start;
-        self.stop = stop;
-        self.type = type;
-        self.limits = limits;
-        self.depth = depth;
-        self.remaining_parts = remaining_parts;
-        self.remaining_bytes = remaining_bytes;
-    }
-
-    // The parsed body.
-    multipart() is MimeParsedMultipart {
-        let boundaries = type.parameters().values("boundary");
-        confirm boundaries.size() == 1
-            else throw InvalidMime.located(start, "multipart requires exactly one boundary");
-        let boundary = try {
-            MimeBoundary(boundaries.item(0)).string();
-        }
-        catch failure is InvalidMime {
-            throw InvalidMime.located(start, "invalid multipart boundary");
-        };
-        let delimiters = MimeDelimiterScan(
-            origin: origin,
-            start: start,
-            stop: stop,
-            boundary: boundary,
-            maximum_parts: remaining_parts
-        ).entries();
-        let first = delimiters[0];
-        let final = delimiters[delimiters.size() - 1];
-        let preamble_end = if first.start() == start {
-            start;
-        }
-        else {
-            first.start() - 2;
-        };
-        let preamble = origin.slice(start, preamble_end);
-        let epilogue = origin.slice(final.after(), stop);
-        let parts is MimeItems<MimePart> = MimeItems();
-        let count = MimePosition(0);
-        let decoded = MimePosition(0);
-        let children is MimeItems<MimeParsedNode> = MimeItems();
-        let fallback = if type::Type::subtype == "digest" {
-            MediaType("message/rfc822");
-        }
-        else {
-            MediaType("text/plain; charset=US-ASCII");
-        };
-        for (0..delimiters.size() - 1) -> index {
-            let begin = delimiters[index].after();
-            let end = delimiters[index + 1].start() - 2;
-            confirm end >= begin
-                else throw InvalidMime.located(begin, "missing child header separator");
-            let child = MimeParsing(
-                origin: origin,
-                start: begin,
-                stop: end,
-                limits: limits,
-                depth: depth + 1,
-                remaining_parts: remaining_parts - count.index(),
-                remaining_bytes: remaining_bytes - decoded.index(),
-                default_type: fallback
-            ).part();
-            parts = parts.following(child.part());
-            children = children.following(child);
-            count = count.following(count.index() + child.nodes());
-            decoded = decoded.following(decoded.index() + child.decoded());
-        }
-        MimeParsedMultipart(
-            body: MultipartBody(
-                type::Type::subtype,
-                boundary,
-                parts.entries(),
-                preamble,
-                epilogue,
-                limits
-            ),
-            nodes: count.index(),
-            decoded: decoded.index(),
-            children: children.entries()
-        );
-    }
-}
-
-hidden object MimeDelimiter {
-    has begin, end is int;
-    has closed is bool;
-
-    MimeDelimiter(start is int, after is int, closed is bool) {
-        begin = start;
-        end = after;
-        self.closed = closed;
-    }
-
-    start() is int {
-        begin;
-    }
-
-    after() is int {
-        end;
-    }
-
-    closed() is bool {
-        closed;
-    }
-}
-
-hidden object MimeDelimiterScan {
-    has origin is @byte;
-    has start, stop, maximum_parts is int;
-    has boundary is string;
-
-    MimeDelimiterScan(
-        origin is @byte,
-        start is int,
-        stop is int,
-        boundary is string,
-        maximum_parts is int
-    ) {
-        self.origin = origin;
-        self.start = start;
-        self.stop = stop;
-        self.boundary = boundary;
-        self.maximum_parts = maximum_parts;
-    }
-
-    entries() is @MimeDelimiter {
-        let prefix = Utf8Encoded("--" + boundary).bytes();
-        let position = MimePosition(start);
-        let output is MimeItems<MimeDelimiter> = MimeItems();
+    MultipartDivision(body is @byte, type is MediaType, limits is MimeLimits, level is int) {
+        let boundary = type.parameter("boundary") else "";
+        confirm boundary != ""
+            else throw MimeError.malformed("a multipart", 0, "it names no boundary");
+        let empty is @BoundaryLine = [];
+        let search = BoundaryLines(body, boundary);
+        let lines = GatheredLines(empty);
         loop {
-            let index = position.index();
-            last if index == stop;
-            let end = MimeWireLine(origin: origin, start: index, stop: stop).end();
-            let terminated = end < stop;
-            let after = if terminated {
-                end + 2;
-            }
-            else {
-                stop;
-            };
-            if MimeBytePrefix(origin: origin, start: index, stop: end, prefix: prefix).matches() {
-                let suffix = index + prefix.size();
-                let closing = end - suffix >= 2
-                    && origin[suffix].int() == 45
-                    && origin[suffix + 1].int() == 45;
-                let padding = if closing {
-                    suffix + 2;
-                }
-                else {
-                    suffix;
-                };
-                for (padding..end) -> at {
-                    confirm origin[at].int() == 9 || origin[at].int() == 32
-                        else throw InvalidMime.located(index, "malformed boundary-prefix line");
-                }
-                confirm closing || terminated
-                    else throw InvalidMime.located(index, "unterminated opening delimiter");
-                if closing {
-                    confirm output.size() > 0
-                        else throw InvalidMime.located(index, "multipart has no children");
-                    return output.following(MimeDelimiter(start: index, after: after, closed: true))
-                        .entries();
-                }
-                confirm output.size() < maximum_parts else throw MimeLimitFailure.kind("parts");
-                output = output.following(MimeDelimiter(start: index, after: after, closed: false));
-            }
-            position = position.following(after);
-        }
-        throw InvalidMime.located(stop, "missing closing multipart delimiter");
-    }
-}
-
-hidden object MimeDecodedText {
-    has origin is @byte;
-    has charset is string;
-    has offset is int;
-
-    MimeDecodedText(origin is @byte, charset is string, offset is int) {
-        self.origin = origin;
-        self.charset = charset;
-        self.offset = offset;
-    }
-
-    string() is string {
-        let charset = MimeCharset(self.charset).charset();
-        try {
-            charset.decoded(origin);
-        }
-        catch failure is EncodingError {
-            throw InvalidMime.located(offset, "invalid " + charset.name() + " body");
-        }
-    }
-}
-
-// Written bytes and what writing them cost; used inside mime.
-object MimeRendered {
-    has origin is @byte;
-    has nodes, decoded is int;
-
-    // As given.
-    MimeRendered(origin is @byte, nodes is int, decoded is int) {
-        self.origin = origin;
-        self.nodes = nodes;
-        self.decoded = decoded;
-    }
-
-    // The bytes.
-    bytes() is @byte {
-        origin;
-    }
-
-    // How many parts.
-    nodes() is int {
-        nodes;
-    }
-
-    // How many bytes.
-    decoded() is int {
-        decoded;
-    }
-}
-
-hidden object MimeRendering {
-    has origin is MimePart;
-    has limits is MimeLimits;
-    has depth, remaining_parts, remaining_bytes is int;
-
-    MimeRendering(
-        origin is MimePart,
-        limits is MimeLimits,
-        depth is int,
-        remaining_parts is int,
-        remaining_bytes is int
-    ) {
-        self.origin = origin;
-        self.limits = limits;
-        self.depth = depth;
-        self.remaining_parts = remaining_parts;
-        self.remaining_bytes = remaining_bytes;
-    }
-
-    rendered() is MimeRendered {
-        confirm remaining_parts > 0 else throw MimeLimitFailure.kind("parts");
-        confirm depth <= limits::Limits::depth else throw MimeLimitFailure.kind("depth");
-        let metadata = MimeMetadata(headers: origin.headers(), default_type: origin.default_type());
-        metadata.validate();
-        origin.body().validate(metadata.type());
-        confirm limits::Limits::header_bytes >= 2 else throw MimeLimitFailure.kind("header_bytes");
-        let headers = try {
-            origin.headers().bytes(limits::Limits::header_bytes - 2);
-        }
-        catch MessageError.too_many(_) {
-            throw MimeLimitFailure.kind("header_bytes");
-        };
-        for Latin1Decoded(headers).string().split("\r\n") -> line {
-            confirm line.length() <= limits::Limits::line_bytes
-                else throw MimeLimitFailure.kind("line_bytes");
-        }
-        let body = origin.render_body(limits, depth, remaining_parts - 1, remaining_bytes);
-        let encoded = try {
-            TransferEncodedBody(
-                origin: ByteSnapshot(body.bytes()),
-                encoding: metadata.encoding(),
-                maximum_bytes: limits::Limits::body_bytes
-            ).bytes();
-        }
-        catch failure is TransferLimitExceeded {
-            throw MimeLimitFailure.kind("body_bytes");
-        };
-        confirm headers.size() + 2 + encoded.size() <= limits::Limits::body_bytes
-            else throw MimeLimitFailure.kind("body_bytes");
-        let output = ByteBuffer(headers);
-        defer output.close();
-        output.write([13.byte(), 10.byte()]);
-        output.write(encoded);
-        MimeRendered(
-            origin: output.content(),
-            nodes: body.nodes() + 1,
-            decoded: body.decoded()
-        );
-    }
-}
-
-hidden object MimeBodyRendering {
-    has limits is MimeLimits;
-    has depth, remaining_parts, remaining_bytes is int;
-    has inspect is bool;
-
-    MimeBodyRendering(
-        limits is MimeLimits,
-        depth is int,
-        remaining_parts is int,
-        remaining_bytes is int
-    ) {
-        self.limits = limits;
-        self.depth = depth;
-        self.remaining_parts = remaining_parts;
-        self.remaining_bytes = remaining_bytes;
-        inspect = false;
-    }
-
-    MimeBodyRendering(
-        limits is MimeLimits,
-        depth is int,
-        remaining_parts is int,
-        remaining_bytes is int,
-        inspect is bool
-    ) {
-        self.limits = limits;
-        self.depth = depth;
-        self.remaining_parts = remaining_parts;
-        self.remaining_bytes = remaining_bytes;
-        self.inspect = inspect;
-    }
-
-    render(body is MimeBody) is MimeRendered {
-        let bytes = body.bytes();
-        confirm bytes.size() <= remaining_bytes else throw MimeLimitFailure.kind("body_bytes");
-        MimeRendered(origin: bytes, nodes: 0, decoded: bytes.size());
-    }
-
-    // The public MimeBody contract exposes bytes, not MultipartBody's tree.
-    // Check nested budgets through that representation without a downcast.
-    // This reparses serialized multipart data; it adds parsing/allocation cost.
-    render(body is MimeBody, type is MediaType) is MimeRendered {
-        let bytes = body.bytes();
-        if type::Type::type == "multipart" {
-            let parsed = MimeMultipartParsing(
-                origin: bytes,
-                start: 0,
-                stop: bytes.size(),
-                type: type,
-                limits: limits,
-                depth: depth,
-                remaining_parts: remaining_parts,
-                remaining_bytes: remaining_bytes
-            ).multipart();
-            MimeRendered(origin: bytes, nodes: parsed.nodes(), decoded: parsed.decoded());
-        }
-        else {
-            confirm bytes.size() <= remaining_bytes else throw MimeLimitFailure.kind("body_bytes");
-            MimeRendered(origin: bytes, nodes: 0, decoded: bytes.size());
-        }
-    }
-
-    render(body is MultipartBody) is MimeRendered {
-        let output = ByteBuffer();
-        defer output.close();
-        let writer = MimeBoundedOutput(buffer: output, maximum: limits::Limits::body_bytes);
-        let delimiter = Utf8Encoded("--" + body::Multipart::boundary).bytes();
-        let nodes = MimePosition(0);
-        let decoded = MimePosition(0);
-        MimeBoundaryCollision(
-            origin: body::Multipart::preamble,
-            boundary: body::Multipart::boundary
-        ).validate();
-        if body::Multipart::preamble.size() > 0 {
-            writer.write(body::Multipart::preamble);
-            writer.write([13.byte(), 10.byte()]);
-        }
-        let parts = body.parts();
-        let fallback = if body::Multipart::subtype == "digest" {
-            MediaType("message/rfc822");
-        }
-        else {
-            MediaType("text/plain; charset=US-ASCII");
-        };
-        for (0..parts.size()) -> index {
-            let part = parts.item(index);
-            let explicit = part.headers().has("Content-Type");
-            let known = part.structured_body();
-            // A non-wire multipart default may become an opaque leaf in the
-            // enclosing context; keep its standalone observation before parsing.
-            let implicit = inspect && !explicit && part.default_type()::Type::type == "multipart";
-            let rendered = if implicit {
-                MimeRendered(origin: part.bytes(), nodes: 0, decoded: 0);
-            }
-            else {
-                MimeRendering(
-                    origin: part,
-                    limits: limits,
-                    depth: depth + 1,
-                    remaining_parts: remaining_parts - nodes.index(),
-                    remaining_bytes: remaining_bytes - decoded.index()
-                ).rendered();
-            };
-            let child = if inspect && !(known && explicit) {
-                let bytes = rendered.bytes();
-                let parsed = try {
-                    MimeParsing(
-                        origin: bytes,
-                        start: 0,
-                        stop: bytes.size(),
-                        limits: limits,
-                        depth: depth + 1,
-                        remaining_parts: remaining_parts - nodes.index(),
-                        remaining_bytes: remaining_bytes - decoded.index(),
-                        default_type: fallback
-                    ).part();
-                }
-                catch InvalidMime.located(offset, reason) {
-                    throw InvalidMime.located(
-                        output.size() + delimiter.size() + 2 + offset,
-                        reason
-                    );
-                };
-                MimeRendered(origin: bytes, nodes: parsed.nodes(), decoded: parsed.decoded());
-            }
-            else {
-                rendered;
-            };
-            MimeBoundaryCollision(origin: child.bytes(), boundary: body::Multipart::boundary)
-                .validate();
-            writer.write(delimiter);
-            writer.write([13.byte(), 10.byte()]);
-            writer.write(child.bytes());
-            writer.write([13.byte(), 10.byte()]);
-            nodes = nodes.following(nodes.index() + child.nodes());
-            decoded = decoded.following(decoded.index() + child.decoded());
-        }
-        writer.write(delimiter);
-        writer.write([45.byte(), 45.byte(), 13.byte(), 10.byte()]);
-        writer.write(body::Multipart::epilogue);
-        MimeRendered(
-            origin: output.content(),
-            nodes: nodes.index(),
-            decoded: decoded.index()
-        );
-    }
-}
-
-hidden object MimeBoundedOutput {
-    has buffer is ByteBuffer;
-    has maximum is int;
-
-    MimeBoundedOutput(buffer is ByteBuffer, maximum is int) {
-        self.buffer = buffer;
-        self.maximum = maximum;
-    }
-
-    write(bytes is @byte) is void {
-        confirm bytes.size() <= maximum - buffer.size()
-            else throw MimeLimitFailure.kind("body_bytes");
-        buffer.write(bytes);
-    }
-}
-
-hidden object MimePartsSnapshot {
-    has origin is @MimePart;
-
-    MimePartsSnapshot(parts is Sequencing<MimePart>, limits is MimeLimits) {
-        let size = parts.size();
-        confirm size >= 0
-            else throw InvalidArgument.because("MIME part source size must be nonnegative");
-        confirm size > 0 else throw InvalidMime.located(0, "multipart requires at least one part");
-        confirm size < limits::Limits::parts else throw MimeLimitFailure.kind("parts");
-        let entries is @MimePart = (0..size).map() -> index {
-            parts.item(index);
-        };
-        origin = entries;
-    }
-
-    entries() is @MimePart {
-        origin;
-    }
-}
-
-hidden object MimeMultipartKind {
-    has value is string;
-
-    MimeMultipartKind(origin is string) {
-        confirm origin != "*" else throw InvalidMime.located(0, "wildcard multipart subtype");
-        value = try {
-            MimeToken(origin).string();
-        }
-        catch InvalidMediaType.located(offset, _) {
-            throw InvalidMime.located(offset, "invalid multipart subtype");
-        };
-    }
-
-    string() is string {
-        value;
-    }
-}
-
-hidden object MimeBoundary {
-    has origin is string;
-
-    MimeBoundary(origin is string) {
-        confirm origin.length() > 0
-            && origin.length() <= 70
-            && !origin.ends_with(" ")
-            else throw InvalidMime.located(
-                0,
-                "invalid multipart boundary length or trailing space"
+            let line = search.following(lines.end()) else throw MimeError.malformed(
+                "a multipart",
+                body.size(),
+                "the last boundary is missing"
             );
-        // RFC 2046 bchars, by code (#163): letters, digits and '()+_,-./:=? and space.
-        let characters = origin.characters();
-        for (0..characters.size()) -> index {
-            let code = characters[index].code();
-            confirm (code >= 65 && code <= 90)
-                || (code >= 97 && code <= 122)
-                || (code >= 48 && code <= 57)
-                || (code >= 39 && code <= 41)
-                || (code >= 43 && code <= 47)
-                || code == 32
-                || code == 58
-                || code == 61
-                || code == 63
-                || code == 95
-                else throw InvalidMime.located(index, "invalid multipart boundary character");
+            lines = lines.followed(line);
+            last if line.closing();
+            confirm lines.lines().size() <= limits::Limits::parts
+                else throw MimeError.too_many("parts");
         }
-        self.origin = origin;
+        let found = lines.lines();
+        confirm found.size() > 1
+            else throw MimeError.malformed("a multipart", found[0].start(), "it has no parts");
+        let fallback = if type::Type::subtype == "digest": "message/rfc822" else: "text/plain";
+        parts = (0..found.size() - 1).map() -> index {
+            let start = found[index].end();
+            let stop = found[index + 1].start();
+            ParsedMime(body.slice(start, if stop < start: start else: stop), limits)
+                .inside(fallback: fallback, level: level + 1)
+                .part();
+        };
+        preamble = body.slice(0, found[0].start());
+        epilogue = body.slice(found[found.size() - 1].end(), body.size());
     }
 
-    string() is string {
-        origin;
+    parts() is @MimePart {
+        parts;
+    }
+
+    preamble() is @byte {
+        preamble;
+    }
+
+    epilogue() is @byte {
+        epilogue;
     }
 }
 
-hidden object MimeBoundaryCollision {
-    has origin is @byte;
-    has boundary is string;
+hidden object GatheredLines {
+    has lines is @BoundaryLine;
 
-    MimeBoundaryCollision(origin is @byte, boundary is string) {
-        self.origin = origin;
-        self.boundary = boundary;
+    GatheredLines(lines is @BoundaryLine) {
+        self.lines = lines;
     }
 
-    validate() is void {
-        let prefix = Utf8Encoded("--" + boundary).bytes();
-        let position = MimePosition(0);
-        loop {
-            let start = position.index();
-            last if start == origin.size();
-            let end = MimeWireLine(origin: origin, start: start, stop: origin.size()).end();
-            confirm !MimeBytePrefix(origin: origin, start: start, stop: end, prefix: prefix)
-                .matches()
-                else throw InvalidMime.located(
-                    start,
-                    "boundary occurs at an encapsulated line prefix"
-                );
-            position = position.following(if end < origin.size() {
-                end + 2;
-            }
-            else {
-                end;
-            });
-        }
-    }
-}
-
-hidden object MimeWireLine {
-    has origin is @byte;
-    has start, stop is int;
-
-    MimeWireLine(origin is @byte, start is int, stop is int) {
-        self.origin = origin;
-        self.start = start;
-        self.stop = stop;
+    lines() is @BoundaryLine {
+        lines;
     }
 
     end() is int {
-        for (start..stop) -> index {
-            if origin[index].int() == 13 && index + 1 < stop && origin[index + 1].int() == 10 {
-                return index;
-            }
-        }
-        stop;
+        if lines.size() == 0: 0 else: lines.last().end();
+    }
+
+    followed(line is BoundaryLine) is ^GatheredLines {
+        ^lines = lines + [line];
     }
 }
 
-hidden object MimeBytePrefix {
-    has origin, prefix is @byte;
-    has start, stop is int;
+// A boundary with the line break before it, which is not of the part that ends there, and the one after it.
+hidden object BoundaryLine {
+    has start, end is int;
+    has closing is bool;
 
-    MimeBytePrefix(origin is @byte, start is int, stop is int, prefix is @byte) {
-        self.origin = origin;
+    BoundaryLine(start is int, end is int, closing is bool) {
         self.start = start;
-        self.stop = stop;
-        self.prefix = prefix;
+        self.end = end;
+        self.closing = closing;
     }
 
-    matches() is bool {
-        if stop - start < prefix.size() {
-            return false;
-        }
-        for (0..prefix.size()) -> index {
-            if origin[start + index] != prefix[index] {
-                return false;
+    start() is int {
+        start;
+    }
+
+    end() is int {
+        end;
+    }
+
+    closing() is bool {
+        closing;
+    }
+}
+
+// The lines `--boundary` and `--boundary--` of a body. What only begins as one is text.
+hidden object BoundaryLines {
+    has body is @byte;
+    has width is int;
+    has search is ByteSearch;
+
+    BoundaryLines(body is @byte, boundary is string) {
+        let line = Utf8Encoded("--" + boundary).bytes();
+        self.body = body;
+        width = line.size();
+        search = ByteSearch(body, line);
+    }
+
+    // The first one at from or after it.
+    following(from is int) is Maybe<BoundaryLine> {
+        let place = BoundaryPlace(from);
+        loop {
+            let at = search.from(place.at());
+            last Maybe<BoundaryLine>.none if at < 0;
+            if at == 0 || body[at - 1] == 10.byte() {
+                let closing = self.dash(at + width) && self.dash(at + width + 1);
+                let rest = self.blank(if closing: at + width + 2 else: at + width);
+                let ended = rest == body.size()
+                    || body[rest] == 10.byte()
+                    || (body[rest] == 13.byte()
+                    && rest + 1 < body.size()
+                    && body[rest + 1] == 10.byte());
+                if ended && (closing || rest < body.size()) {
+                    let start = if at == 0: 0 else: if at > 1
+                        && body[at - 2] == 13.byte(): at - 2 else: at - 1;
+                    let end = if rest == body.size(): rest else: if body[rest] == 13
+                        .byte(): rest + 2 else: rest + 1;
+                    last Maybe.some(BoundaryLine(start: start, end: end, closing: closing));
+                }
             }
+            place = place.following(at + 1);
         }
-        true;
+    }
+
+    hidden dash(at is int) is bool {
+        at < body.size() && body[at] == 45.byte();
+    }
+
+    // The first byte at from or after it that is no space.
+    hidden blank(from is int) is int {
+        let place = BoundaryPlace(from);
+        loop {
+            let at = place.at();
+            last at if at >= body.size() || (body[at] != 32.byte() && body[at] != 9.byte());
+            place = place.following(at + 1);
+        }
     }
 }
 
-hidden object BoundaryCandidate {
-    has value is string;
+hidden object BoundaryPlace {
+    has at is int;
 
-    BoundaryCandidate(random is Randomizing) {
-        let bytes = random.bytes(24);
-        confirm bytes.size() == 24
-            else throw InvalidMime.located(0, "random source returned wrong byte count");
-        value = "=_okkama_" + HexEncoded(bytes).string();
+    BoundaryPlace(at is int) {
+        self.at = at;
     }
 
-    string() is string {
-        value;
-    }
-}
-
-hidden object BoundarySelection {
-    has random is Randomizing;
-    has snapshots is @string;
-
-    BoundarySelection(random is Randomizing, snapshots is @string) {
-        self.random = random;
-        self.snapshots = snapshots;
+    at() is int {
+        at;
     }
 
-    string() is string {
-        for (0..32) -> attempt {
-            let candidate = BoundaryCandidate(random).string();
-            let present = snapshots.reduce(false) -> found, text {
-                found || text.contains(candidate);
-            };
-            if !present {
-                return candidate;
-            }
-        }
-        throw InvalidMime.located(0, "boundary candidates exhausted");
+    following(at is int) is ^BoundaryPlace {
+        ^at = at;
     }
 }
 
-hidden object BoundarySnapshots {
-    has entries is @MimePart;
-    has maximum is int;
+hidden object Wire {
+    has text is string;
 
-    BoundarySnapshots(entries is @MimePart, maximum is int) {
-        self.entries = entries;
-        self.maximum = maximum;
+    Wire(text is string) {
+        self.text = text;
     }
 
-    values() is @string {
-        let size = MimePosition(0);
-        let output is MimeItems<string> = MimeItems();
-        for entries -> part {
-            let bytes = part.bytes();
-            confirm bytes.size() <= maximum - size.index()
-                else throw MimeLimitFailure.kind("body_bytes");
-            size = size.following(size.index() + bytes.size());
-            output = output.following(Latin1Decoded(bytes).string());
-        }
-        output.entries();
+    part() is MimePart {
+        ParsedMime(Latin1Encoded(text).bytes()).part();
     }
 }
 
-// A part's type, disposition and encoding, read from its headers.
-object MimeMetadata {
-    has headers is MessageHeaders;
-    has fallback is MediaType;
+test "a text goes out in the encoding that suits it" {
+    let plain = MimePart("Shall we?\nYes.\n");
+    test.is(
+        Utf8Decoded(plain.bytes()).string(),
+        "Content-Type: text/plain; charset=utf-8\r\n\r\nShall we?\r\nYes.\r\n"
+    );
+    test.is(plain.text(), "Shall we?\nYes.\n");
+    let french = MimePart("Un café à midi, dans la rue du Port?", "text/html");
+    test.ok(french.encoding() == TransferEncoding.quoted_printable);
+    test.is(french.type().string(), "text/html; charset=utf-8");
+    test.is(french.text(), "Un café à midi, dans la rue du Port?");
+    let russian = MimePart("Пообедаем в четверг?");
+    test.ok(russian.encoding() == TransferEncoding.base64);
+    test.is(ParsedMime(russian.bytes()).part().text(), "Пообедаем в четверг?");
+    test.ok(MimePart("a".repeat(999)).encoding() == TransferEncoding.quoted_printable);
+    test.ok(MimePart("a".repeat(998)).encoding() == TransferEncoding.seven_bit);
+    let latin = MimePart("caf\u{e9}, un peu plus tard", "text/plain; charset=iso-8859-1");
+    test.is(latin.content()[3].int(), 233);
+    test.is(latin.text(), "café, un peu plus tard");
+    test.throws(MimeError) {
+        MimePart("д", "text/plain; charset=iso-8859-1");
+    };
+    test.throws(MimeError) {
+        MimePart("a", "text/plain; charset=none-such");
+    };
+}
 
-    // From headers.
-    MimeMetadata(headers is MessageHeaders) {
-        for ["Content-Type", "Content-Disposition", "Content-Transfer-Encoding"] -> name {
-            confirm headers.values(name).size() <= 1
-                else throw InvalidMime.located(0, "duplicate " + name);
-        }
-        self.headers = headers;
-        fallback = MediaType("text/plain; charset=US-ASCII");
+test "bytes go out in Base64, and a mail in a mail as it is" {
+    let photo = MimePart(@byte(0, 255, 13), "image/png");
+    test.is(photo.headers().text("content-transfer-encoding"), "base64");
+    test.is(ParsedMime(photo.bytes()).part().content(), @byte(0, 255, 13));
+    let mail = MimePart(photo.bytes(), "message/rfc822");
+    test.ok(mail.encoding() == TransferEncoding.seven_bit);
+    test.is(ParsedMime(mail.content()).part().content(), @byte(0, 255, 13));
+    let own = MimePart(
+        MessageHeaders(MessageHeader("Content-Transfer-Encoding", "quoted-printable")),
+        Latin1Encoded("a=b").bytes()
+    );
+    test.is(
+        Utf8Decoded(own.bytes()).string(),
+        "Content-Transfer-Encoding: quoted-printable\r\n\r\na=3Db"
+    );
+    test.throws(MimeError) {
+        MimePart(MessageHeaders(), @byte(200));
+    };
+}
+
+test "an attachment has a name and its type" {
+    let menu = Attachment("Меню \"1\".pdf", @byte(1, 2)).part();
+    test.is(menu.type().string(), "application/pdf");
+    test.is(menu.filename() else "", "Меню \"1\".pdf");
+    test.is(Attachment("a.none-such", @byte(1)).part().type().string(), "application/octet-stream");
+    test.is(Attachment("a.csv", "x,y\n").part().type().string(), "text/csv; charset=utf-8");
+    test.is(Attachment("a", "{}", "application/json").part().text(), "{}");
+    test.is(Attachment("a", @byte(1), "image/png").part().type().string(), "image/png");
+    for [
+        ["Content-Disposition: attachment; filename=\"../../etc/passwd\"", "passwd"],
+        ["Content-Disposition: attachment; filename=\"C:\\\\dir\\\\a.txt\"", "a.txt"],
+        ["Content-Type: image/png; name=\"=?utf-8?Q?caf=C3=A9.png?=\"", "café.png"],
+        ["Content-Disposition: inline", "none"],
+        ["Subject: x", "none"],
+        ["Content-Disposition: attachment; filename=\"dir/\"", "none"],
+    ] -> given {
+        test.is(Wire(given[0] + "\r\n\r\n").part().filename() else "none", given[1]);
     }
+}
 
-    // From headers, with default_type when none is named.
-    MimeMetadata(headers is MessageHeaders, default_type is MediaType) {
-        for ["Content-Type", "Content-Disposition", "Content-Transfer-Encoding"] -> name {
-            confirm headers.values(name).size() <= 1
-                else throw InvalidMime.located(0, "duplicate " + name);
-        }
-        self.headers = headers;
-        fallback = default_type;
-    }
+test "parts are put together and come apart" {
+    let page = Multipart("alternative", MimePart("Hi"), MimePart("<p>Hi</p>", "text/html"));
+    let mail = Multipart("mixed", page, Attachment("a.bin", @byte(7))).part();
+    let read = ParsedMime(mail.bytes()).part();
+    test.is(read.bytes(), mail.bytes());
+    test.is(read.type()::Type::name, "multipart/mixed");
+    test.is(read.parts().size(), 2);
+    test.is(read.parts()[0].parts()[1].text(), "<p>Hi</p>");
+    test.is(
+        read.leaves().map() -> part {
+            part.type()::Type::name;
+        },
+        ["text/plain", "text/html", "application/octet-stream"]
+    );
+    test.is(read.leaves()[2].content(), @byte(7));
+    test.is(MimePart("a").leaves().size(), 1);
+    test.is(MimePart("a").parts().size(), 0);
+    test.ok(!read.headers().has("Content-Transfer-Encoding"));
+    let eight = MimePart(
+        MessageHeaders(MessageHeader("Content-Transfer-Encoding", "8bit")),
+        @byte(200)
+    );
+    test.is(
+        Multipart("mixed", eight, MimePart("a")).part().headers().text("Content-Transfer-Encoding"),
+        "8bit"
+    );
+}
 
-    // Checks the headers fit together.
-    validate() is void {
-        let type = self.type();
-        let encoding = self.encoding();
-        if headers.has("Content-Disposition") {
-            self.disposition();
-        }
-        confirm type::Type::type != "multipart"
-            || (encoding != TransferEncoding.base64
-            && encoding != TransferEncoding.quoted_printable)
-            else throw InvalidMime.located(
-                0,
-                "multipart transfer encoding must be an identity profile"
-            );
-    }
-
-    // The media type.
-    type() is MediaType {
-        let name = "Content-Type";
-        if !headers.has(name) {
-            return fallback;
-        }
-        try {
-            MediaType(headers.text(name));
-        }
-        catch failure is InvalidMediaType {
-            throw InvalidMime.located(0, "invalid Content-Type");
-        }
-    }
-
-    // The disposition.
-    disposition() is ContentDisposition {
-        let name = "Content-Disposition";
-        confirm headers.has(name) else throw MissingContentDisposition.missing;
-        try {
-            ContentDisposition(headers.text(name));
-        }
-        catch failure is InvalidContentDisposition {
-            throw InvalidMime.located(0, "invalid Content-Disposition");
-        }
-    }
-
-    // The transfer encoding.
-    encoding() is TransferEncoding {
-        let name = "Content-Transfer-Encoding";
-        if !headers.has(name) {
-            return TransferEncoding.seven_bit;
-        }
-        let token = try {
-            MimeToken(MimeTrim(headers.text(name)).string()).string();
-        }
-        catch failure is InvalidMediaType {
-            throw InvalidMime.located(0, "invalid transfer encoding token");
+test "a boundary stands in no part" {
+    let tricky = MimePart("--=_okkama_0_\nand more");
+    test.is(Multipart("mixed", tricky).part().type().parameter("boundary") else "", "=_okkama_1_");
+    test.is(Multipart("mixed", tricky).part().parts()[0].text(), "--=_okkama_0_\nand more");
+    let given = Multipart(
+        subtype: "mixed",
+        parts: [MimePart("a")],
+        boundary: "x y",
+        preamble: "before",
+        epilogue: "after"
+    ).part();
+    test.is(
+        Utf8Decoded(given.bytes()).string(),
+        "Content-Type: multipart/mixed; boundary=\"x y\"\r\n\r\nbefore\r\n--x y\r\nContent-Type: text/plain; charset=utf-8\r\n\r\na\r\n--x y--\r\nafter"
+    );
+    test.is(
+        Utf8Decoded(given.preamble()).string() + Utf8Decoded(given.epilogue()).string(),
+        "beforeafter"
+    );
+    for ["a*b", "a ", "x".repeat(71), "д"] -> wrong {
+        test.throws(InvalidArgument) {
+            Multipart(subtype: "mixed", parts: [MimePart("a")], boundary: wrong);
         };
-        match token {
-            case "7bit" {
-                TransferEncoding.seven_bit;
-            }
-            case "8bit" {
-                TransferEncoding.eight_bit;
-            }
-            case "binary" {
-                TransferEncoding.binary;
-            }
-            case "base64" {
-                TransferEncoding.base64;
-            }
-            case "quoted-printable" {
-                TransferEncoding.quoted_printable;
-            }
-            else {
-                throw InvalidMime.located(0, "unknown transfer encoding");
-            }
-        }
     }
-}
-
-hidden object MimeCharset {
-    has name is string;
-
-    MimeCharset(name is string) {
-        self.name = name;
-    }
-
-    charset() is Charset {
-        try {
-            Charset(name);
-        }
-        catch failure is EncodingError {
-            throw UnsupportedMimeCharset.charset(name);
-        }
-    }
-}
-
-hidden object MimeTrim {
-    has origin is string;
-
-    MimeTrim(origin is string) {
-        self.origin = origin;
-    }
-
-    string() is string {
-        let start = MimePosition(0);
-        let end = MimePosition(origin.length());
-        loop {
-            let index = start.index();
-            last if index == origin.length();
-            let char = origin.slice(index, index + 1);
-            last if char != " " && char != "\t";
-            start = start.following(index + 1);
-        }
-        loop {
-            let index = end.index();
-            last if index == start.index();
-            let char = origin.slice(index - 1, index);
-            last if char != " " && char != "\t";
-            end = end.following(index - 1);
-        }
-        origin.slice(start.index(), end.index());
-    }
-}
-
-test "MIME part default metadata and separator" {
-    let part = MimePart(headers: MessageHeaders(), body: BinaryBody([65.byte()]));
-    test.is(MimeContent(part).type().string(), "text/plain; charset=US-ASCII");
-    test.is(part.bytes(), [13.byte(), 10.byte(), 65.byte()]);
-}
-
-test "multipart parsing keeps boundary CRLF outside the leaf" {
-    let wire = "Content-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\n\r\nhello\r\n--x--\r\n";
-    let part = ParsedMime(Utf8Encoded(wire).bytes()).part();
-    test.is(part.bytes(), Utf8Encoded(wire).bytes());
-}
-
-test "MIME parsing bounds depth and rejects missing closing delimiters" {
-    let wire = "Content-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\n\r\nhello\r\n--x--\r\n";
-    let kind = try {
-        ParsedMime(origin: Utf8Encoded(wire).bytes(), limits: MimeLimits(1000, 998, 10, 0, 1000))
-            .part();
-        "bad";
-    }
-    catch MimeLimitFailure.kind(kind) {
-        kind;
+    test.throws(InvalidArgument) {
+        Multipart(subtype: "mixed", parts: [MimePart("--x")], boundary: "x").part();
     };
-    test.is(kind, "depth");
-    let invalid = try {
-        ParsedMime(Utf8Encoded(wire.slice(0, wire.length() - 9)).bytes()).part();
-        false;
-    }
-    catch failure is InvalidMime {
-        true;
+    test.throws(InvalidArgument) {
+        Multipart("mixed");
     };
-    test.ok(invalid);
 }
 
-test "multipart boundaries take RFC 2046 characters only" {
-    test.is(MimeBoundary("a'()+_,-./:=? z9").string(), "a'()+_,-./:=? z9");
-    let offsets is @int = ["ab*c", "abс", "a\"b", "x;y"].map() -> boundary {
-        try {
-            MimeBoundary(boundary);
-            -1;
-        }
-        catch InvalidMime.located(at, _reason) {
-            at;
-        }
+test "a multipart is read as mail programs write it" {
+    for [
+        ["--x\r\n\r\na\r\n--x\r\n\r\nb\r\n--x--\r\n", "a|b"],
+        ["--x  \n\na\n--x\n\nb\n--x--", "a|b"],
+        ["before\r\n--x\r\n\r\n--xy\r\n --x\r\na--x\r\n--x--", "--xy\n --x\na--x"],
+        ["--x\r\n--x\r\n\r\n\r\n--x--", "|"],
+        ["--x\r\nX: y\r\n--x--", ""],
+        ["--x\r\n\r\na\r\n\r\n--x--\r\n--x\r\n\r\nb", "a\n"],
+    ] -> given {
+        let part = Wire("Content-Type: multipart/mixed; boundary=x\r\n\r\n" + given[0]).part();
+        test.is(
+            part.parts().map() -> child {
+                child.text();
+            }.join("|"),
+            given[1]
+        );
+    }
+    let digest = Wire(
+        "Content-Type: multipart/digest; boundary=x\r\n\r\n--x\r\n\r\nSubject: a\r\n\r\nb\r\n--x--"
+    ).part();
+    test.is(digest.parts()[0].type().string(), "message/rfc822");
+    test.is(ParsedMime(digest.parts()[0].content()).part().text(), "b");
+}
+
+test "a wrong body does not hide the rest" {
+    let mail = Wire(
+        "Subject: x\r\nContent-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\n\r\na\r\n--x\r\nContent-Transfer-Encoding: base64\r\n\r\naGkaa\r\n--x--"
+    ).part();
+    test.is(mail.headers().text("Subject"), "x");
+    test.is(mail.parts()[0].text(), "a");
+    test.throws(MimeError) {
+        mail.parts()[1].content();
     };
-    test.is(offsets, [2, 2, 1, 1]);
+    for ["", "a", "--x\r\n\r\na\r\n", "--x--", "--x\r\n\r\na\r\n--x"] -> body {
+        let part = Wire("Content-Type: multipart/mixed; boundary=x\r\n\r\n" + body).part();
+        test.throws(MimeError) {
+            part.parts();
+        };
+    }
+    test.throws(MimeError) {
+        Wire("Content-Type: multipart/mixed\r\n\r\n--\r\n").part().parts();
+    };
+    test.throws(MimeError) {
+        Wire("no header\r\n\r\n").part();
+    };
+    test.is(
+        Wire("Content-Type: text/plain; charset=us-ascii\r\n\r\ncaf\u{c3}\u{a9}").part().text(),
+        "café"
+    );
+    test.throws(MimeError) {
+        Wire("Content-Type: text/plain; charset=koi9\r\n\r\na").part().text();
+    };
+    test.throws(MimeError) {
+        Wire("\r\n\u{ff}").part().text();
+    };
+}
+
+test "limits hold" {
+    let inner = Multipart("mixed", MimePart("a"), MimePart("b"));
+    let bytes = Multipart("mixed", inner, inner).part().bytes();
+    test.is(ParsedMime(bytes, MimeLimits(parts: 4, levels: 2)).part().leaves().size(), 4);
+    for [MimeLimits(parts: 3), MimeLimits(levels: 1), MimeLimits(parts: 1)] -> limits {
+        test.throws(MimeError) {
+            ParsedMime(bytes, limits).part().leaves();
+        };
+    }
+    for [MimeLimits(bytes: 10), MimeLimits(header_bytes: 10)] -> limits {
+        test.throws(MimeError) {
+            ParsedMime(bytes, limits).part();
+        };
+    }
+}
+
+test "the fields of a part are changed" {
+    let read = Wire("subject:  a\r\nBcc: b\r\nContent-Type: text/plain\r\n\r\nbody").part();
+    test.is(
+        Utf8Decoded(read.bytes()).string(),
+        "subject:  a\r\nBcc: b\r\nContent-Type: text/plain\r\n\r\nbody"
+    );
+    let changed = read - "Bcc" + MessageHeader("Content-ID", "<1>");
+    test.is(
+        Utf8Decoded(changed.bytes()).string(),
+        "subject: a\r\nContent-Type: text/plain\r\nContent-ID: <1>\r\n\r\nbody"
+    );
+    let encoded = read.replaced(MessageHeader("Content-Transfer-Encoding", "base64"));
+    test.ok(Utf8Decoded(encoded.bytes()).string().ends_with("\r\n\r\nYm9keQ=="));
+    test.is((encoded - "Content-Transfer-Encoding").text(), "body");
+}
+
+test "the fields of a mail stand before those of its part" {
+    let mail = MimePart("Hi", "text/html").headed(
+        MessageHeaders(
+            MessageHeader("Subject", "Lunch"),
+            MessageHeader("Content-Type", "text/plain"),
+        )
+    );
+    test.is(
+        Utf8Decoded(mail.bytes()).string(),
+        "Subject: Lunch\r\nContent-Type: text/html; charset=utf-8\r\n\r\nHi"
+    );
+    test.is(mail.text(), "Hi");
+}
+
+test "the parts of a mail may be files, texts and multiparts together" {
+    let entities is @MimeEntity = [
+        MimePart("Hi"),
+        Attachment("a.txt", "Soup"),
+        Multipart("alternative", MimePart("Hi"), MimePart("<p>Hi</p>", "text/html")),
+    ];
+    let mail = Multipart(subtype: "mixed", parts: entities).part();
+    let names is @string = mail.leaves().map() -> part {
+        part.type()::Type::name;
+    };
+    test.is(names, ["text/plain", "text/plain", "text/plain", "text/html"]);
 }

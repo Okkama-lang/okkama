@@ -15,7 +15,7 @@ module mail/imap v1.0.0;
 import "collections/sequence" take Sequencing;
 import "collections/set" take Set, OrderedSet;
 import "io" take ByteBuffer;
-import "mime/media_type" take MimeItems;
+import "mail/internal/gathering" take MimeItems;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "io/stream" take ByteSource;
 import "error" take InvalidArgument;

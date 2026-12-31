@@ -730,27 +730,31 @@
   "mime": [
    [
     "mime/disposition",
-    "Content-Disposition (RFC 6266, RFC 2183): inline or attachment, and a file name."
+    "Content-Disposition (RFC 2183): whether a part is shown in its place or is a file to save, and the name of the file."
+   ],
+   [
+    "mime/error",
+    "What the modules of mime throw:"
    ],
    [
     "mime/media_type",
-    "Media types (RFC 2045, RFC 6838) and their parameters."
+    "The media types of mail (RFC 2045), the value of Content-Type."
    ],
    [
     "mime/part",
-    "MIME messages and parts (RFC 2045, RFC 2046): bodies, multipart bodies, parsing and writing."
+    "The parts of a mail (RFC 2045, RFC 2046): a text, a file, or several parts together."
    ],
    [
     "mime/transfer",
-    "Content-Transfer-Encoding (RFC 2045): base64 and quoted-printable for 7-bit transports."
+    "Content-Transfer-Encoding (RFC 2045 6): how the bytes of a part pass through a mail server that takes lines of ASCII."
    ],
    [
     "mime/types",
-    "Media types guessed from file name extensions."
+    "The media type that the name of a file says."
    ],
    [
     "mime/word",
-    "RFC 2047 encoded words, for non-ASCII text in mail header fields."
+    "Encoded words (RFC 2047): text beyond ASCII in the fields of a mail."
    ]
   ],
   "net": [

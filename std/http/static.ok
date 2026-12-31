@@ -20,7 +20,8 @@ import "error" take InvalidArgument, InvalidState;
 import "fs/root" take FileRoot, RootedEntry;
 import "fs" take Directory, File, FileError, FileKind, FileStat, TemporaryDirectory;
 import "fs/path" take Path;
-import "mime/types" take MediaIdentifying, UnknownMediaType, StandardMediaTypes;
+import "mime/media_type" take MediaType;
+import "mime/types" take MediaIdentifying, MediaTypes;
 import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
 import "http/conditional" take ByteRange, ByteRanges, EntityTag, Preconditions;
@@ -223,7 +224,7 @@ object StaticFiles does Handling {
     // with several ranges, and clock dates the answers.
     StaticFiles(
         root is FileRoot,
-        media is MediaIdentifying = StandardMediaTypes(),
+        media is MediaIdentifying = MediaTypes(),
         policy is StaticPolicy = StaticPolicy(),
         parameter is string = "",
         random is Randomizing = SecureRandom(),
@@ -336,12 +337,8 @@ object StaticFiles does Handling {
         // asked once, the same file is not asked again (#108).
         let source = owned.entry();
         let source_stat = if directory: source.stat() else: metadata;
-        let type = try {
-            media.type(Path(owned.name())).string();
-        }
-        catch e is UnknownMediaType {
-            "application/octet-stream";
-        };
+        let known = media.type(Path(owned.name())) else MediaType("application/octet-stream");
+        let type = known.string();
         let companions = if policy::Settings::precompressed {
             self.companions(if directory: names + [owned.name()] else: names, source_stat);
         }

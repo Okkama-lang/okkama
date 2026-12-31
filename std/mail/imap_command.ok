@@ -23,7 +23,7 @@ import "mail/imap_uid" take ImapUidSet;
 import "mail/mailbox" take MailFlags, MailFlagKind, SystemMailFlag;
 import "mail/message" take MailMessage;
 import "collections/sequence" take Sequencing;
-import "mime/media_type" take MimeItems;
+import "mail/internal/gathering" take MimeItems;
 import "error" take InvalidArgument, InvalidState;
 
 // Commands without arguments.
