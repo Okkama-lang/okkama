@@ -1570,3 +1570,27 @@ fn array_patterns_binding_types_navigation_and_rename() {
     let tail = inspection.symbol_at(text.find("tail.size").unwrap() as u32).unwrap();
     assert!(tail.hover.contains("@string"), "{}", tail.hover);
 }
+
+/// #1814: `::` after an object offers its caps, after a cap its computed fields; an action never follows it.
+#[test]
+fn caps_and_their_fields_complete_after_two_colons() {
+    let source = "module main;\nobject Customer {\n    has name is string;\n    has age is int;\n    Customer(:name, :age);\n    cap Card { title is string { name; } }\n    older() is int { age + 1; }\n}\nobject Box<T> {\n    has item is T;\n    Box(:item);\n    cap Lid { held is T { item; } }\n}\ncap Customer::Record { stored is string { Customer::name; } }\nmain() is int {\n    let customer = Customer(name: \"Ada\", age: 36);\n    let box is Box<int> = Box(item: 1);\n    let card = customer::Card;\n    0;\n}\n";
+    let inspection = inspect(source);
+    assert_eq!(inspection.diagnostics.iter().filter(|found| found.message.contains("rror")).count(), 0);
+    let after = |from: &str, to: &str, marker: &str| -> Vec<String> {
+        let edited = source.replacen(from, to, 1);
+        assert_ne!(edited, source);
+        let offset = (edited.find(marker).unwrap() + marker.len()) as u32;
+        let found = inspection.complete(source, &edited, offset);
+        found.into_iter().map(|found| format!("{}: {}", found.label, found.detail)).collect()
+    };
+    let caps = ["Card: Customer::Card", "Record: Customer::Record"];
+    assert_eq!(after("    0;", "    customer::\n    0;", "    customer::"), caps);
+    assert_eq!(after("    0;", "    customer::Ca\n    0;", "    customer::Ca"), caps);
+    assert_eq!(after("    0;", "    customer::Card::\n    0;", "customer::Card::"), ["title: string"]);
+    assert_eq!(after("    0;", "    card::\n    0;", "    card::"), ["title: string"]);
+    assert_eq!(after("    0;", "    box::\n    0;", "    box::"), ["Lid: Box<int>::Lid"]);
+    assert_eq!(after("    0;", "    box::Lid::\n    0;", "box::Lid::"), ["held: int"]);
+    assert_eq!(after("Customer::name; }", "Customer::; }", "{ Customer::"), ["Card: Customer::Card", "Record: Customer::Record", "name: string", "age: int"]);
+    assert_eq!(after("    0;", "    customer.\n    0;", "    customer."), ["older: () is int"]);
+}
