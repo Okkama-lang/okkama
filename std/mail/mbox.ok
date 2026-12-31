@@ -9,7 +9,9 @@ module mail/mbox v1.0.0;
 //     back.first().message();
 //
 // Lines of the archive end in LF, messages inside keep CRLF, and a `From ` line
-// inside a message is quoted with `>` and unquoted when read. By default an
+// inside a message is quoted with `>` and unquoted when read. An archive of
+// another program may have CRLF, empty lines at the start, and none at the end.
+// By default an
 // archive holds 1000 messages and 64 MiB. Mbox in mail/mbox_store keeps one in
 // a file.
 
@@ -17,7 +19,8 @@ import "mail/message" take MailMessage, ParsedMail;
 import "mime/part" take MimePart, MimeLimits, MimeLimitFailure;
 import "mime/media_type" take MimeItems, MimePosition;
 import "collections/sequence" take Sequencing;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "encoding/utf" take Utf8Encoded, Utf8Decoded, InvalidUtf8;
+import "encoding/single_byte" take Latin1Decoded, Latin1Encoded;
 import "io/stream" take ByteSource;
 import "io/buffer" take ByteBuffer;
 import "error" take InvalidArgument;
@@ -26,16 +29,16 @@ import "error" take InvalidArgument;
 object MboxSeparator {
     has origin is string;
 
-    // The line, without its newline: printable ASCII, 8 to 998 long, `From `
-    // and a sender; InvalidMbox otherwise.
+    // The line, without its newline: 8 to 998 characters, `From ` and a sender;
+    // InvalidMbox otherwise.
     MboxSeparator(origin is string) {
         confirm origin.length() >= 8 && origin.length() <= 998
             else throw InvalidMbox.located(0, "separator length outside 8..998");
-        for (0..origin.length()) -> index {
-            let bytes = Utf8Encoded(origin.slice(index, index + 1)).bytes();
-            let value = bytes[0].int();
-            confirm bytes.size() == 1 && value >= 32 && value <= 126
-                else throw InvalidMbox.located(index, "separator must be printable ASCII");
+        let characters = origin.characters();
+        for (0..characters.size()) -> index {
+            let value = characters[index].code();
+            confirm value != 0 && value != 10 && value != 13
+                else throw InvalidMbox.located(index, "separator must be one line");
         }
         confirm origin.starts_with("From ") && origin.slice(5, 6) != " "
             else throw InvalidMbox.located(0, "separator requires From and a sender token");
@@ -199,7 +202,7 @@ object ParsedMbox {
 
     // The records; InvalidMbox says where the bytes are wrong.
     records() is Sequencing<MboxRecord> {
-        MboxParsing(origin: origin, limits: limits).records();
+        MboxParsing(origin: MboxPlainBytes(origin).bytes(), limits: limits).records();
     }
 }
 
@@ -359,14 +362,15 @@ hidden object MboxSeparatorBytes {
     separator() is MboxSeparator {
         confirm stop - start <= 998
             else throw InvalidMbox.located(start, "separator exceeds 998 bytes");
-        for (start..stop) -> index {
-            confirm origin[index].int() >= 32 && origin[index].int() <= 126
-                else throw InvalidMbox.located(index, "separator must be printable ASCII");
+        let line = MboxBytes(origin: origin, start: start, stop: stop).bytes();
+        let text = try {
+            Utf8Decoded(line).string();
         }
+        catch failure is InvalidUtf8 {
+            Latin1Decoded(line).string();
+        };
         try {
-            MboxSeparator(
-                Utf8Decoded(MboxBytes(origin: origin, start: start, stop: stop).bytes()).string()
-            );
+            MboxSeparator(text);
         }
         catch InvalidMbox.located(offset, reason) {
             throw InvalidMbox.located(start + offset, reason);
@@ -394,6 +398,44 @@ hidden object MboxRecordStart {
     following(start is int, separator is MboxSeparator) is ^MboxRecordStart {
         ^start = start;
         ^separator = separator;
+    }
+}
+
+// An archive of any program as this module writes it: lines end in LF, it
+// begins with its first record and ends with an empty line (#1818).
+hidden object MboxPlainBytes {
+    has origin is @byte;
+
+    MboxPlainBytes(origin is @byte) {
+        self.origin = origin;
+    }
+
+    bytes() is @byte {
+        let size = origin.size();
+        let feed = 10.byte();
+        if size < 2
+            || origin.contains(13.byte())
+            || origin[0] == feed
+            || origin[size - 1] != feed
+            || origin[size - 2] != feed {
+            let text = Latin1Decoded(origin).string().replace("\r\n", "\n");
+            let begun = text =~ s/^\n+//;
+            let ended = if begun == "" || begun.ends_with("\n\n") {
+                begun;
+            }
+            else {
+                if begun.ends_with("\n") {
+                    begun + "\n";
+                }
+                else {
+                    begun + "\n\n";
+                }
+            };
+            Latin1Encoded(ended).bytes();
+        }
+        else {
+            origin;
+        }
     }
 }
 
@@ -523,4 +565,25 @@ test "mboxrd quoting preserves already quoted From lines" {
     );
     let parsed = ParsedMbox(MboxArchive(record).bytes()).records().item(0);
     test.is(Utf8Decoded(parsed.message().bytes()).string(), wire);
+}
+
+test "an archive of another program is read" {
+    let plain = "From ada@example.test Thu Nov 13 10:00:00 2026\nSubject: one\n\nfirst\n\nFrom é@example.test Thu\nSubject: two\n\nlast";
+    for [
+        plain,
+        plain + "\n",
+        plain + "\n\n",
+        "\n\n" + plain,
+        plain.replace("\n", "\r\n"),
+        plain.replace("\n", "\r\n") + "\r\n\r\n"
+    ] -> text {
+        let records = ParsedMbox(Utf8Encoded(text).bytes()).records();
+        test.is(records.size(), 2);
+        test.is(Utf8Decoded(records.last().message().body().bytes()).string(), "last\r\n");
+        test.is(records.last().separator().string(), "From é@example.test Thu");
+    }
+    test.is(ParsedMbox(Utf8Encoded("\r\n").bytes()).records().size(), 0);
+    test.throws(InvalidMbox) {
+        ParsedMbox(Utf8Encoded("Subject: no\n\n").bytes()).records();
+    };
 }
