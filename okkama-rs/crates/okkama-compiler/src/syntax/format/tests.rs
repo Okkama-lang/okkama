@@ -899,4 +899,4 @@ fn metaoperator_grouping_round_trip() {
     assert_eq!(fmt(&text), text);
 }
 
-mod layout;
+mod layout_tests;
