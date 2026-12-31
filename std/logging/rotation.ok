@@ -209,7 +209,6 @@ object RotatingLogFile does Writing, Closing {
     has backups is int;
     has clock is Timing;
     has opened is Atomic<@Instant>;
-    has failures is Atomic<@Error>;
 
     // Appends to path, rotating as rotation says and keeping backups old files.
     RotatingLogFile(
@@ -228,8 +227,6 @@ object RotatingLogFile does Writing, Closing {
         self.clock = clock;
         let times is @Instant = [];
         opened = Atomic(times);
-        let errors is @Error = [];
-        failures = Atomic(errors);
     }
 
     // Appends source's bytes.
@@ -237,27 +234,19 @@ object RotatingLogFile does Writing, Closing {
         self.write(source.bytes());
     }
 
-    // Appends bytes.
+    // Appends bytes. After a write that failed the next one tries again, the
+    // rotation too: a disk is not full forever (#1786).
     write(bytes is @byte) is void {
         confirm !file.closed() else throw ClosedLogFile.closed;
-        if failures.value().size() > 0 {
-            throw failures.value()[0];
-        }
         let now = clock.instant();
-        try {
-            let size = self.size();
-            if opened.value().size() == 0 {
-                opened.replace([now]);
-            }
-            if size.sign() > 0 && rotation.needed(size, opened.value()[0], now) {
-                self.rotate(now);
-            }
-            file.write(bytes);
+        let size = self.size();
+        if opened.value().size() == 0 {
+            opened.replace([now]);
         }
-        catch error is Error {
-            failures.replace([error]);
-            throw;
+        if size.sign() > 0 && rotation.needed(size, opened.value()[0], now) {
+            self.rotate(now);
         }
+        file.write(bytes);
     }
 
     // Sends what is buffered to the file.
@@ -332,6 +321,8 @@ object RotatingLogFile does Writing, Closing {
         catch failure is NativeFailure {
             throw FileFailure(failure).error();
         }
+        // The next write is to a new file, even if what follows fails.
+        opened.replace([now]);
         if backups > 0 {
             catalog.trim(catalog.records(), backups);
         }
@@ -339,7 +330,6 @@ object RotatingLogFile does Writing, Closing {
             catalog.trim(records, 0);
         }
         file.reopen();
-        opened.replace([now]);
     }
 }
 
@@ -448,5 +438,54 @@ test "an interval rotation names the archive by time" {
     let archive = Path(path.string() + ".archive.1.2023-11-14T22-14-20Z-1");
     test.is(File(path: archive).text().content(), "one\ntwo\n");
     test.is(File(path: path).text().content(), "three\n");
+    scratch.close();
+}
+
+// Rotates before every write; the first name it gives is refused.
+hidden object StumblingRotation does Rotating {
+    has asked is Atomic<int>;
+
+    StumblingRotation() {
+        asked = Atomic(0);
+    }
+
+    needed(size is int, opened is Instant, now is Instant) is bool {
+        true;
+    }
+
+    suffix(now is Instant, generation is int) is string {
+        asked.replace(asked.value() + 1);
+        if asked.value() == 1 {
+            return "";
+        }
+        "fine";
+    }
+}
+
+test "a rotation that failed is tried again by the next write" {
+    let scratch = TemporaryDirectory(
+        parent: Directory(path: Path(".")),
+        prefix: "logging-rotation-test-"
+    );
+    let path = scratch.path().child("app.log");
+    let logs = RotatingLogFile(
+        path: path,
+        options: FileLogOptions(
+            permissions: PermissionMode(416),
+            flush_each: true,
+            sync_each: false
+        ),
+        rotation: StumblingRotation(),
+        backups: 3,
+        clock: ManualClock(Instant(Duration(seconds: 1700000000.rat())))
+    );
+    logs.write(Utf8Encoded("one\n").bytes());
+    test.throws(InvalidLogRotation) {
+        logs.write(Utf8Encoded("lost\n").bytes());
+    };
+    logs.write(Utf8Encoded("two\n").bytes());
+    logs.close();
+    test.is(File(path: path).text().content(), "two\n");
+    test.is(File(path: Path(path.string() + ".archive.1.fine")).text().content(), "one\n");
     scratch.close();
 }

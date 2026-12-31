@@ -2,7 +2,7 @@ module logging/redact v1.0.0;
 
 // Hiding secrets in log records before they are written.
 //
-//     RedactedLogs(origin: destination, names: ["password", "card"]);     // those fields become "[redacted]"
+//     RedactedLogs(origin: destination, names: ["password", "card"]);     // those fields become "[redacted]", at any depth
 //     RedactedCauseLogs(origin: destination, replacement: "error");        // causes' text hidden
 
 import "logging/write" take LogWriting, CollectedLogs;
@@ -12,7 +12,7 @@ import "logging/name" take LogName;
 import "logging/level" take LogLevel;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
-import "json" take Json, JsonField;
+import "json" take Json, JsonField, JsonKind;
 import "collections/sequence" take Sequencing;
 
 // Records with some fields replaced.
@@ -48,16 +48,7 @@ object RedactedLogs does LogWriting {
 
     // Writes record with the named fields replaced.
     write(record is LogRecord) is void {
-        let values = record.context().fields().values();
-        let fields = Json(values.names().map() -> name {
-            let matches = names.contains(name);
-            if matches {
-                JsonField(name, replacement);
-            }
-            else {
-                JsonField(name, values.get(name));
-            }
-        });
+        let fields = self.redacted(record.context().fields().values());
         let causes is @Error = if record.has_cause() {
             [record.cause()];
         }
@@ -72,6 +63,38 @@ object RedactedLogs does LogWriting {
     // Whether a record of name at level would be written.
     enabled(name is LogName, level is LogLevel) is bool {
         origin.enabled(name, level);
+    }
+
+    // The value with every member of these names replaced, however deep it is.
+    hidden redacted(value is Json) is Json {
+        match value.kind() {
+            case JsonKind.object_value {
+                let members = value.names();
+                let values = value.values();
+                let fields is @JsonField = (0..members.size()).map() -> index {
+                    let name = members[index];
+                    JsonField(
+                        name,
+                        if names.contains(name) {
+                            replacement;
+                        }
+                        else {
+                            self.redacted(values[index]);
+                        }
+                    );
+                };
+                Json(fields);
+            }
+            case JsonKind.array_value {
+                let items is @Json = value.items().map() -> item {
+                    self.redacted(item);
+                };
+                Json(items);
+            }
+            else {
+                value;
+            }
+        }
     }
 }
 
@@ -182,4 +205,32 @@ test "redaction replaces the named members and keeps the rest in order" {
     };
     test.is(texts[0], "{\"user\":\"ann\",\"id\":7,\"pass\":\"***\"}");
     test.is(texts[1], "{}");
+}
+
+test "a secret inside a field is replaced too" {
+    let collected = CollectedLogs();
+    let fields = LogFields(
+        JsonField(
+            "user",
+            Json(
+                JsonField("password", "hunter2"),
+                JsonField(
+                    "cards",
+                    Json([Json(JsonField("card", "42"), JsonField("id", 1)), Json(7)])
+                )
+            )
+        )
+    );
+    RedactedLogs(origin: collected, names: ["password", "card"]).write(
+        LogRecord(
+            occurred: Instant(Duration(seconds: 0.rat())),
+            level: LogLevel.info,
+            message: "login",
+            context: LogContext(name: LogName("shop"), fields: fields, process: 1)
+        )
+    );
+    test.is(
+        collected.records().item(0).context().fields().values().string(),
+        "{\"user\":{\"password\":\"[redacted]\",\"cards\":[{\"card\":\"[redacted]\",\"id\":1},7]}}"
+    );
 }

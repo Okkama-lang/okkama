@@ -125,8 +125,10 @@ hidden object LogQueueState {
     }
 
     write(record is LogRecord) is bool {
-        self.check();
-        confirm !finished.value() else throw ClosedLogQueue.closed;
+        if finished.value() {
+            self.check();
+            throw ClosedLogQueue.closed;
+        }
         let items = queued.value();
         if items.size() == options::Limits::capacity {
             self.loss(1);
@@ -175,9 +177,7 @@ hidden object LogQueueState {
                     let ticket = items.first();
                     queued.replace(items.tail());
                     inflight.replace([ticket]);
-                    let work = origin.deliver(ticket.record());
-                    delivery.replace([work]);
-                    await work;
+                    await self.settle(ticket.record());
                     self.completed();
                 }
             }
@@ -190,21 +190,31 @@ hidden object LogQueueState {
             self.failed(LogQueueCancelled.cancelled);
             throw;
         }
-        catch error is NativeFailure {
-            self.failed(LogDeliveryFailure.failed(1, error.text()));
+        0;
+    }
+
+    // A record that cannot be delivered is lost, and the queue goes on with
+    // the next one (#1787).
+    hidden async settle(record is LogRecord) is void {
+        try {
+            let work = origin.deliver(record);
+            delivery.replace([work]);
+            await work;
+        }
+        catch error is Cancelled {
             throw;
+        }
+        catch error is NativeFailure {
+            self.lost(LogDeliveryFailure.failed(1, error.text()));
         }
         catch error is Error {
-            self.failed(error);
-            throw;
+            self.lost(error);
         }
-        0;
     }
 
     async drain() is void {
         let target = accepted.value();
         loop {
-            self.check();
             let current = inflight.value();
             let items = queued.value();
             let working = current.size() > 0
@@ -214,6 +224,14 @@ hidden object LogQueueState {
             last if !working && !pending;
             let wake = changed.value();
             await wake.wait();
+        }
+        let failed = failures.value();
+        if failed.size() > 0 {
+            if !finished.value() {
+                let errors is @Error = [];
+                failures.replace(errors);
+            }
+            throw failed[0];
         }
     }
 
@@ -264,10 +282,19 @@ hidden object LogQueueState {
         self.signal();
     }
 
-    hidden failed(error is Error) is void {
+    hidden lost(error is Error) is void {
+        self.loss(1);
+        self.keep(error);
+    }
+
+    hidden keep(error is Error) is void {
         if failures.value().size() == 0 {
             failures.replace([error]);
         }
+    }
+
+    hidden failed(error is Error) is void {
+        self.keep(error);
         self.close();
         self.completed();
     }
@@ -310,7 +337,8 @@ object QueuedLogs does LogWriting, LogDraining, Closing {
         true;
     }
 
-    // Waits until the queue is empty.
+    // Waits until the queue is empty. A record that could not be delivered is
+    // in dropped_records(), and drain throws the first such failure once.
     async drain() is void {
         await state.drain();
     }
@@ -447,32 +475,58 @@ hidden object QueueRun {
     }
 }
 
-hidden object FailingQueueRun {
-    has reported is Atomic<bool>;
+// Keeps every record but the ones that say "bad".
+hidden object PickyLogs does LogWriting {
+    has kept is CollectedLogs;
 
-    FailingQueueRun() {
-        reported = Atomic(false);
+    PickyLogs(:kept);
+
+    async drain() is void {}
+
+    write(record is LogRecord) is void {
+        confirm record::Entry::message != "bad" else throw LogCollectionLimit.exceeded;
+        kept.write(record);
+    }
+
+    enabled(name is LogName, level is LogLevel) is bool {
+        true;
+    }
+}
+
+hidden object FailingQueueRun {
+    has kept is CollectedLogs;
+    has seen is Atomic<@string>;
+
+    FailingQueueRun(kept is CollectedLogs) {
+        self.kept = kept;
+        let empty is @string = [];
+        seen = Atomic(empty);
     }
 
     async run(scope is Supervising<int>) is int {
         let logs = QueuedLogs(
-            origin: CollectedLogs(capacity: 0),
+            origin: PickyLogs(kept: kept),
             capacity: 4,
             overflow: LogOverflow.reject,
             scope: scope
         );
-        logs.write(QueuedRecord("lost").record());
+        for ["bad", "one", "bad", "two"] -> message {
+            logs.write(QueuedRecord(message).record());
+        }
         try {
             await logs.drain();
         }
         catch error is LogCollectionLimit {
-            reported.replace(logs.closed());
+            seen.replace(["failed", logs.dropped_records().string()]);
         }
+        logs.write(QueuedRecord("three").record());
+        await logs.drain();
+        logs.close();
         0;
     }
 
-    reported() is bool {
-        reported.value();
+    seen() is @string {
+        seen.value();
     }
 }
 
@@ -531,11 +585,14 @@ async test "a full queue drops the oldest record" {
     test.is(messages, ["1", "3", "4"]);
 }
 
-async test "a failed delivery closes the queue and drain reports it" {
-    let run = FailingQueueRun();
+async test "a record that cannot be delivered is lost, drain says so once, and the queue goes on" {
+    let kept = CollectedLogs();
+    let run = FailingQueueRun(kept);
     let scope is FutureScope<int, int> = FutureScope(action: run.run);
-    test.throws(LogCollectionLimit) {
-        await scope.outcome();
+    test.is(await scope.outcome(), 0);
+    test.is(run.seen(), ["failed", "2"]);
+    let messages is @string = kept.records().map() -> record {
+        record::Entry::message;
     };
-    test.is(run.reported(), true);
+    test.is(messages, ["one", "two", "three"]);
 }
