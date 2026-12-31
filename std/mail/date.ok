@@ -1,0 +1,276 @@
+module mail/date v1.0.0;
+
+// The Date of an e-mail (RFC 5322 3.3): `Thu, 12 Nov 2026 20:26:19 +0500`.
+//
+//     MailDate(SystemClock().instant()).string();
+//     MailDate("Thu, 12 Nov 2026 20:26:19 +0500 (PKT)").instant();
+//
+// Reading takes what mail programs write: comments, a year of two digits, the names of old zones, no zone, a wrong day of the
+// week. HttpDate of `http/date` is the date of HTTP.
+
+import "compare" take Comparing, Order;
+import "error" take InvalidArgument;
+import "mail/error" take MailError;
+import "strings/parse" take Number;
+import "time/clock" take Instant;
+import "time/date" take Date, InvalidDate;
+import "time/duration" take Duration;
+import "time/zone" take FixedZone, ZonedDateTime;
+
+hidden const WEEKDAYS = "MonTueWedThuFriSatSun";
+
+hidden const MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
+
+// Hours from UTC of the names that RFC 5322 4.3 lists.
+hidden const ZONES is %string:int = [
+    "UT": 0,
+    "UTC": 0,
+    "GMT": 0,
+    "Z": 0,
+    "EST": -5,
+    "EDT": -4,
+    "CST": -6,
+    "CDT": -5,
+    "MST": -7,
+    "MDT": -6,
+    "PST": -8,
+    "PDT": -7
+];
+
+// A date as e-mail writes it: a whole second, and the offset of the sender from UTC in whole minutes.
+object MailDate does Comparing<MailDate> {
+    has seconds is int;
+    has offset is int;
+    has offset_known is bool;
+
+    // The second instant falls into, in UTC.
+    MailDate(instant is Instant) {
+        seconds = DateSecond(instant).number(0);
+        offset = 0;
+        offset_known = true;
+    }
+
+    // The second time falls into, with its offset. Written with offset_known: false, it is in UTC and says `-0000`: the sender's
+    // offset is unknown. InvalidArgument outside of the years 1 to 9999.
+    MailDate(time is ZonedDateTime, offset_known is bool = true) {
+        let minutes = if offset_known {
+            (time.offset()::Span::seconds / 60.rat()).int();
+        }
+        else {
+            0;
+        };
+        seconds = DateSecond(time.instant()).number(minutes);
+        offset = minutes;
+        self.offset_known = offset_known;
+    }
+
+    // Reads text; MailError.malformed when it is not a date.
+    MailDate(text is string) {
+        let read = DateReading(text);
+        seconds = read.seconds();
+        offset = read.offset();
+        offset_known = read.offset_known();
+    }
+
+    // The instant.
+    instant() is Instant { Instant(Duration(seconds: seconds.rat())); }
+
+    // The instant and the sender's offset.
+    date_time() is ZonedDateTime {
+        ZonedDateTime(
+            instant: self.instant(),
+            zone: FixedZone(name: "mail", offset: Duration(seconds: (offset * 60).rat()))
+        );
+    }
+
+    // Whether the sender's offset is known; `-0000` says it is not.
+    offset_known() is bool { offset_known; }
+
+    // Earlier dates first.
+    order(other is MailDate) is Order { self.instant().order(other.instant()); }
+
+    // `Thu, 12 Nov 2026 20:26:19 +0500`.
+    string() is string {
+        let local = seconds + offset * 60;
+        let iso = Instant(Duration(seconds: local.rat())).string(); // 2026-11-12T20:26:19Z
+        let days = ((local + 62135596800) / 86400).int();
+        let day = days % 7 * 3;
+        let month = Number(iso.slice(5, 7)).int() * 3;
+        let away = if offset < 0: -offset else: offset;
+        let sign = if offset < 0 || !offset_known: "-" else: "+";
+        let zone = (away / 60).int() * 100 + away % 60;
+        `{WEEKDAYS.slice(day, day + 3)}, {iso.slice(8, 10)} {MONTHS.slice(month - 3, month)} {iso.slice(0, 4)} {iso.slice(11, 19)} {sign}{zone:04}`;
+    }
+}
+
+// The second of an instant, and whether its local date can be written.
+hidden object DateSecond {
+    has instant is Instant;
+
+    DateSecond(instant is Instant) {
+        self.instant = instant;
+    }
+
+    number(offset is int) is int {
+        let exact = instant.unix_duration()::Span::seconds;
+        let whole = exact.int();
+        let second = if exact < whole.rat(): whole - 1 else: whole;
+        let local = second + offset * 60;
+        confirm local >= -62135596800 && local < 253402300800
+            else throw InvalidArgument.because("a date of mail is within the years 1 to 9999");
+        second;
+    }
+}
+
+// A date taken from a text.
+hidden object DateReading {
+    has seconds is int;
+    has offset is int;
+    has offset_known is bool;
+
+    DateReading(text is string) {
+        let plain = if text.contains("("): UncommentedText(text).string() else: text;
+        confirm plain =~ m/^\s*(?:[A-Za-z]+\s*,?\s+|[A-Za-z]+,)?(?<day>[0-9]{1,2})(?:\s+|-)(?<month>[A-Za-z]{3})[a-z]*(?:\s+|-)(?<year>[0-9]{2,4})\s+(?<hour>[0-9]{1,2})\s*:\s*(?<minute>[0-9]{2})(?:\s*:\s*(?<second>[0-9]{2}))?(?:\s*(?<zone>[+-][0-9]{4}|[A-Za-z]+))?\s*$/
+            else throw MailError.malformed("a date", 0, "not `12 Nov 2026 20:26:19 +0500`");
+        let given = Number(year).int();
+        // Of two digits up to 49 it is in this century, and of three it counts from 1900 (RFC 5322 4.3).
+        let full = if year.length() == 4: given else: if year.length() == 2
+            && given < 50: given + 2000 else: given + 1900;
+        let name = month.slice(0, 1).upper() + month.slice(1, 3).lower();
+        let at = MONTHS.find(name) else -1;
+        confirm at >= 0 && at % 3 == 0
+            else throw MailError.malformed("a date", 0, "no such month: " + month);
+        let hours = Number(hour).int();
+        let minutes = Number(minute).int();
+        // 60 is a leap second.
+        let ending = Number(second else "0").int();
+        confirm hours < 24 && minutes < 60 && ending <= 60
+            else throw MailError.malformed("a date", 0, "no such time");
+        let number = try {
+            Date(year: full, month: (at / 3).int() + 1, day: Number(day).int()).day_number();
+        }
+        catch failure is InvalidDate {
+            throw MailError.malformed("a date", 0, "no such day");
+        };
+        let place = zone else "-0000";
+        let numeric = place =~ m/^[+-]/;
+        let away = if numeric {
+            let value = Number(place.slice(1, 5)).int();
+            confirm value % 100 < 60 && value < 2400
+                else throw MailError.malformed("a date", 0, "no such offset: " + place);
+            let size = (value / 100).int() * 60 + value % 100;
+            if place.starts_with("-"): -size else: size;
+        }
+        else {
+            // Other names were never used in one sense (RFC 5322 4.3).
+            if ZONES.has(place.upper()): ZONES[place.upper()] * 60 else: 0;
+        };
+        offset = away;
+        offset_known = if numeric: place != "-0000" else: ZONES.has(place.upper());
+        seconds = (number - 719163) * 86400 + hours * 3600 + minutes * 60 + ending - away * 60;
+    }
+
+    seconds() is int { seconds; }
+
+    offset() is int { offset; }
+
+    offset_known() is bool { offset_known; }
+}
+
+// A text with a space for every comment in parentheses, which may stand one in another.
+hidden object UncommentedText {
+    has text is string;
+
+    UncommentedText(text is string) {
+        self.text = text;
+    }
+
+    string() is string {
+        (0..8).reduce(text) -> rest, _round {
+            if rest.contains("("): rest =~ s/\((?:[^()\\]|\\.)*\)/ /gs else: rest;
+        };
+    }
+}
+
+test "a date is written with its offset" {
+    let instant = Instant(Duration(seconds: 1794497179.rat()));
+    test.is(MailDate(instant).string(), "Thu, 12 Nov 2026 15:26:19 +0000");
+    let there = (minutes is int) is ZonedDateTime {
+        ZonedDateTime(
+            instant: instant,
+            zone: FixedZone(name: "there", offset: Duration(seconds: (minutes * 60).rat()))
+        );
+    };
+    test.is(MailDate(there(300)).string(), "Thu, 12 Nov 2026 20:26:19 +0500");
+    test.is(MailDate(there(-570)).string(), "Thu, 12 Nov 2026 05:56:19 -0930");
+    test.is(MailDate(there(300), offset_known: false).string(), "Thu, 12 Nov 2026 15:26:19 -0000");
+    // A second and a half before 1970, and zones whose offset once had seconds.
+    test.is(
+        MailDate(Instant(Duration(seconds: rat(-3, 2)))).string(),
+        "Wed, 31 Dec 1969 23:59:58 +0000"
+    );
+    let old = ZonedDateTime(
+        instant: instant,
+        zone: FixedZone(name: "old", offset: Duration(seconds: 3208.rat()))
+    );
+    test.is(MailDate(old).string(), "Thu, 12 Nov 2026 16:19:19 +0053");
+    test.throws(InvalidArgument) {
+        MailDate(Instant(Duration(seconds: 253402300800.rat())));
+    };
+}
+
+test "a date is read as mail programs write it" {
+    let good = "Thu, 12 Nov 2026 20:26:19 +0500";
+    for [
+        good,
+        "12 Nov 2026 20:26:19 +0500",
+        "Thu,(day (nested \\) x)) 12\tNov\r\n 2026(c)20:26:19 +0500 (PKT) ",
+        "Mon, 12 NOV 2026 20:26:19 +0500",
+        "Thursday, 12-Nov-2026 20:26:19 +0500",
+        "Thu, 12 nov 26 20 : 26 : 19 +0500",
+        "Thu 12 November 126 20:26:19+0500"
+    ] -> text {
+        test.is(MailDate(text).string(), good);
+    }
+    test.is(MailDate("1 Jan 99 9:05 EST").string(), "Fri, 01 Jan 1999 09:05:00 -0500");
+    test.is(MailDate("Sat, 31 Dec 2016 23:59:60 GMT").string(), "Sun, 01 Jan 2017 00:00:00 +0000");
+    for [
+        "Fri, 21 Nov 1997 09:55:06 -0000",
+        "Fri, 21 Nov 1997 09:55:06",
+        "Fri, 21 Nov 1997 09:55:06 M",
+        "Fri, 21 Nov 1997 09:55:06 MSK"
+    ] -> text {
+        let date = MailDate(text);
+        test.ok(!date.offset_known());
+        test.is(date.string(), "Fri, 21 Nov 1997 09:55:06 -0000");
+    }
+    let date = MailDate(good);
+    test.is(date.instant().string(), "2026-11-12T15:26:19Z");
+    test.is(date.date_time().local_datetime().string(), "2026-11-12T20:26:19");
+    test.is(MailDate(date.date_time()), date);
+    test.is(date.order(MailDate("Thu, 12 Nov 2026 15:26:20 GMT")), Order.less);
+}
+
+test "a text that is not a date is refused" {
+    for [
+        "",
+        "yesterday",
+        "12 Nov",
+        "12 Nov 2026",
+        "31 Feb 2026 10:00:00 +0000",
+        "12 Foo 2026 10:00:00 +0000",
+        "12 anF 2026 10:00:00 +0000",
+        "12 Nov 2026 24:00:00 +0000",
+        "12 Nov 2026 10:60:00 +0000",
+        "12 Nov 2026 10:00:61 +0000",
+        "12 Nov 2026 10:00:00 +0060",
+        "12 Nov 2026 10:00:00 +2400",
+        "12 Nov 0000 10:00:00 +0000",
+        "12 Nov 2026 10:00:00 +0000 (",
+        "2026-11-12T10:00:00Z"
+    ] -> text {
+        test.throws(MailError) {
+            MailDate(text);
+        };
+    }
+}

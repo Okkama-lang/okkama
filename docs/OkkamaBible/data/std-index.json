@@ -599,6 +599,18 @@
   ],
   "mail": [
    [
+    "mail/address",
+    "Addresses of e-mail as the fields From, To, Cc and Reply-To have them."
+   ],
+   [
+    "mail/date",
+    "The Date of an e-mail (RFC 5322 3.3): `Thu, 12 Nov 2026 20:26:19 +0500`."
+   ],
+   [
+    "mail/error",
+    "What the modules of mail throw for a text or bytes that are wrong:"
+   ],
+   [
     "mail/imap",
     "IMAP capabilities (RFC 3501, RFC 9051): what a CAPABILITY response advertises."
    ],
@@ -668,7 +680,7 @@
    ],
    [
     "mail/message",
-    "E-mail messages (RFC 5322 with MIME): built, rendered, parsed."
+    "E-mail messages (RFC 5322 with MIME): written and read."
    ],
    [
     "mail/pop3",

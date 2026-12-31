@@ -5730,9 +5730,14 @@ MemoryCookieJar())` хранит cookies, которые ставят ответ
 `examples/web/` и `examples/http/websocket/` есть JSON-сервис и
 WebSocket-эхо.
 
-`mail` составляет, хранит и читает почту. `MailMessage(from:, to: […],
-subject:, text:)` добавляет Date, новый Message-ID и Content-Type и даёт байты
-RFC 5322 через `bytes()`. `ParsedMail(bytes).message()` читает их обратно.
+`mail` составляет, хранит и читает почту. `MailMessage(from: "Ada
+<ada@example.test>", to: "grace@example.test, alan@example.test", subject:,
+text:)` добавляет Date, новый Message-ID и Content-Type и даёт байты RFC 5322
+через `bytes()`. `cc:`, `bcc:` и `reply_to:` необязательны, а `content:
+Multipart("mixed", MimePart("See the menu."), Attachment("menu.pdf", bytes))`
+вместо `text:` отправляет файлы. `ParsedMail(bytes).message()` читает письмо
+обратно: `subject()`, `addresses("From")[0].address()`, `date()`, `text()`,
+`html()` и `attachments()`.
 `Maildir(path).created()` и `Mbox(path)` хранят письма на диске. `await SmtpConnecting(host:, credentials:).session()` открывает сессию
 отправки SMTP (по умолчанию STARTTLS, `SmtpSecurity.implicit_tls` на 465), а
 `await session.submission(message:, sender:, recipients:)` отправляет: конверт

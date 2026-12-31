@@ -61,6 +61,41 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **A mail is written with files and copies, and answers with its subject, people, date and text (#1815).**
+
+  ```okkama
+  import "mail/message" take MailMessage, ParsedMail;
+  import "mime/part" take Attachment, MimePart, Multipart;
+
+  let message = MailMessage(
+      from: "Ada <ada@example.test>",
+      to: "Grace <grace@example.test>, alan@example.test",
+      cc: "office@example.test",
+      subject: "Menu",
+      content: Multipart("mixed", MimePart("See the menu."), Attachment("menu.pdf", bytes))
+  );
+
+  let mail = ParsedMail(message.bytes()).message();
+  mail.subject();                                          // "Menu"
+  mail.addresses("From")[0].name();                        // "Ada"
+  mail.text() else "";                                     // "See the menu."
+  mail.attachments()[0].filename() else "";                // "menu.pdf"
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `MailMessage(from:, to: ["a@x.test", "b@x.test"], subject:, text:)` | `MailMessage(from:, to: "a@x.test, b@x.test", subject:, text:)`; an array is `to: people.join(", ")` |
+  | — | `cc:`, `bcc:`, `reply_to:`; `content:` in place of `text:` for HTML, files and parts; names and subjects in any language |
+  | `DecodedWords(mail.headers().text("Subject")).string()` | `mail.subject()` |
+  | — | `mail.addresses("From")`, `mail.text()`, `mail.html()`, `mail.attachments()` |
+  | `ParsedMailDate(mail.headers().text("Date")).date_time()` | `mail.date()` is a `Maybe<MailDate>`; `MailDate(text)` in `mail/date`, with `instant()`, `date_time()`, `offset_known()` |
+  | — | `MailAddress("Ada <ada@example.test>")`, `MailAddress(name:, address:)`, `MailAddresses("a@x.test, b@x.test")` in `mail/address` |
+  | `DeliveredMail(message).bytes()` | `(message - "Bcc" - "Resent-Bcc").bytes()` |
+  | — | `message + field`, `message - "Bcc"`, `message.replaced(field)` |
+  | `InvalidMail.located(offset, reason)` | `MailError.malformed(what, offset, reason)` in `mail/error` |
+
+  Addresses and dates are read as mail has them: groups, comments, old time zones, a wrong day of the week. A date is read in 1.4 µs
+  instead of 3.1 and written in 0.6 instead of 1.9.
 - **A mail is a text, files and parts, read when they are asked for (#1793).**
 
   ```okkama

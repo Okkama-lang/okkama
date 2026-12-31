@@ -8,6 +8,51 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `mail`, part 1, messages: #1815. In work, 2026-12-31
+
+`mail` goes in five parts: messages (this one), SMTP, mailboxes on disk (Maildir, mbox), POP3, IMAP.
+
+**What was wrong.** A message could be composed only as a text to an array of addresses: no Cc, no files, no HTML, no name in Cyrillic.
+A message that was read gave header fields only: whoever wanted the subject, the sender or the text decoded and parsed them. Nothing
+read an address. A date had one object to read it and another to write it.
+
+**API.** The table is in the changelog. New modules: `mail/address` (`MailAddress`, `MailAddresses`), `mail/date` (`MailDate`),
+`mail/error` (`MailError`). The names that are gone: `ParsedMailDate`, `DeliveredMail`, `InvalidMail`.
+
+**Behaves differently.**
+- `from`, `to` and the rest are checked as addresses; a name and a subject outside ASCII are written as encoded words, a domain outside
+  ASCII as punycode.
+- Reading of addresses and dates is lenient: groups, comments, `;` for a comma, routes, `ada@x (Ada)`; a wrong day of the week, a leap
+  second, an hour of one digit, no zone or an old one. Writing is strict.
+- `string()` never fails: bytes that are not UTF-8 are shown as Latin-1.
+
+**Speed.** ns, best of 5 runs, three rounds in turn:
+
+| | Before | After | Python |
+|---|---|---|---|
+| Compose a text to two people | 10831 | 10365 | 337716 |
+| Read it | 5340 | 5277 | 14883 |
+| The bytes without Bcc | 1176 | 1187 | |
+| Read a date | 3093 | 1408 | 1567 |
+| Read a date with a comment | 3153 | 1839 | 1569 |
+| Write a date | 1866 | 596 | 2617 |
+| Check a Message-ID | 493 | 115 | |
+| Read a list of three addresses | | 11336 | 23948 |
+| Read one address | | 460 | |
+| Write an address with a quoted name | | 714 | 544 |
+
+Before, composing did not check the addresses.
+
+**Decided.**
+- Addresses are given as text with commas, as people write them and as the field has them; `cc: ""` is no field. An array is one `join`.
+- `subject()` is `""` when there is no subject, `date()`, `text()` and `html()` are a `Maybe`: an empty subject and none mean the same to
+  a reader, a wrong date does not.
+- `addresses(name)` takes the name of the field: one action for From, To, Cc, Reply-To and Sender.
+- `attachments()` is every part that is not one of the texts, pictures inside the HTML too.
+
+**Left for later.** A head with letters outside ASCII as they are (RFC 6532) is refused. The envelope of SMTP has its own objects for
+addresses until part 2.
+
 ## `mime`: #1793. Done 2026-12-27
 
 **What was wrong.** A part needed a body object, a header that says the same as the body, and for a multipart the same boundary twice.

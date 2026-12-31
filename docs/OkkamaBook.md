@@ -5519,10 +5519,14 @@ client, and `mime` parses and renders media types, multipart bodies and
 encoded words. `examples/web/` and `examples/http/websocket/` show a JSON
 service and a WebSocket echo.
 
-`mail` composes, stores and reads e-mail. `MailMessage(from:, to: […],
-subject:, text:)` adds the Date, a fresh Message-ID and the Content-Type, and
-renders RFC 5322 bytes with `bytes()`. `ParsedMail(bytes).message()` reads them
-back. `Maildir(path).created()` and `Mbox(path)` keep messages on disk.
+`mail` composes, stores and reads e-mail. `MailMessage(from: "Ada
+<ada@example.test>", to: "grace@example.test, alan@example.test", subject:,
+text:)` adds the Date, a fresh Message-ID and the Content-Type, and renders
+RFC 5322 bytes with `bytes()`. `cc:`, `bcc:` and `reply_to:` are optional, and
+`content: Multipart("mixed", MimePart("See the menu."), Attachment("menu.pdf",
+bytes))` in place of `text:` sends files. `ParsedMail(bytes).message()` reads
+a message back: `subject()`, `addresses("From")[0].address()`, `date()`,
+`text()`, `html()` and `attachments()`. `Maildir(path).created()` and `Mbox(path)` keep messages on disk.
 `await SmtpConnecting(host:, credentials:).session()` opens an SMTP
 submission session (STARTTLS by default, `SmtpSecurity.implicit_tls` on 465),
 and `await session.submission(message:, sender:, recipients:)` sends: the

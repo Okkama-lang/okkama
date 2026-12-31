@@ -1,7 +1,6 @@
 // #244: mail-maildir-files; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "mail/message" take MailMessage, ParsedMail, DeliveredMail, MailDate, ParsedMailDate;
 import "mail/mailbox" take StoredMail, MailFlags, SystemFlag, SystemMailFlag, KeywordFlag, Maildir, MaildirLimits, ChangedMaildirFlags;
 import "mail/mbox" take MboxArchive, MboxRecord, MboxSeparator, ParsedMbox, MboxLimits;
 import "mail/mbox_store" take Mbox;

@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A mail answers with values, not with fields (#1815, 2026-12-31)
+
+`MailMessage` decodes what people ask of a mail (subject, addresses, date, text, files); `headers()` has the fields as they came.
+Reading is lenient and writing is strict, as in `mime` (#1793). Part of the std revision: details in docs/std-revision-log.md.
+
 ## One lexer says when an input is unfinished (#1813, 2026-12-31)
 
 Whether more text may complete an input is a question of tokens, so only the lexer answers it (`LexOutput::unfinished`).

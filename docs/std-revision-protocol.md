@@ -47,7 +47,7 @@ native is reviewed with the public module that uses it. The generated `locale/in
 9. **Fill in the progress table**, then the next module.
 
 A bug in the compiler or the runtime that the review finds gets its own ticket. A defect, of speed too, whose fix changes
-neither the language nor the std API is a patch: its ticket goes to the milestone of the current patch release (v0.12.5), its
+neither the language nor the std API is a patch: its ticket goes to the milestone of the current patch release (v0.12.7), its
 branch starts from main. When that milestone holds ten tickets or more, the module in hand is finished and the patch release
 follows at once (the owner, 2026-12-25). The owner decides only where the change
 contradicts an earlier decision or where two forms are equally good.
@@ -83,7 +83,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `json` | 1 | 2028 | #1778 | done 2026-12-27 |
 | `locale` | 11 | 6724 | #1780 (part 1 of 4: locales), #1781 (part 2: numbers and money), #1783 (part 3: dates), #1784 (part 4: lists, case, sorting) | done 2026-12-27 |
 | `logging` | 17 | 5080 | #1785 | done 2026-12-27 |
-| `mail` | 27 | 14582 |  | after `message` and `mime`, which it is built on |
+| `mail` | 27 | 14582 | #1815 (part 1: messages) | in work; then SMTP, mailboxes, POP3, IMAP |
 | `math` | 4 | 807 | #1791 | done 2026-12-27 |
 | `message` | 1 | 379 | #1792 | done 2026-12-27 |
 | `mime` | 6 | 4303 | #1793 | done 2026-12-27 |

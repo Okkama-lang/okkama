@@ -20615,6 +20615,114 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.MAIL.ADDRESS",
+   "discrepancies": [],
+   "family": "Standard library: mail",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/mail/address.ok"
+   ],
+   "status": "mandatory",
+   "title": "std mail/address public contract (MailAddress, MailAddresses)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.MAIL.DATE",
+   "discrepancies": [],
+   "family": "Standard library: mail",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/mail/date.ok"
+   ],
+   "status": "mandatory",
+   "title": "std mail/date public contract (MailDate)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.MAIL.ERROR",
+   "discrepancies": [],
+   "family": "Standard library: mail",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/mail/error.ok"
+   ],
+   "status": "mandatory",
+   "title": "std mail/error public contract (MailError)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.MAIL.IMAP",
    "discrepancies": [],
    "family": "Standard library: mail",
@@ -21271,7 +21379,7 @@
     "std/mail/message.ok"
    ],
    "status": "mandatory",
-   "title": "std mail/message public contract (DeliveredMail, InvalidMail, MailDate, MailMessage, MessageId, ParsedMail, ParsedMailDate)"
+   "title": "std mail/message public contract (MailMessage, MessageId, ParsedMail)"
   },
   {
    "aspects": {
@@ -33177,6 +33285,15 @@
    "STD.LOGGING.WRITE [normal]",
    "STD.LOGGING.WRITE [boundary]",
    "STD.LOGGING.WRITE [invalid]",
+   "STD.MAIL.ADDRESS [normal]",
+   "STD.MAIL.ADDRESS [boundary]",
+   "STD.MAIL.ADDRESS [invalid]",
+   "STD.MAIL.DATE [normal]",
+   "STD.MAIL.DATE [boundary]",
+   "STD.MAIL.DATE [invalid]",
+   "STD.MAIL.ERROR [normal]",
+   "STD.MAIL.ERROR [boundary]",
+   "STD.MAIL.ERROR [invalid]",
    "STD.MAIL.IMAP [normal]",
    "STD.MAIL.IMAP [boundary]",
    "STD.MAIL.IMAP [invalid]",
@@ -33692,6 +33809,9 @@
    "STD.LOGGING.STREAM",
    "STD.LOGGING.SYSLOG",
    "STD.LOGGING.WRITE",
+   "STD.MAIL.ADDRESS",
+   "STD.MAIL.DATE",
+   "STD.MAIL.ERROR",
    "STD.MAIL.IMAP",
    "STD.MAIL.IMAP_COMMAND",
    "STD.MAIL.IMAP_COMMAND_READING",
@@ -33808,5 +33928,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "8081f4b9eba457a4b8b30798decf007a44e4e44e03fc7e4394be0cedf00356ad"
+ "suite_tree_sha256": "ad3a45cb5e70558355ed95e3fe1ecb38176a524ace846f194811aa32d658502d"
 }

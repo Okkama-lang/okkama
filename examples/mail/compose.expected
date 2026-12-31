@@ -9,7 +9,8 @@ Content-Type: text/plain; charset=utf-8
 Shall we try the new place?
 ---
 subject: Lunch on Thursday?
-from: Ada <ada@example.test>
+from: Ada at ada@example.test
+text: Shall we try the new place?
 maildir holds 2 messages
   Lunch on Thursday?
   Lunch on Thursday?

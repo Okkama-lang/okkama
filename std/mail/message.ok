@@ -1,50 +1,55 @@
-module mail/message v1.0.0;
+module mail/message v2.0.0;
 
-// E-mail messages (RFC 5322 with MIME): built, rendered, parsed.
+// E-mail messages (RFC 5322 with MIME): written and read.
 //
 //     let message = MailMessage(
 //         from: "Ada <ada@example.test>",
-//         to: ["Grace <grace@example.test>"],
+//         to: "Grace <grace@example.test>, alan@example.test",
 //         subject: "Lunch on Thursday?",
-//         text: "Shall we try the new place?\r\n",
+//         text: "Shall we try the new place?\n"
 //     );
-//     message.bytes();                                 // wire form, CRLF
-//     message.string();                                // for reading, \n
-//     let back = ParsedMail(bytes).message();
-//     back.headers().text("Subject");
+//     message.bytes();                          // what goes to a mail server
 //
-// MailMessage(from:, to:, subject:, text:) adds Date, a fresh Message-ID,
-// MIME-Version and a UTF-8 Content-Type. Text beyond ASCII, or with a line
-// longer than 998 octets, goes out quoted-printable or in Base64, whichever is
-// shorter, which every transport carries; other text stays as it is. For a
-// message with files give the parts of `mime/part`:
+//     let mail = ParsedMail(bytes).message();
+//     mail.subject();                           // "Lunch on Thursday?"
+//     mail.addresses("From")[0].address();      // "ada@example.test"
+//     mail.text() else "";                      // "Shall we try the new place?\n"
 //
-//     MailMessage(headers, Multipart("mixed", MimePart("See the menu."), Attachment("menu.pdf", bytes)));
+// A message of a text and files, or of a text and its HTML, has content in place of text, made of the parts of `mime/part`:
 //
-// A message knows nothing of the SMTP envelope; DeliveredMail is the copy to
-// hand to a server, without Bcc.
+//     MailMessage(
+//         from: "ada@example.test",
+//         to: "grace@example.test",
+//         subject: "Menu",
+//         content: Multipart("mixed", MimePart("See the menu."), Attachment("menu.pdf", bytes))
+//     );
+//
+// A new message has a Date, a Message-ID and MIME-Version. Other fields are added with +:
+//
+//     message + MessageHeader("In-Reply-To", mail.headers().text("Message-ID"));
 
+import "encoding/charset" take Latin1Decoded;
+import "encoding/error" take EncodingError;
+import "encoding/hex" take HexEncoded;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument;
+import "io/stream" take ByteSource;
+import "mail/address" take MailAddress, MailAddresses;
+import "mail/date" take MailDate;
+import "mail/error" take MailError;
+import "message/header" take MessageError, MessageHeader, MessageHeaders;
 import "mime/error" take MimeError;
 import "mime/part" take Attachment, MimeEntity, MimeLimits, MimePart, Multipart, ParsedMime;
-import "mime/word" take EncodedWord;
-import "random/source" take Randomizing, SecureRandom, PcgRandom;
-import "time/clock" take Timing, SystemClock, Instant;
-import "encoding/hex" take HexEncoded;
-import "collections/sequence" take Sequencing;
+import "mime/word" take DecodedWords, EncodedWord;
+import "operators" take Adding, Subtracting;
+import "random/source" take PcgRandom, Randomizing, SecureRandom;
 import "testing/time" take ManualClock;
-import "message/header" take MessageHeader, MessageHeaders;
-import "io/stream" take ByteSource;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "time/zone" take ZonedDateTime, FixedZone, Fold;
-import "time/date" take Date, Weekday, InvalidDate;
-import "time/day" take TimeOfDay, InvalidTimeOfDay;
-import "time/local_datetime" take LocalDateTime;
+import "time/clock" take Instant, SystemClock, Timing;
 import "time/duration" take Duration;
-import "mail/internal/gathering" take MimeItems, MimePosition;
-import "error" take InvalidArgument;
 
 // An e-mail: header fields and a MIME body.
-object MailMessage does ByteSource {
+object MailMessage does ByteSource, Adding<MessageHeader, MailMessage>,
+    Subtracting<string, MailMessage> {
     has content is MimePart;
 
     // The message part is.
@@ -63,80 +68,177 @@ object MailMessage does ByteSource {
         self.content = content.part().headed(fields);
     }
 
-    // MailMessage(from: "Ada <ada@example.test>", to: ["grace@example.test"],
-    // subject: "Lunch?", text: "Shall we?"): Date is now, Message-ID is fresh
-    // and the body is UTF-8 text.
-    // clock: and random: fix them, as tests do.
+    // A new message that is a text. from is an address, to, cc, bcc and reply_to are one or several with commas between; a name
+    // and the subject are any text. MailError.malformed for one that is not an address, and InvalidArgument when nobody would
+    // get it. clock and random fix Date and Message-ID, as tests do.
     MailMessage(
         from is string,
-        to is Sequencing<string>,
+        to is string,
         subject is string,
         text is string,
+        cc is string = "",
+        bcc is string = "",
+        reply_to is string = "",
         clock is Timing = SystemClock(),
         random is Randomizing = SecureRandom()
     ) {
-        let addresses is @string = (0..to.size()).map() -> index { to.item(index); };
-        confirm addresses.size() > 0
-            else throw InvalidArgument.because("a message needs a recipient");
-        let parts = from.split("@");
-        let domain = if parts.size() > 1 {
-            parts[parts.size() - 1].split(">")[0];
+        let fields = NewMail(from, subject, clock, random).headers(to, cc, bcc, reply_to);
+        content = MimePart(text).headed(fields);
+    }
+
+    // A new message that is an HTML text, a file, or parts: Multipart("alternative", MimePart(text), MimePart(html, "text/html")).
+    MailMessage(
+        from is string,
+        to is string,
+        subject is string,
+        content is MimeEntity,
+        cc is string = "",
+        bcc is string = "",
+        reply_to is string = "",
+        clock is Timing = SystemClock(),
+        random is Randomizing = SecureRandom()
+    ) {
+        let fields = NewMail(from, subject, clock, random).headers(to, cc, bcc, reply_to);
+        self.content = content.part().headed(fields);
+    }
+
+    // The message as a MIME part, with all that a part can say.
+    part() is MimePart { content; }
+
+    // Its header fields as they are written.
+    headers() is MessageHeaders { content.headers(); }
+
+    // The subject, decoded; "" when there is none.
+    subject() is string {
+        DecodedWords(content.headers().maybe("Subject").text() else "").string();
+    }
+
+    // The addresses of the fields name: "From", "To", "Cc", "Reply-To"; none when there is no such field. MailError.malformed for
+    // something that is not an address.
+    addresses(name is string) is @MailAddress {
+        let empty is @MailAddress = [];
+        content.headers()
+            .values(name)
+            .reduce(empty) -> all, value { all + MailAddresses(value).items(); };
+    }
+
+    // When it was written, if it says so. MailError.malformed for a Date that is not one.
+    date() is Maybe<MailDate> {
+        match content.headers().maybe("Date").text() {
+            case Maybe.some(text): Maybe.some(MailDate(text));
+            case Maybe.none: Maybe<MailDate>.none;
         }
-        else {
-            "localhost";
+    }
+
+    // Its plain text, wherever it stands among the parts; none when there is only HTML or a file. The lines end with LF.
+    text() is Maybe<string> { self.written("plain"); }
+
+    // Its HTML text.
+    html() is Maybe<string> { self.written("html"); }
+
+    // The files that come with it, pictures inside the HTML too: every part that is not one of the texts.
+    attachments() is @MimePart { content.leaves().filter() -> leaf { !BodyText(leaf).any(); }; }
+
+    // message + field: with one more field.
+    plus(field is MessageHeader) is MailMessage { MailMessage(content + field); }
+
+    // message - name: without the fields of the name, such as "Bcc".
+    minus(name is string) is MailMessage { MailMessage(content - name); }
+
+    // With field in place of every field of its name.
+    replaced(field is MessageHeader) is MailMessage { MailMessage(content.replaced(field)); }
+
+    // The message on the wire, its lines with CRLF.
+    bytes() is @byte { content.bytes(); }
+
+    // The message to look at: what bytes() has, its lines with LF.
+    string() is string {
+        let bytes = content.bytes();
+        let text = try {
+            Utf8Decoded(bytes).string();
+        }
+        catch failure is EncodingError {
+            Latin1Decoded(bytes).string();
         };
-        let ascii = Utf8Encoded(subject)
-            .bytes()
-            .reduce(true) -> plain, octet { plain && octet.int() < 128; };
-        let title = if ascii {
+        text.replace("\r\n", "\n");
+    }
+
+    hidden written(subtype is string) is Maybe<string> {
+        let texts = content.leaves().filter() -> leaf { BodyText(leaf).of(subtype); };
+        if texts.size() == 0: Maybe<string>.none else: Maybe.some(texts[0].text());
+    }
+}
+
+// Whether a part is a text to read, not a file.
+hidden object BodyText {
+    has part is MimePart;
+
+    BodyText(part is MimePart) {
+        self.part = part;
+    }
+
+    of(subtype is string) is bool {
+        let type = part.type();
+        type::Type::type == "text" && type::Type::subtype == subtype && !self.file();
+    }
+
+    any() is bool { self.of("plain") || self.of("html"); }
+
+    hidden file() is bool {
+        part.filename() != Maybe<string>.none
+            || match part.disposition() {
+            case Maybe.some(given): given::Disposition::kind == "attachment";
+            case Maybe.none: false;
+        };
+    }
+}
+
+// The fields of a new message.
+hidden object NewMail {
+    has from is MailAddress;
+    has subject is string;
+    has clock is Timing;
+    has random is Randomizing;
+
+    NewMail(from is string, subject is string, clock is Timing, random is Randomizing) {
+        self.from = MailAddress(from);
+        self.subject = subject;
+        self.clock = clock;
+        self.random = random;
+    }
+
+    headers(to is string, cc is string, bcc is string, reply_to is string) is MessageHeaders {
+        let title = if subject =~ m/^[\x{0}-\x{7f}]*$/ && !subject.contains("=?") {
             subject;
         }
         else {
             EncodedWord(subject).string();
         };
-        let utc = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()));
-        // A Date has whole seconds; the system clock does not (#518).
-        let elapsed = clock.instant().unix_duration()::Span::seconds;
-        let truncated = elapsed.int();
-        let whole = if elapsed < truncated.rat() {
-            truncated - 1;
-        }
-        else {
-            truncated;
-        };
-        let headers = MessageHeaders(
-            MessageHeader(name: "From", value: from),
-            MessageHeader(name: "To", value: addresses.join(", ")),
-            MessageHeader(name: "Subject", value: title),
-            MessageHeader(
-                name: "Date",
-                value: MailDate(
-                    ZonedDateTime(instant: Instant(Duration(seconds: whole.rat())), zone: utc)
-                )
-                    .string()
-            ),
-            MessageHeader(
-                name: "Message-ID",
-                value: MessageId("<" + HexEncoded(random.bytes(16)).string() + "@" + domain + ">")
-                    .string()
-            ),
-            MessageHeader(name: "MIME-Version", value: "1.0"),
+        let domain = if from.domain() == "": "localhost" else: from.domain();
+        let receivers = self.people("To", to) + self.people("Cc", cc) + self.people("Bcc", bcc);
+        confirm receivers.size() > 0
+            else throw InvalidArgument.because("a message needs a recipient");
+        MessageHeaders(
+            [MessageHeader("From", from.string())] + self.people("Reply-To", reply_to) + receivers +
+                [
+                    MessageHeader("Subject", title),
+                    MessageHeader("Date", MailDate(clock.instant()).string()),
+                    MessageHeader(
+                        "Message-ID",
+                        "<" + HexEncoded(random.bytes(16)).string() + "@" + domain + ">"
+                    ),
+                    MessageHeader("MIME-Version", "1.0")
+                ]
         );
-        content = MimePart(text).headed(headers);
     }
 
-    // The message as a MIME part.
-    part() is MimePart { content; }
-
-    // Its header fields.
-    headers() is MessageHeaders { content.headers(); }
-
-    // The message on the wire: RFC 5322 bytes with CRLF.
-    bytes() is @byte { content.bytes(); }
-
-    // The message to read: headers and body as text, each line ending in
-    // "\n". bytes() is the wire form, with CRLF.
-    string() is string { Utf8Decoded(content.bytes()).string().split("\r\n").join("\n"); }
+    hidden people(name is string, text is string) is @MessageHeader {
+        if text == "" {
+            return [];
+        }
+        let all = MailAddresses(text);
+        if all.items().size() == 0: [] else: [MessageHeader(name, all.string())];
+    }
 }
 
 // A message read from bytes.
@@ -150,607 +252,188 @@ object ParsedMail {
         self.limits = limits;
     }
 
-    // The message; InvalidMail says where its header is wrong. The body is looked at when a part of it is asked for.
+    // The message; MailError.malformed says where its header is wrong. The body is looked at when a part of it is asked for.
     message() is MailMessage {
         try {
             MailMessage(ParsedMime(origin, limits).part());
         }
         catch MimeError.malformed(_, offset, reason) {
-            throw InvalidMail.located(offset, reason);
+            throw MailError.malformed("a message", offset, reason);
         }
     }
 }
 
-// The bytes to hand to a mail server: the message without Bcc and Resent-Bcc.
-object DeliveredMail does ByteSource {
-    has content is MailMessage;
-
-    // The delivery copy of origin.
-    DeliveredMail(origin is MailMessage) {
-        content = origin;
-    }
-
-    // The bytes.
-    bytes() is @byte { (content.part() - "Bcc" - "Resent-Bcc").bytes(); }
-}
-
-// A Message-ID such as `<id@example.test>`, checked.
+// The name of a message, `<id@example.test>`, as Message-ID, In-Reply-To and References have it.
 object MessageId {
-    has origin is string;
+    has text is string;
 
-    // Checks origin; InvalidMail when it is not one.
-    MessageId(origin is string) {
-        MailIdentifier(origin).validate();
-        self.origin = origin;
+    // Checks text; MailError.malformed when it is not one.
+    MessageId(text is string) {
+        confirm text.length() <= 998
+            else throw MailError.malformed("an identifier", 998, "more than 998 characters");
+        confirm text =~ m/^<[A-Za-z0-9!#$%&'*+\/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+\/=?^_`{|}~-]+)*@(?:[A-Za-z0-9!#$%&'*+\/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+\/=?^_`{|}~-]+)*|\[[\x{21}-\x{5a}\x{5e}-\x{7e}]*\])>$/
+            else throw MailError.malformed(
+                "an identifier",
+                (text =~ m/^(<(?:[A-Za-z0-9!#$%&'*+\/=?^_`{|}~.-]+(?:@[A-Za-z0-9!#$%&'*+\/=?^_`{|}~.-]*)?)?|)/ else "")
+                    .length(),
+                "not `<id@domain>`"
+            );
+        self.text = text;
     }
 
     // The id.
-    string() is string { origin; }
-}
-
-// A message that is not valid; offset and reason say where and why.
-enum InvalidMail is Error = (located(offset is int, reason is string));
-
-// Numeric dates are immutable snapshots; a custom zone is observed once.
-object MailDate {
-    has text is string;
-
-    // origin, its offset known.
-    MailDate(origin is ZonedDateTime) {
-        text = MailDatePrinting(origin: origin, known: true).string();
-    }
-
-    // origin; an unknown offset is written `-0000`.
-    MailDate(origin is ZonedDateTime, offset_known is bool) {
-        text = MailDatePrinting(origin: origin, known: offset_known).string();
-    }
-
-    // `Thu, 13 Nov 2026 10:00:00 +0100`.
     string() is string { text; }
 }
 
-// A Date field read.
-object ParsedMailDate {
-    has origin is string;
-    has maximum is int;
-
-    // The field's text.
-    ParsedMailDate(origin is string) {
-        self.origin = origin;
-        maximum = 4096;
-    }
-
-    // The text, at most maximum_bytes long.
-    ParsedMailDate(origin is string, maximum_bytes is int) {
-        confirm maximum_bytes >= 0
-            else throw InvalidArgument.because("mail date bound must be nonnegative");
-        self.origin = origin;
-        maximum = maximum_bytes;
-    }
-
-    // The date and time; InvalidMail for text that is not a date.
-    date_time() is ZonedDateTime {
-        MailDateParsing(origin: origin, maximum: maximum).parsed().date_time();
-    }
-
-    // Whether the offset was known (`-0000` says it was not).
-    offset_known() is bool {
-        MailDateParsing(origin: origin, maximum: maximum).parsed().offset_known();
-    }
-}
-
-hidden object MailDatePrinting {
-    has origin is ZonedDateTime;
-    has known is bool;
-
-    MailDatePrinting(origin is ZonedDateTime, known is bool) {
-        self.origin = origin;
-        self.known = known;
-    }
-
-    string() is string {
-        let offset = origin.offset();
-        let raw = offset::Span::seconds;
-        let elapsed = origin.instant().unix_duration();
-        confirm elapsed::Span::seconds.denominator() == 1
-            else throw InvalidMail.located(0, "mail time must contain whole seconds");
-        confirm raw.denominator() == 1
-            else throw InvalidMail.located(0, "mail offset must contain whole seconds");
-        let seconds = raw.int();
-        confirm seconds % 60 == 0 && seconds > -86400 && seconds < 86400
-            else throw InvalidMail.located(
-                0,
-                "mail offset must contain whole minutes within one day"
-            );
-        confirm known || seconds == 0
-            else throw InvalidMail.located(0, "unknown mail offset must have zero displacement");
-        let local = try {
-            LocalDateTime(date: Date(1970, 1, 1), time: TimeOfDay(0, 0, 0, 0))
-                .plus(elapsed.plus(offset));
-        }
-        catch failure is InvalidDate {
-            throw InvalidMail.located(0, "mail date outside supported calendar");
-        };
-        let date = local.date();
-        let time = local.time();
-        let calendar = MailCalendar();
-        confirm date::Calendar::year >= 1900 && time::Clock::nanosecond == 0
-            else throw InvalidMail.located(
-                0,
-                "mail dates require years 1900..9999 and whole seconds"
-            );
-        let magnitude = if seconds < 0 {
-            -seconds;
-        }
-        else {
-            seconds;
-        };
-        let sign = if seconds < 0 || !known {
-            "-";
-        }
-        else {
-            "+";
-        };
-        calendar.weekday(date.weekday()) + ", " + calendar.padded(date::Calendar::day) + " " +
-            calendar.month(
-                date::Calendar::month
-            ) + " " + date::Calendar::year.string() + " " + calendar.padded(time::Clock::hour) +
-            ":" + calendar.padded(time::Clock::minute) + ":" + calendar.padded(
-                time::Clock::second
-            ) + " " + sign + calendar.padded((magnitude / 3600).int()) + calendar.padded(
-                ((magnitude % 3600) / 60).int()
-            );
-    }
-}
-
-hidden object MailParsedDate {
-    has local is LocalDateTime;
-    has offset is MailDateOffset;
-
-    MailParsedDate(local is LocalDateTime, offset is MailDateOffset) {
-        self.local = local;
-        self.offset = offset;
-    }
-
-    date_time() is ZonedDateTime {
-        let zone = FixedZone(
-            name: "mail",
-            offset: Duration(seconds: offset.seconds().rat())
-        );
-        ZonedDateTime(instant: zone.instant(local, Fold.earlier), zone: zone);
-    }
-
-    offset_known() is bool { offset.known(); }
-}
-
-hidden object MailDateOffset {
-    has displacement is int;
-    has recognized is bool;
-
-    MailDateOffset(seconds is int, known is bool) {
-        displacement = seconds;
-        recognized = known;
-    }
-
-    seconds() is int { displacement; }
-
-    known() is bool { recognized; }
-}
-
-hidden object MailDateParsing {
-    has origin is string;
-    has maximum is int;
-
-    MailDateParsing(origin is string, maximum is int) {
-        self.origin = origin;
-        self.maximum = maximum;
-    }
-
-    parsed() is MailParsedDate {
-        let tokens = MailDateTokens(origin: origin, maximum: maximum).values();
-        let count = tokens.size();
-        let calendar = MailCalendar();
-        confirm count == 5 || count == 6
-            else throw InvalidMail.located(0, "mail date requires day month year time zone");
-        let start = if count == 6 {
-            1;
-        }
-        else {
-            0;
-        };
-        let day = calendar.number(tokens[start], 1, 2);
-        let month = calendar.month_number(tokens[start + 1]);
-        let year_text = tokens[start + 2];
-        let number = calendar.number(year_text, 2, 4);
-        let year = if year_text.length() == 2 {
-            if number < 50 {
-                2000 + number;
-            }
-            else {
-                1900 + number;
-            }
-        }
-        else {
-            if year_text.length() == 3 {
-                1900 + number;
-            }
-            else {
-                number;
-            }
-        };
-        confirm year >= 1900 else throw InvalidMail.located(0, "mail year must be at least 1900");
-        let clock = tokens[start + 3].split(":");
-        confirm clock.size() == 2 || clock.size() == 3
-            else throw InvalidMail.located(0, "mail time requires HH:MM[:SS]");
-        let hour = calendar.number(clock[0], 2, 2);
-        let minute = calendar.number(clock[1], 2, 2);
-        let second = if clock.size() == 3 {
-            calendar.number(clock[2], 2, 2);
-        }
-        else {
-            0;
-        };
-        let local = try {
-            LocalDateTime(date: Date(year, month, day), time: TimeOfDay(hour, minute, second, 0));
-        }
-        catch failure is InvalidDate {
-            throw InvalidMail.located(0, "invalid mail calendar date");
-        }
-        catch failure is InvalidTimeOfDay {
-            throw InvalidMail.located(0, "invalid mail time (leap seconds are unsupported)");
-        };
-        if start == 1 {
-            confirm calendar.lower(tokens[0]) == calendar.lower(
-                calendar.weekday(local.date().weekday()) + ","
-            )
-                else throw InvalidMail.located(0, "mail weekday does not match date");
-        }
-        MailParsedDate(local: local, offset: self.zone(tokens[start + 4]));
-    }
-
-    hidden zone(text is string) is MailDateOffset {
-        let calendar = MailCalendar();
-        let name = calendar.lower(text);
-        if text.length() == 5 && (text.starts_with("+") || text.starts_with("-")) {
-            let hour = calendar.number(text.slice(1, 3), 2, 2);
-            let minute = calendar.number(text.slice(3, 5), 2, 2);
-            confirm hour <= 23 && minute <= 59
-                else throw InvalidMail.located(0, "mail numeric offset outside range");
-            let sign = if text.starts_with("-") {
-                -1;
-            }
-            else {
-                1;
-            };
-            return MailDateOffset(
-                seconds: sign * (hour * 3600 + minute * 60),
-                known: text != "-0000"
-            );
-        }
-        let hours = match name {
-            case "ut", "gmt" { 0; }
-            case "est" { -5; }
-            case "edt" { -4; }
-            case "cst" { -6; }
-            case "cdt" { -5; }
-            case "mst" { -7; }
-            case "mdt" { -6; }
-            case "pst" { -8; }
-            case "pdt" { -7; }
-            else { 100; }
-        };
-        if hours != 100 {
-            return MailDateOffset(seconds: hours * 3600, known: true);
-        }
-        if name.length() == 1 && "abcdefghiklmnopqrstuvwxyz".contains(name) {
-            return MailDateOffset(seconds: 0, known: false);
-        }
-        throw InvalidMail.located(0, "unsupported mail date zone");
-    }
-}
-
-hidden object MailDateTokens {
-    has origin is string;
-    has maximum is int;
-
-    MailDateTokens(origin is string, maximum is int) {
-        self.origin = origin;
-        self.maximum = maximum;
-    }
-
-    values() is @string {
-        confirm origin.length() <= maximum
-            else throw InvalidMail.located(0, "mail date input bound exceeded");
-        // Characters are read by code (#175). A token is a run of plain characters outside
-        // comments, taken whole with one slice; spaces, tabs, folds and comments separate.
-        let characters = origin.characters();
-        let size = characters.size();
-        let tokens is MimeItems<string> = MimeItems();
-        let start = MimePosition(-1);
-        let depth = MimePosition(0);
-        let consumed = MimePosition(0);
-        for (0..size) -> index {
-            if index >= consumed.index() {
-                let value = characters[index].code();
-                confirm value < 128
-                    else throw InvalidMail.located(index, "mail date must be ASCII");
-                if depth.index() == 0 && value >= 33 && value <= 126 && value != 40 && value != 41 {
-                    if start.index() < 0 {
-                        start = start.following(index);
-                    }
-                }
-                else {
-                    if start.index() >= 0 {
-                        tokens = tokens.following(origin.slice(start.index(), index));
-                        start = start.following(-1);
-                    }
-                    if value == 13 {
-                        confirm index + 2 < size
-                            && characters[index + 1].code() == 10
-                            && (characters[index + 2].code() == 32
-                            || characters[index + 2].code() == 9)
-                            else throw InvalidMail.located(index, "invalid mail date folding");
-                        consumed = consumed.following(index + 2);
-                    }
-                    else {
-                        confirm value == 9 || (value >= 32 && value <= 126)
-                            else throw InvalidMail.located(index, "invalid mail date character");
-                        if value == 92 && depth.index() > 0 {
-                            confirm index + 1 < size
-                                else throw InvalidMail.located(
-                                    index,
-                                    "unterminated comment escape"
-                                );
-                            let code = characters[index + 1].code();
-                            confirm code == 9 || (code >= 32 && code <= 126)
-                                else throw InvalidMail.located(
-                                    index + 1,
-                                    "invalid escaped comment character"
-                                );
-                            consumed = consumed.following(index + 2);
-                        }
-                        else {
-                            if value == 40 {
-                                confirm depth.index() < 32
-                                    else throw InvalidMail.located(
-                                        index,
-                                        "mail date comment depth exceeded"
-                                    );
-                                depth = depth.following(depth.index() + 1);
-                            }
-                            else {
-                                if value == 41 {
-                                    confirm depth.index() > 0
-                                        else throw InvalidMail.located(
-                                            index,
-                                            "unexpected comment close"
-                                        );
-                                    depth = depth.following(depth.index() - 1);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        confirm depth.index() == 0
-            else throw InvalidMail.located(origin.length(), "unterminated mail date comment");
-        if start.index() >= 0 {
-            tokens = tokens.following(origin.slice(start.index(), size));
-        }
-        tokens.entries();
-    }
-}
-
-hidden object MailCalendar {
-    MailCalendar();
-
-    lower(text is string) is string {
-        let bytes is @byte = Utf8Encoded(text).bytes().map() -> octet {
-            let value = octet.int();
-            if value >= 65 && value <= 90 {
-                (value + 32).byte();
-            }
-            else {
-                octet;
-            }
-        };
-        Utf8Decoded(bytes).string();
-    }
-
-    number(text is string, minimum is int, maximum is int) is int {
-        confirm text.length() >= minimum && text.length() <= maximum
-            else throw InvalidMail.located(0, "invalid mail date number width");
-        Utf8Encoded(text).bytes().reduce(0) -> result, octet {
-            let value = octet.int();
-            confirm value >= 48 && value <= 57
-                else throw InvalidMail.located(0, "invalid mail date number");
-            result * 10 + value - 48;
-        };
-    }
-
-    padded(number is int) is string {
-        if number < 10 {
-            "0" + number.string();
-        }
-        else {
-            number.string();
-        }
-    }
-
-    month(number is int) is string {
-        let names = [
-            "Jan",
-            "Feb",
-            "Mar",
-            "Apr",
-            "May",
-            "Jun",
-            "Jul",
-            "Aug",
-            "Sep",
-            "Oct",
-            "Nov",
-            "Dec"
-        ];
-        names[number - 1];
-    }
-
-    month_number(text is string) is int {
-        let name = self.lower(text);
-        for (1..13) -> number {
-            if self.lower(self.month(number)) == name {
-                return number;
-            }
-        }
-        throw InvalidMail.located(0, "invalid mail month");
-    }
-
-    weekday(day is Weekday) is string {
-        match day {
-            case Weekday.monday { "Mon"; }
-            case Weekday.tuesday { "Tue"; }
-            case Weekday.wednesday { "Wed"; }
-            case Weekday.thursday { "Thu"; }
-            case Weekday.friday { "Fri"; }
-            case Weekday.saturday { "Sat"; }
-            case Weekday.sunday { "Sun"; }
-        }
-    }
-}
-
-hidden object MailIdentifier {
-    has origin is string;
-
-    MailIdentifier(origin is string) {
-        self.origin = origin;
-    }
-
-    validate() is void {
-        let size = origin.length();
-        confirm size >= 5 && size <= 998
-            else throw InvalidMail.located(0, "message identifier length outside 5..998");
-        // Characters are read by code (#175).
-        let characters = origin.characters();
-        confirm characters[0].code() == 60 && characters[size - 1].code() == 62
-            else throw InvalidMail.located(0, "message identifier requires angle brackets");
-        // The first @ is past the opening < and before the closing >.
-        let at = origin.find("@") else -1;
-        confirm at > 0 else throw InvalidMail.located(1, "message identifier requires @");
-        self.atom(characters, 1, at);
-        if characters[at + 1].code() == 91 {
-            confirm characters[size - 2].code() == 93
-                else throw InvalidMail.located(size - 2, "unclosed identifier literal");
-            for (at + 2..size - 2) -> index {
-                let value = characters[index].code();
-                confirm (value >= 33 && value <= 90) || (value >= 94 && value <= 126)
-                    else throw InvalidMail.located(index, "invalid identifier literal character");
-            }
-        }
-        else {
-            self.atom(characters, at + 1, size - 1);
-        }
-    }
-
-    hidden atom(characters is @char, start is int, stop is int) is void {
-        confirm start < stop else throw InvalidMail.located(start, "empty identifier atom");
-        for (start..stop) -> index {
-            let value = characters[index].code();
-            if value == 46 {
-                confirm index > start && index + 1 < stop && characters[index - 1].code() != 46
-                    else throw InvalidMail.located(index, "empty identifier dot segment");
-            }
-            else {
-                // Letters, digits and the punctuation ! # $ % & ' * + - / = ? ^ _ ` { | } ~.
-                let allowed = match value {
-                    case 33, 35, 36, 37, 38, 39, 42, 43, 45, 47, 61, 63, 94, 95, 96, 123, 124, 125,
-                        126 {
-                        true;
-                    }
-                    else {
-                        (value >= 48 && value <= 57)
-                            || (value >= 65 && value <= 90)
-                            || (value >= 97 && value <= 122);
-                    }
-                };
-                confirm allowed
-                    else throw InvalidMail.located(index, "invalid identifier atom character");
-            }
-        }
-    }
-}
-
-test "delivery preparation retains the source message" {
-    let fields = MessageHeaders(
-        MessageHeader(name: "Bcc", value: "private@example.test")
-    );
-    let message = MailMessage(headers: fields, content: MimePart(""));
-    test.is(
-        Utf8Decoded(DeliveredMail(message).bytes()).string(),
-        "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
-    );
-    test.is(message.headers().text("Bcc"), "private@example.test");
-}
-
-test "message identifiers preserve case and literal spelling" {
-    test.is(MessageId("<a.1@[IPv6:::1]>").string(), "<a.1@[IPv6:::1]>");
-    let invalid = try {
-        MessageId("<a..b@example.test>");
-        false;
-    }
-    catch failure is InvalidMail {
-        true;
-    };
-    test.ok(invalid);
-}
-
-test "mail dates preserve unknown zero offsets" {
-    let parsed = ParsedMailDate("Fri, 21 Nov 1997 09:55:06 -0000");
-    test.is(
-        MailDate(origin: parsed.date_time(), offset_known: parsed.offset_known()).string(),
-        "Fri, 21 Nov 1997 09:55:06 -0000"
-    );
-}
-
-test "a message from its fields sets its date, identifier and content type" {
+test "a new message has the fields that mail needs, and answers with them when it is read" {
     let clock = ManualClock(Instant(Duration(seconds: 1700000000.rat())));
     let message = MailMessage(
-        from: "Ada <ada@example.test>",
-        to: ["grace@example.test", "alan@example.test"],
-        subject: "Lunch?",
-        text: "Shall we?\r\n",
+        from: "Ада <ada@example.test>",
+        to: "\"Hopper, Grace\" <grace@example.test>, alan@example.test",
+        subject: "Обед?",
+        text: "Shall we?\n",
+        cc: "team@example.test",
+        bcc: "boss@example.test",
+        reply_to: "lunch@example.test",
         clock: clock,
-        random: PcgRandom(7),
+        random: PcgRandom(7)
     );
     let fields = message.headers();
-    test.is(fields.text("To"), "grace@example.test, alan@example.test");
+    test.is(
+        fields.items().map($.name()),
+        [
+            "From",
+            "Reply-To",
+            "To",
+            "Cc",
+            "Bcc",
+            "Subject",
+            "Date",
+            "Message-ID",
+            "MIME-Version",
+            "Content-Type"
+        ]
+    );
+    test.is(fields.text("From"), "=?UTF-8?B?0JDQtNCw?= <ada@example.test>");
     test.is(fields.text("Date"), "Tue, 14 Nov 2023 22:13:20 +0000");
-    test.is(fields.text("Message-ID").split("@")[1], "example.test>");
+    test.is(MessageId(fields.text("Message-ID")).string().split("@")[1], "example.test>");
     test.is(fields.text("Content-Type"), "text/plain; charset=utf-8");
     let back = ParsedMail(message.bytes()).message();
-    test.is(back.headers().text("Subject"), "Lunch?");
-    test.ok(message.string().contains("\nSubject: Lunch?\n"));
-    test.ok(message.string().ends_with("\n\nShall we?\n"));
-    test.ok(!message.string().contains("\r"));
-    let other = MailMessage(
-        from: "a@b.test",
-        to: ["c@d.test"],
-        subject: "Привет",
-        text: "",
-        clock: clock,
-        random: PcgRandom(1)
+    test.is(back.subject(), "Обед?");
+    test.is(back.addresses("From").map($.name()), ["Ада"]);
+    test.is(back.addresses("to").map($.address()), ["grace@example.test", "alan@example.test"]);
+    test.is(back.addresses("Sender").size(), 0);
+    test.is(
+        (back.date() else MailDate("1 Jan 1970 00:00 GMT")).string(),
+        "Tue, 14 Nov 2023 22:13:20 +0000"
     );
-    test.is(other.headers().text("Subject").slice(0, 8), "=?UTF-8?");
+    test.is(back.text() else "", "Shall we?\n");
+    test.ok(back.html() == Maybe<string>.none);
+    test.is(back.attachments().size(), 0);
+    test.ok(back.string().ends_with("\n\nShall we?\n") && !back.string().contains("\r"));
+    let sent = back - "Bcc" - "Date" + MessageHeader("In-Reply-To", "<a@b>");
+    test.ok(!sent.headers().has("Bcc") && sent.date() == Maybe<MailDate>.none);
+    test.is(sent.replaced(MessageHeader("Subject", "Hm")).subject(), "Hm");
+    test.is(sent.headers().text("In-Reply-To"), "<a@b>");
+}
+
+test "a wrong address, no recipient and a line break in a field are refused" {
+    let mail = (from is string, to is string, subject is string) is MailMessage {
+        MailMessage(from: from, to: to, subject: subject, text: "");
+    };
     test.throws(InvalidArgument) {
-        let nobody is @string = [];
-        MailMessage(
-            from: "a@b.test",
-            to: nobody,
-            subject: "x",
-            text: "",
-            clock: clock,
-            random: PcgRandom(1)
-        );
+        mail("a@b.test", "", "x");
+    };
+    test.throws(MailError) {
+        mail("Ada Lovelace", "a@b.test", "x");
+    };
+    test.throws(MailError) {
+        mail("", "a@b.test", "x");
+    };
+    test.throws(MailError) {
+        mail("a@b.test", "a@b.test\r\nBcc: c@d.test", "x");
+    };
+    test.throws(MessageError) {
+        mail("a@b.test", "a@b.test", "x\r\nBcc: c@d.test");
+    };
+    test.is(
+        MailMessage(from: "root", to: "", subject: "", text: "", bcc: "a@b.test")
+            .headers()
+            .has("To"),
+        false
+    );
+}
+
+test "a message with files gives its texts and its files" {
+    let message = MailMessage(
+        from: "ada@example.test",
+        to: "grace@example.test",
+        subject: "Menu",
+        content: Multipart(
+            "mixed",
+            Multipart(
+                "alternative",
+                MimePart("See the menu."),
+                MimePart("<p>See the menu.</p>", "text/html")
+            ),
+            Attachment("menu.txt", "Soup")
+        )
+    );
+    let mail = ParsedMail(message.bytes()).message();
+    test.is(mail.text() else "", "See the menu.");
+    test.is(mail.html() else "", "<p>See the menu.</p>");
+    test.is(mail.attachments().map() -> file { file.filename() else ""; }, ["menu.txt"]);
+    test.is(mail.attachments()[0].text(), "Soup");
+    let page = MailMessage(
+        from: "a@b.test",
+        to: "c@d.test",
+        subject: "x",
+        content: MimePart("<p>", "text/html")
+    );
+    test.ok(page.text() == Maybe<string>.none && page.html() == Maybe.some("<p>"));
+    let own = MailMessage(MessageHeaders(MessageHeader("Subject", "Menu")), MimePart("Soup"));
+    test.is(own.headers().text("MIME-Version"), "1.0");
+    test.is(own.date(), Maybe<MailDate>.none);
+}
+
+test "a message that was read badly says where" {
+    try {
+        ParsedMail(Utf8Encoded("Subject: x\r\nno field\r\n\r\n").bytes()).message();
+        test.fail("read");
+    }
+    catch MailError.malformed(what, offset, _) {
+        test.is(what + " " + offset.string(), "a message 12");
+    }
+    let latin = ParsedMail(Utf8Encoded("Subject: x\r\n\r\nCaf").bytes() + [233.byte()]).message();
+    test.is(latin.string(), "Subject: x\n\nCafé");
+}
+
+test "an identifier is checked, and an error says where it is wrong" {
+    for ["<a.b@c.d>", "<a.1@[IPv6:::1]>", "<!#$%&'*+-/=?^_`{|}~@x>"] -> good {
+        test.is(MessageId(good).string(), good);
+    }
+    let offsets = [
+        "abc@d>",
+        "<abcd>",
+        "<a b@c>",
+        "<aé@c>",
+        "<@b.c>",
+        "<ab@>",
+        "<a@b@c>",
+        "<a>@b>",
+        ""
+    ].map() -> text {
+        try {
+            MessageId(text);
+            -1;
+        }
+        catch MailError.malformed(_, offset, _) {
+            offset;
+        }
+    };
+    test.is(offsets, [0, 5, 2, 2, 1, 4, 4, 2, 0]);
+    test.throws(MailError) {
+        MessageId("<a..b@c>");
     };
 }
 
@@ -759,7 +442,7 @@ test "a text beyond ASCII goes out in letters that every server takes and comes 
     let text = "Café à midi? = oui\r\n" + "Nous mangeons dehors. ".repeat(6) + "\r\n";
     let message = MailMessage(
         from: "Ada <ada@example.test>",
-        to: ["grace@example.test"],
+        to: "grace@example.test",
         subject: "Déjeuner",
         text: text,
         clock: clock,
@@ -773,7 +456,7 @@ test "a text beyond ASCII goes out in letters that every server takes and comes 
     test.is(Utf8Decoded(back.part().content()).string(), text);
     let russian = MailMessage(
         from: "a@b.test",
-        to: ["c@d.test"],
+        to: "c@d.test",
         subject: "x",
         text: "Привет".repeat(30),
         clock: clock,
@@ -783,7 +466,7 @@ test "a text beyond ASCII goes out in letters that every server takes and comes 
     test.is(ParsedMail(russian.bytes()).message().part().text(), "Привет".repeat(30));
     let ascii = MailMessage(
         from: "a@b.test",
-        to: ["c@d.test"],
+        to: "c@d.test",
         subject: "x",
         text: "plain\r\n",
         clock: clock,
@@ -798,7 +481,7 @@ test "an ASCII line over 998 octets goes out quoted-printable; 998 stays 7bit (#
     let long = "a".repeat(1200) + "\r\nshort\r\n";
     let message = MailMessage(
         from: "a@b.test",
-        to: ["c@d.test"],
+        to: "c@d.test",
         subject: "long",
         text: long,
         clock: clock,
@@ -818,7 +501,7 @@ test "an ASCII line over 998 octets goes out quoted-printable; 998 stays 7bit (#
     test.is(Utf8Decoded(ParsedMail(wire).message().part().content()).string(), long);
     let edge = MailMessage(
         from: "a@b.test",
-        to: ["c@d.test"],
+        to: "c@d.test",
         subject: "edge",
         text: "b".repeat(998) + "\r\n",
         clock: clock,
@@ -831,7 +514,7 @@ test "an ASCII line over 998 octets goes out quoted-printable; 998 stays 7bit (#
     );
     let bare = MailMessage(
         from: "a@b.test",
-        to: ["c@d.test"],
+        to: "c@d.test",
         subject: "bare",
         text: "c".repeat(999) + "\n",
         clock: clock,
@@ -846,7 +529,7 @@ test "a message from its fields drops the fraction of the clock's second (#518)"
     );
     let message = MailMessage(
         from: "ada@example.test",
-        to: ["grace@example.test"],
+        to: "grace@example.test",
         subject: "x",
         text: "",
         clock: late,
@@ -858,7 +541,7 @@ test "a message from its fields drops the fraction of the clock's second (#518)"
     );
     let before = MailMessage(
         from: "ada@example.test",
-        to: ["grace@example.test"],
+        to: "grace@example.test",
         subject: "x",
         text: "",
         clock: early,
@@ -867,91 +550,9 @@ test "a message from its fields drops the fraction of the clock's second (#518)"
     test.is(before.headers().text("Date"), "Wed, 31 Dec 1969 23:59:59 +0000");
     let now = MailMessage(
         from: "ada@example.test",
-        to: ["grace@example.test"],
+        to: "grace@example.test",
         subject: "x",
         text: ""
     );
     test.ok(now.headers().text("Date").ends_with(" +0000"));
-}
-
-test "mail date tokens and message identifiers are read by position" {
-    test.is(
-        MailDateTokens(origin: "Thu, 12 Nov 2026 20:26:19 +0500", maximum: 998).values(),
-        ["Thu,", "12", "Nov", "2026", "20:26:19", "+0500"]
-    );
-    test.is(
-        MailDateTokens(
-            origin: " Thu,(day (nested \\) x)) 12\tNov\r\n 2026(c)20:26:19 +0500 (UTC) ",
-            maximum: 998
-        )
-            .values(),
-        ["Thu,", "12", "Nov", "2026", "20:26:19", "+0500"]
-    );
-    test.is(MailDateTokens(origin: "a\\b  c\r\n\t", maximum: 99).values(), ["a\\b", "c"]);
-    test.is(MailDateTokens(origin: "", maximum: 99).values().size(), 0);
-    let control = "12" + Utf8Decoded([1.byte()]).string();
-    let dates is @int = [
-        "12 Nov é",
-        "12\r\nNov",
-        "12\r\n",
-        control,
-        "(a \\",
-        "(a \\é)",
-        "a)",
-        "(a",
-        "((((((((((((((((((((((((((((((((("
-    ].map() -> date {
-        try {
-            MailDateTokens(origin: date, maximum: 99).values();
-            -1;
-        }
-        catch InvalidMail.located(at, _reason) {
-            at;
-        }
-    };
-    test.is(dates, [7, 2, 2, 2, 3, 4, 1, 2, 32]);
-    let identifiers is @int = [
-        "<a.b@c.d>",
-        "<a@[1.2.3.4]>",
-        "<!#$%&'*+-/=?^_`{|}~@x>",
-        "abc@d>",
-        "<abcd>",
-        "<a..b@c>",
-        "<.ab@c>",
-        "<ab.@c>",
-        "<a b@c>",
-        "<aé@c>",
-        "<ид@c>",
-        "<a@[1\\2]>",
-        "<a@[1.2>",
-        "<@b.c>",
-        "<ab@>",
-        "<a@b@c>",
-        "<a>@b>",
-        "<a@b(c>"
-    ].map() -> identifier {
-        try {
-            MailIdentifier(identifier).validate();
-            -1;
-        }
-        catch InvalidMail.located(at, _reason) {
-            at;
-        }
-    };
-    test.is(identifiers, [-1, -1, -1, 0, 1, 3, 1, 3, 2, 2, 1, 5, 6, 1, 4, 4, 2, 4]);
-}
-
-test "a message with a file is made of parts" {
-    let message = MailMessage(
-        MessageHeaders(MessageHeader("Subject", "Menu")),
-        Multipart("mixed", MimePart("See the menu."), Attachment("menu.txt", "Soup"))
-    );
-    let parts = ParsedMail(message.bytes()).message().part().parts();
-    test.is(message.headers().items()[0].value(), "Menu");
-    test.is(message.headers().text("MIME-Version"), "1.0");
-    test.is(parts[0].text(), "See the menu.");
-    test.is(parts[1].filename() else "", "menu.txt");
-    test.throws(InvalidMail) {
-        ParsedMail(Utf8Encoded("no field\r\n\r\n").bytes()).message();
-    };
 }

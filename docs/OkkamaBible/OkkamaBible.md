@@ -24343,7 +24343,7 @@ main() is int {
         "Subject: Lunch on Thursday?\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
         "Shall we try the new place?\r\n").bytes();
     let mail = ParsedMail(wire).message();
-    out.writeln(mail.headers().text("From") + " asks: " + mail.headers().text("Subject"));
+    out.writeln(mail.addresses("From")[0].name() + " asks: " + mail.subject());
     let office = IpNetwork(IpAddress("10.0.0.0"), 8);
     for ["10.1.2.3", "192.168.1.10", "8.8.8.8"] -> text {
         let address = IpAddress(text);
@@ -24362,7 +24362,7 @@ main() is int {
 Output:
 
 ```text
-Ada <ada@example.test> asks: Lunch on Thursday?
+Ada asks: Lunch on Thursday?
 10.1.2.3: in the office true, private true
 192.168.1.10: in the office false, private true
 8.8.8.8: in the office false, private false
@@ -24376,10 +24376,13 @@ The protocol families come in two halves: the formats, which are values,
 and the sessions, which need a connection and authority (Chapter 21).
 The formats work with no network at all, so they can be tested and used
 offline. A mail message is read from its wire form, CRLF line ends
-included, and its headers are read by name. Writing goes through
-`MailMessage(from:, to:, subject:, text:)`, which stamps the date and a
-fresh `Message-ID`; a test passes its own clock and randomness for a fixed
-result. An `IpNetwork` answers whether an address is inside it, and an
+included. It answers with its `subject()`, its `addresses("From")`, its
+`date()`, its `text()` and its `attachments()`; any other field is read by
+name from `headers()`. An address has a `name()` and an `address()`. Writing
+goes through `MailMessage(from:, to:, subject:, text:)`, which stamps the date
+and a fresh `Message-ID`; a test passes its own clock and randomness for a
+fixed result. Several addresses are one text with commas, and `content:` in
+place of `text:` takes a message of several parts. An `IpNetwork` answers whether an address is inside it, and an
 address knows its properties (private, loopback, documentation and so on).
 The public suffix list, pinned in the library, says which part of a host
 name an organization registered: `example.co.uk` under `co.uk`, and the whole
@@ -30076,6 +30079,9 @@ documented.
 
 | Module | What it is for |
 |---|---|
+| `mail/address` | Addresses of e-mail as the fields From, To, Cc and Reply-To have them. |
+| `mail/date` | The Date of an e-mail (RFC 5322 3.3): `Thu, 12 Nov 2026 20:26:19 +0500`. |
+| `mail/error` | What the modules of mail throw for a text or bytes that are wrong: |
 | `mail/imap` | IMAP capabilities (RFC 3501, RFC 9051): what a CAPABILITY response advertises. |
 | `mail/imap_command` | IMAP commands as values: a closed set, built from typed arguments and never from raw text. |
 | `mail/imap_command_reading` | Reading every response of one command up to its tagged completion. |
@@ -30093,7 +30099,7 @@ documented.
 | `mail/mailbox` | Message flags, stored messages and Maildir folders. |
 | `mail/mbox` | mbox archives in the mboxrd flavour: messages one after another, each behind a `From ` line. |
 | `mail/mbox_store` | An mbox file changed in place, under a lock. |
-| `mail/message` | E-mail messages (RFC 5322 with MIME): built, rendered, parsed. |
+| `mail/message` | E-mail messages (RFC 5322 with MIME): written and read. |
 | `mail/pop3` | POP3 values (RFC 1939, RFC 2449): message numbers, unique ids, listings and capabilities. |
 | `mail/pop3_reading` | Reading one POP3 reply from a stream, keeping the bytes read past it. |
 | `mail/pop3_reply` | POP3 replies: `+OK` or `-ERR`, and for some commands a multiline body ended by a lone dot. |

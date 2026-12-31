@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## #1815 — std `mail`, part 1: messages (2026-12-31)
+
+- `mail/message` is built on `mime/part`; new `mail/address`, `mail/date`, `mail/error`. The API, numbers and decisions are in
+  docs/std-revision-log.md.
+- Next: SMTP (`smtp*`), then Maildir and mbox, POP3, IMAP. `mail/internal/gathering` goes away with them.
+
 ## #1813, #1814 — tools know the 0.13 language (2026-12-31)
 
 - REPL: `repl.rs` `complete` asks the lexer (`LexOutput::unfinished`, bracket tokens, the last token). It has no scanner

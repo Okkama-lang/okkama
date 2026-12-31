@@ -7014,22 +7014,45 @@
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
+  "mail-message-roundtrip": {
+    "path": "std/mail-message-roundtrip.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "mail/address",
+      "mail/message"
+    ],
+    "actions": [
+      "mail/address:MailAddress.name",
+      "mail/address:MailAddress.string",
+      "mail/message:MailMessage.addresses",
+      "mail/message:MailMessage.attachments",
+      "mail/message:MailMessage.new",
+      "mail/message:MailMessage.subject",
+      "mail/message:MailMessage.text",
+      "mail/message:ParsedMail.message"
+    ],
+    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
+  },
   "mail-message-values": {
     "path": "std/mail-message-values.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
+      "mail/date",
       "mail/message"
     ],
     "actions": [
-      "mail/message:DeliveredMail.bytes",
-      "mail/message:MailDate.new",
+      "mail/date:MailDate.date_time",
+      "mail/date:MailDate.new",
+      "mail/date:MailDate.offset_known",
+      "mail/date:MailDate.string",
+      "mail/message:MailMessage.bytes",
+      "mail/message:MailMessage.minus",
       "mail/message:MailMessage.new",
-      "mail/message:MailMessage.string",
-      "mail/message:ParsedMailDate.date_time",
-      "mail/message:ParsedMailDate.new",
-      "mail/message:ParsedMailDate.offset_known"
+      "mail/message:MailMessage.string"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

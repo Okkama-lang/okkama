@@ -918,6 +918,7 @@ WORK244_ORACLES = {
     'imap-session-events': lambda i, v, x: 2*v+4,
     'imap-idle-cancellation': lambda i, v, x: v+3,
     'imap-copy-mapping': lambda i, v, x: 2*v+1,
+    'mail-message-roundtrip': lambda i, v, x: len("Lunch "+x)+len('"Hopper, Grace" <g'+x+'@example.test>')+len("Ada")+len("Shall we?\n"),
     'mail-message-values': lambda i, v, x: len("Subject: "+x+"\r\n\r\nhello\r\n")+len("Subject: "+x+"\nBcc: hidden@example.test\n\nhello\n")+len("Wed, 01 Jan 2020 00:00:00 +0000"),
     'mail-flags-stored': lambda i, v, x: v+7,
     'mail-mbox-roundtrip': lambda i, v, x: len(x)+len("From a@example.test fixed\nSubject: "+x+"\n\n>From sender\n\n")+len("archive"+x),

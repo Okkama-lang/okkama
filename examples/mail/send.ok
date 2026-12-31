@@ -32,7 +32,7 @@ async main() is int {
 
     let message = MailMessage(
         from: "Ada <ada@example.test>",
-        to: ["Grace <grace@example.test>"],
+        to: "Grace <grace@example.test>",
         subject: "Lunch on Thursday?",
         text: "Shall we try the new café?\r\n"
     );

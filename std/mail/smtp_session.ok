@@ -17,7 +17,7 @@ module mail/smtp_session v1.0.0;
 //
 // The envelope is separate from the message. sender and recipients are what
 // the server delivers to; the From, To, Cc and Bcc headers are not read for
-// it. Bcc and Resent-Bcc never go out (DeliveredMail), so a Bcc recipient is
+// it. Bcc and Resent-Bcc never go out (PreparedSmtpData), so a Bcc recipient is
 // one more envelope recipient. An empty sender is the null reverse path `<>`.
 //
 // Transport security is chosen, never inferred (SmtpSecurity):

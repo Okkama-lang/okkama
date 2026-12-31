@@ -1,7 +1,8 @@
 // #244: mail-message-values; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "mail/message" take MailMessage, ParsedMail, DeliveredMail, MailDate, ParsedMailDate;
+import "mail/message" take MailMessage, ParsedMail;
+import "mail/date" take MailDate;
 import "mail/mailbox" take StoredMail, MailFlags, SystemFlag, SystemMailFlag, KeywordFlag, Maildir, MaildirLimits, ChangedMaildirFlags;
 import "mail/mbox" take MboxArchive, MboxRecord, MboxSeparator, ParsedMbox, MboxLimits;
 import "mail/mbox_store" take Mbox;
@@ -18,9 +19,9 @@ object Bench {
         let bytes = Utf8Encoded("Subject: "+x+"\r\nBcc: hidden@example.test\r\n\r\nhello\r\n").bytes();
         let parsed = ParsedMail(bytes).message();
         let mail = MailMessage(parsed.part());
-        let delivered = DeliveredMail(mail).bytes();
-        let date = ParsedMailDate("Wed, 01 Jan 2020 00:00:00 +0000");
-        let printed = MailDate(date.date_time(),date.offset_known()).string();
+        let delivered = (mail - "Bcc").bytes();
+        let date = MailDate("Wed, 01 Jan 2020 00:00:00 +0000");
+        let printed = MailDate(date.date_time(), date.offset_known()).string();
         let contribution = delivered.size()+mail.string().length()+printed.length();
         self.run(i + 1, n, acc + contribution);
     }

@@ -24592,7 +24592,7 @@ main() is int {
         "Subject: Lunch on Thursday?\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
         "Shall we try the new place?\r\n").bytes();
     let mail = ParsedMail(wire).message();
-    out.writeln(mail.headers().text("From") + " asks: " + mail.headers().text("Subject"));
+    out.writeln(mail.addresses("From")[0].name() + " asks: " + mail.subject());
     let office = IpNetwork(IpAddress("10.0.0.0"), 8);
     for ["10.1.2.3", "192.168.1.10", "8.8.8.8"] -> text {
         let address = IpAddress(text);
@@ -24611,7 +24611,7 @@ main() is int {
 Вывод:
 
 ```text
-Ada <ada@example.test> asks: Lunch on Thursday?
+Ada asks: Lunch on Thursday?
 10.1.2.3: in the office true, private true
 192.168.1.10: in the office false, private true
 8.8.8.8: in the office false, private false
@@ -24625,10 +24625,14 @@ on the wire: xn--e1afmkfd.xn--p1ai
 значениями, и сессий, которым нужны соединение и полномочия (глава 21).
 Форматы работают вообще без сети, поэтому их можно тестировать и
 использовать офлайн. Письмо читается из его формы для передачи, вместе с
-концами строк CRLF, а заголовки читаются по имени. Запись идёт через
-`MailMessage(from:, to:, subject:, text:)`, который ставит дату и свежий
-`Message-ID`; тест передаёт свои часы и случайность, чтобы результат был
-постоянным. `IpNetwork` отвечает, лежит ли в ней адрес, а адрес знает свои
+концами строк CRLF. Оно отвечает своей темой `subject()`, адресами
+`addresses("From")`, датой `date()`, текстом `text()` и файлами
+`attachments()`; любое другое поле читается по имени из `headers()`. У адреса
+есть `name()` и `address()`. Запись идёт через `MailMessage(from:, to:,
+subject:, text:)`, который ставит дату и свежий `Message-ID`; тест передаёт
+свои часы и случайность, чтобы результат был постоянным. Несколько адресов —
+это один текст с запятыми, а `content:` вместо `text:` принимает письмо из
+нескольких частей. `IpNetwork` отвечает, лежит ли в ней адрес, а адрес знает свои
 свойства (частный, loopback, для документации и так далее). Список
 публичных суффиксов, зафиксированный в библиотеке, говорит, какую часть
 имени хоста зарегистрировала организация: `example.co.uk` под `co.uk` и
@@ -30359,6 +30363,9 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
+| `mail/address` | Addresses of e-mail as the fields From, To, Cc and Reply-To have them. |
+| `mail/date` | The Date of an e-mail (RFC 5322 3.3): `Thu, 12 Nov 2026 20:26:19 +0500`. |
+| `mail/error` | What the modules of mail throw for a text or bytes that are wrong: |
 | `mail/imap` | IMAP capabilities (RFC 3501, RFC 9051): what a CAPABILITY response advertises. |
 | `mail/imap_command` | IMAP commands as values: a closed set, built from typed arguments and never from raw text. |
 | `mail/imap_command_reading` | Reading every response of one command up to its tagged completion. |
@@ -30376,7 +30383,7 @@ is a role`, раздел 4.7).
 | `mail/mailbox` | Message flags, stored messages and Maildir folders. |
 | `mail/mbox` | mbox archives in the mboxrd flavour: messages one after another, each behind a `From ` line. |
 | `mail/mbox_store` | An mbox file changed in place, under a lock. |
-| `mail/message` | E-mail messages (RFC 5322 with MIME): built, rendered, parsed. |
+| `mail/message` | E-mail messages (RFC 5322 with MIME): written and read. |
 | `mail/pop3` | POP3 values (RFC 1939, RFC 2449): message numbers, unique ids, listings and capabilities. |
 | `mail/pop3_reading` | Reading one POP3 reply from a stream, keeping the bytes read past it. |
 | `mail/pop3_reply` | POP3 replies: `+OK` or `-ERR`, and for some commands a multiline body ended by a lone dot. |

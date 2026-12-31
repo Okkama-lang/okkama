@@ -15,7 +15,7 @@ module mail/smtp_data v1.0.0;
 // bytes.
 
 import "io" take ByteBuffer;
-import "mail/message" take MailMessage, DeliveredMail, ParsedMail;
+import "mail/message" take MailMessage, ParsedMail;
 import "mail/smtp" take SmtpCapabilities, SmtpFeature;
 import "mail/smtp_reply" take SmtpLimitExceeded, SmtpReply;
 import "mime/part" take MimePart;
@@ -106,7 +106,7 @@ hidden object SmtpDataValue {
         limits is SmtpDataLimits
     ) {
         let declared = SmtpDataPart(origin.part()).eight_bit();
-        let rendered = DeliveredMail(origin).bytes();
+        let rendered = (origin - "Bcc" - "Resent-Bcc").bytes();
         let ended = rendered.size() >= 2
             && rendered[rendered.size() - 2].int() == 13
             && rendered[rendered.size() - 1].int() == 10;

@@ -3285,6 +3285,54 @@
       }
     },
     {
+      "id": "STD.MAIL.ADDRESS",
+      "title": "std mail/address public contract (MailAddress, MailAddresses)",
+      "family": "Standard library: mail",
+      "spec_refs": [
+        "std/mail/address.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.MAIL.DATE",
+      "title": "std mail/date public contract (MailDate)",
+      "family": "Standard library: mail",
+      "spec_refs": [
+        "std/mail/date.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.MAIL.ERROR",
+      "title": "std mail/error public contract (MailError)",
+      "family": "Standard library: mail",
+      "spec_refs": [
+        "std/mail/error.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.MAIL.IMAP",
       "title": "std mail/imap public contract (ImapCapabilities, ImapCapability, ImapCapabilityLimitExceeded, ImapCapabilityLimits, ImapFeature, InvalidImapCapabilities, ParsedImapCapabilities)",
       "family": "Standard library: mail",
@@ -3558,7 +3606,7 @@
     },
     {
       "id": "STD.MAIL.MESSAGE",
-      "title": "std mail/message public contract (DeliveredMail, InvalidMail, MailDate, MailMessage, MessageId, ParsedMail, ParsedMailDate)",
+      "title": "std mail/message public contract (MailMessage, MessageId, ParsedMail)",
       "family": "Standard library: mail",
       "spec_refs": [
         "std/mail/message.ok"

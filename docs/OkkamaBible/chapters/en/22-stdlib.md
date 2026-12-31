@@ -831,10 +831,13 @@ The protocol families come in two halves: the formats, which are values,
 and the sessions, which need a connection and authority (Chapter 21).
 The formats work with no network at all, so they can be tested and used
 offline. A mail message is read from its wire form, CRLF line ends
-included, and its headers are read by name. Writing goes through
-`MailMessage(from:, to:, subject:, text:)`, which stamps the date and a
-fresh `Message-ID`; a test passes its own clock and randomness for a fixed
-result. An `IpNetwork` answers whether an address is inside it, and an
+included. It answers with its `subject()`, its `addresses("From")`, its
+`date()`, its `text()` and its `attachments()`; any other field is read by
+name from `headers()`. An address has a `name()` and an `address()`. Writing
+goes through `MailMessage(from:, to:, subject:, text:)`, which stamps the date
+and a fresh `Message-ID`; a test passes its own clock and randomness for a
+fixed result. Several addresses are one text with commas, and `content:` in
+place of `text:` takes a message of several parts. An `IpNetwork` answers whether an address is inside it, and an
 address knows its properties (private, loopback, documentation and so on).
 The public suffix list, pinned in the library, says which part of a host
 name an organization registered: `example.co.uk` under `co.uk`, and the whole

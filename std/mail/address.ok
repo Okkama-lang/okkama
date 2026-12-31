@@ -1,0 +1,429 @@
+module mail/address v1.0.0;
+
+// Addresses of e-mail as the fields From, To, Cc and Reply-To have them.
+//
+//     let ada = MailAddress("Ada Lovelace <ada@example.test>");
+//     ada.name();                                              // "Ada Lovelace"
+//     ada.address();                                           // "ada@example.test"
+//     MailAddress(name: "Ада", address: "ada@example.test").string();   // "=?UTF-8?B?0JDQtNCw?= <ada@example.test>"
+//
+//     for MailAddresses("\"Hopper, Grace\" <grace@example.test>, alan@example.test").items() -> person {
+//         person.address();
+//     }
+//
+// Reading takes what mail programs write: comments, groups, a `;` between addresses, names in encoded words, in quotes or not.
+
+import "mail/error" take MailError;
+import "mime/word" take DecodedWords, EncodedWord;
+import "net/endpoint" take HostName, InvalidHostName;
+import "operators" take Adding;
+
+// One address and the name of its owner.
+object MailAddress {
+    has name, local, domain is string;
+
+    // Reads `Ada <ada@example.test>` or `ada@example.test`; MailError.malformed for a text that is not one address.
+    MailAddress(text is string) {
+        let all = AddressReading(text).entries();
+        confirm all.size() == 1
+            else throw MailError.malformed(
+                "an address",
+                0,
+                if all.size() == 0: "no address" else: "more than one address"
+            );
+        let read = all[0];
+        name = read.name();
+        local = read.local();
+        domain = read.domain();
+    }
+
+    // The owner's name and the address, `ada@example.test`. The name is any text on one line: string() quotes or encodes it.
+    MailAddress(name is string, address is string) {
+        let read = if name =~ m/^[\x{20}-\x{7e}]*$/
+            && address =~ m/^(?<user>[\w!#$%&'*+\/=?^`{|}~.-]+)@(?<host>[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)$/ {
+            AddressParts(name: name, local: user, domain: host);
+        }
+        else {
+            AddressParts(name, address, 0);
+        };
+        self.name = read.name();
+        local = read.local();
+        domain = read.domain();
+    }
+
+    // The owner's name, decoded; "" when there is none.
+    name() is string { name; }
+
+    // `ada@example.test`. A domain beyond ASCII is in its ASCII form, which every server takes.
+    address() is string {
+        if domain == "": local else: local + "@" + domain;
+    }
+
+    // What stands after the @; "" for a user of this machine, such as `root`.
+    domain() is string { domain; }
+
+    // As a field has it: `"Hopper, Grace" <grace@example.test>`.
+    string() is string {
+        if name == "" {
+            return self.address();
+        }
+        let written = if name.contains("=?") || name !~ m/^[\x{20}-\x{7e}]*$/ {
+            EncodedWord(name).string();
+        }
+        else if name =~ m/^[\w!#$%&'*+\/=?^`{|}~-]+(?: [\w!#$%&'*+\/=?^`{|}~-]+)*$/ {
+            name;
+        }
+        else {
+            "\"" + (name =~ s/(["\\])/\\$1/g) + "\"";
+        };
+        written + " <" + self.address() + ">";
+    }
+}
+
+// The addresses of a field, separated by commas.
+object MailAddresses does Adding<MailAddress, MailAddresses> {
+    has items is @MailAddress;
+
+    // Reads `Ada <ada@example.test>, alan@example.test`; MailError.malformed for something between commas that is not an address.
+    // The members of a group, `Team: a@example.test, b@example.test;`, are among the others.
+    MailAddresses(text is string) {
+        items = AddressReading(text)
+            .entries()
+            .map() -> read { MailAddress(name: read.name(), address: read.written()); };
+    }
+
+    // These addresses.
+    MailAddresses(items is ...MailAddress) {
+        self.items = [items...];
+    }
+
+    // The addresses of an array.
+    MailAddresses(items is @MailAddress) {
+        self.items = items;
+    }
+
+    // The addresses in order.
+    items() is @MailAddress { items; }
+
+    // addresses + address: with one more.
+    plus(address is MailAddress) is MailAddresses { MailAddresses(items + [address]); }
+
+    // As a field has them, with `, ` between.
+    string() is string { items.map($.string()).join(", "); }
+}
+
+// The name, and the address taken apart at the @. Offset is where the address stands in a text, for an error.
+hidden object AddressParts {
+    has name, local, domain is string;
+
+    AddressParts(name is string, address is string, offset is int) {
+        confirm name !~ m/[\x{0}-\x{8}\x{a}-\x{1f}\x{7f}]/
+            else throw MailError.malformed("an address", offset, "a control in the name");
+        confirm address =~ m/^(?<user>[^\s\x{0}-\x{1f}\x{7f}"()<>\[\],;:\\@]+|"(?:[^\x{0}-\x{1f}\x{7f}"\\]|\\[\x{20}-\x{7e}])*")(?:@(?<host>[\w-]+(?:\.[\w-]+)*|\[[\x{21}-\x{5a}\x{5e}-\x{7e}]+\]))?$/
+            else throw MailError.malformed("an address", offset, "not `name@domain`");
+        self.name = name;
+        local = user;
+        let given = host else "";
+        domain = if given =~ m/^[\x{0}-\x{7f}]*$/ {
+            given;
+        }
+        else {
+            try {
+                HostName(given).ascii();
+            }
+            catch InvalidHostName.origin(_) {
+                throw MailError.malformed("an address", offset + user.length() + 1, "not a domain");
+            };
+        };
+    }
+
+    // Parts that are right already.
+    AddressParts(name is string, local is string, domain is string) {
+        self.name = name;
+        self.local = local;
+        self.domain = domain;
+    }
+
+    name() is string { name; }
+
+    local() is string { local; }
+
+    domain() is string { domain; }
+
+    written() is string {
+        if domain == "": local else: local + "@" + domain;
+    }
+}
+
+// The addresses of a text.
+hidden object AddressReading {
+    has text is string;
+
+    AddressReading(text is string) {
+        self.text = text;
+    }
+
+    entries() is @AddressParts {
+        let plain = self.plain();
+        if plain.size() > 0: plain else: self.written();
+    }
+
+    // Most fields are `Ada Lovelace <ada@example.test>, alan@example.test`, with nothing in quotes, in parentheses or encoded.
+    // None when this one is not so.
+    hidden plain() is @AddressParts {
+        let empty is @AddressParts = [];
+        let read = PlainAddresses(empty);
+        for text.split(",") -> piece {
+            if piece =~ m/^ ?(?<user>[\w!#$%&'*+\/=?^`{|}~.-]+)@(?<host>[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)$/ {
+                read = read.followed(AddressParts(name: "", local: user, domain: host));
+            }
+            else if piece =~ m/^ ?(?<spoken>[\w!#$%&'*+\/^`{|}~-]+(?: [\w!#$%&'*+\/^`{|}~-]+)*) ?<(?<user>[\w!#$%&'*+\/=?^`{|}~.-]+)@(?<host>[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)>$/ {
+                read = read.followed(AddressParts(name: spoken, local: user, domain: host));
+            }
+            else {
+                return empty;
+            }
+        }
+        read.entries();
+    }
+
+    hidden written() is @AddressParts {
+        let good = text =~ m/^([^\x{0}-\x{8}\x{a}-\x{1f}\x{7f}]*)/ else "";
+        confirm good.length() == text.length()
+            else throw MailError.malformed("an address", good.length(), "a control");
+        let read = ReadAddress("", "", "", "", 0, []);
+        for text =~ m/"(?:[^"\\]|\\.)*"|\((?:[^()\\]|\\.|\((?:[^()\\]|\\.)*\))*\)|<(?:"(?:[^"\\]|\\.)*"|[^<>"])*>|[,;:]|\s+|(?:[^\s"(<,;:\[]|\[[^\]]*\])+|./gs -> found {
+            let token = found.text();
+            let first = token.slice(0, 1);
+            let inner = token.slice(1, if token.length() < 2: 1 else: token.length() - 1);
+            if first == "," || first == ";" {
+                read = read.ended(found.range()::Bounds::end);
+            }
+            else if first == ":" {
+                // What stood before it is the name of a group.
+                read = read.after(found.range()::Bounds::end);
+            }
+            else if first == "<" && token.ends_with(">") {
+                read = read.addressed(inner);
+            }
+            else if first == "(" && token.ends_with(")") {
+                read = read.remarked(inner);
+            }
+            else if first == "\"" && token.length() > 1 {
+                read = read.followed(inner =~ s/\\(.)/$1/gs, token);
+            }
+            else if token.trim() == "" {
+                read = read.spaced();
+            }
+            else {
+                read = read.followed(token, token);
+            }
+        }
+        read.ended(text.length()).entries();
+    }
+}
+
+hidden object PlainAddresses {
+    has entries is @AddressParts;
+
+    PlainAddresses(entries is @AddressParts) {
+        self.entries = entries;
+    }
+
+    entries() is @AddressParts { entries; }
+
+    followed(entry is AddressParts) is ^PlainAddresses {
+        ^entries = entries + [entry];
+    }
+}
+
+// An address as far as it is read: name is what it would be before `<`, written is the same with its quotes, and comment is an
+// old way to give the name, `ada@example.test (Ada)`. The one in `<` is address.
+hidden object ReadAddress {
+    has name, written, comment, address is string;
+    has start is int;
+    has entries is @AddressParts;
+
+    ReadAddress(
+        name is string,
+        written is string,
+        comment is string,
+        address is string,
+        start is int,
+        entries is @AddressParts
+    ) {
+        self.name = name;
+        self.written = written;
+        self.comment = comment;
+        self.address = address;
+        self.start = start;
+        self.entries = entries;
+    }
+
+    entries() is @AddressParts { entries; }
+
+    // With a word.
+    followed(word is string, token is string) is ^ReadAddress {
+        ^name += word;
+        ^written += token;
+    }
+
+    spaced() is ^ReadAddress {
+        ^name = if name == "" || name.ends_with(" "): name else: name + " ";
+        ^written = if written == "": "" else: written + " ";
+    }
+
+    remarked(comment is string) is ^ReadAddress {
+        ^comment = comment;
+    }
+
+    // The address in `<`. One of old times has a route before it, `@relay.test:`, which nobody follows (RFC 5322 4.4).
+    addressed(address is string) is ^ReadAddress {
+        let bare = if address.contains("\""): address else: address =~ s/\((?:[^()\\]|\\.)*\)//g;
+        ^address = "<" + (bare =~ s/^\s*(?:@[^:"]*:)?\s*|\s+$//g);
+    }
+
+    // The next one begins at start.
+    after(start is int) is ^ReadAddress {
+        ^name = "";
+        ^written = "";
+        ^comment = "";
+        ^address = "";
+        ^start = start;
+    }
+
+    // Read whole; the next one begins at end. Between two commas may be nothing.
+    ended(end is int) is ^ReadAddress {
+        ^entries = if written.trim() == "" && address == "": entries else: entries + [self.entry()];
+        ^name = "";
+        ^written = "";
+        ^comment = "";
+        ^address = "";
+        ^start = end;
+    }
+
+    hidden entry() is AddressParts {
+        if address != "" {
+            return AddressParts(
+                DecodedWords(name.trim()).string(),
+                address.slice(1, address.length()),
+                start
+            );
+        }
+        let bare = written.trim();
+        confirm bare.contains("@") || !bare.contains(" ")
+            else throw MailError.malformed("an address", start, "a name without an address");
+        AddressParts(DecodedWords(comment.trim()).string(), bare, start);
+    }
+}
+
+test "an address is read as mail programs write it" {
+    let read = (text is string) is @string {
+        MailAddresses(text).items().map() -> one { one.name() + "|" + one.address(); };
+    };
+    test.is(read("ada@example.test"), ["|ada@example.test"]);
+    test.is(read("Ada Lovelace <ada@example.test>"), ["Ada Lovelace|ada@example.test"]);
+    test.is(read("<ada@example.test>"), ["|ada@example.test"]);
+    test.is(read("ada@example.test (Ada Lovelace)"), ["Ada Lovelace|ada@example.test"]);
+    test.is(
+        read("\"Hopper, Grace\" <grace@example.test>, alan@example.test"),
+        ["Hopper, Grace|grace@example.test", "|alan@example.test"]
+    );
+    test.is(read("\"a \\\"b\\\" \\\\ c\" <x@y>"), ["a \"b\" \\ c|x@y"]);
+    test.is(read("John Q. Public <jqp@example.test>"), ["John Q. Public|jqp@example.test"]);
+    test.is(
+        read("Team: a@x.test, B <b@x.test>; , c@x.test;"),
+        ["|a@x.test", "B|b@x.test", "|c@x.test"]
+    );
+    test.is(read("undisclosed-recipients:;"), []);
+    test.is(read(" "), []);
+    test.is(read("=?utf-8?q?Andr=C3=A9?= Pirard <p@x.test>"), ["André Pirard|p@x.test"]);
+    test.is(read("\"=?utf-8?B?0JDQtNCw?=\" <ada@x.test>"), ["Ада|ada@x.test"]);
+    test.is(
+        read("Pete(A nice \\) chap (yes)) <pete(his account)@silly.test>"),
+        ["Pete|pete@silly.test"]
+    );
+    test.is(read("<@relay.test,@b.test:joe@x.test>"), ["|joe@x.test"]);
+    test.is(
+        read("\"a b\"@x.test, <\"a>b\"@x.test>, me@[IPv6:::1], root (Cron)"),
+        ["|\"a b\"@x.test", "|\"a>b\"@x.test", "|me@[IPv6:::1]", "Cron|root"]
+    );
+    test.is(read("i..like.dots.@docomo.test"), ["|i..like.dots.@docomo.test"]);
+    test.is(read("ада@пример.test"), ["|ада@xn--e1afmkfd.test"]);
+}
+
+test "a text that is not an address says where" {
+    for [
+        "Ada Lovelace",
+        "ada@",
+        "@x.test",
+        "a@b@c",
+        "ada@x..test",
+        "ada@.x",
+        "Ada <ada @x.test",
+        "a b@x.test",
+        "Ada <>",
+        "a@x.test b@x.test",
+        "a@x\r\nBcc: b@x",
+        "Ada <a@x>\r\nBcc: b@x"
+    ] -> text {
+        test.throws(MailError) {
+            MailAddresses(text);
+        };
+        test.throws(MailError) {
+            MailAddress(text);
+        };
+    }
+    try {
+        MailAddresses("a@x.test, Ada Lovelace, b@x.test");
+        test.fail("read");
+    }
+    catch MailError.malformed(what, offset, _) {
+        test.is(what + offset.string(), "an address9");
+    }
+    test.throws(MailError) {
+        MailAddress("");
+    };
+    test.throws(MailError) {
+        MailAddress("a@x.test, b@x.test");
+    };
+    test.throws(MailError) {
+        MailAddress(name: "Ada\nBcc: x", address: "a@x.test");
+    };
+    test.throws(MailError) {
+        MailAddress(name: "Ada", address: "a@x.test>, <b@x.test");
+    };
+}
+
+test "an address is written so that it is read back" {
+    for [
+        "",
+        "Ada",
+        "Ada Lovelace",
+        "Hopper, Grace",
+        "O\"Brien \\ Sons",
+        "J. R.",
+        "Ада Лавлейс",
+        "=?x?=",
+        "Two  spaces",
+        "Ünï, (cøde)"
+    ] -> name {
+        let one = MailAddress(name: name, address: "ada@example.test");
+        test.is(MailAddress(one.string()).name(), name);
+        test.is(MailAddresses(one.string() + ", b@x.test").items()[0].name(), name);
+    }
+    test.is(
+        MailAddress(name: "Hopper, Grace", address: "g@x.test").string(),
+        "\"Hopper, Grace\" <g@x.test>"
+    );
+    test.is(
+        MailAddress(name: "Ada", address: "ada@bücher.test").string(),
+        "Ada <ada@xn--bcher-kva.test>"
+    );
+    let all = MailAddresses(MailAddress("a@x.test"), MailAddress("Bob <b@x.test>")) + MailAddress(
+        "root"
+    );
+    test.is(all.string(), "a@x.test, Bob <b@x.test>, root");
+    test.is(all.items()[1].domain(), "x.test");
+    test.is(all.items()[2].domain(), "");
+}

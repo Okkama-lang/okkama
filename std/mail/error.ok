@@ -1,0 +1,28 @@
+module mail/error v1.0.0;
+
+// What the modules of mail throw for a text or bytes that are wrong:
+//
+//     let when = try {
+//         Maybe.some(MailDate(text));
+//     }
+//     catch MailError.malformed(what, offset, reason) {
+//         log(what + " is wrong at " + offset.string() + ": " + reason);
+//         Maybe<MailDate>.none;
+//     };
+
+// Why something is not taken.
+enum MailError is Error = (
+    // It is not one: what names it, "an address", "a date", "an identifier" or "a message", and offset is where it is wrong, in
+    // characters of a text and in bytes of bytes.
+    malformed(what is string, offset is int, reason is string)
+);
+
+test "an error says what is wrong and where" {
+    let said = try {
+        throw MailError.malformed("an address", 3, "no domain after @");
+    }
+    catch MailError.malformed(what, offset, reason) {
+        what + " " + offset.string() + " " + reason;
+    };
+    test.is(said, "an address 3 no domain after @");
+}
