@@ -1,6 +1,6 @@
 module runtime/number_text v1.0.0;
 
-// The native layer under json, math/decimal, numbers/bigint, strings/parse: the
+// The native layer under json, math/decimal, strings/parse, toml/parse: the
 // calls those modules make into the host runtime. Programs use those modules
 // instead; these declarations may change with the runtime.
 //

@@ -1,8 +1,9 @@
 //! Decimals (reading, spelling, order, nearest float), sums of arrays of floats, and the
-//! two BigInt checks that stay native (`bigint_valid`, `bigint_bits`); exact
-//! integer arithmetic is the VM's own since #13.
+//! length and the common divisor of integers; exact arithmetic is the VM's own since #13.
+use crate::heap::Integer;
 use crate::host::*;
 use num_bigint::BigInt;
+use num_integer::Integer as _;
 use num_traits::{ToPrimitive, Zero};
 use okkama_runtime_abi::Native;
 pub(crate) fn handles(native: Native) -> bool {
@@ -22,8 +23,8 @@ pub(crate) fn handles(native: Native) -> bool {
             | MathAggregateAggregateNorm
             | MathAggregateAggregateDot
             | MathAggregateAggregateDistance
-            | BigintValid
-            | BigintBits
+            | IntegerIntBits
+            | IntegerIntGcd
     )
 }
 fn parse(source: &str) -> Option<BigInt> {
@@ -45,7 +46,7 @@ impl Heap {
             DecimalDecimalValid => {
                 let text = self.text(args[0])?;
                 let valid = short(text).is_some() || components(text).is_some();
-                return Ok(Outcome::Value(Slot::boolean(valid)));
+                Ok(Outcome::Value(Slot::boolean(valid)))
             }
             DecimalDecimalCoefficient => {
                 let text = self.text(args[0])?;
@@ -53,7 +54,7 @@ impl Heap {
                     return Ok(Outcome::Value(Slot::small(coefficient)));
                 }
                 let read = components(text).and_then(|parts| parse(&parts.coefficient)).ok_or_else(invalid)?;
-                return self.allocate(read).map(Outcome::Value);
+                self.allocate(read).map(Outcome::Value)
             }
             DecimalDecimalExponent => {
                 let text = self.text(args[0])?;
@@ -61,7 +62,7 @@ impl Heap {
                     Some((_, exponent)) => exponent,
                     None => components(text).ok_or_else(invalid)?.exponent,
                 };
-                return Ok(Outcome::Value(Slot::small(exponent)));
+                Ok(Outcome::Value(Slot::small(exponent)))
             }
             DecimalDecimalZeros => {
                 let zeros = match self.int64(args[0])? {
@@ -79,44 +80,42 @@ impl Heap {
                         (text.len() - text.trim_end_matches('0').len()) as i64
                     }
                 };
-                return Ok(Outcome::Value(Slot::small(zeros)));
+                Ok(Outcome::Value(Slot::small(zeros)))
             }
             DecimalDecimalText => {
                 let parts = self.decimal(args[0], args[1])?;
                 let mut out = String::new();
                 push_number(&mut out, &parts);
-                return self.allocate_text(out).map(Outcome::Value);
+                self.allocate_text(out).map(Outcome::Value)
             }
             DecimalDecimalOrder => {
                 let order = compared(&self.decimal(args[0], args[1])?, &self.decimal(args[2], args[3])?);
-                return Ok(Outcome::Value(Slot::small(order as i64)));
+                Ok(Outcome::Value(Slot::small(order as i64)))
             }
             DecimalDecimalFloat => {
                 let parts = self.decimal(args[0], args[1])?;
                 let nearest: f64 = format!("{}e{}", parts.coefficient, parts.exponent).parse().map_err(|_| invalid())?;
-                return Ok(Outcome::Value(float(nearest.clamp(f64::MIN, f64::MAX))));
+                Ok(Outcome::Value(float(nearest.clamp(f64::MIN, f64::MAX))))
             }
             MathAggregateAggregateSum
             | MathAggregateAggregateExactSum
             | MathAggregateAggregateProduct
             | MathAggregateAggregateNorm
             | MathAggregateAggregateDot
-            | MathAggregateAggregateDistance => return self.aggregate(native, args).map(Outcome::Value),
-            _ => {}
+            | MathAggregateAggregateDistance => self.aggregate(native, args).map(Outcome::Value),
+            IntegerIntBits => {
+                let bits = match self.integer_view(args[0])? {
+                    Integer::Small(value) => u64::from(u64::BITS - value.unsigned_abs().leading_zeros()),
+                    Integer::Big(value) => value.bits(),
+                };
+                Ok(Outcome::Value(Slot::small(bits as i64)))
+            }
+            IntegerIntGcd => {
+                let divisor = self.bigint(args[0])?.gcd(&*self.bigint(args[1])?);
+                self.allocate(divisor).map(Outcome::Value)
+            }
+            _ => Err(invalid()),
         }
-        let number = |slot| {
-            parse(self.text(slot)?)
-                .ok_or_else(|| Error(format!("Native invocation \"{}\" failed", native.symbol())))
-        };
-        if native == BigintValid {
-            return Ok(Outcome::Value(Slot::boolean(
-                parse(self.text(args[0])?).is_some(),
-            )));
-        }
-        // BigInt arithmetic is the builtin's (#511); the bit length is all
-        // that is left here (#13).
-        let left = number(args[0])?;
-        self.allocate(BigInt::from(left.bits())).map(Outcome::Value)
     }
 }
 

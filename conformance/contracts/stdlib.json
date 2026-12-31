@@ -3637,6 +3637,22 @@
       }
     },
     {
+      "id": "STD.MATH.INTEGER",
+      "title": "std math/integer public contract (Integer, IntegerError)",
+      "family": "Standard library: math",
+      "spec_refs": [
+        "std/math/integer.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.MESSAGE.HEADER",
       "title": "std message/header public contract (MessageError, MessageHead, MessageHeader, MessageHeaderMaybeReader, MessageHeaders)",
       "family": "Standard library: message",
@@ -3962,54 +3978,6 @@
       "family": "Standard library: net",
       "spec_refs": [
         "std/net/internal/failure.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.NUMBERS.BIGINT",
-      "title": "std numbers/bigint public contract (BigDivisionByZero, BigInt, BigPowerLimitExceeded, BoundedPower, InvalidBigExponent, InvalidBigInt, InvalidBigPowerLimit)",
-      "family": "Standard library: numbers",
-      "spec_refs": [
-        "std/numbers/bigint.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.NUMBERS.BIGRATIONAL",
-      "title": "std numbers/bigrational public contract (BigRational, BigRationalDivisionByZero, ZeroBigRationalDenominator)",
-      "family": "Standard library: numbers",
-      "spec_refs": [
-        "std/numbers/bigrational.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.NUMBERS.FLOAT",
-      "title": "std numbers/float public contract (InvalidFloatRepresentation, ShortestFloat)",
-      "family": "Standard library: numbers",
-      "spec_refs": [
-        "std/numbers/float.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -4538,23 +4506,6 @@
       "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
     },
     {
-      "id": "STD.RUNTIME.BIGINT",
-      "title": "std runtime/bigint public contract (no public declarations)",
-      "family": "Standard library: runtime",
-      "spec_refs": [
-        "std/runtime/bigint.ok"
-      ],
-      "status": "informative",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "n/a: module owns no public declarations",
-        "invalid": "n/a: module owns no public declarations",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      },
-      "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
-    },
-    {
       "id": "STD.RUNTIME.BINARY",
       "title": "std runtime/binary public contract (no public declarations)",
       "family": "Standard library: runtime",
@@ -4844,23 +4795,6 @@
       "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
     },
     {
-      "id": "STD.RUNTIME.FORMAT",
-      "title": "std runtime/format public contract (no public declarations)",
-      "family": "Standard library: runtime",
-      "spec_refs": [
-        "std/runtime/format.ok"
-      ],
-      "status": "informative",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "n/a: module owns no public declarations",
-        "invalid": "n/a: module owns no public declarations",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      },
-      "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
-    },
-    {
       "id": "STD.RUNTIME.FS",
       "title": "std runtime/fs public contract (no public declarations)",
       "family": "Standard library: runtime",
@@ -4968,6 +4902,23 @@
       "family": "Standard library: runtime",
       "spec_refs": [
         "std/runtime/idna.ok"
+      ],
+      "status": "informative",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: module owns no public declarations",
+        "invalid": "n/a: module owns no public declarations",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      },
+      "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
+    },
+    {
+      "id": "STD.RUNTIME.INTEGER",
+      "title": "std runtime/integer public contract (no public declarations)",
+      "family": "Standard library: runtime",
+      "spec_refs": [
+        "std/runtime/integer.ok"
       ],
       "status": "informative",
       "scope": "stdlib",

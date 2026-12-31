@@ -3383,10 +3383,9 @@ secure token: 16 bytes, never the same twice
   придётся перестроить (раздел 5.5).
 - **Десятичная арифметика живёт в библиотеке.** Библиотечный `Decimal`, в
   котором приходят числа JSON, точно складывает, вычитает и умножает, а
-  делит и округляет до заданного числа знаков (тикет #191). Библиотечный
-  `BigInt`, оставленный для API, которые его выдают, хранит `int` и
-  пользуется его арифметикой, так что собственные целые языка он больше не
-  дублирует (тикеты #189, #190).
+  делит и округляет до заданного числа знаков (тикет #191). На то, чего
+  `int` не говорит сам, — наибольший общий делитель, степень с пределом
+  размера — отвечает `Integer` из `math/integer` (тикет #1828).
 - **Элементарные функции.** Кроме `abs`, `sign`, `pow` и `sqrt`, у `float`
   есть `floor`, `ceil`, `round` (половина — от нуля), `trunc`, `exp`, `ln`,
   `log2`, `log10`, `sin`, `cos`, `tan` и `atan2`, а у `int` и `float` —
@@ -13902,8 +13901,9 @@ main() is int {
 момент минус длительность — момент, момент минус момент — длительность. Два
 его действия `minus` — перегрузки с разными результатами, и §13.3 это
 разрешает, потому что типы их параметров различаются. В стандартной
-библиотеке `BigInt` делает все шесть ролей и `Comparing`; `Duration`,
-`Instant` и `MonotonicInstant` — те, что нужны арифметике времени.
+библиотеке `Decimal` складывает, вычитает и умножает с другим `Decimal` и с
+`int` и с обоими сравнивается; `Duration`, `Instant` и `MonotonicInstant`
+делают роли, нужные арифметике времени.
 
 Другие языки находят операторы одним из трёх способов. C++ и Python ищут
 их по имени: функция `operator+` [[Stroustrup 1994](#ref-stroustrup1994)] или метод `__add__`.
@@ -30392,6 +30392,7 @@ is a role`, раздел 4.7).
 | `math/aggregate` | One-pass aggregates over Iterating values. |
 | `math/constants` | Finite mathematical constants, as module constants (#153): |
 | `math/decimal` | Exact decimal numbers, for money and for every number that people write. |
+| `math/integer` | What the language does not say about an int itself. |
 
 ### `message`
 
@@ -30426,14 +30427,6 @@ is a role`, раздел 4.7).
 | `net/tls` | TLS 1.2 and 1.3, client and server. |
 | `net/udp` | UDP: datagrams to anyone, to one peer, and to a multicast group. |
 | `net/unix` | Connections within this machine, through a socket that has a path. |
-
-### `numbers`
-
-| Модуль | Для чего |
-|---|---|
-| `numbers/bigint` | An explicit integer wrapper with validated decimal parsing and numeric algorithms. |
-| `numbers/bigrational` | Canonical exact ratio: positive denominator, gcd=1, unique zero 0/1. |
-| `numbers/float` | The shortest decimal that reads back as exactly a float. |
 
 ### `os`
 
@@ -30501,7 +30494,6 @@ is a role`, раздел 4.7).
 | `runtime/base32` | The native layer under encoding/base32: the calls those modules make into the host runtime. |
 | `runtime/base64` | The native layer under encoding/base64: the calls those modules make into the host runtime. |
 | `runtime/base85` | The native layer under encoding/base85: the calls those modules make into the host runtime. |
-| `runtime/bigint` | The native layer under numbers/bigint: the calls those modules make into the host runtime. |
 | `runtime/binary` | The native layer under encoding/binary and http/internal/websocket_frame: the calls those modules make into the host runtime. |
 | `runtime/buffer` | The native layer under io, io/stream, strings/buffer and what http and db write to the wire: the calls those modules make into the host runtime. |
 | `runtime/bytes` | The native layer under encoding/binary and io: the calls those modules make into the host runtime. |
@@ -30519,7 +30511,6 @@ is a role`, раздел 4.7).
 | `runtime/diff` | The native layer under diff (#1719): the calls that module makes into the host runtime. |
 | `runtime/digest` | The native layer under digest, crypto/hmac and crypto/blake2 (#1720): the calls those modules make into the host runtime. |
 | `runtime/environment` | The native layer under os/environment: the calls those modules make into the host runtime. |
-| `runtime/format` | The native layer under numbers/float: the calls those modules make into the host runtime. |
 | `runtime/fs` | The native layer under db/sqlite, fs/directory, fs/entry, fs/file: the calls those modules make into the host runtime. |
 | `runtime/fs_root` | The native layer under fs/root: the calls those modules make into the host runtime. |
 | `runtime/hex` | The native layer under encoding/hex, checksum and digest: the calls those modules make into the host runtime. |
@@ -30527,13 +30518,14 @@ is a role`, раздел 4.7).
 | `runtime/hpack` | The native layer under http/internal/hpack: the calls that module makes into the host runtime. |
 | `runtime/html` | The native layer under html: the call that module makes into the host runtime. |
 | `runtime/idna` | The native layer under net/endpoint: the calls those modules make into the host runtime. |
+| `runtime/integer` | The native layer under math/integer: the calls that module makes into the host runtime. |
 | `runtime/json` | The native layer under json: the calls those modules make into the host runtime. |
 | `runtime/layout` | The native layer under text/layout: the calls those modules make into the host runtime. |
 | `runtime/locale` | The native layer under locale/system: the calls those modules make into the host runtime. |
 | `runtime/math_aggregate` | The native layer under math/aggregate: the calls that module makes into the host runtime. |
 | `runtime/net` | The native layer under net/ip and the sockets: the calls those modules make into the host runtime. |
 | `runtime/network` | The native layer under net/dns, net/interface, net/tcp, net/udp and net/unix: the calls those modules make into the host runtime. |
-| `runtime/number_text` | The native layer under json, math/decimal, numbers/bigint, strings/parse: the calls those modules make into the host runtime. |
+| `runtime/number_text` | The native layer under json, math/decimal, strings/parse, toml/parse: the calls those modules make into the host runtime. |
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |
 | `runtime/pem` | The native layer under encoding/pem: the calls those modules make into the host runtime. |
 | `runtime/postgres` | The native layer under db/internal/postgres: the calls that module makes into the host runtime. |

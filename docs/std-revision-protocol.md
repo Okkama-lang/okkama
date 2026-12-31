@@ -88,8 +88,8 @@ contradicts an earlier decision or where two forms are equally good.
 | `message` | 1 | 379 | #1792 | done 2026-12-27 |
 | `mime` | 6 | 4303 | #1793 | done 2026-12-27 |
 | `net` | 14 | 5728 | #1825 (addresses), #1826 (dns), #1827 (connections) | done 2027-01-01 |
-| `numbers` | 3 | 723 |  |  |
-| `operators` | 1 | 80 |  |  |
+| `numbers` | 3 | 723 | #1828 (now `math/integer`) | done 2027-01-01 |
+| `operators` | 1 | 80 | read with #1828 | nothing to change |
 | `os` | 12 | 4613 |  |  |
 | `parallel` | 1 | 362 |  |  |
 | `plist` | 3 | 3131 |  |  |

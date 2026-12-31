@@ -111,7 +111,7 @@ object XmlRpcValue {
 
     // A double, the shortest decimal of the float.
     XmlRpcValue(value is float) {
-        content = XmlRpcContent.floating(Decimal(value.string()));
+        content = XmlRpcContent.floating(Decimal(value));
     }
 
     // A date and time; InvalidArgument for one with a part of a second.

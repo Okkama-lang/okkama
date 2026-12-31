@@ -1,12 +1,12 @@
 {
   "schema": "ocs-case/2",
-  "id": "L09.bigint.arithmetic",
-  "title": "arbitrary-precision integer arithmetic",
+  "id": "L09.integer.arithmetic",
+  "title": "questions about an integer",
   "purpose": "Verify the public library contract with exact, independently derived values.",
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.NUMBERS.BIGINT",
+      "contract": "STD.MATH.INTEGER",
       "aspects": [
         "normal",
         "boundary"
@@ -28,18 +28,18 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - bits of 2^64\nok 2 - square of 2^64\nok 3 - 2^100\nok 4 - truncating quotient\nok 5 - remainder sign\nok 6 - gcd\nok 7 - lcm\nok 8 - normalised zeros\nok 9 - sign\nchecks: 9, failed: 0\n"
+      "text": "ok 1 - bits of 2^64\nok 2 - bits of a negative number\nok 3 - 2^100\nok 4 - gcd\nok 5 - gcd with zero\nok 6 - gcd of long numbers\nok 7 - lcm\nchecks: 7, failed: 0\n"
     }
   },
   "spec_refs": [
-    "std/numbers/bigint.ok"
+    "std/math/integer.ok"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "Exact integer arithmetic (Python int): 2^128 = 340282366920938463463374607431768211456, 2^100 = 1267650600228229401496703205376; quotient truncates toward zero and the remainder has the dividend's sign."
+    "expected_basis": "Python: (2**64).bit_length() = 65, (2**63).bit_length() = 64, 2**100, math.gcd and math.lcm are not negative, 3**60 = 42391158275216203514294433201."
   },
   "status": "mandatory"
 }

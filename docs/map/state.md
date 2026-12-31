@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## #1828 — std `numbers` becomes `math/integer` (2027-01-01)
+
+- `Integer(n)`: `bits`, `gcd`, `lcm`, `power(exponent, bits:)`. `BigInt`, `BigRational`, `ShortestFloat` and the directory `numbers` are gone;
+  `Decimal` takes a float.
+- Natives: `runtime/integer` instead of `runtime/bigint`; `runtime/format` and the `sprintf` of `okkama-runtime-core/src/native/math.rs` are gone,
+  so the only opaque natives are those of `runtime/debug`. 595 natives.
+- `operators` needs no change; `os` is next in the revision.
+
 ## #1827 — std `net`, part 3: connections (2027-01-01)
 
 - `net/tcp`, `net/tls`, `net/unix`: a connection is one object that reads, writes and closes; `net/udp` holds multicast. `net/stream`,
@@ -8,7 +16,7 @@
 - `HttpServer.local()` and `HttpRequestContext.local()/remote()` instead of `ConnectionEndpoints`; `HttpUnpublished` in
   `http/internal/acquisition` holds any connection.
 - Natives: `socket/3`, `stream_half_closed/2`, `unix_pair_release/1`, `unix_pair_close/1` are retired; `packet_*` borrow the socket. 596 natives.
-- `net` is done; `numbers` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+- `net` is done. The API, numbers and decisions are in `docs/std-revision-log.md`.
 
 ## #1826 — std `net`, part 2: name resolution (2027-01-01)
 

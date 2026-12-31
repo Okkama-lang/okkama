@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "math/integer" take Integer;
+
+main() is int {
+    let c = Checks();
+    c = c.same_int("bits of 2^64", Integer(18446744073709551616).bits(), 65);
+    c = c.same_int("bits of a negative number", Integer(-9223372036854775807 - 1).bits(), 64);
+    c = c.same_text("2^100", Integer(2).power(100).string(), "1267650600228229401496703205376");
+    c = c.same_int("gcd", Integer(-12).gcd(18), 6);
+    c = c.same_int("gcd with zero", Integer(0).gcd(-5), 5);
+    c = c.same_text("gcd of long numbers", Integer(3.pow(60) * 1024).gcd(3.pow(60) * 625).string(), "42391158275216203514294433201");
+    c = c.same_int("lcm", Integer(12).lcm(-18), 36);
+    c.done();
+}

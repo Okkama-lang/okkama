@@ -1,7 +1,6 @@
 module plist/write v1.0.0;
 
 import "io" take ByteBuffer;
-import "numbers/bigint" take BoundedPower;
 // Property lists written as XML or binary.
 //
 //     let bytes = EncodedPlist(origin: info, format: PlistFormat.xml).bytes();
@@ -589,13 +588,13 @@ hidden object PlistWireInteger {
 
     bytes() is @byte {
         let magnitude = if origin.sign() < 0 {
-            (origin + BoundedPower(base: 256).int(size, 129));
+            origin + 256.pow(size);
         }
         else {
             origin;
         };
         let result is @byte = (0..size).map() -> index {
-            let divisor = BoundedPower(base: 256).int(size - index - 1, 129);
+            let divisor = 256.pow(size - index - 1);
             let quotient = (magnitude / divisor).int();
             let remainder = (quotient % 256);
             remainder.byte();

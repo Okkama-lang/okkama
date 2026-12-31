@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## One integer and one fraction (#1828, 2027-01-01)
+
+`int` has any size and `rat` is exact, so std has no wrapper of either. What the language does not say about an int is `Integer` of
+`math/integer`, and its answers are ints. Part of the std revision: details in docs/std-revision-log.md.
+
 ## A connection reads and writes itself, and the network has one error (#1827, 2027-01-01)
 
 `TcpConnection`, `TlsConnection` and `UnixConnection` are `AsyncReading`, `AsyncWriting` and `Closing`; there is no `input()`/`output()` and

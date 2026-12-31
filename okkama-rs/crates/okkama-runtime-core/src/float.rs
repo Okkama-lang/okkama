@@ -169,41 +169,6 @@ pub fn exact_decimal(value: f64) -> (String, i64) {
     (scaled.to_string(), power)
 }
 
-/// Округление цифр `digits × 10^exponent` до `precision` значащих (half even):
-/// цифры длины не больше `precision` и новый показатель.
-pub fn round_significant(digits: &str, exponent: i64, precision: usize) -> (String, i64) {
-    if digits.len() <= precision {
-        return (digits.to_string(), exponent);
-    }
-    let cut = digits.len() - precision;
-    let (head, tail) = digits.split_at(precision);
-    let mut kept: Vec<u8> = head.bytes().collect();
-    let first = tail.as_bytes()[0];
-    let rest_zero = tail[1..].bytes().all(|b| b == b'0');
-    let round_up = first > b'5'
-        || (first == b'5' && (!rest_zero || (kept.last().copied().unwrap_or(b'0') - b'0') % 2 == 1));
-    let mut exponent = exponent + cut as i64;
-    if round_up {
-        let mut index = kept.len();
-        loop {
-            if index == 0 {
-                kept.insert(0, b'1');
-                kept.pop();
-                exponent += 1;
-                break;
-            }
-            index -= 1;
-            if kept[index] == b'9' {
-                kept[index] = b'0';
-            } else {
-                kept[index] += 1;
-                break;
-            }
-        }
-    }
-    (String::from_utf8(kept).expect("digits"), exponent)
-}
-
 /// Отбросить `drop` младших цифр целого `digits` с округлением half even.
 fn round_drop(digits: &str, drop: usize) -> String {
     let length = digits.len();
@@ -235,12 +200,6 @@ fn round_drop(digits: &str, drop: usize) -> String {
     String::from_utf8(kept).expect("digits")
 }
 
-/// `BigDecimal(|value|).setScale(precision, HALF_EVEN).toPlainString()`.
-pub fn fixed_text(value: f64, precision: usize) -> String {
-    let (digits, exponent) = exact_decimal(value.abs());
-    fixed_decimal(&digits, exponent, precision)
-}
-
 /// Format a nonnegative decimal magnitude with ties to even. The caller
 /// bounds the shift before expanding a user-supplied decimal exponent.
 pub(crate) fn fixed_decimal(digits: &str, exponent: i64, precision: usize) -> String {
@@ -263,96 +222,29 @@ pub(crate) fn fixed_decimal(digits: &str, exponent: i64, precision: usize) -> St
     format!("{}.{}", &padded[..point], &padded[point..])
 }
 
-/// `BigDecimal(|value|).round(precision + 1 цифр)` в виде `d.ddd` и показатель.
-pub fn scientific_parts(value: f64, precision: usize) -> (String, i64) {
-    if value == 0.0 {
-        return ("0".repeat(precision + 1), 0);
-    }
-    let (digits, exponent) = exact_decimal(value.abs());
-    let (rounded, power) = round_significant(&digits, exponent, precision + 1);
-    let leading = power + rounded.len() as i64 - 1;
-    let mut text = rounded;
-    while text.len() < precision + 1 {
-        text.push('0');
-    }
-    (text[..precision + 1].to_string(), leading)
-}
-
-/// `sprintf("%.Ng", value)` языка C (строка числа Perl при N=15).
-pub fn format_g(value: f64, precision: usize) -> String {
-    if value.is_nan() {
-        return "NaN".into();
-    }
-    if value.is_infinite() {
-        return if value > 0.0 { "Inf" } else { "-Inf" }.into();
-    }
-    if value == 0.0 {
-        return if value.is_sign_negative() { "-0" } else { "0" }.into();
-    }
-    let sign = if value < 0.0 { "-" } else { "" };
-    let (digits, power) = exact_decimal(value);
-    let (rounded, power) = round_significant(&digits, power, precision);
-    let digits = rounded.trim_end_matches('0');
-    let power = power + (rounded.len() - digits.len()) as i64;
-    // Показатель старшей цифры.
-    let exponent = power + digits.len() as i64 - 1;
-    if exponent < -4 || exponent >= precision as i64 {
-        let (first, rest) = digits.split_at(1);
-        let mantissa = if rest.is_empty() {
-            first.to_string()
-        } else {
-            format!("{first}.{rest}")
-        };
-        return format!(
-            "{sign}{mantissa}e{}{:02}",
-            if exponent < 0 { '-' } else { '+' },
-            exponent.abs()
-        );
-    }
-    if exponent < 0 {
-        return format!("{sign}0.{}{digits}", "0".repeat((-exponent - 1) as usize));
-    }
-    let point = exponent as usize + 1;
-    if digits.len() <= point {
-        format!("{sign}{digits}{}", "0".repeat(point - digits.len()))
-    } else {
-        format!("{sign}{}.{}", &digits[..point], &digits[point..])
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn fixed_and_scientific_round_half_even_on_the_exact_value() {
-        use super::{fixed_text, scientific_parts};
-        assert_eq!(fixed_text(2.5, 0), "2");
-        assert_eq!(fixed_text(3.5, 0), "4");
-        assert_eq!(fixed_text(0.125, 2), "0.12");
-        assert_eq!(fixed_text(0.1, 3), "0.100");
-        assert_eq!(fixed_text(0.0004, 2), "0.00");
-        assert_eq!(fixed_text(0.6, 0), "1");
-        assert_eq!(fixed_text(9.999, 2), "10.00");
-        assert_eq!(fixed_text(123.456, 1), "123.5");
-        assert_eq!(scientific_parts(123.456, 2), ("123".to_string(), 2));
-        assert_eq!(scientific_parts(9.99, 1), ("10".to_string(), 1));
-    }
-
-    #[test]
-    fn printf_g_rounds_the_exact_binary_value() {
-        use super::format_g;
-        assert_eq!(format_g(0.1, 15), "0.1");
-        assert_eq!(format_g(1.0 / 3.0, 15), "0.333333333333333");
-        assert_eq!(format_g(1e15, 15), "1e+15");
-        assert_eq!(format_g(123456789012345.0, 15), "123456789012345");
-        assert_eq!(format_g(0.0001, 15), "0.0001");
-        assert_eq!(format_g(0.00001, 15), "1e-05");
-        assert_eq!(format_g(2.5, 1), "2");
-        assert_eq!(format_g(3.5, 1), "4");
-        assert_eq!(format_g(-1.5e-300, 3), "-1.5e-300");
-        assert_eq!(format_g(1e23, 15), "1e+23");
-    }
-
     use super::*;
+
+    #[test]
+    fn a_fixed_text_rounds_half_even_on_the_exact_value() {
+        let fixed = |value: f64, precision| {
+            let (digits, exponent) = exact_decimal(value);
+            fixed_decimal(&digits, exponent, precision)
+        };
+        for (value, precision, text) in [
+            (2.5, 0, "2"),
+            (3.5, 0, "4"),
+            (0.125, 2, "0.12"),
+            (0.1, 3, "0.100"),
+            (0.0004, 2, "0.00"),
+            (0.6, 0, "1"),
+            (9.999, 2, "10.00"),
+            (123.456, 1, "123.5"),
+        ] {
+            assert_eq!(fixed(value, precision), text);
+        }
+    }
 
     #[test]
     fn text_follows_go_shortest_g_format() {

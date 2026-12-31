@@ -7,7 +7,7 @@ import "error" take InvalidArgument, InvalidState;
 import "io" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Reading;
 import "math/decimal" take Decimal;
-import "numbers/bigint" take BigPowerLimitExceeded, BoundedPower;
+import "math/integer" take Integer, IntegerError;
 import "operators" take Adding, Subtracting;
 import "runtime/json" take JsonNodeState, JsonParseState, JsonSplitState, json_array_node,
     json_boolean_node, json_member_boolean, json_member_float, json_member_int, json_member_kind,
@@ -1029,9 +1029,9 @@ hidden object ExactJsonNumber {
         confirm exact.string().length() <= 1300
             else throw self.refusal("integer exceeds 4096 bits");
         let scale = try {
-            BoundedPower(base: 10).int(exact::Parts::exponent, 4096);
+            Integer(10).power(exact::Parts::exponent, bits: 4096);
         }
-        catch failure is BigPowerLimitExceeded {
+        catch e is IntegerError {
             throw self.refusal("integer exceeds 4096 bits");
         };
         let value = exact::Parts::coefficient * scale;

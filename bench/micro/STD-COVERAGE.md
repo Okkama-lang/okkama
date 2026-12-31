@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-279 of 342 non-runtime module files have an explicitly declared measured action.
+277 of 340 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -227,7 +227,8 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `mail/smtp_reply` | smtp-maximum-size, smtp-reply-fed, mail-reply-snapshots |
 | `math/aggregate` | aggregate-extremes, math-aggregate-work |
 | `math/constants` | — |
-| `math/decimal` | locale-decimal, decimal-plus, shortest-float, math-decimal-arithmetic |
+| `math/decimal` | locale-decimal, decimal-plus, decimal-of-float, operator-adding, math-decimal-arithmetic |
+| `math/integer` | math-integer-work |
 | `message/header` | message-header, message-header-work, message-head |
 | `mime/disposition` | mime-disposition, mime-parameters, mime-scanning |
 | `mime/error` | — |
@@ -249,9 +250,6 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `net/tls` | tls-details, http-client-protocols-selected |
 | `net/udp` | udp-datagram |
 | `net/unix` | unix-pair |
-| `numbers/bigint` | bigint-add, operator-adding, numbers-bigint-arithmetic, numbers-bigint-powers |
-| `numbers/bigrational` | bigrational-normalize, numbers-rational-arithmetic |
-| `numbers/float` | shortest-float, numbers-float-sign |
 | `operators` | operator-adding |
 | `os/account` | — |
 | `os/command` | command-string, os-environment-read |

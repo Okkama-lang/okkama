@@ -165,9 +165,9 @@ const SYSTEM_CONSTANTS: &[&str] = &["system_platform", "system_architecture", "s
 /// to the runtime is in no list until someone puts it in one, and the test
 /// `every_native_is_classified` fails until then.
 const PURE: &[&str] = &[
-    "runtime/bigint", "runtime/binary", "runtime/buffer", "runtime/bytes", "runtime/cbor", "runtime/checksum", "runtime/cldr", "runtime/collation", "runtime/compression",
+    "runtime/integer", "runtime/binary", "runtime/buffer", "runtime/bytes", "runtime/cbor", "runtime/checksum", "runtime/cldr", "runtime/collation", "runtime/compression",
     "runtime/collections", "runtime/csv", "runtime/db", "runtime/debug",
-    "runtime/decimal", "runtime/diff", "runtime/digest", "runtime/format", "runtime/hex", "runtime/host_crypto",
+    "runtime/decimal", "runtime/diff", "runtime/digest", "runtime/hex", "runtime/host_crypto",
     "runtime/html",
     "runtime/hpack", "runtime/idna", "runtime/json",
     "runtime/layout", "runtime/math_aggregate", "runtime/net", "runtime/number_text", "runtime/pem", "runtime/postgres",

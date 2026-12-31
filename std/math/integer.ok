@@ -1,0 +1,167 @@
+module math/integer v1.0.0;
+
+// What the language does not say about an int itself.
+//
+//     Integer(12).gcd(18);                  // 6
+//     Integer(12).lcm(18);                  // 36
+//     Integer(1000).bits();                 // 10
+//     Integer(10).power(30, bits: 4096);    // 10^30, never past 4096 bits
+//
+// An int of the language has any size and never overflows, so there is no other
+// kind of integer to import: +, -, * and % are exact, and (a / b).int() is the
+// quotient without the fraction. An exact fraction is a rat, rat(1, 3).
+
+import "error" take InvalidArgument;
+import "runtime/integer" take int_bits, int_gcd;
+
+// The largest int of one machine word.
+hidden const WORD = 9223372036854775807;
+
+// Questions about one integer; the answers are ints.
+object Integer {
+    has value is int;
+
+    // Asks about value.
+    Integer(value is int) {
+        self.value = value;
+    }
+
+    // The bits of the magnitude: 0 for 0, 3 for 7 and for -7, 65 for 2^64.
+    bits() is int {
+        let size = value.abs();
+        if size <= WORD: 64 - size.leading_zeros() else: int_bits(size);
+    }
+
+    // The greatest common divisor, never negative; that of 0 and 0 is 0.
+    gcd(other is int) is int {
+        if other == 0 {
+            return value.abs();
+        }
+        if other.abs() <= WORD {
+            return self.divisor(other, value % other);
+        }
+        // One call of the runtime cannot be stopped half-way, so very long
+        // numbers come down to its size by steps that can be.
+        if value.abs() <= WORD || int_bits(value) + int_bits(other) > 8192 {
+            return Integer(other).gcd(value % other);
+        }
+        int_gcd(value, other);
+    }
+
+    // Euclid's steps over numbers of one machine word.
+    hidden divisor(left is int, right is int) is int {
+        if right == 0: left.abs() else: self.divisor(right, left % right);
+    }
+
+    // The least common multiple, never negative; that of 0 and any number is 0.
+    lcm(other is int) is int {
+        if value == 0 || other == 0: 0 else: ((value / self.gcd(other)).int() * other).abs();
+    }
+
+    // The number to the power of exponent, at most so many bits long:
+    // IntegerError.limit for a longer one, however large the exponent is. It is
+    // for an exponent that comes from outside; pow() of the language has no limit.
+    // 0 to the power of 0 is 1.
+    power(exponent is int, bits is int = 1048576) is int {
+        confirm exponent >= 0 else throw InvalidArgument.because("an exponent is not negative");
+        confirm bits > 0 else throw InvalidArgument.because("a limit is at least one bit");
+        let size = self.bits();
+        if size < 2 {
+            // 0, 1 and -1: only whether the exponent is 0, odd or even matters.
+            return value.pow(if exponent == 0: 0 else: 2 - exponent % 2);
+        }
+        // A power has from (size - 1) * exponent + 1 to size * exponent bits.
+        confirm (size - 1) * exponent < bits else throw IntegerError.limit(bits);
+        let result = value.pow(exponent);
+        confirm size * exponent <= bits || Integer(result).bits() <= bits
+            else throw IntegerError.limit(bits);
+        result;
+    }
+}
+
+// What an integer refuses: a power of more than so many bits.
+enum IntegerError is Error = (limit(bits is int));
+
+test "bits of a magnitude" {
+    for [
+        [0, 0],
+        [1, 1],
+        [-1, 1],
+        [7, 3],
+        [-7, 3],
+        [255, 8],
+        [256, 9],
+        [9223372036854775807, 63],
+        [-9223372036854775807 - 1, 64],
+        [18446744073709551615, 64],
+        [18446744073709551616, 65],
+        [-170141183460469231731687303715884105728, 128]
+    ] -> pair {
+        test.is(Integer(pair[0]).bits(), pair[1]);
+    }
+}
+
+test "common divisors and multiples are not negative" {
+    test.is(Integer(12).gcd(18), 6);
+    test.is(Integer(-12).gcd(18), 6);
+    test.is(Integer(12).gcd(-18), 6);
+    test.is(Integer(0).gcd(-5), 5);
+    test.is(Integer(-5).gcd(0), 5);
+    test.is(Integer(0).gcd(0), 0);
+    test.is(Integer(17).gcd(4), 1);
+    let least = -9223372036854775807 - 1;
+    test.is(Integer(least).gcd(least), 9223372036854775808);
+    test.is(Integer(least).gcd(0), 9223372036854775808);
+    test.is(Integer(least).gcd(6), 2);
+    test.is(Integer(12).lcm(18), 36);
+    test.is(Integer(-4).lcm(6), 12);
+    test.is(Integer(4).lcm(-6), 12);
+    test.is(Integer(0).lcm(7), 0);
+    test.is(Integer(7).lcm(0), 0);
+    test.is(Integer(3).lcm(9223372036854775807), 3 * 9223372036854775807);
+}
+
+test "long numbers have divisors too" {
+    let common = 3.pow(200);
+    test.is(Integer(common * 2.pow(300)).gcd(common * 5.pow(100)), common);
+    // Past the size of one call of the runtime.
+    let long = 7.pow(3000);
+    test.is(Integer(long * 2.pow(9000)).gcd(long * 11.pow(20)), long);
+    test.is(Integer(-long * 2).gcd(long * 3), long);
+    test.is(Integer(long * 2).lcm(long * 3), long * 6);
+    test.is(Integer(long).gcd(0), long);
+    test.is(Integer(1).gcd(long), 1);
+}
+
+test "a power stays within its bits" {
+    test.is(Integer(10).power(30), 1000000000000000000000000000000);
+    test.is(Integer(2).power(100, bits: 101), 1267650600228229401496703205376);
+    test.is(Integer(3).power(5, bits: 8), 243);
+    test.is(Integer(-3).power(5, bits: 8), -243);
+    test.is(Integer(0).power(0, bits: 1), 1);
+    test.is(Integer(0).power(1000000000000000000000000000000, bits: 1), 0);
+    test.is(Integer(1).power(1000000000000000000000000000000, bits: 1), 1);
+    test.is(Integer(-1).power(1000000000000000000000000000001, bits: 1), -1);
+    test.is(Integer(-1).power(1000000000000000000000000000000, bits: 1), 1);
+    for [
+        [2, 100, 100],
+        [3, 6, 9],
+        [-3, 6, 9],
+        [10, 1000000000000000000000000000000, 4096]
+    ] -> given {
+        let refused = try {
+            Integer(given[0]).power(given[1], bits: given[2]);
+            0;
+        }
+        catch IntegerError.limit(bits) {
+            bits;
+        };
+        test.is(refused, given[2]);
+    }
+    test.throws(InvalidArgument) {
+        Integer(2).power(-1);
+    };
+    test.throws(InvalidArgument) {
+        Integer(2).power(1, bits: 0);
+    };
+}

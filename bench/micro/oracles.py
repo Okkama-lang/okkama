@@ -254,9 +254,7 @@ def contribution(name, i):
     if name == 'unix-pair': return (i % 251 + 4) % 7
     if name == 'tls-details': return (len('h2-'+str(i))) % 7
     if name == 'udp-datagram': return (i % 256) % 7
-    if name == 'bigint-add': return (10**30+i+987654321) % 7
-    if name == 'bigrational-normalize': return (fractions.Fraction(i * 6, 18).numerator) % 7
-    if name == 'shortest-float': return (int(str(i % 1000)+"5")) % 7
+    if name == 'decimal-of-float': return (int(str(i % 1000)+"5")) % 7
     if name == 'operator-adding': return (i+9) % 7
     if name == 'plist-parse': return (i) % 7
     if name == 'plist-integer': return (10**12+i) % 7
@@ -2400,9 +2398,7 @@ def work244_contribution(name, i):
 # because IEEE floating-point evaluation can produce a value just below 1.
 
 TAIL244_ORACLES = {
-    'numbers-bigint-arithmetic': lambda i, v, x: (v*7+1)-6+(v*7+1)*6+(v*7+1)//6+(v*7+1)%6+(v*7+1).bit_length()+1,
-    'numbers-bigint-powers': lambda i, v, x: math.gcd(v,6)+math.lcm(v,6)+v**3+v**2,
-    'numbers-rational-arithmetic': lambda i, v, x: sum(r.numerator+r.denominator+len(str(r.numerator)+"/"+str(r.denominator)) for r in (fractions.Fraction(v,3)+fractions.Fraction(2,5),fractions.Fraction(v,3)-fractions.Fraction(2,5),fractions.Fraction(v,3)*fractions.Fraction(2,5),fractions.Fraction(v,3)/fractions.Fraction(2,5)))+int(fractions.Fraction(v,3)<fractions.Fraction(2,5)),
+    'math-integer-work': lambda i, v, x: math.gcd(v,6)+math.lcm(v,6)+v**3+v**2+v.bit_length(),
     'math-decimal-arithmetic': lambda i, v, x: (4*v-1)+(4*v+1)+(4*v+1)+2*v+1+len(str(v)+'.250')+v,
     'math-aggregate-work': lambda i, v, x: 2*(v+7)+12*v+int(math.hypot(v,3,4))+v*v+5,
     'time-date-work': lambda i, v, x: 2*datetime.date(2024,1,v).toordinal()+v+63,
@@ -2415,7 +2411,6 @@ TAIL244_ORACLES = {
     'time-fixed-today': lambda i, v, x: (v-1)*86400*10**9+v,
     'strings-parts-work': lambda i, v, x: 144+2*sum(map(ord,x)),
     'strings-number-work': lambda i, v, x: 2*v+fractions.Fraction(v,3).numerator+int(v%2==0),
-    'numbers-float-sign': lambda i, v, x: v if v<12 else 0,
     'checksum-state-work': lambda i, v, x: __import__("binascii").crc_hqx(bytes([v,255,0,v+1]),65535)+zlib.crc32(bytes([v,255,0,v+1]))+zlib.adler32(bytes([v,255,0,v+1])),
     'encoding-base-decode': lambda i, v, x: 2*(v+383),
     'encoding-byte-text': lambda i, v, x: v+2*len(x)+233+sum(map(ord,x)),

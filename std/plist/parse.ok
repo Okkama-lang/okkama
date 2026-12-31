@@ -1,7 +1,6 @@
 module plist/parse v1.0.0;
 
 import "strings/parse" take Number;
-import "numbers/bigint" take BoundedPower;
 import "plist/write" take EncodedPlist, PlistFormat;
 // Property lists read from XML or binary bytes.
 //
@@ -984,7 +983,7 @@ hidden object PlistBinaryDocument {
     hidden integer(payload is @byte, signed is bool) is int {
         let value = payload.reduce((0)) -> number, part { ((number * 256) + (part.int())); };
         if signed && payload[0].int() >= 128 {
-            (value - BoundedPower(base: 256).int(payload.size(), 129));
+            value - 256.pow(payload.size());
         }
         else {
             value;

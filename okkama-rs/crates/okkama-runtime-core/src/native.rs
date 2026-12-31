@@ -105,12 +105,6 @@ pub fn execute(
     }
 }
 
-/// #1234: what the widths and precisions of a `runtime/format::sprintf_values` pattern add to its text at most, in
-/// bytes: an engine measures it against a memory budget before the call builds it.
-pub fn sprintf_field_bytes(pattern: &str) -> u64 {
-    math::field_bytes(pattern)
-}
-
 /// Whether [`execute`] has a provider for `native`; the others are refused
 /// with [`Error::Unsupported`]. Sparrow checks its `ORIGIN` routes against it.
 pub fn provides(native: Native) -> bool {
@@ -189,7 +183,7 @@ fn route(native: Native) -> Option<Provider> {
     Some(match native.module() {
         "runtime/layout" => Provider::Misc,
         "runtime/json" if name.starts_with("json_split_") => Provider::Json,
-        "runtime/format" | "runtime/statistics" | "runtime/random_distribution" => Provider::Math,
+        "runtime/statistics" | "runtime/random_distribution" => Provider::Math,
         "runtime/random" => Provider::Math,
         #[cfg(feature = "crypto")]
         "runtime/system" if name.starts_with("secure_") => Provider::Secure,

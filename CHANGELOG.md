@@ -61,6 +61,32 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`math/integer` answers what an int does not, and the wrappers of int and rat are gone (#1828).**
+
+  ```okkama
+  import "math/decimal" take Decimal;
+  import "math/integer" take Integer;
+
+  Integer(12).gcd(18);                  // 6
+  Integer(12).lcm(18);                  // 36
+  Integer(1000).bits();                 // 10
+  Integer(10).power(30, bits: 4096);    // IntegerError.limit past 4096 bits
+  Decimal(0.1);                         // 0.1: the shortest decimal of a float
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `numbers/bigint` `BigInt("…")`, `BigInt(7)` and `plus`, `minus`, `times`, `remainder`, `negated`, `sign`, `order` | an `int` and its operators; `Number("7").int()` of `strings/parse` for a text |
+  | `BigInt(a).divided(BigInt(b))` | `(a / b).int()` |
+  | `BigInt(a).gcd(BigInt(b)).int()`, `lcm`, `bits()` | `Integer(a).gcd(b)`, `lcm`, `bits()` |
+  | `BoundedPower(base: a).int(n, limit)`, `BigInt(a).power(n, limit)` | `Integer(a).power(n, bits: limit)` |
+  | `numbers/bigrational` `BigRational(numerator: 1, denominator: 3)` and its actions | `rat(1, 3)` and its operators |
+  | `numbers/float` `ShortestFloat(x).decimal()` | `Decimal(x)` |
+  | `ShortestFloat(x).negative()` | `x < 0.0`; the sign of `-0.0` is in the first byte of `FloatBytes(x)` |
+  | `BigPowerLimitExceeded` | `IntegerError.limit(bits)` |
+  | `InvalidBigExponent`, `InvalidBigPowerLimit` | `InvalidArgument` |
+  | `BigDivisionByZero`, `ZeroBigRationalDenominator`, `BigRationalDivisionByZero` | a division by zero stops the program, as every other |
+
 - **Addresses, networks and endpoints are read from text and answer questions (#1825).**
 
   ```okkama

@@ -317,8 +317,9 @@ does `Subtracting<Duration, Instant>` and `Subtracting<Instant, Duration>`:
 an instant minus a duration is an instant, an instant minus an instant is a
 duration. Its two `minus` actions are overloads with different results,
 which §13.3 allows because their parameter types differ. In the standard
-library `BigInt` does all six roles and `Comparing`; `Duration`, `Instant`
-and `MonotonicInstant` do the ones time arithmetic needs.
+library `Decimal` adds, subtracts and multiplies with another `Decimal` and
+with an `int`, and compares with both; `Duration`, `Instant` and
+`MonotonicInstant` do the roles time arithmetic needs.
 
 Other languages find operators in one of three ways. C++ and Python look
 them up by name: a function `operator+` [@stroustrup1994], or a method

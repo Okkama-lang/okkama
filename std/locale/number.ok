@@ -173,7 +173,7 @@ object LocaleNumbers {
 
     // The same, with the fewest digits that mean this float.
     text(value is float) is string {
-        self.plain().text(Decimal(value.string()), value.string().starts_with("-"));
+        self.plain().text(Decimal(value), value.string().starts_with("-"));
     }
 
     // The name of what is no number.
@@ -195,7 +195,7 @@ object LocaleNumbers {
     percent(value is int) is string { self.percent(Decimal(value)); }
 
     // The same.
-    percent(value is float) is string { self.percent(Decimal(value.string())); }
+    percent(value is float) is string { self.percent(Decimal(value)); }
 
     // A share in thousandths: 0.025 is `25 ‰`.
     per_mille(value is Decimal) is string { self.thousandths().text(value * 1000, value < 0); }
@@ -204,7 +204,7 @@ object LocaleNumbers {
     per_mille(value is int) is string { self.per_mille(Decimal(value)); }
 
     // The same.
-    per_mille(value is float) is string { self.per_mille(Decimal(value.string())); }
+    per_mille(value is float) is string { self.per_mille(Decimal(value)); }
 
     // The number that a person typed. The separators of groups may be left out, but not stand elsewhere than the language has
     // them: `1.5` is no German number. Any space, apostrophe and minus will do, and the digits may be 0 to 9. LocaleError.number

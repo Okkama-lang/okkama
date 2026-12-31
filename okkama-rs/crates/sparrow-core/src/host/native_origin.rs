@@ -153,14 +153,13 @@ impl Heap {
                 Handle::Origin(value) => value.clone(),
                 _ => return Err(Error("expected an origin native object".into())),
             },
-            Type::Any => self.any_to_origin(slot)?,
             // A Sparrow rat is a payload around the origin's own Rat (#489).
             Type::Rat => match self.core().payload::<crate::ops::Rational>(slot.bits) {
                 Some(rational) => Value::Rat(Rc::new(rational.0.clone())),
                 None => return Err(Error("expected a rat".into())),
             },
-            // #1083: `?T` comes with extensions (#1083 step 2); no std native takes it.
-            Type::Void | Type::Maybe(_) => return Err(Error("native argument type is not bridged".into())),
+            // #1083: `?T` comes with extensions (#1083 step 2); no std native takes it. An `any` is read by `runtime/debug`.
+            Type::Void | Type::Any | Type::Maybe(_) => return Err(Error("native argument type is not bridged".into())),
         })
     }
 

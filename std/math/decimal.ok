@@ -56,6 +56,14 @@ object Decimal does Comparing<Decimal>, Comparing<int>, Adding<Decimal, Decimal>
         power = zeros;
     }
 
+    // A float, by the shortest decimal that means it: Decimal(0.1) is 0.1, not
+    // the 0.1000000000000000055 that the float holds.
+    Decimal(value is float) {
+        let text = value.string();
+        whole = decimal_coefficient(text);
+        power = decimal_exponent(text);
+    }
+
     // coefficient times ten to the power of exponent: 19.99 is
     // Decimal(coefficient: 1999, exponent: -2).
     Decimal(coefficient is int, exponent is int) {
@@ -383,6 +391,18 @@ test "decimals become fractions and floats, within limits" {
         "5000"
     );
     test.is(Decimal("1e5000").times(Decimal("1e5000")).string(), "1e10000");
+}
+
+test "a float becomes the shortest decimal that means it" {
+    test.is(Decimal(0.1), Decimal("0.1"));
+    test.is(Decimal(-0.1).string(), "-0.1");
+    test.is(Decimal(0.1 + 0.2).string(), "0.30000000000000004");
+    test.is(Decimal(1000.0), Decimal(1000));
+    test.is(Decimal(-0.0), Decimal(0));
+    test.is(Decimal(5.0e-324).string(), "5e-324");
+    for [0.1, 2.0 / 3.0, 1.7976931348623157e308, 2.2250738585072014e-308, 123456789.125] -> value {
+        test.is(Decimal(value).float(), value);
+    }
 }
 
 test "operators take decimals and integers" {

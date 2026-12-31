@@ -1,0 +1,14 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "error" take InvalidArgument;
+import "math/integer" take Integer, IntegerError;
+
+main() is int {
+    let c = Checks();
+    c = c.same_int("one bit too many", try { Integer(2).power(100, bits: 100); } catch IntegerError.limit(bits) { bits; }, 100);
+    c = c.same_int("a huge exponent", try { Integer(10).power(1000000000000000000000000000000, bits: 4096); } catch IntegerError.limit(bits) { bits; }, 4096);
+    c = c.same_int("minus one is never too long", Integer(-1).power(1000000000000000000000000000001, bits: 1), -1);
+    c = c.same_int("a negative exponent", try { Integer(2).power(-1); } catch e is InvalidArgument { 0; }, 0);
+    c.done();
+}

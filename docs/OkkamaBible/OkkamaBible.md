@@ -3339,10 +3339,9 @@ tokens.
   be restructured (Section 5.5).
 - **Decimal arithmetic lives in the library.** The standard library's
   `Decimal`, used for JSON numbers, adds, subtracts and multiplies exactly
-  and divides and rounds to a scale (issue #191). The library's `BigInt`,
-  kept for the APIs that hand one out, holds an `int` and uses its
-  arithmetic, so it no longer duplicates the language's own integers
-  (issues #189, #190).
+  and divides and rounds to a scale (issue #191). What an `int`
+  does not answer itself, such as a greatest common divisor or a power with
+  a limit on its size, is `Integer` of `math/integer` (issue #1828).
 - **Elementary functions.** Besides `abs`, `sign`, `pow` and `sqrt`, a
   `float` has `floor`, `ceil`, `round` (half away from zero), `trunc`,
   `exp`, `ln`, `log2`, `log10`, `sin`, `cos`, `tan` and `atan2`, and `int`
@@ -13770,8 +13769,9 @@ does `Subtracting<Duration, Instant>` and `Subtracting<Instant, Duration>`:
 an instant minus a duration is an instant, an instant minus an instant is a
 duration. Its two `minus` actions are overloads with different results,
 which §13.3 allows because their parameter types differ. In the standard
-library `BigInt` does all six roles and `Comparing`; `Duration`, `Instant`
-and `MonotonicInstant` do the ones time arithmetic needs.
+library `Decimal` adds, subtracts and multiplies with another `Decimal` and
+with an `int`, and compares with both; `Duration`, `Instant` and
+`MonotonicInstant` do the roles time arithmetic needs.
 
 Other languages find operators in one of three ways. C++ and Python look
 them up by name: a function `operator+` [[Stroustrup 1994](#ref-stroustrup1994)], or a method
@@ -30110,6 +30110,7 @@ documented.
 | `math/aggregate` | One-pass aggregates over Iterating values. |
 | `math/constants` | Finite mathematical constants, as module constants (#153): |
 | `math/decimal` | Exact decimal numbers, for money and for every number that people write. |
+| `math/integer` | What the language does not say about an int itself. |
 
 ### `message`
 
@@ -30144,14 +30145,6 @@ documented.
 | `net/tls` | TLS 1.2 and 1.3, client and server. |
 | `net/udp` | UDP: datagrams to anyone, to one peer, and to a multicast group. |
 | `net/unix` | Connections within this machine, through a socket that has a path. |
-
-### `numbers`
-
-| Module | What it is for |
-|---|---|
-| `numbers/bigint` | An explicit integer wrapper with validated decimal parsing and numeric algorithms. |
-| `numbers/bigrational` | Canonical exact ratio: positive denominator, gcd=1, unique zero 0/1. |
-| `numbers/float` | The shortest decimal that reads back as exactly a float. |
 
 ### `os`
 
@@ -30219,7 +30212,6 @@ documented.
 | `runtime/base32` | The native layer under encoding/base32: the calls those modules make into the host runtime. |
 | `runtime/base64` | The native layer under encoding/base64: the calls those modules make into the host runtime. |
 | `runtime/base85` | The native layer under encoding/base85: the calls those modules make into the host runtime. |
-| `runtime/bigint` | The native layer under numbers/bigint: the calls those modules make into the host runtime. |
 | `runtime/binary` | The native layer under encoding/binary and http/internal/websocket_frame: the calls those modules make into the host runtime. |
 | `runtime/buffer` | The native layer under io, io/stream, strings/buffer and what http and db write to the wire: the calls those modules make into the host runtime. |
 | `runtime/bytes` | The native layer under encoding/binary and io: the calls those modules make into the host runtime. |
@@ -30237,7 +30229,6 @@ documented.
 | `runtime/diff` | The native layer under diff (#1719): the calls that module makes into the host runtime. |
 | `runtime/digest` | The native layer under digest, crypto/hmac and crypto/blake2 (#1720): the calls those modules make into the host runtime. |
 | `runtime/environment` | The native layer under os/environment: the calls those modules make into the host runtime. |
-| `runtime/format` | The native layer under numbers/float: the calls those modules make into the host runtime. |
 | `runtime/fs` | The native layer under db/sqlite, fs/directory, fs/entry, fs/file: the calls those modules make into the host runtime. |
 | `runtime/fs_root` | The native layer under fs/root: the calls those modules make into the host runtime. |
 | `runtime/hex` | The native layer under encoding/hex, checksum and digest: the calls those modules make into the host runtime. |
@@ -30245,13 +30236,14 @@ documented.
 | `runtime/hpack` | The native layer under http/internal/hpack: the calls that module makes into the host runtime. |
 | `runtime/html` | The native layer under html: the call that module makes into the host runtime. |
 | `runtime/idna` | The native layer under net/endpoint: the calls those modules make into the host runtime. |
+| `runtime/integer` | The native layer under math/integer: the calls that module makes into the host runtime. |
 | `runtime/json` | The native layer under json: the calls those modules make into the host runtime. |
 | `runtime/layout` | The native layer under text/layout: the calls those modules make into the host runtime. |
 | `runtime/locale` | The native layer under locale/system: the calls those modules make into the host runtime. |
 | `runtime/math_aggregate` | The native layer under math/aggregate: the calls that module makes into the host runtime. |
 | `runtime/net` | The native layer under net/ip and the sockets: the calls those modules make into the host runtime. |
 | `runtime/network` | The native layer under net/dns, net/interface, net/tcp, net/udp and net/unix: the calls those modules make into the host runtime. |
-| `runtime/number_text` | The native layer under json, math/decimal, numbers/bigint, strings/parse: the calls those modules make into the host runtime. |
+| `runtime/number_text` | The native layer under json, math/decimal, strings/parse, toml/parse: the calls those modules make into the host runtime. |
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |
 | `runtime/pem` | The native layer under encoding/pem: the calls those modules make into the host runtime. |
 | `runtime/postgres` | The native layer under db/internal/postgres: the calls that module makes into the host runtime. |

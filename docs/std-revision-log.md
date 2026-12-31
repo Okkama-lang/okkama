@@ -8,6 +8,53 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `numbers`: #1828. Done 2027-01-01
+
+`numbers/bigint`, `numbers/bigrational` and `numbers/float` are no more; `math/integer` is new.
+
+**What was wrong.** An `int` has any size, and `BigInt` held an `int`: all but four of its actions repeated an operator. `BigRational` was
+`rat` with other names. `ShortestFloat` looked for the shortest decimal with big fractions, up to 17 tries, although `string()` of a float is
+that text. Eight error enums.
+
+**API.** The table is in the changelog. New: `Integer(n)` with `bits()`, `gcd(other)`, `lcm(other)`, `power(exponent, bits:)`;
+`IntegerError.limit(bits)`; `Decimal(value is float)`. Gone: `BigInt`, `BoundedPower`, `BigRational`, `ShortestFloat`, `InvalidBigInt`,
+`BigDivisionByZero`, `InvalidBigExponent`, `InvalidBigPowerLimit`, `BigPowerLimitExceeded`, `ZeroBigRationalDenominator`,
+`BigRationalDivisionByZero`, `InvalidFloatRepresentation`.
+
+**Behaves differently.**
+- A division by zero stops the program, as the operators do; it was an error to catch.
+- `power()` may compute a number up to twice the limit before it refuses it. A larger one is refused before.
+- `Decimal(0.1)` is 0.1, not the binary value of the float, which is what Python gives.
+
+**Natives.** `runtime/integer` (`int_bits`, `int_gcd`) in place of `runtime/bigint`; they take an int, not its digits. `runtime/format` is gone
+with its copy of `sprintf`, about 500 lines of Rust: `ShortestFloat` was its only user. The runtime takes no array of `any` any more.
+
+**Speed.** ns, best of 6 runs. Before is the installed 0.13 build with PGO, now is a build without it.
+
+| | Before | Now | Python |
+|---|---|---|---|
+| `gcd`, small numbers | 45 | 20 | 69 |
+| `gcd`, 62 bits | 300 | 250 | 259 |
+| `gcd`, 634 and 562 bits | 36448 | 8080 | 2026 |
+| `lcm` | 43 | 17 | 94 |
+| `power(n, bits: 4096)` | 47 | 48 | 111 |
+| `bits()` of a small number | 13 | 9 | 38 |
+| `bits()` of 1015 bits | 2003 | 97 | 63 |
+| A float to a `Decimal` | 8277 | 230 | 594 |
+
+**Decided.**
+- No type of integer beside `int`, and none of fraction beside `rat`. `Integer` asks about a number; the answers are ints.
+- `gcd` of numbers of one machine word is Euclid in Okkama: compiled, it is faster than a call of the runtime. Long numbers go to the
+  runtime, very long ones come down to 8192 bits first by steps that a time limit can stop.
+- `math`, not `numbers`: there was one module left, and `math` already had `Decimal`.
+
+**`operators`** was read with it: a role for each operator that an object may have; nothing to change.
+`Dividing` and `Remaindering` have no user in std now.
+
+**Tests.** Inline; OCS `L09.integer.arithmetic`, `L09.integer.rejections`. Micro benchmarks `math-integer-work`, `decimal-of-float`,
+`operator-adding`; `bigint-add`, `bigrational-normalize`, `numbers-bigint-arithmetic`, `numbers-rational-arithmetic` and
+`numbers-float-sign` went with their objects, since `int-big*` and `rat-*` measure the language.
+
 ## `net`, part 3, connections: #1827. Done 2027-01-01
 
 `net/tcp`, `net/tls`, `net/udp`, `net/unix`, `net/failure`, new `net/internal/failure`; `net/stream`, `net/tcp_racing` and `net/multicast` are

@@ -4204,9 +4204,7 @@ total > Money(cents: 300);                           // order() == Order.greater
 - `<`, `<=`, `>`, `>=` go through `compare.Comparing<T>`: `a < b` is
   `a.order(b) == Order.less`. `==` stays structural on objects (8.5) and is
   never an operator role.
-- In std: `BigInt` (`+ - * / %`, `-a`, ordering; `/` truncates toward zero;
-  `BigInt(7)` and `.int()`, since a BigInt holds an `int`, #189),
-  `Duration` (`+ -`, `-a`, ordering), `Instant` and `MonotonicInstant`
+- In std: `Duration` (`+ -`, `-a`, ordering), `Instant` and `MonotonicInstant`
   (`+ Duration`, `- Duration`, `- Instant`, ordering), `Decimal` (`+ - *` with a
   `Decimal` or an `int`, `-a`, ordering).
 
@@ -4215,15 +4213,15 @@ Ordinary std integer quantities use arbitrary-precision `int` (#511):
 4096 bits, since a document may come from anybody; their optional readers
 return `Maybe<int>` or `Presence<int>`, and `Duration.nanoseconds()` returns
 `int`.
-`Decimal::Parts::coefficient`, `BigRational.numerator()` / `denominator()`, HTTP body
-lengths, plist integers and UIDs, sizes and counters also use `int`. Domain
-objects and the explicit `BigInt` numeric wrapper remain available.
+`Decimal::Parts::coefficient`, HTTP body lengths, plist integers and UIDs, sizes
+and counters also use `int`. There is no other type of integer, and an exact
+fraction is a `rat` (#1828).
 
-Pass `7` where an ordinary API formerly needed `BigInt(7)`; use an integer
-result directly instead of appending `.int()`. Integer quotient is explicitly
+Integer quotient is explicitly
 `(a / b).int()` (truncation toward zero); `%` keeps the dividend's sign.
-For untrusted exponents use `BoundedPower(base: 10).int(exponent, 4096)` from
-`numbers/bigint`; it checks the result-bit budget before an oversized product.
+`Integer(n)` of `math/integer` answers what the language does not: `bits()`,
+`gcd(other)`, `lcm(other)`, and `power(exponent, bits: 4096)` for an exponent
+that comes from outside, which refuses a result longer than that.
 
 ## Chapter 23. Role Fakes and Testing
 
@@ -5603,14 +5601,12 @@ from `compare` make a descending key and a key of two; `LowerBound`, `UpperBound
 both sides at once: `prefix()`, the first run that holds, and `remainder()`,
 from the first item that fails, found in one search.
 
-`math`, `numbers` and `checksum`: `PI`, `TAU` and `E` are module constants;
+`math` and `checksum`: `PI`, `TAU` and `E` are module constants;
 `Extremes(xs).minimum()`, `Numbers(xs).sum()` and
 `Vectors(left:, right:).dot()` aggregate. `ExtremesBy(origin:, key:)` gives
 the item itself with the least or greatest key, the first of equal keys, in
-one walk per call; `SortedBy` is for the whole order. A `BigRational` computes with
-`a.plus(b)`, `a.minus(b)`, `a.times(b)` and `a.divided(b)`, and
-`ShortestFloat(x).decimal()` is the shortest decimal that reads back as the
-same float. `Crc32`, `Adler32` and `Crc16Ccitt` checksum bytes or
+one walk per call; `SortedBy` is for the whole order. `Integer(12).gcd(18)` is 6, and `Decimal(x)` of a float is
+the shortest decimal that reads back as the same float: `Decimal(0.1)` is 0.1. `Crc32`, `Adler32` and `Crc16Ccitt` checksum bytes or
 text: `Crc32("123456789").checksum()` is `3421780262`, its `hex()` is `"cbf43926"`.
 
 `time` keeps durations, instants, dates and zones apart. A duration has one

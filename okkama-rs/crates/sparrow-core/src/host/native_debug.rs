@@ -1,13 +1,10 @@
-//! `runtime/debug` (#1717): what a value of an `any` is, read by `crate::dump` straight from the core's words; and
-//! `any` arguments of the bridged origin natives (`runtime/format`), converted through their program types.
+//! `runtime/debug` (#1717): what a value of an `any` is, read by `crate::dump` straight from the core's words.
 use crate::dump::{Bounds, Values};
 use crate::host::*;
 use crate::ops::AnyBox;
 use crate::word::Word;
 use okkama_runtime_abi::{Native, NativeFailure};
-use okkama_runtime_core::Value;
-use okkama_sparrow::{Type as T, TypeRef};
-use std::rc::Rc;
+use okkama_sparrow::TypeRef;
 
 pub(crate) fn handles(native: Native) -> bool {
     native.module() == "runtime/debug"
@@ -55,25 +52,6 @@ impl Heap {
             _ => return Err(Error("unsupported debug native".into())),
         };
         self.allocate_text(text).map(Outcome::Value)
-    }
-
-    /// The origin value of an `any` box: the scalars that `runtime/format` prints.
-    pub(crate) fn any_to_origin(&self, slot: Slot) -> Result<Value, Error> {
-        let (word, ty) = self.boxed(slot)?;
-        let shape = match self.program().ty(ty) {
-            Some(T::Int) => (Shape::Int, okkama_runtime_abi::Type::Int),
-            Some(T::Float) => (Shape::Float, okkama_runtime_abi::Type::Float),
-            Some(T::Bool) => (Shape::Bool, okkama_runtime_abi::Type::Bool),
-            Some(T::Byte) => (Shape::Byte, okkama_runtime_abi::Type::Byte),
-            Some(T::Char) => (Shape::Char, okkama_runtime_abi::Type::Char),
-            Some(T::Str) => (Shape::Str, okkama_runtime_abi::Type::Str),
-            Some(T::Rat) => {
-                let rational = self.core().payload::<crate::ops::Rational>(word).ok_or_else(|| Error("expected a rat".into()))?;
-                return Ok(Value::Rat(Rc::new(rational.0.clone())));
-            }
-            _ => return Err(Error("only a number, bool, char or string can be formatted".into())),
-        };
-        self.to_origin(self.slot(word, &shape.0), &shape.1)
     }
 }
 

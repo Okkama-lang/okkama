@@ -107,10 +107,10 @@ impl Contract {
 
 /// Modules whose operations compute over their arguments and handles only.
 const PURE: &[&str] = &[
-    "runtime/base32", "runtime/base64", "runtime/base85", "runtime/bigint", "runtime/binary",
+    "runtime/base32", "runtime/base64", "runtime/base85", "runtime/integer", "runtime/binary",
     "runtime/buffer", "runtime/bytes", "runtime/cbor", "runtime/checksum", "runtime/cldr", "runtime/collation",
     "runtime/collections", "runtime/compression", "runtime/csv", "runtime/db",
-    "runtime/debug", "runtime/decimal", "runtime/diff", "runtime/digest", "runtime/format", "runtime/hex",
+    "runtime/debug", "runtime/decimal", "runtime/diff", "runtime/digest", "runtime/hex",
     "runtime/host_crypto", "runtime/hpack", "runtime/html", "runtime/idna",
     "runtime/json", "runtime/layout", "runtime/math_aggregate", "runtime/net", "runtime/number_text", "runtime/pem",
     "runtime/postgres",
@@ -265,7 +265,7 @@ mod tests {
         assert_eq!(total, Native::ALL.len());
         // A change to the table changes these counts: review its classification with it.
         let expected = [((AbiKind::Sync, Transport::Data), 218), ((AbiKind::Sync, Transport::Handle), 322),
-            ((AbiKind::Sync, Transport::Opaque), 7), ((AbiKind::Async, Transport::Data), 6),
+            ((AbiKind::Sync, Transport::Opaque), 6), ((AbiKind::Async, Transport::Data), 6),
             ((AbiKind::Async, Transport::Handle), 43)];
         assert_eq!(counts, expected.into_iter().collect());
         let mut roles = std::collections::BTreeMap::new();

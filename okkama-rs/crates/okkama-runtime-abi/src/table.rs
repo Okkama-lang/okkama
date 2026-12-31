@@ -22,8 +22,6 @@ natives! {
     Latin1RepresentablePrefix = 37, "runtime/single_byte@1::latin1_representable_prefix/1", "(string) -> int";
     Latin1Encode = 38, "runtime/single_byte@1::latin1_encode/1", "(string) -> @byte";
     Latin1Decode = 39, "runtime/single_byte@1::latin1_decode/1", "(@byte) -> string";
-    BigintValid = 40, "runtime/bigint@1::bigint_valid/1", "(string) -> bool";
-    BigintBits = 43, "runtime/bigint@1::bigint_bits/1", "(string) -> int";
     BufferStateCreate = 58, "runtime/buffer@1::buffer_state_create/1", "(@byte) -> runtime.buffer::BufferState";
     BufferStateRead = 59, "runtime/buffer@1::buffer_state_read/2", "(runtime.buffer::BufferState, int) -> @byte";
     BufferStateAppend = 60, "runtime/buffer@1::buffer_state_append/2", "(runtime.buffer::BufferState, @byte) -> int";
@@ -89,7 +87,6 @@ natives! {
     EnvironmentEnvironmentName = 146, "runtime/environment@1::environment_name/1", "(string) -> string";
     EnvironmentEnvironmentHome = 147, "runtime/environment@1::environment_home/1", "(%string:string) -> string";
     EnvironmentEnvironmentPathSeparator = 148, "runtime/environment@1::environment_path_separator/0", "() -> string";
-    FormatSprintfValues = 153, "runtime/format@1::sprintf_values/2", "(string, @any) -> string";
     FsPathJoin = 154, "runtime/fs@1::path_join/2", "(@string, int) -> string";
     FsPathParent = 155, "runtime/fs@1::path_parent/2", "(string, int) -> string";
     FsPathChild = 156, "runtime/fs@1::path_child/3", "(string, string, int) -> string";
@@ -597,5 +594,7 @@ natives! {
     NetworkNetworkInterfaces = 831, "runtime/network@1::network_interfaces/0", "() -> string";
     NetIpParse = 832, "runtime/net@1::ip_parse/1", "(string) -> @byte";
     NetIpEndpoint = 833, "runtime/net@1::ip_endpoint/2", "(@byte, int) -> @byte";
+    IntegerIntBits = 834, "runtime/integer@1::int_bits/1", "(int) -> int";
+    IntegerIntGcd = 835, "runtime/integer@1::int_gcd/2", "(int, int) -> int";
 }
-// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 85, 86, 87, 88, 89, 90, 91, 92, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 161, 163, 164, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 289, 291, 296, 297, 301, 321, 322, 327, 343, 345, 347, 348, 349, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 652, 653, 654, 655, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668
+// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 85, 86, 87, 88, 89, 90, 91, 92, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 153, 161, 163, 164, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 289, 291, 296, 297, 301, 321, 322, 327, 343, 345, 347, 348, 349, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 652, 653, 654, 655, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668

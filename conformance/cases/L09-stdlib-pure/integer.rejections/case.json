@@ -1,18 +1,12 @@
 {
   "schema": "ocs-case/2",
-  "id": "L09.bigint.rejections",
-  "title": "big integer errors",
+  "id": "L09.integer.rejections",
+  "title": "an integer power past its limit",
   "purpose": "Verify the public library contract with exact, independently derived values.",
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.NUMBERS.BIGINT",
-      "aspects": [
-        "invalid"
-      ]
-    },
-    {
-      "contract": "STD.NUMBERS.BIGRATIONAL",
+      "contract": "STD.MATH.INTEGER",
       "aspects": [
         "invalid"
       ]
@@ -33,19 +27,18 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - plus sign\nok 2 - whitespace\nok 3 - division by zero\nok 4 - zero denominator\nchecks: 4, failed: 0\n"
+      "text": "ok 1 - one bit too many\nok 2 - a huge exponent\nok 3 - minus one is never too long\nok 4 - a negative exponent\nchecks: 4, failed: 0\n"
     }
   },
   "spec_refs": [
-    "std/numbers/bigint.ok",
-    "std/numbers/bigrational.ok"
+    "std/math/integer.ok"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "numbers/bigint never accepts `+` or whitespace; division by zero throws BigDivisionByZero; a zero rational denominator is rejected."
+    "expected_basis": "2^100 has 101 bits, so a limit of 100 refuses it; the powers of -1 have one bit whatever the exponent; a negative exponent is an InvalidArgument."
   },
   "status": "mandatory"
 }

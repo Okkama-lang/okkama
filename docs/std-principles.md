@@ -223,7 +223,7 @@ As in Chapter 21 of the Bible:
 
 - **Foundation.** The base modules everything stands on:
   - `encoding`, `io`, `collections`, `compare`, `error`;
-  - `async`, `numbers`, `strings`, `time`;
+  - `async`, `math`, `strings`, `time`;
   - `fs`, `os`, `cli`, `url`, `json`, `regex`.
 
   They are mostly in good shape (almost no accessors) and are depended on most

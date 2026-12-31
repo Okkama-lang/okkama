@@ -21406,6 +21406,51 @@
   {
    "aspects": {
     "boundary": {
+     "cases": [
+      "L09.integer.arithmetic"
+     ],
+     "mandatory_cases": [
+      "L09.integer.arithmetic"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [
+      "L09.integer.rejections"
+     ],
+     "mandatory_cases": [
+      "L09.integer.rejections"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L09.integer.arithmetic"
+     ],
+     "mandatory_cases": [
+      "L09.integer.arithmetic"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.MATH.INTEGER",
+   "discrepancies": [],
+   "family": "Standard library: math",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/math/integer.ok"
+   ],
+   "status": "mandatory",
+   "title": "std math/integer public contract (Integer, IntegerError)"
+  },
+  {
+   "aspects": {
+    "boundary": {
      "cases": [],
      "gap": true,
      "mandatory_cases": [],
@@ -22178,132 +22223,6 @@
    ],
    "status": "mandatory",
    "title": "std net/unix public contract (UnixConnecting, UnixConnection, UnixListener, UnixListening, UnixPair, UnixPairing)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L09.bigint.arithmetic"
-     ],
-     "mandatory_cases": [
-      "L09.bigint.arithmetic"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L09.bigint.rejections"
-     ],
-     "mandatory_cases": [
-      "L09.bigint.rejections"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.bigint.arithmetic"
-     ],
-     "mandatory_cases": [
-      "L09.bigint.arithmetic"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.NUMBERS.BIGINT",
-   "discrepancies": [],
-   "family": "Standard library: numbers",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/numbers/bigint.ok"
-   ],
-   "status": "mandatory",
-   "title": "std numbers/bigint public contract (BigDivisionByZero, BigInt, BigPowerLimitExceeded, BoundedPower, InvalidBigExponent, InvalidBigInt, InvalidBigPowerLimit)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L09.bigrational.exact"
-     ],
-     "mandatory_cases": [
-      "L09.bigrational.exact"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L09.bigint.rejections"
-     ],
-     "mandatory_cases": [
-      "L09.bigint.rejections"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.bigrational.exact"
-     ],
-     "mandatory_cases": [
-      "L09.bigrational.exact"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.NUMBERS.BIGRATIONAL",
-   "discrepancies": [],
-   "family": "Standard library: numbers",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/numbers/bigrational.ok"
-   ],
-   "status": "mandatory",
-   "title": "std numbers/bigrational public contract (BigRational, BigRationalDivisionByZero, ZeroBigRationalDenominator)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.NUMBERS.FLOAT",
-   "discrepancies": [],
-   "family": "Standard library: numbers",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/numbers/float.ok"
-   ],
-   "status": "mandatory",
-   "title": "std numbers/float public contract (InvalidFloatRepresentation, ShortestFloat)"
   },
   {
    "aspects": {
@@ -23632,39 +23551,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.RUNTIME.BIGINT",
-   "discrepancies": [],
-   "family": "Standard library: runtime",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/runtime/bigint.ok"
-   ],
-   "status": "informative",
-   "title": "std runtime/bigint public contract (no public declarations)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: module owns no public declarations"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: module owns no public declarations"
-    },
-    "normal": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.RUNTIME.BINARY",
    "discrepancies": [],
    "family": "Standard library: runtime",
@@ -24226,39 +24112,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.RUNTIME.FORMAT",
-   "discrepancies": [],
-   "family": "Standard library: runtime",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/runtime/format.ok"
-   ],
-   "status": "informative",
-   "title": "std runtime/format public contract (no public declarations)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: module owns no public declarations"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: module owns no public declarations"
-    },
-    "normal": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.RUNTIME.FS",
    "discrepancies": [],
    "family": "Standard library: runtime",
@@ -24466,6 +24319,39 @@
    ],
    "status": "informative",
    "title": "std runtime/idna public contract (no public declarations)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "normal": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.RUNTIME.INTEGER",
+   "discrepancies": [],
+   "family": "Standard library: runtime",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/runtime/integer.ok"
+   ],
+   "status": "informative",
+   "title": "std runtime/integer public contract (no public declarations)"
   },
   {
    "aspects": {
@@ -32891,9 +32777,6 @@
    "STD.NET.UNIX [normal]",
    "STD.NET.UNIX [boundary]",
    "STD.NET.UNIX [invalid]",
-   "STD.NUMBERS.FLOAT [normal]",
-   "STD.NUMBERS.FLOAT [boundary]",
-   "STD.NUMBERS.FLOAT [invalid]",
    "STD.OS.ACCOUNT [normal]",
    "STD.OS.ACCOUNT [boundary]",
    "STD.OS.ACCOUNT [invalid]",
@@ -33295,7 +33178,6 @@
    "STD.NET.PUBLIC_SUFFIX",
    "STD.NET.UDP",
    "STD.NET.UNIX",
-   "STD.NUMBERS.FLOAT",
    "STD.OS.ACCOUNT",
    "STD.OS.DIRECTORY",
    "STD.OS.PIPELINE_CAPTURE",
@@ -33363,5 +33245,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "b3baa74e63bfa06c84bb7651bed2f013a84e434161f2e8f5eb97ab6e01ea3da9"
+ "suite_tree_sha256": "55a8d482e512afa903816f65fd27459eb545f18b1567c104b6aa6094aaf8f03e"
 }

@@ -1631,48 +1631,17 @@
       "net/udp:Datagram.bytes"
     ]
   },
-  "bigint-add": {
-    "path": "std/bigint-add.ok",
+  "decimal-of-float": {
+    "path": "std/decimal-of-float.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "numbers/bigint"
+      "math/decimal"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "numbers/bigint:BigInt.new",
-      "numbers/bigint:BigInt.plus",
-      "numbers/bigint:BigInt.int"
-    ]
-  },
-  "bigrational-normalize": {
-    "path": "std/bigrational-normalize.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "numbers/bigrational"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "numbers/bigrational:BigRational.new",
-      "numbers/bigrational:BigRational.numerator"
-    ]
-  },
-  "shortest-float": {
-    "path": "std/shortest-float.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "math/decimal",
-      "numbers/float"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "numbers/float:ShortestFloat.new",
-      "numbers/float:ShortestFloat.decimal"
+      "math/decimal:Decimal.new"
     ]
   },
   "operator-adding": {
@@ -1681,14 +1650,14 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "numbers/bigint",
+      "math/decimal",
       "operators"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "operators:Adding.plus",
-      "numbers/bigint:BigInt.new",
-      "numbers/bigint:BigInt.int"
+      "math/decimal:Decimal.new",
+      "math/decimal:Decimal.rat"
     ]
   },
   "plist-parse": {
@@ -8625,55 +8594,20 @@
       "os/run:Run.completion"
     ]
   },
-  "numbers-bigint-arithmetic": {
-    "path": "std/numbers-bigint-arithmetic.ok",
+  "math-integer-work": {
+    "path": "std/math-integer-work.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "numbers/bigint"
+      "math/integer"
     ],
     "actions": [
-      "numbers/bigint:BigInt.minus",
-      "numbers/bigint:BigInt.times",
-      "numbers/bigint:BigInt.divided",
-      "numbers/bigint:BigInt.remainder",
-      "numbers/bigint:BigInt.bits",
-      "numbers/bigint:BigInt.order"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "numbers-bigint-powers": {
-    "path": "std/numbers-bigint-powers.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "numbers/bigint"
-    ],
-    "actions": [
-      "numbers/bigint:BigInt.gcd",
-      "numbers/bigint:BigInt.lcm",
-      "numbers/bigint:BigInt.power",
-      "numbers/bigint:BoundedPower.int"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "numbers-rational-arithmetic": {
-    "path": "std/numbers-rational-arithmetic.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "numbers/bigrational"
-    ],
-    "actions": [
-      "numbers/bigrational:BigRational.plus",
-      "numbers/bigrational:BigRational.minus",
-      "numbers/bigrational:BigRational.times",
-      "numbers/bigrational:BigRational.divided",
-      "numbers/bigrational:BigRational.string",
-      "numbers/bigrational:BigRational.order"
+      "math/integer:Integer.new",
+      "math/integer:Integer.gcd",
+      "math/integer:Integer.lcm",
+      "math/integer:Integer.power",
+      "math/integer:Integer.bits"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -8894,19 +8828,6 @@
       "strings/parse:Number.float",
       "strings/parse:Number.rat",
       "strings/parse:Truth.bool"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "numbers-float-sign": {
-    "path": "std/numbers-float-sign.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "numbers/float"
-    ],
-    "actions": [
-      "numbers/float:ShortestFloat.negative"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

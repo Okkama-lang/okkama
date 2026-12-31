@@ -671,6 +671,10 @@
    [
     "math/decimal",
     "Exact decimal numbers, for money and for every number that people write."
+   ],
+   [
+    "math/integer",
+    "What the language does not say about an int itself."
    ]
   ],
   "message": [
@@ -753,20 +757,6 @@
    [
     "net/unix",
     "Connections within this machine, through a socket that has a path."
-   ]
-  ],
-  "numbers": [
-   [
-    "numbers/bigint",
-    "An explicit integer wrapper with validated decimal parsing and numeric algorithms."
-   ],
-   [
-    "numbers/bigrational",
-    "Canonical exact ratio: positive denominator, gcd=1, unique zero 0/1."
-   ],
-   [
-    "numbers/float",
-    "The shortest decimal that reads back as exactly a float."
    ]
   ],
   "os": [
@@ -911,10 +901,6 @@
     "The native layer under encoding/base85: the calls those modules make into the host runtime."
    ],
    [
-    "runtime/bigint",
-    "The native layer under numbers/bigint: the calls those modules make into the host runtime."
-   ],
-   [
     "runtime/binary",
     "The native layer under encoding/binary and http/internal/websocket_frame: the calls those modules make into the host runtime."
    ],
@@ -983,10 +969,6 @@
     "The native layer under os/environment: the calls those modules make into the host runtime."
    ],
    [
-    "runtime/format",
-    "The native layer under numbers/float: the calls those modules make into the host runtime."
-   ],
-   [
     "runtime/fs",
     "The native layer under db/sqlite, fs/directory, fs/entry, fs/file: the calls those modules make into the host runtime."
    ],
@@ -1015,6 +997,10 @@
     "The native layer under net/endpoint: the calls those modules make into the host runtime."
    ],
    [
+    "runtime/integer",
+    "The native layer under math/integer: the calls that module makes into the host runtime."
+   ],
+   [
     "runtime/json",
     "The native layer under json: the calls those modules make into the host runtime."
    ],
@@ -1040,7 +1026,7 @@
    ],
    [
     "runtime/number_text",
-    "The native layer under json, math/decimal, numbers/bigint, strings/parse: the calls those modules make into the host runtime."
+    "The native layer under json, math/decimal, strings/parse, toml/parse: the calls those modules make into the host runtime."
    ],
    [
     "runtime/ordering",

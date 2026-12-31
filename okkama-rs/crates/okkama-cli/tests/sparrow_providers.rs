@@ -55,14 +55,14 @@ fn base64_alphabets_and_padding_follow_rfc_4648() {
 }
 
 #[test]
-fn bigint_and_decimal_are_exact() {
-    // BigInt arithmetic is the builtin's (#511); its natives went in #13.
+fn integer_and_decimal_are_exact() {
     expect(
-        "runtime/bigint",
-        "native bigint_bits(origin is string) is int;
-         native bigint_valid(origin is string) is bool;",
-        r#"if bigint_bits("-256") == 9 && bigint_bits("99999999999999999999") == 67
-              && bigint_valid("-0012") && !bigint_valid("1e3") { 42; } else { 0; }"#,
+        "runtime/integer",
+        "native int_bits(value is int) is int;
+         native int_gcd(left is int, right is int) is int;",
+        r#"if int_bits(-256) == 9 && int_bits(99999999999999999999) == 67 && int_bits(-9223372036854775807 - 1) == 64
+              && int_gcd(-12, 18) == 6 && int_gcd(99999999999999999999, 33) == 33
+              && int_gcd(-9223372036854775807 - 1, 0) == 9223372036854775808 { 42; } else { 0; }"#,
         "42",
     );
     expect(

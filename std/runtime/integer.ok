@@ -1,0 +1,11 @@
+module runtime/integer v1.0.0;
+
+// The native layer under math/integer: the calls that module makes into the
+// host runtime. Programs use that module instead; these declarations may
+// change with the runtime.
+
+// How many bits the magnitude takes: 0 for 0.
+native int_bits(value is int) is int;
+
+// The greatest common divisor, not negative.
+native int_gcd(left is int, right is int) is int;

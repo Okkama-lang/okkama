@@ -425,10 +425,9 @@ tokens.
   be restructured (Section 5.5).
 - **Decimal arithmetic lives in the library.** The standard library's
   `Decimal`, used for JSON numbers, adds, subtracts and multiplies exactly
-  and divides and rounds to a scale (issue #191). The library's `BigInt`,
-  kept for the APIs that hand one out, holds an `int` and uses its
-  arithmetic, so it no longer duplicates the language's own integers
-  (issues #189, #190).
+  and divides and rounds to a scale (issue #191). What an `int`
+  does not answer itself, such as a greatest common divisor or a power with
+  a limit on its size, is `Integer` of `math/integer` (issue #1828).
 - **Elementary functions.** Besides `abs`, `sign`, `pow` and `sqrt`, a
   `float` has `floor`, `ceil`, `round` (half away from zero), `trunc`,
   `exp`, `ln`, `log2`, `log10`, `sin`, `cos`, `tan` and `atan2`, and `int`
