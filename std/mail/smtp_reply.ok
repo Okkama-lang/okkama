@@ -1,389 +1,130 @@
-module mail/smtp_reply v1.0.0;
+module mail/smtp_reply v2.0.0;
 
-// SMTP replies (RFC 5321 §4.2): a code and lines of text.
+// What an SMTP server answers (RFC 5321, 4.2): a code and lines of text.
 //
-//     let reply = SmtpReply(code: 250, lines: ["mail.example.test", "PIPELINING", "SIZE 35882577"]);
-//     reply.bytes();                         // "250-mail.example.test\r\n250-PIPELINING\r\n250 SIZE…"
-//     let decoder = SmtpReplyDecoder().fed(chunk);
-//     if decoder.complete() { decoder.reply(); }
+//     let reply = SmtpReply(250, "mail.example.test", "PIPELINING", "SIZE 35882577");
+//     reply.bytes();                         // "250-mail.example.test\r\n250-PIPELINING\r\n250 SIZE 35882577\r\n"
+//     SmtpReply(bytes).text();               // read back, the lines with LF between
 //
-// Replies are ASCII and bounded: 512 bytes per line, 100 lines and 64 KiB by
-// default. The decoder takes chunks as they arrive and stops at the final line;
-// finish() says when the input ended too early.
+// `mail/smtp` reads the replies itself; this is for a server and for a test.
 
-import "collections/sequence" take Sequencing;
-import "io" take ByteBuffer;
-import "mail/internal/gathering" take MimeItems, MimePosition;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "encoding/charset" take AsciiDecoded;
-import "strings/join" take Joined;
+import "encoding/charset" take Latin1Decoded;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument;
 import "io/stream" take ByteSource;
-import "error" take InvalidArgument, InvalidState;
+import "mail/error" take MailError;
+import "mail/internal/smtp_lines" take SmtpReplyLines;
 
-// How large a reply may be.
-object SmtpReplyLimits {
-    has line_bytes, lines, wire_bytes is int;
-
-    // 512 bytes per line, 100 lines, 64 KiB.
-    SmtpReplyLimits() {
-        line_bytes = 512;
-        lines = 100;
-        wire_bytes = 65536;
-    }
-
-    // The limits as given.
-    SmtpReplyLimits(line_bytes is int, lines is int, wire_bytes is int) {
-        confirm line_bytes >= 0 && lines >= 0 && wire_bytes >= 0
-            else throw InvalidArgument.because("SMTP reply limits must be nonnegative");
-        self.line_bytes = line_bytes;
-        self.lines = lines;
-        self.wire_bytes = wire_bytes;
-    }
-
-    // Bytes per line, lines and bytes in all.
-    shows Limits {
-        line_bytes is int { line_bytes; }
-
-        lines is int { lines; }
-
-        wire_bytes is int { wire_bytes; }
-    }
-}
-
-// One reply.
+// One reply. 2xx: done; 354: go on with the message; 4xx: not now; 5xx: no.
 object SmtpReply does ByteSource {
-    has value is SmtpReplyValue;
+    has code is int;
+    has lines is @string;
 
-    // code (200-559, second digit 0-5) with lines, within the default limits;
-    // InvalidSmtpReply otherwise.
-    SmtpReply(code is int, lines is Sequencing<string>) {
-        value = SmtpReplyValue(code: code, lines: lines, limits: SmtpReplyLimits());
+    // InvalidArgument for a code outside 200 to 599, no lines, or a line with a line break in it.
+    SmtpReply(code is int, lines is ...string) {
+        SmtpReplyParts(code, [lines...]);
+        self.code = code;
+        self.lines = [lines...];
     }
 
-    // The same within limits.
-    SmtpReply(code is int, lines is Sequencing<string>, limits is SmtpReplyLimits) {
-        value = SmtpReplyValue(code: code, lines: lines, limits: limits);
+    // The same with the lines of an array.
+    SmtpReply(code is int, lines is @string) {
+        SmtpReplyParts(code, lines);
+        self.code = code;
+        self.lines = lines;
     }
 
-    // The code.
-    code() is int { value.code(); }
+    // Reads a whole reply; MailError.malformed when it is not one. The text may be in any language: what is not UTF-8 is read as
+    // Latin-1.
+    SmtpReply(bytes is @byte) {
+        let text = try {
+            Utf8Decoded(bytes).string();
+        }
+        catch _other is EncodingError {
+            Latin1Decoded(bytes).string();
+        };
+        confirm text.ends_with("\r\n")
+            else throw MailError.malformed("an SMTP reply", 0, "it ends with CRLF");
+        let read = SmtpReplyLines(text.slice(0, text.length() - 2).split("\r\n"));
+        code = read.code();
+        lines = read.texts();
+    }
 
-    // The lines of text.
-    lines() is Sequencing<string> { value.lines(); }
+    // The three digits.
+    code() is int { code; }
 
-    // The lines joined with newlines.
-    text() is string { value.text(); }
+    // The text of each line.
+    lines() is @string { lines; }
+
+    // The text, its lines with LF between.
+    text() is string { lines.join("\n"); }
 
     // The reply on the wire.
-    bytes() is @byte { value.bytes(); }
-}
-
-hidden object ParsedSmtpReply {
-    has origin is @byte;
-    has limits is SmtpReplyLimits;
-
-    ParsedSmtpReply(origin is @byte) {
-        self.origin = origin;
-        limits = SmtpReplyLimits();
-    }
-
-    ParsedSmtpReply(origin is @byte, limits is SmtpReplyLimits) {
-        self.origin = origin;
-        self.limits = limits;
-    }
-
-    reply() is SmtpReply {
-        confirm origin.size() <= limits::Limits::wire_bytes
-            else throw SmtpLimitExceeded.kind("wire_bytes");
-        let decoder = SmtpReplyDecoder(limits);
-        decoder = decoder.fed(origin);
-        let reply = decoder.finish();
-        confirm decoder.remainder().size() == 0
-            else throw InvalidSmtpReply.located(decoder.consumed(), "trailing bytes after reply");
-        reply;
+    bytes() is @byte {
+        let final = lines.size() - 1;
+        Utf8Encoded((0..lines.size()).map() -> index {
+            code.string() + (if index < final: "-" else: " ") + lines[index] + "\r\n";
+        }.join("")).bytes();
     }
 }
 
-// Reads a reply from chunks.
-object SmtpReplyDecoder {
-    has state is SmtpReplyProgress;
-    has limits is SmtpReplyLimits;
-    has tail is @byte;
-
-    // Nothing read yet, the default limits.
-    SmtpReplyDecoder() {
-        let bounds = SmtpReplyLimits();
-        limits = bounds;
-        state = SmtpReplyProgress(bounds);
-        tail = [];
-    }
-
-    // Nothing read yet, within limits.
-    SmtpReplyDecoder(limits is SmtpReplyLimits) {
-        self.limits = limits;
-        state = SmtpReplyProgress(limits);
-        tail = [];
-    }
-
-    // This decoder after chunk; InvalidSmtpReply for bad text, an error once
-    // complete.
-    fed(chunk is @byte) is ^SmtpReplyDecoder {
-        confirm !state.complete() else throw InvalidState.because("SMTP reply decoder is complete");
-        confirm chunk.size() <= limits::Limits::wire_bytes
-            else throw SmtpLimitExceeded.kind("chunk_bytes");
-        let progress = state;
-        let end = MimePosition(chunk.size());
-        for (0..chunk.size()) -> index {
-            if progress.complete() {
-                end = end.following(index);
-                last;
-            }
-            progress = progress.accepted(chunk[index]);
-        }
-        let rest is @byte = (end.index()..chunk.size()).map() -> index { chunk[index]; };
-        ^state = progress;
-        ^tail = rest;
-    }
-
-    // Whether the final line arrived.
-    complete() is bool { state.complete(); }
-
-    // Bytes the reply took.
-    consumed() is int { state.consumed(); }
-
-    // The reply; InvalidSmtpReply before it is complete.
-    reply() is SmtpReply {
-        confirm state.complete() else throw InvalidState.because("SMTP reply is incomplete");
-        state.reply();
-    }
-
-    // The reply at the end of input; InvalidSmtpReply when it was cut short.
-    finish() is SmtpReply {
-        confirm state.complete()
-            else throw InvalidSmtpReply.located(state.consumed(), "truncated SMTP reply");
-        state.reply();
-    }
-
-    // Bytes past the reply.
-    remainder() is @byte {
-        confirm state.complete() else throw InvalidState.because("SMTP reply is incomplete");
-        tail;
-    }
-}
-
-// Text that is not a reply; offset and reason say where and why.
-enum InvalidSmtpReply is Error = (located(offset is int, reason is string));
-
-// A reply over a limit; kind says which.
-enum SmtpLimitExceeded is Error = (kind(kind is string));
-
-hidden object SmtpReplyValue {
-    has status is int;
-    has entries is @string;
-    has summary is string;
-    has wire is @byte;
-
-    SmtpReplyValue(code is int, lines is Sequencing<string>, limits is SmtpReplyLimits) {
-        SmtpReplyCode(code).validate();
-        let count = lines.size();
-        confirm count >= 0
-            else throw InvalidArgument.because("SMTP reply source size must be nonnegative");
-        confirm count > 0
-            else throw InvalidSmtpReply.located(0, "reply requires at least one line");
-        confirm count <= limits::Limits::lines else throw SmtpLimitExceeded.kind("lines");
-        let buffer = ByteBuffer();
-        defer buffer.close();
-        let values is @string = (0..count).map() -> index {
-            let text = lines.item(index);
-            let separator = if index < count - 1 {
-                "-";
-            }
-            else {
-                if text == "" {
-                    "";
-                }
-                else {
-                    " ";
-                }
-            };
-            confirm text.length() <= limits::Limits::line_bytes - 5 - separator.length()
-                else throw SmtpLimitExceeded.kind("line_bytes");
-            SmtpReplyText(text).validate();
-            let bytes = Utf8Encoded(code.string() + separator + text + "\r\n").bytes();
-            confirm bytes.size() <= limits::Limits::line_bytes
-                else throw SmtpLimitExceeded.kind("line_bytes");
-            confirm bytes.size() <= limits::Limits::wire_bytes - buffer.size()
-                else throw SmtpLimitExceeded.kind("wire_bytes");
-            buffer.write(bytes);
-            text;
-        };
-        status = code;
-        entries = values;
-        summary = Joined(
-            separator: "\n",
-            values: values,
-            maximum_items: count,
-            maximum_length: limits::Limits::wire_bytes
-        )
-            .string();
-        wire = buffer.content();
-    }
-
-    code() is int { status; }
-
-    lines() is Sequencing<string> { entries; }
-
-    text() is string { summary; }
-
-    bytes() is @byte { wire; }
-}
-
-hidden object SmtpReplyCode {
-    has origin is int;
-
-    SmtpReplyCode(origin is int) {
-        self.origin = origin;
-    }
-
-    validate() is void {
-        confirm origin >= 200 && origin <= 559 && ((origin / 10).int() % 10) <= 5
-            else throw InvalidSmtpReply.located(0, "invalid three-digit reply code");
-    }
-}
-
-hidden object SmtpReplyText {
-    has origin is string;
-
-    SmtpReplyText(origin is string) {
-        self.origin = origin;
-    }
-
-    validate() is void {
-        let bytes = Utf8Encoded(origin).bytes();
-        for (0..bytes.size()) -> index {
-            let value = bytes[index].int();
-            confirm value == 9 || (value >= 32 && value <= 126)
-                else throw InvalidSmtpReply.located(
-                    index,
-                    "reply text must be printable ASCII or HT"
-                );
+hidden object SmtpReplyParts {
+    SmtpReplyParts(code is int, lines is @string) {
+        confirm code >= 200 && code <= 599
+            else throw InvalidArgument.because("the code of a reply is 200 to 599");
+        confirm lines.size() > 0 else throw InvalidArgument.because("a reply has a line");
+        for lines -> line {
+            confirm line !~ m/[\r\n]/
+                else throw InvalidArgument.because("a line of a reply has no line break");
         }
     }
 }
 
-hidden object SmtpReplyLine {
-    has status is int;
-    has message is string;
-    has terminal is bool;
+test "a reply is written and read back" {
+    let reply = SmtpReply(250, "mail.example.test", "PIPELINING", "");
+    let wire = "250-mail.example.test\r\n250-PIPELINING\r\n250 \r\n";
+    test.is(Utf8Decoded(reply.bytes()).string(), wire);
+    let back = SmtpReply(Utf8Encoded(wire).bytes());
+    test.is(back.code(), 250);
+    test.is(back.lines(), ["mail.example.test", "PIPELINING", ""]);
+    test.is(back.text(), "mail.example.test\nPIPELINING\n");
+    test.is(SmtpReply(Utf8Encoded("354\r\n").bytes()).text(), "");
+    test.is(SmtpReply(550, ["no", "such user"]).lines().size(), 2);
+}
 
-    SmtpReplyLine(origin is string, offset is int) {
-        confirm origin.length() >= 3
-            else throw InvalidSmtpReply.located(offset, "missing reply code");
-        let digits = Utf8Encoded(origin.slice(0, 3)).bytes();
-        confirm digits[0].int() >= 50
-            && digits[0].int() <= 53
-            && digits[1].int() >= 48
-            && digits[1].int() <= 53
-            && digits[2].int() >= 48
-            && digits[2].int() <= 57
-            else throw InvalidSmtpReply.located(offset, "invalid reply code");
-        let code = (digits[0]
-            .int() - 48) * 100 + (digits[1].int() - 48) * 10 + digits[2].int() - 48;
-        if origin.length() > 3 {
-            let separator = origin.slice(3, 4);
-            confirm separator == " " || separator == "-"
-                else throw InvalidSmtpReply.located(offset + 3, "invalid code separator");
-        }
-        status = code;
-        terminal = origin.length() == 3 || origin.slice(3, 4) == " ";
-        message = if origin.length() == 3 {
-            "";
-        }
-        else {
-            origin.slice(4, origin.length());
+test "a text of a reply is in any language" {
+    test.is(SmtpReply(Utf8Encoded("550 Ящик не найден\r\n").bytes()).text(), "Ящик не найден");
+    let latin = Utf8Encoded("550 caf").bytes() + [233.byte(), 13.byte(), 10.byte()];
+    test.is(SmtpReply(latin).text(), "café");
+}
+
+test "what is not one reply is refused" {
+    for [
+        "",
+        "250 ok",
+        "\r\n",
+        "hello\r\n",
+        "25\r\n",
+        "2500 x\r\n",
+        "150 x\r\n",
+        "650 x\r\n",
+        "250-a\r\n550 b\r\n",
+        "250-a\r\n",
+        "250 a\r\n250 b\r\n"
+    ] -> text {
+        test.throws(MailError) {
+            SmtpReply(Utf8Encoded(text).bytes());
         };
     }
-
-    code() is int { status; }
-
-    text() is string { message; }
-
-    terminal() is bool { terminal; }
-}
-
-hidden object SmtpReplyProgress {
-    has limits is SmtpReplyLimits;
-    has pending is string;
-    has lines is MimeItems<string>;
-    has status, used is int;
-    has done is bool;
-
-    SmtpReplyProgress(limits is SmtpReplyLimits) {
-        self.limits = limits;
-        pending = "";
-        let empty is MimeItems<string> = MimeItems();
-        lines = empty;
-        status = 0;
-        used = 0;
-        done = false;
-    }
-
-    complete() is bool { done; }
-
-    consumed() is int { used; }
-
-    reply() is SmtpReply { SmtpReply(code: status, lines: lines.entries(), limits: limits); }
-
-    accepted(octet is byte) is ^SmtpReplyProgress {
-        confirm !done else throw InvalidState.because("SMTP reply already complete");
-        confirm lines.size() < limits::Limits::lines else throw SmtpLimitExceeded.kind("lines");
-        confirm used < limits::Limits::wire_bytes else throw SmtpLimitExceeded.kind("wire_bytes");
-        confirm pending.length() < limits::Limits::line_bytes
-            else throw SmtpLimitExceeded.kind("line_bytes");
-        let value = octet.int();
-        let cr = pending.length() > 0
-            && pending.ends_with("\r");
-        if cr {
-            confirm value == 10
-                else throw InvalidSmtpReply.located(used, "CR must be followed by LF");
-        }
-        if value == 10 {
-            confirm cr else throw InvalidSmtpReply.located(used, "bare LF");
-            let start = used - pending.length();
-            let line = SmtpReplyLine(origin: pending.slice(0, pending.length() - 1), offset: start);
-            confirm status == 0 || status == line.code()
-                else throw InvalidSmtpReply.located(start, "multiline reply changed code");
-            let extended = lines.following(line.text());
-            ^lines = extended;
-            ^status = line.code();
-            ^done = line.terminal();
-            ^pending = "";
-        }
-        else {
-            confirm value == 13 || value == 9 || (value >= 32 && value <= 126)
-                else throw InvalidSmtpReply.located(used, "invalid ASCII reply byte");
-            ^pending = pending + AsciiDecoded([octet]).string();
-        }
-        ^used = used + 1;
-    }
-}
-
-test "SMTP incremental framing retains following bytes" {
-    let decoder = SmtpReplyDecoder();
-    decoder = decoder.fed(Utf8Encoded("250 ready\r").bytes());
-    test.ok(!decoder.complete());
-    decoder = decoder.fed(Utf8Encoded("\n220 next\r\n").bytes());
-    test.is(decoder.reply().code(), 250);
-    test.is(Utf8Decoded(decoder.remainder()).string(), "220 next\r\n");
-}
-
-test "SMTP reply code mismatch is rejected" {
-    let rejected = try {
-        ParsedSmtpReply(Utf8Encoded("250-a\r\n550 b\r\n").bytes()).reply();
-        false;
-    }
-    catch failure is InvalidSmtpReply {
-        true;
+    let nothing is @string = [];
+    test.throws(InvalidArgument) {
+        SmtpReply(250, nothing);
     };
-    test.ok(rejected);
+    test.throws(InvalidArgument) {
+        SmtpReply(99, "x");
+    };
+    test.throws(InvalidArgument) {
+        SmtpReply(250, "a\r\nb");
+    };
 }

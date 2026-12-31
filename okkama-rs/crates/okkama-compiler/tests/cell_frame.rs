@@ -370,7 +370,7 @@ fn cell_capture_std_users_remain_valid() {
     // checks bodies and their dependencies, without executing native code.
     let found = std_messages(
         r#"
-        import "toml/parse"; import "config/ini"; import "mail/smtp_session";
+        import "toml/parse"; import "config/ini";
         import "url/value"; import "http/internal/cookie_date"; import "db/internal/postgres_wire";
         import "db/postgres"; import "json"; import "i18n/gettext"; import "diff";
         main() is int { 0; }

@@ -3,10 +3,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "mail/smtp_data" take PreparedSmtpData;
+import "mail/smtp_data" take SmtpData;
 import "mail/message" take ParsedMail;
-import "mail/smtp" take SmtpCapabilities;
-import "mail/smtp_reply" take SmtpReply;
 import "encoding/utf" take Utf8Encoded;
 
 
@@ -18,7 +16,7 @@ object Bench {
         let v = i % 251 + 1;
         let x = v.string();
         let message = ParsedMail(Utf8Encoded("Subject: x\r\n\r\n.line"+x+"\r\n").bytes()).message();
-        let data = PreparedSmtpData(message,SmtpCapabilities(SmtpReply(250,["server"]))).bytes();
+        let data = SmtpData(message).bytes();
         let contribution = data.reduce(0) -> s, b { s + b.int(); };
         self.run(i + 1, n, acc + contribution);
     }

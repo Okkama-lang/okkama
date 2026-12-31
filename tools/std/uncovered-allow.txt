@@ -157,13 +157,6 @@ mail/pop3_session/PopDeleteReset
 mail/pop3_session/PopMailbox
 mail/pop3_session/PopSession
 mail/pop3_session/PreviewedPopMail
-mail/smtp/SmtpExtension
-mail/smtp_data/SmtpDataLimits
-mail/smtp_reading/SmtpReplyReading
-mail/smtp_reply/SmtpReply
-mail/smtp_reply/SmtpReplyLimits
-mail/smtp_session/SmtpRefusal
-mail/smtp_session/SmtpSession
 operators/Adding
 operators/Dividing
 operators/Multiplying

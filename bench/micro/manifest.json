@@ -3448,9 +3448,7 @@
       "encoding/utf"
     ],
     "actions": [
-      "mail/smtp_reply:SmtpReplyDecoder.fed",
-      "mail/smtp_reply:SmtpReplyDecoder.new",
-      "mail/smtp_reply:SmtpReplyDecoder.finish",
+      "mail/smtp_reply:SmtpReply.new",
       "mail/smtp_reply:SmtpReply.text",
       "encoding/utf:Utf8Encoded.new",
       "encoding/utf:Utf8Encoded.bytes"
@@ -3463,14 +3461,15 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "mail/smtp_session",
-      "crypto"
+      "mail/login",
+      "crypto",
+      "encoding/base64"
     ],
     "actions": [
       "crypto:SecretBytes.bytes",
       "crypto:SecretBytes.new",
-      "mail/smtp_session:SmtpCredentials.new",
-      "mail/smtp_session:SmtpCredentials.response"
+      "mail/login:MailLogin.new",
+      "mail/login:MailLogin.answers"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3870,27 +3869,6 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "smtp-reading-read": {
-    "path": "std/smtp-reading-read.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/smtp_reading",
-      "http",
-      "encoding/utf"
-    ],
-    "actions": [
-      "mail/smtp_reading:SmtpReplyReading.read",
-      "mail/smtp_reading:SmtpReplyReading.new",
-      "mail/smtp_reading:SmtpReplyRead.consumed",
-      "http:ByteBodyInput.close",
-      "http:ByteBodyInput.new",
-      "encoding/utf:Utf8Encoded.new",
-      "encoding/utf:Utf8Encoded.bytes"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
   "pop3-reading-read": {
     "path": "std/pop3-reading-read.ok",
     "unit": "iteration",
@@ -4051,17 +4029,13 @@
     "targets": [
       "mail/smtp_data",
       "mail/message",
-      "mail/smtp",
-      "mail/smtp_reply",
       "encoding/utf"
     ],
     "actions": [
-      "mail/smtp_data:PreparedSmtpData.bytes",
-      "mail/smtp_data:PreparedSmtpData.new",
+      "mail/smtp_data:SmtpData.bytes",
+      "mail/smtp_data:SmtpData.new",
       "mail/message:ParsedMail.new",
       "mail/message:ParsedMail.message",
-      "mail/smtp:SmtpCapabilities.new",
-      "mail/smtp_reply:SmtpReply.new",
       "encoding/utf:Utf8Encoded.new",
       "encoding/utf:Utf8Encoded.bytes"
     ],
@@ -6257,21 +6231,6 @@
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
-  "smtp-reply-tail": {
-    "path": "std/smtp-reply-tail.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "mail/smtp_reply"
-    ],
-    "actions": [
-      "mail/smtp_reply:SmtpReplyDecoder.remainder",
-      "mail/smtp_reply:SmtpReplyDecoder.reply",
-      "mail/smtp_reply:SmtpReplyLimits.new"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
   "mail-reply-snapshots": {
     "path": "std/mail-reply-snapshots.ok",
     "unit": "iteration",
@@ -6280,12 +6239,12 @@
     "targets": [
       "mail/imap_reading",
       "mail/pop3_reading",
-      "mail/smtp_reading"
+      "mail/smtp_reply"
     ],
     "actions": [
       "mail/imap_reading:ImapResponseRead.new",
       "mail/pop3_reading:PopReplyRead.new",
-      "mail/smtp_reading:SmtpReplyRead.new"
+      "mail/smtp_reply:SmtpReply.bytes"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6828,12 +6787,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "mail/smtp_session"
+      "mail/smtp"
     ],
     "actions": [
-      "mail/smtp_session:SmtpSession.new",
-      "mail/smtp_session:SmtpSession.quit",
-      "mail/smtp_session:SmtpSession.submission"
+      "mail/smtp:SmtpSession.new",
+      "mail/smtp:SmtpSession.quit",
+      "mail/smtp:SmtpSession.submission"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6843,14 +6802,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "mail/smtp",
-      "mail/smtp_data",
-      "mail/smtp_session"
+      "mail/smtp"
     ],
     "actions": [
-      "mail/smtp:SmtpExtension.new",
-      "mail/smtp_data:SmtpDataLimits.new",
-      "mail/smtp_session:SmtpConnecting.new"
+      "mail/smtp:SmtpCapabilities.parameters",
+      "mail/smtp:SmtpConnecting.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

@@ -1,22 +1,19 @@
 module examples/mail/send v1.0.0;
 
 import "mail/message" take MailMessage;
-import "mail/smtp_session" take SmtpConnecting, SmtpSecurity;
+import "mail/login" take MailSecurity;
+import "mail/smtp" take SmtpConnecting;
 import "net/tcp" take TcpListening, TcpListener;
 import "io/stream" take AsyncReading;
 import "async/atomic" take Atomic;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "io/stdout" take Stdout;
 
-// Send an e-mail: connect, submit the message, QUIT. The envelope, the sender
-// and the recipients, is given apart from the message: here linus is a
-// recipient the headers never name. A real program talks to its provider over
-// TLS with a login:
+// Send an e-mail: one call connects, sends the message to everyone it names
+// and says QUIT. Linus is in Bcc: he gets it, and the message that goes out
+// does not tell. A real program talks to its provider over TLS with a login:
 //
-//     SmtpConnecting(
-//         host: "smtp.example.test",
-//         credentials: SmtpCredentials(user: "ada", password: SecretBytes(password)),
-//     )
+//     SmtpConnecting(host: "smtp.example.test", login: MailLogin("ada", password))
 //
 // This one runs a tiny server on 127.0.0.1 that accepts everything, so it
 // speaks plaintext, which takes no password. The server offers no 8BITMIME,
@@ -33,21 +30,15 @@ async main() is int {
     let message = MailMessage(
         from: "Ada <ada@example.test>",
         to: "Grace <grace@example.test>",
+        bcc: "linus@example.test",
         subject: "Lunch on Thursday?",
         text: "Shall we try the new café?\r\n"
     );
-    let session = await SmtpConnecting(
+    let submission = await SmtpConnecting(
         host: "127.0.0.1",
         port: listener::Local::port,
-        security: SmtpSecurity.plaintext
-    ).session();
-    defer session.close();
-    let submission = await session.submission(
-        message: message,
-        sender: "ada@example.test",
-        recipients: ["grace@example.test", "linus@example.test"]
-    );
-    await session.quit();
+        security: MailSecurity.plaintext
+    ).submission(message);
 
     let out = Stdout();
     out.writeln("every recipient accepted: ", submission.complete());

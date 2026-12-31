@@ -100,7 +100,7 @@ HTTP244_PROGRAMS = frozenset({
     'imap-metadata-uids', 'imap-name', 'imap-name-wire-name', 'imap-reading-read', 'imap-response',
     'imap-search-key', 'imap-session-expire', 'imap-state-messages', 'imap-uid-argument',
     'mail-mailbox-membership', 'mail-message-string', 'mbox-string', 'pop3-reading-read', 'pop3-reply',
-    'pop3-session-bytes', 'pop3-size', 'smtp-data-bytes', 'smtp-maximum-size', 'smtp-reading-read',
+    'pop3-session-bytes', 'pop3-size', 'smtp-data-bytes', 'smtp-maximum-size',
     'smtp-reply-fed', 'smtp-session-response', 'web-around-routes', 'web-exception-response',
     'web-internal-reply-response', 'web-reply-response', 'web-request-link', 'web-routing-routes',
     'web-session-text', 'web-testing-get', 'websocket-client-limits', 'websocket-frame-bytes',
@@ -759,7 +759,6 @@ def http244_contribution(name, i):
     # Асинхронный ImapResponseReading на памяти
     if name == 'imap-reading-read': return len("A"+x+" OK done\r\n")
     # Асинхронный SmtpReplyReading на памяти
-    if name == 'smtp-reading-read': return len("250 value"+x+"\r\n")
     # Асинхронный PopReplyReading на памяти
     if name == 'pop3-reading-read': return len("+OK value"+x+"\r\n")
     # URL-encoded form parser на памяти
@@ -881,7 +880,6 @@ WORK244_ORACLES = {
     'imap-capabilities-construct': lambda i, v, x: len("* CAPABILITY IMAP4rev1 X-"+x+"\r\n")+4,
     'imap-status-metadata': lambda i, v, x: 2*v+15+len(x),
     'pop3-reply-decoder': lambda i, v, x: 10+2*len(x),
-    'smtp-reply-tail': lambda i, v, x: 259+len(x),
     'mail-reply-snapshots': lambda i, v, x: 23+3*len(x),
     'imap-name-decoded': lambda i, v, x: 4+len(x),
     'pop3-listing': lambda i, v, x: v+4+len(x),

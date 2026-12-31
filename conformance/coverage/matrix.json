@@ -21263,6 +21263,114 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.MAIL.INTERNAL.LINK",
+   "discrepancies": [],
+   "family": "Standard library: mail",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/mail/internal/link.ok"
+   ],
+   "status": "mandatory",
+   "title": "std mail/internal/link public contract (LinkError, MailLink, MailServer)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.MAIL.INTERNAL.SMTP_LINES",
+   "discrepancies": [],
+   "family": "Standard library: mail",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/mail/internal/smtp_lines.ok"
+   ],
+   "status": "mandatory",
+   "title": "std mail/internal/smtp_lines public contract (SmtpReplyLine, SmtpReplyLines)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.MAIL.LOGIN",
+   "discrepancies": [],
+   "family": "Standard library: mail",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/mail/login.ok"
+   ],
+   "status": "mandatory",
+   "title": "std mail/login public contract (MailAuthenticating, MailLogin, MailSecurity, MailToken, NoLogin)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.MAIL.MAILBOX",
    "discrepancies": [],
    "family": "Standard library: mail",
@@ -21559,7 +21667,7 @@
     "std/mail/smtp.ok"
    ],
    "status": "mandatory",
-   "title": "std mail/smtp public contract (InvalidSmtpCapabilities, MissingSmtpSize, SmtpCapabilities, SmtpExtension, SmtpFeature)"
+   "title": "std mail/smtp public contract (MailSending, SmtpCapabilities, SmtpConnecting, SmtpError, SmtpRefusal, SmtpSession, SmtpStep, SmtpSubmission)"
   },
   {
    "aspects": {
@@ -21595,43 +21703,7 @@
     "std/mail/smtp_data.ok"
    ],
    "status": "mandatory",
-   "title": "std mail/smtp_data public contract (InvalidSmtpData, MissingSmtpExtension, PreparedSmtpData, SmtpBodyMode, SmtpDataLimits)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.SMTP_READING",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/smtp_reading.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/smtp_reading public contract (SmtpReplyRead, SmtpReplyReading)"
+   "title": "std mail/smtp_data public contract (SmtpData)"
   },
   {
    "aspects": {
@@ -21667,43 +21739,7 @@
     "std/mail/smtp_reply.ok"
    ],
    "status": "mandatory",
-   "title": "std mail/smtp_reply public contract (InvalidSmtpReply, SmtpLimitExceeded, SmtpReply, SmtpReplyDecoder, SmtpReplyLimits)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.MAIL.SMTP_SESSION",
-   "discrepancies": [],
-   "family": "Standard library: mail",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/mail/smtp_session.ok"
-   ],
-   "status": "mandatory",
-   "title": "std mail/smtp_session public contract (InvalidSmtpEnvelope, SmtpConnecting, SmtpCredentials, SmtpFailure, SmtpRefusal, SmtpSecurity, SmtpSession, SmtpStep, SmtpSubmission)"
+   "title": "std mail/smtp_reply public contract (SmtpReply)"
   },
   {
    "aspects": {
@@ -33339,6 +33375,15 @@
    "STD.MAIL.INTERNAL.GATHERING [normal]",
    "STD.MAIL.INTERNAL.GATHERING [boundary]",
    "STD.MAIL.INTERNAL.GATHERING [invalid]",
+   "STD.MAIL.INTERNAL.LINK [normal]",
+   "STD.MAIL.INTERNAL.LINK [boundary]",
+   "STD.MAIL.INTERNAL.LINK [invalid]",
+   "STD.MAIL.INTERNAL.SMTP_LINES [normal]",
+   "STD.MAIL.INTERNAL.SMTP_LINES [boundary]",
+   "STD.MAIL.INTERNAL.SMTP_LINES [invalid]",
+   "STD.MAIL.LOGIN [normal]",
+   "STD.MAIL.LOGIN [boundary]",
+   "STD.MAIL.LOGIN [invalid]",
    "STD.MAIL.MAILBOX [normal]",
    "STD.MAIL.MAILBOX [boundary]",
    "STD.MAIL.MAILBOX [invalid]",
@@ -33369,15 +33414,9 @@
    "STD.MAIL.SMTP_DATA [normal]",
    "STD.MAIL.SMTP_DATA [boundary]",
    "STD.MAIL.SMTP_DATA [invalid]",
-   "STD.MAIL.SMTP_READING [normal]",
-   "STD.MAIL.SMTP_READING [boundary]",
-   "STD.MAIL.SMTP_READING [invalid]",
    "STD.MAIL.SMTP_REPLY [normal]",
    "STD.MAIL.SMTP_REPLY [boundary]",
    "STD.MAIL.SMTP_REPLY [invalid]",
-   "STD.MAIL.SMTP_SESSION [normal]",
-   "STD.MAIL.SMTP_SESSION [boundary]",
-   "STD.MAIL.SMTP_SESSION [invalid]",
    "STD.MATH.CONSTANTS [normal]",
    "STD.MESSAGE.HEADER [normal]",
    "STD.MESSAGE.HEADER [boundary]",
@@ -33827,6 +33866,9 @@
    "STD.MAIL.IMAP_STATE",
    "STD.MAIL.IMAP_UID",
    "STD.MAIL.INTERNAL.GATHERING",
+   "STD.MAIL.INTERNAL.LINK",
+   "STD.MAIL.INTERNAL.SMTP_LINES",
+   "STD.MAIL.LOGIN",
    "STD.MAIL.MAILBOX",
    "STD.MAIL.MBOX",
    "STD.MAIL.MBOX_STORE",
@@ -33837,9 +33879,7 @@
    "STD.MAIL.POP3_SESSION",
    "STD.MAIL.SMTP",
    "STD.MAIL.SMTP_DATA",
-   "STD.MAIL.SMTP_READING",
    "STD.MAIL.SMTP_REPLY",
-   "STD.MAIL.SMTP_SESSION",
    "STD.MATH.CONSTANTS",
    "STD.MESSAGE.HEADER",
    "STD.MIME.DISPOSITION",
@@ -33928,5 +33968,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "ad3a45cb5e70558355ed95e3fe1ecb38176a524ace846f194811aa32d658502d"
+ "suite_tree_sha256": "e66d697626f6f7ab19ba5284059681864e7f7b4bc524ed2375c4f905a1d5e04e"
 }

@@ -1,265 +1,1523 @@
-module mail/smtp v1.0.0;
+module mail/smtp v2.0.0;
 
-import "strings/parse" take Number;
-// SMTP server capabilities: what an EHLO reply advertises (RFC 5321 §4.1.1.1).
+// Sending e-mail through a server (SMTP submission: RFC 5321, RFC 6409).
 //
-//     let capabilities = SmtpCapabilities(ehlo_reply);
-//     capabilities.features().membership(SmtpFeature.start_tls);
-//     capabilities.mechanisms();                         // ["PLAIN", "SCRAM-SHA-256"]
-//     if capabilities.has_maximum_size() { capabilities.maximum_size(); }
+//     let sending = SmtpConnecting(host: "smtp.example.test", login: MailLogin("ada", "secret"));
+//     let submission = await sending.submission(message);
+//     submission.complete();                    // every recipient was accepted
 //
-// Built from a successful 250 reply; its first line is the greeting, not an
-// extension. Keywords match without regard to ASCII case; unknown extensions
-// and parameters are kept. SIZE absent, SIZE without a value and SIZE 0 stay
-// distinct. A capability says what the server offers, not that TLS was
-// verified; after STARTTLS a new EHLO needs new capabilities.
+// The message goes to everyone in its To, Cc and Bcc, from the address in its Sender or From; Bcc itself is not sent. Several
+// messages go through one session:
+//
+//     let session = await sending.session();
+//     defer session.close();
+//     for messages -> message {
+//         await session.submission(message);
+//     }
+//     await session.quit();
+//
+// Other people than the message names are given with it, as a mailing list does:
+//
+//     await session.submission(message, sender: "bounces@example.test", recipients: subscribers.join(", "));
+//
+// An empty sender is the null one, `<>`, of a mail that must not be answered by a machine.
+//
+// The connection begins on port 587 and goes on in TLS (STARTTLS); `security: MailSecurity.implicit_tls` is TLS from the first
+// byte, on port 465. A server without TLS is refused, unless plaintext is asked for, and then nobody signs in. The certificate
+// is checked against trust and the name of the host: a failure is a TlsFailure or a CertificateError.
+//
+// A submission is the server's word that it has the message, not that it was delivered: it may come back later. A recipient
+// that the server refuses does not stop the others: refusals() has them. When all are refused nothing is sent.
+//
+// SmtpError.rejected, a 4xx (not now) or a 5xx (no), leaves the session open, except for 421. Any other failure closes it. A
+// failure after the message began to go is SmtpError.uncertain: the server may have it, so do not send it again blindly.
+// Nothing is sent twice here. Every step (connecting, TLS, a command and its reply, the message) has the same timeout, five
+// minutes unless it is given.
 
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/lock" take Lock;
+import "collections/set" take OrderedSet;
+import "crypto/x509" take CertificateError, SystemTrustStore, TrustStore, TrustedCertificates;
+import "encoding/base64" take Base64Encoded;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument;
+import "io" take ByteInput;
+import "io/stream" take AsyncReading, AsyncWriting, Closing;
+import "mail/address" take MailAddress, MailAddresses;
+import "mail/error" take MailError;
+import "mail/internal/link" take LinkError, MailLink, MailServer;
+import "mail/internal/smtp_lines" take SmtpReplyLine, SmtpReplyLines;
+import "mail/login" take MailAuthenticating, MailLogin, MailSecurity, MailToken, NoLogin;
+import "mail/message" take MailMessage, ParsedMail;
+import "mail/smtp_data" take SmtpData;
 import "mail/smtp_reply" take SmtpReply;
-import "collections/sequence" take Sequencing;
-import "collections/set" take Set, OrderedSet;
-import "mail/internal/gathering" take MimeItems;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "net/dns" take FixedResolution, HostAddresses, Resolving, SystemResolution;
+import "net/endpoint" take HostName;
+import "net/ip" take IpAddress;
+import "net/tcp" take TcpListener, TcpListening;
+import "net/tls" take TlsFailure, TlsIdentity, TlsServerHandshake, TlsServerPolicy;
+import "strings/parse" take Number;
+import "testing/time" take ManualClock;
+import "time/clock" take Instant, SystemClock, Timing;
+import "time/duration" take Duration;
 
-// The extensions std knows by name.
-enum SmtpFeature = (
-    size,
-    eight_bit_mime,
-    smtp_utf8,
-    pipelining,
+// The steps of a session, as errors name them.
+enum SmtpStep = (
+    connecting,
+    tls,
+    greeting,
+    hello,
     start_tls,
     authentication,
-    dsn,
-    enhanced_status_codes,
-    chunking,
-    binary_mime
+    sender,
+    recipients,
+    data,
+    message,
+    reset,
+    quit
 );
 
-// One EHLO line: a keyword and its parameters.
-object SmtpExtension {
-    has original, name is string;
-    has arguments is @string;
+// What goes wrong with a server:
+// - rejected: it refused a step, 4xx for now, 5xx for good;
+// - unexpected: it answered with a code that the step does not have;
+// - malformed: what it said is not SMTP;
+// - disconnected: it went away; timed_out: it was too slow;
+// - uncertain: the message went, and no answer to it came;
+// - missing: it does not offer an extension that the message or the login needs, such as "8BITMIME";
+// - too_large: the message has more bytes than it takes;
+// - closed: the session is over.
+enum SmtpError is Error = (
+    rejected(step is SmtpStep, code is int, text is string),
+    unexpected(step is SmtpStep, code is int, text is string),
+    malformed(step is SmtpStep, reason is string),
+    disconnected(step is SmtpStep),
+    timed_out(step is SmtpStep),
+    uncertain(reason is string),
+    missing(extension is string),
+    too_large(size is int, limit is int),
+    closed
+);
 
-    // Reads one line; InvalidSmtpCapabilities when it is not an extension.
-    SmtpExtension(origin is string) {
-        confirm origin.length() > 0 && origin.length() <= 512
-            else throw InvalidSmtpCapabilities.because("extension length outside 1..512");
-        let parts = origin.split(" ");
-        let keyword = parts[0];
-        confirm keyword.length() > 0
-            else throw InvalidSmtpCapabilities.because("empty extension keyword");
-        let bytes = Utf8Encoded(keyword).bytes();
-        for (0..bytes.size()) -> index {
-            let code = bytes[index].int();
-            let alnum = (code >= 48 && code <= 57)
-                || (code >= 65 && code <= 90)
-                || (code >= 97 && code <= 122);
-            confirm alnum || (index > 0 && code == 45)
-                else throw InvalidSmtpCapabilities.because("invalid extension keyword");
-        }
-        let parameters is @string = (1..parts.size()).map() -> index {
-            let value = parts[index];
-            confirm value != ""
-                else throw InvalidSmtpCapabilities.because("empty extension parameter");
-            for Utf8Encoded(value).bytes() -> octet {
-                confirm octet.int() >= 33 && octet.int() <= 126
-                    else throw InvalidSmtpCapabilities.because("invalid extension parameter");
-            }
-            value;
-        };
-        let upper is @byte = bytes.map() -> octet {
-            let code = octet.int();
-            if code >= 97 && code <= 122 {
-                (code - 32).byte();
-            }
-            else {
-                octet;
-            }
-        };
-        original = origin;
-        name = Utf8Decoded(upper).string();
-        arguments = parameters;
-    }
-
-    // The keyword, uppercase.
-    name() is string { name; }
-
-    // Its parameters as spelled.
-    parameters() is Sequencing<string> { arguments; }
-
-    // The line as it was.
-    string() is string { original; }
+// What takes a message to send it: a session, a connection to be made, or a fake in a test.
+role MailSending {
+    // Sends message to everyone it names.
+    async submission(message is MailMessage) is SmtpSubmission;
 }
 
-// The capabilities of an EHLO reply.
+// A server to connect to.
+object SmtpConnecting does MailSending {
+    has server is MailServer;
+    has login is MailAuthenticating;
+    has client is string;
+
+    // On the port of the security: 587 for STARTTLS, 465 for TLS, 25 for plaintext. login is a MailLogin or a MailToken. client
+    // is the name of this machine, a domain or an address in brackets. InvalidArgument for a login in plaintext.
+    SmtpConnecting(
+        host is string,
+        login is MailAuthenticating = NoLogin(),
+        security is MailSecurity = MailSecurity.start_tls,
+        client is string = "localhost",
+        trust is TrustStore = SystemTrustStore(),
+        resolver is Resolving = SystemResolution(),
+        timeout is Duration = Duration(seconds: 300.rat()),
+        clock is Timing = SystemClock()
+    ) {
+        SmtpClient(client, login, security);
+        let port = match security {
+            case MailSecurity.start_tls: 587;
+            case MailSecurity.implicit_tls: 465;
+            case MailSecurity.plaintext: 25;
+        };
+        server = MailServer(host, port, security, trust, resolver, timeout, clock);
+        self.login = login;
+        self.client = client;
+    }
+
+    // On another port.
+    SmtpConnecting(
+        host is string,
+        port is int,
+        login is MailAuthenticating = NoLogin(),
+        security is MailSecurity = MailSecurity.start_tls,
+        client is string = "localhost",
+        trust is TrustStore = SystemTrustStore(),
+        resolver is Resolving = SystemResolution(),
+        timeout is Duration = Duration(seconds: 300.rat()),
+        clock is Timing = SystemClock()
+    ) {
+        SmtpClient(client, login, security);
+        server = MailServer(host, port, security, trust, resolver, timeout, clock);
+        self.login = login;
+        self.client = client;
+    }
+
+    // Connects, sends message to everyone it names and says QUIT.
+    async submission(message is MailMessage) is SmtpSubmission {
+        await self.sent(message, SmtpEnvelope(message));
+    }
+
+    // The same from sender to recipients, one or several with commas between, whoever the message names.
+    async submission(
+        message is MailMessage,
+        sender is string,
+        recipients is string
+    ) is SmtpSubmission {
+        await self.sent(message, SmtpEnvelope(sender, recipients));
+    }
+
+    // Connects and signs in: a session for several messages.
+    async session() is SmtpSession { await SmtpOpening(server, login, client).session(); }
+
+    hidden async sent(message is MailMessage, envelope is SmtpEnvelope) is SmtpSubmission {
+        let session = await self.session();
+        defer session.close();
+        let submission = await session.submission(
+            message,
+            sender: envelope.sender(),
+            recipients: envelope.recipients().join(", ")
+        );
+        try {
+            await session.quit();
+        }
+        catch _parting is SmtpError {
+            // The server has the message: how it says goodbye changes nothing.
+        }
+        submission;
+    }
+}
+
+// An open session: messages one after another, then QUIT. Submissions that are started together wait for each other.
+object SmtpSession does MailSending, Closing {
+    has wire is SmtpWire;
+    has offered is SmtpCapabilities;
+    has lock is Lock;
+
+    // Over a connection that SmtpConnecting made, or over these streams of a server that has been greeted and has signed the
+    // client in. close() closes owner.
+    SmtpSession(
+        input is AsyncReading,
+        output is AsyncWriting,
+        owner is Closing,
+        capabilities is SmtpCapabilities,
+        timeout is Duration = Duration(seconds: 300.rat()),
+        clock is Timing = SystemClock()
+    ) {
+        wire = SmtpWire(MailLink(input, output, owner, timeout, clock));
+        offered = capabilities;
+        lock = Lock();
+    }
+
+    // Made by SmtpConnecting.session().
+    SmtpSession(link is MailLink, capabilities is SmtpCapabilities) {
+        wire = SmtpWire(link);
+        offered = capabilities;
+        lock = Lock();
+    }
+
+    // What the server said it can.
+    capabilities() is SmtpCapabilities { offered; }
+
+    // Sends message to everyone in its To, Cc and Bcc from its Sender or From. A message that was sent on (Resent-To) goes to
+    // those people. InvalidArgument when it names nobody.
+    async submission(message is MailMessage) is SmtpSubmission {
+        await self.sent(message, SmtpEnvelope(message));
+    }
+
+    // Sends it from sender to recipients, one or several with commas between, whoever it names. MailError.malformed for one that
+    // is not an address.
+    async submission(
+        message is MailMessage,
+        sender is string,
+        recipients is string
+    ) is SmtpSubmission {
+        await self.sent(message, SmtpEnvelope(sender, recipients));
+    }
+
+    // Says QUIT and closes; nothing for a closed session.
+    async quit() is void {
+        if self.closed() {
+            return;
+        }
+        let guard = await lock.guard();
+        defer guard.close();
+        if self.closed() {
+            return;
+        }
+        defer self.close();
+        let reply = await wire.exchange(SmtpStep.quit, "QUIT");
+        confirm reply.code() == 221
+            else throw SmtpError.unexpected(SmtpStep.quit, reply.code(), reply.text());
+    }
+
+    // Whether it is closed.
+    closed() is bool { wire.closed(); }
+
+    // Closes the connection without QUIT; closing again does nothing.
+    close() is void { wire.close(); }
+
+    destroy {
+        wire.close();
+    }
+
+    hidden async sent(message is MailMessage, envelope is SmtpEnvelope) is SmtpSubmission {
+        confirm !self.closed() else throw SmtpError.closed;
+        let data = SmtpData(message);
+        let opening = SmtpMailCommand(envelope, data, offered).line();
+        let bytes = data.bytes();
+        let guard = await lock.guard();
+        defer guard.close();
+        confirm !self.closed() else throw SmtpError.closed;
+        // Only what ends in order keeps the session; a cancellation closes it too.
+        let settled = Event();
+        let closing = SmtpUnsettled(wire, settled);
+        defer closing.close();
+        let commands = [opening] + envelope.recipients()
+            .map() -> address { "RCPT TO:<" + address + ">"; };
+        let replies = await self.replies(commands);
+        if replies[0].code() != 250 {
+            throw self.refusal(SmtpStep.sender, replies[0], settled);
+        }
+        let answers = (1..replies.size())
+            .map() -> index { SmtpAnswer(envelope.recipients()[index - 1], replies[index]); };
+        for answers -> answer {
+            if answer.reply().code() == 421 || !answer.settled() {
+                throw self.refusal(SmtpStep.recipients, answer.reply(), settled);
+            }
+        }
+        let accepted = answers.filter($.accepted()).map($.recipient());
+        let refused = answers.filter() -> answer { !answer.accepted(); };
+        if accepted.size() == 0 {
+            await self.reset();
+            throw self.refusal(SmtpStep.recipients, refused[0].reply(), settled);
+        }
+        let start = await wire.exchange(SmtpStep.data, "DATA");
+        if start.code() != 354 {
+            if start.code() >= 400 && start.code() != 421 {
+                await self.reset();
+            }
+            throw self.refusal(SmtpStep.data, start, settled);
+        }
+        let final = try {
+            await wire.send(SmtpStep.message, bytes);
+            await wire.reply(SmtpStep.message);
+        }
+        catch failure is SmtpError {
+            throw SmtpError.uncertain(failure.text());
+        };
+        confirm final.code() < 300 || final.code() >= 400
+            else throw SmtpError.uncertain(
+                "reply " + final.code().string() + " to the message: " + final.text()
+            );
+        if final.code() >= 400 {
+            throw self.refusal(SmtpStep.message, final, settled);
+        }
+        settled.set();
+        SmtpSubmission(
+            accepted: accepted,
+            refusals: refused.map() -> answer { SmtpRefusal(answer.recipient(), answer.reply()); },
+            reply: final
+        );
+    }
+
+    // The replies to MAIL and to every RCPT: all at once when the server takes them so, else one by one. Fewer than the
+    // commands when there is no need to go on.
+    hidden async replies(commands is @string) is @SmtpReply {
+        let group = if offered.has("PIPELINING"): 100 else: 1;
+        let replies is Atomic<@SmtpReply> = Atomic([]);
+        for 0..((commands.size() + group - 1) / group).int() -> turn {
+            let start = turn * group;
+            let end = if start + group < commands.size(): start + group else: commands.size();
+            let step = if start == 0: SmtpStep.sender else: SmtpStep.recipients;
+            await wire.send(
+                step,
+                Utf8Encoded(commands.slice(start, end).join("\r\n") + "\r\n").bytes()
+            );
+            for start..end -> index {
+                let reply = await wire.reply(
+                    if index == 0: SmtpStep.sender else: SmtpStep.recipients
+                );
+                replies.replace(replies.value() + [reply]);
+                if reply.code() == 421 {
+                    return replies.value();
+                }
+            }
+            if replies.value()[0].code() != 250 {
+                return replies.value();
+            }
+        }
+        replies.value();
+    }
+
+    // The error of a reply that is not the one a step waits for. The session goes on after a refusal, but not after 421.
+    hidden refusal(step is SmtpStep, reply is SmtpReply, settled is Event) is SmtpError {
+        if reply.code() < 400 {
+            return SmtpError.unexpected(step, reply.code(), reply.text());
+        }
+        if reply.code() != 421 {
+            settled.set();
+        }
+        SmtpError.rejected(step, reply.code(), reply.text());
+    }
+
+    // Ends a transaction that did not come to its data.
+    hidden async reset() is void {
+        let reply = await wire.exchange(SmtpStep.reset, "RSET");
+        confirm reply.code() == 250
+            else throw SmtpError.unexpected(SmtpStep.reset, reply.code(), reply.text());
+    }
+}
+
+// What a server said after EHLO that it can (RFC 5321, 4.1.1.1): `capabilities.has("STARTTLS")`.
 object SmtpCapabilities {
     has extensions is @SmtpExtension;
-    has features is Set<SmtpFeature>;
-    has mechanisms is @string;
-    has size_available is bool;
-    has size_value is int;
 
-    // Reads reply; InvalidSmtpCapabilities when it is not a 250 or repeats a
-    // keyword.
+    // Read from its reply. The first line is a greeting; a line that is not an extension is left out.
     SmtpCapabilities(reply is SmtpReply) {
-        confirm reply.code() == 250
-            else throw InvalidSmtpCapabilities.because("EHLO requires a 250 reply");
-        let lines = reply.lines();
-        confirm lines.first() != ""
-            else throw InvalidSmtpCapabilities.because("EHLO greeting is empty");
-        let entries is MimeItems<SmtpExtension> = MimeItems();
-        let known is MimeItems<SmtpFeature> = MimeItems();
-        let names is MimeItems<string> = MimeItems();
-        let maximum is MimeItems<string> = MimeItems();
-        for (1..lines.size()) -> index {
-            let extension = SmtpExtension(lines.item(index));
-            let keyword = extension.name();
-            let parameters = extension.parameters();
-            let duplicate = entries.entries()
-                .reduce(false) -> found, previous { found || previous.name() == keyword; };
-            confirm !duplicate
-                else throw InvalidSmtpCapabilities.because(
-                    "duplicate extension keyword: " + keyword
-                );
-            let recognized = SmtpKnownFeature(keyword).features();
-            if recognized.size() > 0 {
-                known = known.following(recognized[0]);
-                if keyword == "SIZE" {
-                    confirm parameters.size() <= 1
-                        else throw InvalidSmtpCapabilities.because(
-                            "SIZE has more than one parameter"
-                        );
-                    if parameters.size() == 1 {
-                        maximum = maximum.following(SmtpSizeNumber(parameters.first()).string());
-                    }
-                }
-                else {
-                    if keyword == "AUTH" {
-                        confirm parameters.size() > 0
-                            else throw InvalidSmtpCapabilities.because("AUTH requires mechanisms");
-                        for (0..parameters.size()) -> position {
-                            let mechanism = SmtpMechanismName(parameters.item(position)).string();
-                            let present = names.entries().contains(mechanism);
-                            if !present {
-                                names = names.following(mechanism);
-                            }
-                        }
-                    }
-                    else {
-                        confirm parameters.size() == 0
-                            else throw InvalidSmtpCapabilities.because(
-                                "unexpected parameters for " + keyword
-                            );
-                    }
-                }
-            }
-            entries = entries.following(extension);
-        }
-        self.extensions = entries.entries();
-        features = OrderedSet(known.entries());
-        mechanisms = names.entries();
-        size_available = maximum.size() > 0;
-        size_value = Number((if maximum.size() > 0 {
-            maximum.entries()[0];
-        }
-        else {
-            "0";
-        })).int();
+        extensions = reply.lines()
+            .slice(1, reply.lines().size())
+            .map() -> line { SmtpExtension(line); }
+            .filter($.known());
     }
 
-    // Every extension, in order.
-    extensions() is Sequencing<SmtpExtension> { extensions; }
+    // The names of the extensions, in capitals.
+    names() is @string { extensions.map($.name()); }
 
-    // The known features advertised.
-    features() is Set<SmtpFeature> { features; }
+    // Whether it offers the extension, whatever the case of its letters.
+    has(name is string) is bool {
+        let wanted = name.upper();
+        extensions.any() -> extension { extension.name() == wanted; };
+    }
 
-    // The SASL mechanisms of AUTH, uppercase.
-    mechanisms() is Sequencing<string> { mechanisms; }
+    // The words after the name of an extension; none when it has none, or is not offered.
+    parameters(name is string) is @string {
+        let wanted = name.upper();
+        let found = extensions.filter() -> extension { extension.name() == wanted; };
+        if found.size() == 0: [] else: found[0].parameters();
+    }
 
-    // Whether SIZE gives a limit.
-    has_maximum_size() is bool { size_available; }
+    // How it lets a client sign in: ["PLAIN", "LOGIN"].
+    mechanisms() is @string {
+        let empty is @string = [];
+        extensions.filter() -> extension { extension.name() == "AUTH"; }
+            .reduce(empty) -> all, extension {
+                all + extension.parameters()
+                    .map($.upper())
+                    .filter() -> name { !all.contains(name); };
+            };
+    }
 
-    // The SIZE value (0 means no limit); MissingSmtpSize when SIZE gives none.
-    maximum_size() is int {
-        confirm size_available else throw MissingSmtpSize.missing;
-        size_value;
+    // How many bytes a message may have, when it says so.
+    maximum_size() is Maybe<int> {
+        let given = self.parameters("SIZE");
+        if given.size() > 0 && given[0] =~ m/^[0-9]{1,18}$/a && Number(given[0]).int() > 0 {
+            return Maybe.some(Number(given[0]).int());
+        }
+        Maybe<int>.none;
     }
 }
 
-// An EHLO reply that cannot be read; reason says why.
-enum InvalidSmtpCapabilities is Error = (because(reason is string));
+// What the server accepted: the message, for some or all of its recipients.
+object SmtpSubmission {
+    has accepted is @string;
+    has refusals is @SmtpRefusal;
+    has reply is SmtpReply;
 
-// SIZE is absent or has no value.
-enum MissingSmtpSize is Error = (missing);
-
-hidden object SmtpKnownFeature {
-    has name is string;
-
-    SmtpKnownFeature(name is string) {
-        self.name = name;
+    // Made by a submission, and by a fake in a test.
+    SmtpSubmission(accepted is @string, refusals is @SmtpRefusal, reply is SmtpReply) {
+        self.accepted = accepted;
+        self.refusals = refusals;
+        self.reply = reply;
     }
 
-    features() is @SmtpFeature {
-        match name {
-            case "SIZE" { [SmtpFeature.size]; }
-            case "8BITMIME" { [SmtpFeature.eight_bit_mime]; }
-            case "SMTPUTF8" { [SmtpFeature.smtp_utf8]; }
-            case "PIPELINING" { [SmtpFeature.pipelining]; }
-            case "STARTTLS" { [SmtpFeature.start_tls]; }
-            case "AUTH" { [SmtpFeature.authentication]; }
-            case "DSN" { [SmtpFeature.dsn]; }
-            case "ENHANCEDSTATUSCODES" { [SmtpFeature.enhanced_status_codes]; }
-            case "CHUNKING" { [SmtpFeature.chunking]; }
-            case "BINARYMIME" { [SmtpFeature.binary_mime]; }
+    // Whether every recipient was accepted.
+    complete() is bool { refusals.size() == 0; }
+
+    // The recipients that were accepted, in order.
+    accepted() is @string { accepted; }
+
+    // The recipients that were refused.
+    refusals() is @SmtpRefusal { refusals; }
+
+    // What the server said to the message, often with its number in the queue.
+    reply() is SmtpReply { reply; }
+}
+
+// A recipient that the server refused.
+object SmtpRefusal {
+    has address is string;
+    has answer is SmtpReply;
+
+    // Made by a submission, and by a fake in a test.
+    SmtpRefusal(recipient is string, reply is SmtpReply) {
+        address = recipient;
+        answer = reply;
+    }
+
+    // Who it is, and what the server said: 4xx for now, 5xx for good.
+    shows Refusal {
+        recipient is string { address; }
+
+        code is int { answer.code(); }
+
+        text is string { answer.text(); }
+    }
+}
+
+// Refuses a name of the client that is not a domain or an address, and a login that would go in plain text.
+hidden object SmtpClient {
+    SmtpClient(name is string, login is MailAuthenticating, security is MailSecurity) {
+        confirm name =~ m/^(?:[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?)*|\[[a-z0-9:.]+\])$/ai
+            else throw InvalidArgument.because("the client is a domain or `[address]`");
+        confirm security != MailSecurity.plaintext || login.mechanisms().size() == 0
+            else throw InvalidArgument.because("nobody signs in over plaintext");
+    }
+}
+
+// From connecting to a session: the greeting, EHLO, STARTTLS, EHLO again, AUTH.
+hidden object SmtpOpening {
+    has server is MailServer;
+    has login is MailAuthenticating;
+    has client is string;
+
+    SmtpOpening(server is MailServer, login is MailAuthenticating, client is string) {
+        self.server = server;
+        self.login = login;
+        self.client = client;
+    }
+
+    async session() is SmtpSession {
+        let first = await self.linked();
+        let ready = Event();
+        let closing = SmtpUnsettled(SmtpWire(first), ready);
+        defer closing.close();
+        let plain = SmtpWire(first);
+        SmtpRefused(SmtpStep.greeting, 220, await plain.reply(SmtpStep.greeting));
+        let offered = await self.hello(plain);
+        if server.security() != MailSecurity.start_tls {
+            await self.signed(plain, offered);
+            let session = SmtpSession(first, offered);
+            ready.set();
+            return session;
+        }
+        confirm offered.has("STARTTLS") else throw SmtpError.missing("STARTTLS");
+        SmtpRefused(
+            SmtpStep.start_tls,
+            220,
+            await plain.exchange(SmtpStep.start_tls, "STARTTLS")
+        );
+        let second = await self.secured(first);
+        ready.set();
+        let signed = Event();
+        let secure = SmtpWire(second);
+        let ending = SmtpUnsettled(secure, signed);
+        defer ending.close();
+        // What was said in plain text is forgotten.
+        let anew = await self.hello(secure);
+        await self.signed(secure, anew);
+        let session = SmtpSession(second, anew);
+        signed.set();
+        session;
+    }
+
+    hidden async linked() is MailLink {
+        try {
+            await server.link();
+        }
+        catch failure is LinkError {
+            throw SmtpLost(SmtpStep.connecting, failure).error();
+        }
+    }
+
+    hidden async secured(link is MailLink) is MailLink {
+        try {
+            await server.secured(link);
+        }
+        catch failure is LinkError {
+            throw SmtpLost(SmtpStep.start_tls, failure).error();
+        }
+    }
+
+    hidden async hello(wire is SmtpWire) is SmtpCapabilities {
+        let reply = await wire.exchange(SmtpStep.hello, "EHLO " + client);
+        SmtpRefused(SmtpStep.hello, 250, reply);
+        SmtpCapabilities(reply);
+    }
+
+    // Signs in with the first mechanism of the login that the server has.
+    hidden async signed(wire is SmtpWire, offered is SmtpCapabilities) is void {
+        let wanted = login.mechanisms();
+        if wanted.size() == 0 {
+            return;
+        }
+        let common = wanted.filter() -> name { offered.mechanisms().contains(name); };
+        confirm common.size() > 0
+            else throw SmtpError.missing("AUTH " + wanted.join(" or "));
+        let answers = login.answers(common[0])
+            .map() -> answer { Utf8Encoded(Base64Encoded(answer.bytes()).string()).bytes(); };
+        let ending is @byte = [13.byte(), 10.byte()];
+        // LOGIN has no answer in the command itself.
+        let given = if common[0] == "LOGIN": 0 else: 1;
+        let command = Utf8Encoded("AUTH " + common[0]).bytes() +
+            if given == 0: [] else: [32.byte()] + answers[0];
+        await wire.send(SmtpStep.authentication, command + ending);
+        for given..answers.size() + 1 -> index {
+            let reply = await wire.reply(SmtpStep.authentication);
+            if reply.code() != 334 {
+                SmtpRefused(SmtpStep.authentication, 235, reply);
+                return;
+            }
+            // After the last answer 334 brings the reason of a refusal (XOAUTH2), and an empty line asks for the refusal.
+            let answer is @byte = if index < answers.size(): answers[index] else: [];
+            await wire.send(SmtpStep.authentication, answer + ending);
+        }
+        SmtpRefused(SmtpStep.authentication, 235, await wire.reply(SmtpStep.authentication));
+    }
+}
+
+// Throws for a reply that is not the wanted one.
+hidden object SmtpRefused {
+    SmtpRefused(step is SmtpStep, wanted is int, reply is SmtpReply) {
+        if reply.code() != wanted {
+            throw if reply.code() >= 400 {
+                SmtpError.rejected(step, reply.code(), reply.text());
+            }
             else {
-                let empty is @SmtpFeature = [];
-                empty;
+                SmtpError.unexpected(step, reply.code(), reply.text());
+            };
+        }
+    }
+}
+
+// An error of the connection at a step.
+hidden object SmtpLost {
+    has step is SmtpStep;
+    has failure is LinkError;
+
+    SmtpLost(step is SmtpStep, failure is LinkError) {
+        self.step = step;
+        self.failure = failure;
+    }
+
+    error() is SmtpError {
+        match failure {
+            case LinkError.disconnected: SmtpError.disconnected(step);
+            case LinkError.timed_out: SmtpError.timed_out(step);
+            case LinkError.handshake_timed_out: SmtpError.timed_out(SmtpStep.tls);
+            case LinkError.too_long: SmtpError.malformed(step, "the reply is too long");
+            case LinkError.malformed(reason): SmtpError.malformed(step, reason);
+        }
+    }
+}
+
+// Commands and replies, one at a time: the lock of the session sees to that.
+hidden object SmtpWire does Closing {
+    has link is MailLink;
+
+    SmtpWire(link is MailLink) {
+        self.link = link;
+    }
+
+    closed() is bool { link.closed(); }
+
+    close() is void { link.close(); }
+
+    async exchange(step is SmtpStep, line is string) is SmtpReply {
+        await self.send(step, Utf8Encoded(line + "\r\n").bytes());
+        await self.reply(step);
+    }
+
+    async send(step is SmtpStep, bytes is @byte) is void {
+        confirm !self.closed() else throw SmtpError.closed;
+        try {
+            await link.send(bytes);
+        }
+        catch failure is LinkError {
+            throw SmtpLost(step, failure).error();
+        }
+    }
+
+    // A reply has at most 200 lines of 4096 bytes: servers do not keep to the 512 of the RFC.
+    async reply(step is SmtpStep) is SmtpReply {
+        confirm !self.closed() else throw SmtpError.closed;
+        try {
+            let last_line is (string) is bool = (line is string) is bool {
+                !SmtpReplyLine(line).continued();
+            };
+            let lines = SmtpReplyLines(await link.lines(200, 4096, last_line));
+            SmtpReply(lines.code(), lines.texts());
+        }
+        catch failure is LinkError {
+            throw SmtpLost(step, failure).error();
+        }
+        catch MailError.malformed(_, _, reason) {
+            throw SmtpError.malformed(step, reason);
+        }
+    }
+}
+
+// Closes a connection when what was begun did not end in order.
+hidden object SmtpUnsettled {
+    has wire is SmtpWire;
+    has settled is Event;
+
+    SmtpUnsettled(wire is SmtpWire, settled is Event) {
+        self.wire = wire;
+        self.settled = settled;
+    }
+
+    close() is void {
+        if !settled.ready() {
+            wire.close();
+        }
+    }
+}
+
+// What the server said of a recipient.
+hidden object SmtpAnswer {
+    has recipient is string;
+    has reply is SmtpReply;
+
+    SmtpAnswer(recipient is string, reply is SmtpReply) {
+        self.recipient = recipient;
+        self.reply = reply;
+    }
+
+    recipient() is string { recipient; }
+
+    reply() is SmtpReply { reply; }
+
+    accepted() is bool { reply.code() < 300; }
+
+    // Whether it is an answer to RCPT at all.
+    settled() is bool { reply.code() < 300 || reply.code() >= 400; }
+}
+
+// One line of the reply to EHLO. Some servers write `AUTH=PLAIN` next to `AUTH PLAIN`, for old clients.
+hidden object SmtpExtension {
+    has words is @string;
+
+    SmtpExtension(line is string) {
+        let plain = if line.upper()
+            .starts_with("AUTH="): "AUTH " + line.slice(5, line.length()) else: line;
+        words = plain.split(" ").filter() -> word { word != ""; };
+    }
+
+    known() is bool { words.size() > 0 && words[0] =~ m/^[a-z0-9][a-z0-9-]*$/ai; }
+
+    name() is string { words[0].upper(); }
+
+    parameters() is @string { words.slice(1, words.size()); }
+}
+
+// Who sends and who gets: the addresses for the server, without names.
+hidden object SmtpEnvelope {
+    has sender is string;
+    has recipients is @string;
+
+    SmtpEnvelope(sender is string, recipients is string) {
+        self.sender = if sender == "": "" else: MailAddress(sender).address();
+        self.recipients = SmtpPeople(MailAddresses(recipients).items()).addresses();
+    }
+
+    // As the message says. One that was sent on has its own fields for it, and which of them are the newest cannot be told when
+    // there are several.
+    SmtpEnvelope(message is MailMessage) {
+        let resent = message.headers().has("Resent-From");
+        confirm message.headers().values("Resent-From").size() < 2
+            else throw InvalidArgument.because(
+                "a message sent on twice: give the sender and the recipients"
+            );
+        let field = if resent: "Resent-" else: "";
+        let from = message.addresses(field + "Sender") + message.addresses(field + "From");
+        confirm from.size() > 0 else throw InvalidArgument.because("the message has no From");
+        sender = from[0].address();
+        recipients = SmtpPeople(
+            message.addresses(field + "To") + message.addresses(field + "Cc") + message.addresses(
+                field + "Bcc"
+            )
+        )
+            .addresses();
+    }
+
+    sender() is string { sender; }
+
+    recipients() is @string { recipients; }
+
+    // Whether an address is beyond ASCII before its @: the server must take SMTPUTF8.
+    international() is bool {
+        sender =~ m/[^\x{0}-\x{7f}]/
+            || recipients.any() -> address { address =~ m/[^\x{0}-\x{7f}]/; };
+    }
+}
+
+// Each address once.
+hidden object SmtpPeople {
+    has people is @MailAddress;
+
+    SmtpPeople(people is @MailAddress) {
+        self.people = people;
+    }
+
+    addresses() is @string {
+        confirm people.size() > 0 else throw InvalidArgument.because("nobody gets the message");
+        OrderedSet(people.map($.address())).map() -> address { address; };
+    }
+}
+
+// MAIL FROM with what the server must know of the message; an error when it cannot take it.
+hidden object SmtpMailCommand {
+    has envelope is SmtpEnvelope;
+    has data is SmtpData;
+    has offered is SmtpCapabilities;
+
+    SmtpMailCommand(envelope is SmtpEnvelope, data is SmtpData, offered is SmtpCapabilities) {
+        self.envelope = envelope;
+        self.data = data;
+        self.offered = offered;
+    }
+
+    line() is string {
+        confirm !data.binary() else throw SmtpError.missing("BINARYMIME");
+        let size = data.size();
+        let limit = offered.maximum_size() else size;
+        confirm size <= limit else throw SmtpError.too_large(size, limit);
+        "MAIL FROM:<" + envelope.sender() + ">" +
+            (if offered.has("SIZE"): " SIZE=" + size.string() else: "") +
+            self.needed(data.eight_bit(), "8BITMIME", " BODY=8BITMIME") +
+            self.needed(envelope.international(), "SMTPUTF8", " SMTPUTF8");
+    }
+
+    hidden needed(needed is bool, extension is string, parameter is string) is string {
+        if !needed {
+            return "";
+        }
+        confirm offered.has(extension) else throw SmtpError.missing(extension);
+        parameter;
+    }
+}
+
+// A local CA and a server certificate for 127.0.0.1 and localhost (P-256, until
+// 2048), as in net/tls; openssl made them.
+hidden const SMTP_TEST_CA = "-----BEGIN CERTIFICATE-----\nMIIBdjCCARygAwIBAgIUZys025uW0l2NKLRJhlj/e/NZtfIwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAZMRcwFQYDVQQDDA5Pa2thbWEgVGVzdCBDQTBZMBMGByqGSM49\nAgEGCCqGSM49AwEHA0IABBFw/aXocscUbo6jObHs1PCN29BcRR+2K50QaEkwFdOx\nkiif5hQH5S72ksR2gL1PtbmPVLJv9kGhSjylkFnWMFujQjBAMA8GA1UdEwEB/wQF\nMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBR73vV9mqv7stVB91GaNnLI\n3GuydzAKBggqhkjOPQQDAgNIADBFAiAufmQhdmE0TO2RfIcZRNt/ucAEPVLBW03q\nIRbruIX6KgIhAJsOnAIaGBgywbvntzwVyjTtIurUqVEB8oy03JNCKmNx\n-----END CERTIFICATE-----\n";
+
+hidden const SMTP_TEST_CERTIFICATE = "-----BEGIN CERTIFICATE-----\nMIIBwzCCAWigAwIBAgIUG8NUjoqvvLFxqO/t7iv/3Auy2PgwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggq\nhkjOPQMBBwNCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKEgNpBpZ4p9lZl/U7IZOja\nGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTLo4GSMIGPMBoGA1UdEQQTMBGCCWxv\nY2FsaG9zdIcEfwAAATAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIHgDATBgNV\nHSUEDDAKBggrBgEFBQcDATAdBgNVHQ4EFgQU/R0ad9cojv2dRtb8rSPoG2ncsPsw\nHwYDVR0jBBgwFoAUe971fZqr+7LVQfdRmjZyyNxrsncwCgYIKoZIzj0EAwIDSQAw\nRgIhANTVp7yf3QQovicpuurIeJL4z3SWS68504anbBieM2edAiEA7ypMFNH5e/jc\nmX+bVt3dCMxTaQwVY8/loOQTp0PWQLg=\n-----END CERTIFICATE-----\n";
+
+hidden const SMTP_TEST_KEY = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgooq/y5Wqru57uZ/f\nLtDqQBGy63m5uDllm9k87Q2FqQuhRANCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKE\ngNpBpZ4p9lZl/U7IZOjaGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTL\n-----END PRIVATE KEY-----\n";
+
+// A server for one connection that says what its script has for a command: "<close>" goes away, "<hang>" says nothing, and a
+// command that is not there gets 500. "<greeting>" is the greeting, "." the answer to the message, and commands in TLS begin
+// with "tls:". served() is what it heard, a `+` before a command that came together with the one before.
+hidden object SmtpTestServer {
+    has listener is TcpListener;
+    has script is %string:string;
+    has implicit is bool;
+    has heard is Atomic<@string>;
+
+    SmtpTestServer(listener is TcpListener, script is %string:string, implicit is bool = false) {
+        self.listener = listener;
+        self.script = script;
+        self.implicit = implicit;
+        heard = Atomic([]);
+    }
+
+    async served() is string {
+        try {
+            let tcp = await listener.connection();
+            defer tcp.close();
+            if !implicit {
+                await self.say(tcp.output(), script["<greeting>"] else "220 ready\r\n");
+            }
+            if implicit || await self.talk(tcp.input(), tcp.output(), "") {
+                let secure = await TlsServerHandshake(
+                    origin: tcp,
+                    policy: TlsServerPolicy(
+                        identity: TlsIdentity(
+                            certificates: SMTP_TEST_CERTIFICATE,
+                            key: SMTP_TEST_KEY
+                        )
+                    ),
+                    protocols: SmtpTestNames().all()
+                )
+                    .connection();
+                defer secure.close();
+                if implicit {
+                    await self.say(secure.output(), "220 ready\r\n");
+                }
+                await self.talk(secure.input(), secure.output(), "tls:");
+            }
+        }
+        catch _failure is Error {
+            heard.replace(heard.value() + ["<failed>"]);
+        }
+        heard.value().join("\n");
+    }
+
+    // Until the client goes away or TLS begins, and then it is true.
+    hidden async talk(source is AsyncReading, output is AsyncWriting, mark is string) is bool {
+        let input = ByteInput(source);
+        loop {
+            let together = if input.available() > 0: "+" else: "";
+            let line = await self.upto(input, "\r\n") else "<eof>";
+            last false if line == "<eof>";
+            heard.replace(heard.value() + [together + line]);
+            let answer = script[mark + line] else "500 what\r\n";
+            last false if answer == "<close>";
+            if answer != "<hang>" {
+                await self.say(output, answer);
+            }
+            last true if line == "STARTTLS" && answer.starts_with("220");
+            if line == "DATA" && answer.starts_with("354") {
+                let data = await self.upto(input, "\r\n.\r\n") else "<eof>";
+                heard.replace(heard.value() + ["<data>" + data + "</data>"]);
+                let after = script["."] else "250 queued\r\n";
+                last false if after == "<close>";
+                if after != "<hang>" {
+                    await self.say(output, after);
+                }
             }
         }
     }
-}
 
-hidden object SmtpSizeNumber {
-    has origin is string;
-
-    SmtpSizeNumber(origin is string) {
-        confirm origin != "" else throw InvalidSmtpCapabilities.because("empty SIZE number");
-        for Utf8Encoded(origin).bytes() -> octet {
-            confirm octet.int() >= 48 && octet.int() <= 57
-                else throw InvalidSmtpCapabilities.because("SIZE requires decimal digits");
-        }
-        self.origin = origin;
+    hidden async say(output is AsyncWriting, text is string) is void {
+        await output.write(Utf8Encoded(text).bytes());
     }
 
-    string() is string { origin; }
+    hidden async upto(input is ByteInput, end is string) is Maybe<string> {
+        try {
+            match await input.line(Utf8Encoded(end).bytes(), 1000000) {
+                case Maybe.some(bytes): Maybe.some(Utf8Decoded(bytes).string());
+                case Maybe.none: Maybe<string>.none;
+            }
+        }
+        catch _gone is Error {
+            Maybe<string>.none;
+        }
+    }
 }
 
-hidden object SmtpMechanismName {
-    has origin is string;
+hidden object SmtpTestNames {
+    SmtpTestNames();
 
-    SmtpMechanismName(origin is string) {
-        confirm origin.length() > 0 && origin.length() <= 20
-            else throw InvalidSmtpCapabilities.because("SASL mechanism length outside 1..20");
-        for Utf8Encoded(origin).bytes() -> octet {
-            let code = octet.int();
-            confirm (code >= 65 && code <= 90)
-                || (code >= 48 && code <= 57)
-                || code == 45
-                || code == 95
-                else throw InvalidSmtpCapabilities.because("invalid SASL mechanism name");
-        }
-        self.origin = origin;
+    all() is @string { []; }
+}
+
+// One session with a server of script, in plain text: what is done with it, and what the server heard.
+hidden object SmtpTestTrial {
+    has script is %string:string;
+
+    SmtpTestTrial(script is %string:string) {
+        self.script = script;
     }
 
-    string() is string { origin; }
+    async told(work is async (SmtpSession) is string) is string {
+        let listener = await TcpListening(port: 0).listener();
+        defer listener.close();
+        let serve is async () is string = SmtpTestServer(listener, script).served;
+        let serving = spawn serve();
+        let outcome = try {
+            let session = await SmtpConnecting(
+                host: "127.0.0.1",
+                port: listener::Local::port,
+                security: MailSecurity.plaintext,
+                timeout: Duration(seconds: rat(1, 2))
+            )
+                .session();
+            defer session.close();
+            let said = try {
+                await work(session);
+            }
+            catch failure is Error {
+                failure.text();
+            };
+            said + (if session.closed(): " | closed | " else: " | open | ");
+        }
+        catch failure is Error {
+            failure.text() + " | no session | ";
+        };
+        outcome + (await serving).replace("\n", " / ");
+    }
+
+    // The same with one message from ada to grace.
+    async sent() is string {
+        await self.told(async (session is SmtpSession) is string {
+            let submission = await session.submission(SmtpTestMail().plain());
+            "accepted " + submission.accepted().join(" ") + " " + submission.reply().text();
+        });
+    }
 }
 
-test "EHLO distinguishes SIZE presence and retains unknown extensions" {
-    let caps = SmtpCapabilities(SmtpReply(code: 250, lines: ["server", "SIZE", "X-LOCAL Value"]));
-    test.ok(caps.features().membership(SmtpFeature.size));
-    test.ok(!caps.has_maximum_size());
-    test.is(caps.extensions().last().string(), "X-LOCAL Value");
+// What a server says other than it should, and what comes of it.
+hidden object SmtpTestCase {
+    has change is %string:string;
+    has wanted is string;
+
+    SmtpTestCase(change is %string:string, wanted is string) {
+        self.change = change;
+        self.wanted = wanted;
+    }
+
+    change() is %string:string { change; }
+
+    wanted() is string { wanted; }
 }
 
-test "EHLO does not promote greeting text into capabilities" {
-    test.is(SmtpCapabilities(SmtpReply(code: 250, lines: ["STARTTLS"])).features().size(), 0);
+// A message that a server cannot take, and the error.
+hidden object SmtpTestNeed {
+    has message is MailMessage;
+    has wanted is string;
+
+    SmtpTestNeed(message is MailMessage, wanted is string) {
+        self.message = message;
+        self.wanted = wanted;
+    }
+
+    message() is MailMessage { message; }
+
+    wanted() is string { wanted; }
+}
+
+hidden object SmtpTestMail {
+    SmtpTestMail();
+
+    plain() is MailMessage {
+        self.read("From: Ada <ada@x.test>\r\nTo: grace@x.test\r\n\r\nHi\r\n");
+    }
+
+    read(text is string) is MailMessage { ParsedMail(Utf8Encoded(text).bytes()).message(); }
+}
+
+async test "a message goes to everyone it names, once, and without Bcc" {
+    let heard = await SmtpTestTrial(
+        [
+            "<greeting>": "220-mx.x.test ESMTP\r\n220 ready\r\n",
+            "EHLO localhost": "250-mx.x.test\r\n250 SIZE 1000000\r\n",
+            "MAIL FROM:<ada@x.test> SIZE=112": "250 2.1.0 ok\r\n",
+            "RCPT TO:<grace@x.test>": "250 2.1.5 ok\r\n",
+            "RCPT TO:<alan@x.test>": "251 2.1.5 forwarded\r\n",
+            "RCPT TO:<hidden@x.test>": "250 ok\r\n",
+            "DATA": "354 go ahead\r\n",
+            ".": "250 2.0.0 queued as 7F3A\r\n",
+            "QUIT": "221 bye\r\n"
+        ]
+    ).told(async (session is SmtpSession) is string {
+        let submission = await session.submission(
+            SmtpTestMail().read(
+                "From: Ada <ada@x.test>\r\nTo: Grace <grace@x.test>, alan@x.test\r\n" +
+                    "Cc: grace@x.test\r\nBcc: hidden@x.test\r\nSubject: Lunch\r\n\r\n.hidden dot\r\n"
+            )
+        );
+        await session.quit();
+        await session.quit();
+        (if submission.complete(): "all: " else: "some: ") + submission.accepted().join(" ") +
+            " " + submission.reply().text();
+    });
+    test.is(heard, "all: grace@x.test alan@x.test hidden@x.test 2.0.0 queued as 7F3A | closed | " +
+        "EHLO localhost / MAIL FROM:<ada@x.test> SIZE=112 / RCPT TO:<grace@x.test> / RCPT TO:<alan@x.test> / " +
+        "RCPT TO:<hidden@x.test> / DATA / <data>From: Ada <ada@x.test>\r / To: Grace <grace@x.test>, alan@x.test\r / " +
+        "Cc: grace@x.test\r / Subject: Lunch\r / \r / ..hidden dot</data> / QUIT");
+}
+
+async test "one call connects, sends and says QUIT, whatever the answer to it" {
+    for ["221 bye\r\n", "500 what\r\n", "<close>"] -> parting {
+        let listener = await TcpListening(port: 0).listener();
+        defer listener.close();
+        let script = [
+            "EHLO [10.0.0.1]": "250 mx\r\n",
+            "MAIL FROM:<>": "250 ok\r\n",
+            "RCPT TO:<\"a b\"@x.test>": "250 ok\r\n",
+            "RCPT TO:<jo@xn--bcher-kva.test>": "250 ok\r\n",
+            "DATA": "354 go\r\n",
+            "QUIT": parting
+        ];
+        let serve is async () is string = SmtpTestServer(listener, script).served;
+        let serving = spawn serve();
+        let sending = SmtpConnecting(
+            host: "127.0.0.1",
+            port: listener::Local::port,
+            security: MailSecurity.plaintext,
+            client: "[10.0.0.1]"
+        );
+        let submission = await sending.submission(
+            SmtpTestMail().plain(),
+            sender: "",
+            recipients: "\"a b\"@x.test, Jo <jo@bücher.test>"
+        );
+        test.ok(submission.complete());
+        test.ok((await serving).ends_with("</data>\nQUIT"));
+    }
+}
+
+async test "with PIPELINING the sender and the recipients go together" {
+    let script = [
+        "EHLO localhost": "250-mx\r\n250 PIPELINING\r\n",
+        "MAIL FROM:<ada@x.test>": "250 ok\r\n",
+        "RCPT TO:<a@x.test>": "250 ok\r\n",
+        "RCPT TO:<b@x.test>": "550 5.1.1 no such user\r\n",
+        "RCPT TO:<c@x.test>": "250 ok\r\n",
+        "DATA": "354 go\r\n"
+    ];
+    test.is(
+        await SmtpTestTrial(script).told(async (session is SmtpSession) is string {
+            let submission = await session.submission(
+                SmtpTestMail().plain(),
+                sender: "ada@x.test",
+                recipients: "a@x.test, b@x.test, c@x.test"
+            );
+            submission.accepted().join(" ") + " not " + submission.refusals()
+                .map() -> refusal {
+                    refusal::Refusal::recipient + " " + refusal::Refusal::code.string() + " " +
+                        refusal::Refusal::text;
+                }
+                .join("");
+        }),
+        "a@x.test c@x.test not b@x.test 550 5.1.1 no such user | open | EHLO localhost / MAIL FROM:<ada@x.test> / " +
+            "+RCPT TO:<a@x.test> / +RCPT TO:<b@x.test> / +RCPT TO:<c@x.test> / DATA / " +
+            "<data>From: Ada <ada@x.test>\r / To: grace@x.test\r / \r / Hi</data>"
+    );
+    // More than fit in one write, and a refused sender.
+    let many = (0..250).map() -> index { "u" + index.string() + "@x.test"; };
+    let open = script + many.reduce(["RSET": "250 ok\r\n"]) -> all, address {
+        all + ["RCPT TO:<" + address + ">": "250 ok\r\n"];
+    };
+    let sent = await SmtpTestTrial(open).told(async (session is SmtpSession) is string {
+        (await session.submission(
+            SmtpTestMail().plain(),
+            sender: "ada@x.test",
+            recipients: many.join(", ")
+        ))
+            .accepted()
+            .size()
+            .string();
+    });
+    test.ok(sent.starts_with("250 | open | "));
+    let refused = await SmtpTestTrial(open + ["MAIL FROM:<ada@x.test>": "553 5.7.1 denied\r\n"])
+        .sent();
+    test.is(
+        refused,
+        "SmtpError.rejected(SmtpStep.sender, 553, \"5.7.1 denied\") | open | EHLO localhost / MAIL FROM:<ada@x.test> / " +
+            "+RCPT TO:<grace@x.test>"
+    );
+}
+
+async test "when all recipients are refused nothing is sent, and the session goes on" {
+    let heard = await SmtpTestTrial(
+        [
+            "EHLO localhost": "250 mx\r\n",
+            "MAIL FROM:<ada@x.test>": "250 ok\r\n",
+            "RCPT TO:<grace@x.test>": "250 ok\r\n",
+            "RCPT TO:<nobody@x.test>": "550 5.1.1 no such user\r\n",
+            "RCPT TO:<later@x.test>": "450 4.2.1 try later\r\n",
+            "RSET": "250 reset\r\n",
+            "DATA": "354 go ahead\r\n"
+        ]
+    ).told(async (session is SmtpSession) is string {
+        let message = SmtpTestMail().plain();
+        let refused = try {
+            await session.submission(message, "ada@x.test", "nobody@x.test, later@x.test");
+            "";
+        }
+        catch failure is SmtpError {
+            failure.text();
+        };
+        refused + (await session.submission(message)).accepted().join(" ");
+    });
+    test.ok(
+        heard.starts_with(
+            "SmtpError.rejected(SmtpStep.recipients, 550, \"5.1.1 no such user\")grace@x.test | open | "
+        )
+    );
+    test.ok(heard.contains("RCPT TO:<later@x.test> / RSET / MAIL FROM"));
+}
+
+async test "a refusal keeps the session, 421 and a wrong answer close it" {
+    let hello = "EHLO localhost";
+    let mail = "MAIL FROM:<ada@x.test>";
+    let rcpt = "RCPT TO:<grace@x.test>";
+    let good = [
+        hello: "250 mx\r\n",
+        mail: "250 ok\r\n",
+        rcpt: "250 ok\r\n",
+        "DATA": "354 go\r\n",
+        "RSET": "250 ok\r\n"
+    ];
+    let cases = [
+        SmtpTestCase(
+            ["<greeting>": "554 5.3.2 no service\r\n"],
+            "rejected(SmtpStep.greeting, 554, \"5.3.2 no service\") | no session"
+        ),
+        SmtpTestCase(
+            [hello: "502 5.5.1 no\r\n"],
+            "rejected(SmtpStep.hello, 502, \"5.5.1 no\") | no session"
+        ),
+        SmtpTestCase(
+            [mail: "553 5.7.1 Доступ закрыт\r\n"],
+            "rejected(SmtpStep.sender, 553, \"5.7.1 Доступ закрыт\") | open"
+        ),
+        SmtpTestCase(
+            [mail: "421 4.3.2 down\r\n"],
+            "rejected(SmtpStep.sender, 421, \"4.3.2 down\") | closed"
+        ),
+        SmtpTestCase([mail: "354 what\r\n"], "unexpected(SmtpStep.sender, 354, \"what\") | closed"),
+        SmtpTestCase(
+            [rcpt: "421 down\r\n"],
+            "rejected(SmtpStep.recipients, 421, \"down\") | closed"
+        ),
+        SmtpTestCase(
+            [rcpt: "hello\r\n"],
+            "malformed(SmtpStep.recipients, \"no code, or another one\") | closed"
+        ),
+        SmtpTestCase([rcpt: "<close>"], "disconnected(SmtpStep.recipients) | closed"),
+        SmtpTestCase(
+            [rcpt: "250 " + "x".repeat(5000) + "\r\n"],
+            "malformed(SmtpStep.recipients, \"the reply is too long\") | closed"
+        ),
+        SmtpTestCase(
+            ["DATA": "554 5.5.1 no\r\n"],
+            "rejected(SmtpStep.data, 554, \"5.5.1 no\") | open"
+        ),
+        SmtpTestCase(["DATA": "250 ok\r\n"], "unexpected(SmtpStep.data, 250, \"ok\") | closed"),
+        SmtpTestCase(
+            [".": "552 5.3.4 too big\r\n"],
+            "rejected(SmtpStep.message, 552, \"5.3.4 too big\") | open"
+        ),
+        SmtpTestCase(
+            [".": "354 more\r\n"],
+            "uncertain(\"reply 354 to the message: more\") | closed"
+        ),
+        SmtpTestCase(
+            [".": "<close>"],
+            "uncertain(\"SmtpError.disconnected(SmtpStep.message)\") | closed"
+        ),
+        SmtpTestCase([mail: "<hang>"], "timed_out(SmtpStep.sender) | closed"),
+        SmtpTestCase(
+            [".": "<hang>"],
+            "uncertain(\"SmtpError.timed_out(SmtpStep.message)\") | closed"
+        )
+    ];
+    for cases -> trial {
+        let wanted = trial.wanted();
+        let told = await SmtpTestTrial(good + trial.change()).sent();
+        test.is(told.slice(0, wanted.length() + 10), "SmtpError." + wanted);
+    }
+    test.is(
+        await SmtpTestTrial(good + ["DATA": "554 no\r\n"]).sent(),
+        "SmtpError.rejected(SmtpStep.data, 554, \"no\") | open | EHLO localhost / " + mail + " / " +
+            rcpt + " / DATA / RSET"
+    );
+}
+
+// Sessions in TLS with a server of script: how the login went, and what the server heard.
+hidden object SmtpTestLogin {
+    has script is %string:string;
+    has security is MailSecurity;
+
+    SmtpTestLogin(script is %string:string, security is MailSecurity = MailSecurity.start_tls) {
+        self.script = script;
+        self.security = security;
+    }
+
+    async of(
+        login is MailAuthenticating,
+        host is string = "127.0.0.1",
+        clock is Timing = SystemClock()
+    ) is string {
+        let listener = await TcpListening(port: 0).listener();
+        defer listener.close();
+        let server = SmtpTestServer(
+            listener,
+            script,
+            implicit: security == MailSecurity.implicit_tls
+        );
+        let serve is async () is string = server.served;
+        let serving = spawn serve();
+        let outcome = try {
+            let session = await SmtpConnecting(
+                host: host,
+                port: listener::Local::port,
+                login: login,
+                security: security,
+                trust: TrustedCertificates(SMTP_TEST_CA),
+                resolver: FixedResolution(
+                    HostAddresses(host: HostName("wrong.test"), addresses: [IpAddress("127.0.0.1")])
+                ),
+                clock: clock
+            )
+                .session();
+            defer session.close();
+            "signed in, " + session.capabilities().names().join(" ");
+        }
+        catch failure is SmtpError {
+            failure.text();
+        }
+        catch _failure is CertificateError, TlsFailure {
+            "certificate";
+        };
+        outcome + " | " + (await serving).replace("\n", " / ");
+    }
+}
+
+async test "a login goes in TLS, by the first mechanism that the server has" {
+    let start = [
+        "EHLO localhost": "250-mx\r\n250-SIZE 1000000\r\n250 STARTTLS\r\n",
+        "STARTTLS": "220 2.0.0 ready for TLS\r\n",
+        "tls:EHLO localhost": "250-mx\r\n250-AUTH LOGIN PLAIN\r\n250 8BITMIME\r\n",
+        "tls:AUTH PLAIN AGFkYQBzZWNyZXQ=": "235 2.7.0 accepted\r\n"
+    ];
+    test.is(
+        await SmtpTestLogin(start).of(MailLogin("ada", "secret")),
+        "signed in, AUTH 8BITMIME | EHLO localhost / STARTTLS / EHLO localhost / AUTH PLAIN AGFkYQBzZWNyZXQ="
+    );
+    let old = [
+        "tls:EHLO localhost": "250-mx\r\n250 AUTH=LOGIN\r\n",
+        "tls:AUTH LOGIN": "334 VXNlcm5hbWU6\r\n",
+        "tls:YWRh": "334 UGFzc3dvcmQ6\r\n",
+        "tls:c2VjcmV0": "235 ok\r\n"
+    ];
+    test.is(
+        await SmtpTestLogin(old, MailSecurity.implicit_tls).of(MailLogin("ada", "secret")),
+        "signed in, AUTH | EHLO localhost / AUTH LOGIN / YWRh / c2VjcmV0"
+    );
+}
+
+async test "a refused login closes the connection, and the error has no secret" {
+    let refused = [
+        "tls:EHLO localhost": "250-mx\r\n250 AUTH PLAIN XOAUTH2\r\n",
+        "tls:AUTH PLAIN AGFkYQBzZWNyZXQ=": "535 5.7.8 authentication failed\r\n",
+        "tls:AUTH XOAUTH2 dXNlcj1hZGEBYXV0aD1CZWFyZXIgdAEB": "334 eyJzdGF0dXMiOiI0MDEifQ==\r\n",
+        "tls:": "535 5.7.8 not accepted\r\n"
+    ];
+    let session = SmtpTestLogin(refused, MailSecurity.implicit_tls);
+    test.is(
+        await session.of(MailLogin("ada", "secret")),
+        "SmtpError.rejected(SmtpStep.authentication, 535, \"5.7.8 authentication failed\") | " +
+            "EHLO localhost / AUTH PLAIN AGFkYQBzZWNyZXQ="
+    );
+    test.is(
+        await session.of(MailToken("ada", "t")),
+        "SmtpError.rejected(SmtpStep.authentication, 535, \"5.7.8 not accepted\") | " +
+            "EHLO localhost / AUTH XOAUTH2 dXNlcj1hZGEBYXV0aD1CZWFyZXIgdAEB / "
+    );
+}
+
+async test "TLS is never left out" {
+    let login = MailLogin("ada", "secret");
+    let start = ["EHLO localhost": "250-mx\r\n250 STARTTLS\r\n", "STARTTLS": "220 ready\r\n"];
+    test.is(
+        await SmtpTestLogin(["EHLO localhost": "250 mx\r\n"]).of(login),
+        "SmtpError.missing(\"STARTTLS\") | EHLO localhost"
+    );
+    test.is(
+        await SmtpTestLogin(start + ["tls:EHLO localhost": "250-mx\r\n250 AUTH GSSAPI\r\n"])
+            .of(login),
+        "SmtpError.missing(\"AUTH PLAIN or LOGIN\") | EHLO localhost / STARTTLS / EHLO localhost"
+    );
+    test.ok(
+        (await SmtpTestLogin(start).of(login, host: "wrong.test")).starts_with("certificate | ")
+    );
+    test.ok(
+        (await SmtpTestLogin(start + ["STARTTLS": "220 ready\r\n250 injected\r\n"]).of(login))
+            .starts_with("SmtpError.malformed(SmtpStep.start_tls, \"data after")
+    );
+    // The certificate is valid until 2048, and the clock is at 2100 (#1460).
+    let late = ManualClock(Instant(Duration(seconds: 4102444800.rat())));
+    test.ok((await SmtpTestLogin(start).of(login, clock: late)).starts_with("certificate | "));
+}
+
+async test "what a message needs is asked before anything is sent" {
+    let narrow = SmtpTestTrial([
+        "EHLO localhost": "250-mx\r\n250 SIZE 100\r\n",
+        "MAIL FROM:<ada@x.test> SIZE=48": "250 ok\r\n",
+        "RCPT TO:<grace@x.test>": "250 ok\r\n",
+        "DATA": "354 go\r\n"
+    ]);
+    let mails = SmtpTestMail();
+    let head = "From: ada@x.test\r\nTo: g@x.test\r\n";
+    let cases = [
+        SmtpTestNeed(mails.read(head + "\r\né\r\n"), "missing(\"8BITMIME\")"),
+        SmtpTestNeed(mails.read(head + "\r\n\u{0}\r\n"), "missing(\"BINARYMIME\")"),
+        SmtpTestNeed(mails.read(head + "\r\n" + "x".repeat(200) + "\r\n"), "too_large(236, 100)")
+    ];
+    for cases -> trial {
+        test.is(
+            await narrow.told(async (session is SmtpSession) is string {
+                await session.submission(trial.message());
+                "sent";
+            }),
+            "SmtpError." + trial.wanted() + " | open | EHLO localhost"
+        );
+    }
+    test.is(
+        await narrow.told(async (session is SmtpSession) is string {
+            await session.submission(mails.plain(), "ada@x.test", "jörg@x.test");
+            "sent";
+        }),
+        "SmtpError.missing(\"SMTPUTF8\") | open | EHLO localhost"
+    );
+    test.ok((await narrow.sent()).starts_with("accepted grace@x.test queued | open"));
+    let wide = await SmtpTestTrial(
+        [
+            "EHLO localhost": "250-mx\r\n250-8BITMIME\r\n250 SMTPUTF8\r\n",
+            "MAIL FROM:<> BODY=8BITMIME SMTPUTF8": "250 ok\r\n",
+            "RCPT TO:<jörg@xn--bcher-kva.test>": "250 ok\r\n",
+            "DATA": "354 go\r\n"
+        ]
+    ).told(async (session is SmtpSession) is string {
+        (await session.submission(mails.read(head + "\r\né\r\n"), "", "jörg@bücher.test"))
+            .accepted()
+            .join("");
+    });
+    test.ok(wide.starts_with("jörg@xn--bcher-kva.test | open"));
+}
+
+async test "submissions that are started together go one after another; a cancelled one closes the session" {
+    let script = [
+        "EHLO localhost": "250 mx\r\n",
+        "MAIL FROM:<ada@x.test>": "250 ok\r\n",
+        "MAIL FROM:<grace@x.test>": "250 ok\r\n",
+        "MAIL FROM:<slow@x.test>": "<hang>",
+        "RCPT TO:<alan@x.test>": "250 ok\r\n",
+        "DATA": "354 go\r\n"
+    ];
+    let heard = await SmtpTestTrial(script).told(async (session is SmtpSession) is string {
+        let submit is async (MailMessage, string, string) is SmtpSubmission = session.submission;
+        let message = SmtpTestMail().plain();
+        let first = spawn submit(message, "ada@x.test", "alan@x.test");
+        let second = spawn submit(message, "grace@x.test", "alan@x.test");
+        let both = (await first).complete() && (await second).complete();
+        let slow = spawn submit(message, "slow@x.test", "alan@x.test");
+        await SystemClock().wait(Duration(seconds: rat(1, 20)));
+        slow.cancel();
+        let stopped = try {
+            await slow;
+            false;
+        }
+        catch _stopped is Cancelled {
+            true;
+        };
+        let over = try {
+            await session.submission(message);
+            "open";
+        }
+        catch SmtpError.closed {
+            "over";
+        };
+        both.string() + " " + stopped.string() + " " + over;
+    });
+    test.ok(heard.starts_with("true true over | closed | "));
+    let ada = heard.find("MAIL FROM:<ada@x.test>") else -1;
+    let end = heard.find("</data>") else -1;
+    let grace = heard.find("MAIL FROM:<grace@x.test>") else -1;
+    test.ok(ada >= 0 && ada < end && end < grace);
+}
+
+test "the capabilities are read as servers write them" {
+    let offered = SmtpCapabilities(
+        SmtpReply(
+            250,
+            "STARTTLS is not one here",
+            "SIZE 35882577",
+            "auth PLAIN login ",
+            "AUTH=LOGIN CRAM-MD5",
+            "HELP",
+            "HELP",
+            "",
+            "?? what",
+            "X-LOCAL Value"
+        )
+    );
+    test.ok(!offered.has("STARTTLS"));
+    test.ok(offered.has("size") && offered.has("Help"));
+    test.is(offered.maximum_size(), Maybe.some(35882577));
+    test.is(offered.mechanisms(), ["PLAIN", "LOGIN", "CRAM-MD5"]);
+    test.is(offered.parameters("X-Local"), ["Value"]);
+    test.is(offered.parameters("DSN").size(), 0);
+    test.is(offered.names(), ["SIZE", "AUTH", "AUTH", "HELP", "HELP", "X-LOCAL"]);
+    for ["SIZE", "SIZE 0", "SIZE x", "SIZE " + "9".repeat(40)] -> line {
+        test.is(SmtpCapabilities(SmtpReply(250, "mx", line)).maximum_size(), Maybe<int>.none);
+    }
+}
+
+test "the sender and the recipients are those of the message" {
+    let mails = SmtpTestMail();
+    let sent = SmtpEnvelope(
+        mails.read(
+            "Sender: Office <o@x.test>\r\nFrom: a@x.test\r\nTo: Team: b@x.test, c@x.test;\r\nBcc: b@x.test\r\n\r\n"
+        )
+    );
+    test.is(sent.sender(), "o@x.test");
+    test.is(sent.recipients(), ["b@x.test", "c@x.test"]);
+    let again = SmtpEnvelope(
+        mails.read(
+            "Resent-From: r@x.test\r\nResent-To: s@x.test\r\nFrom: a@x.test\r\nTo: b@x.test\r\n\r\n"
+        )
+    );
+    test.is(again.sender(), "r@x.test");
+    test.is(again.recipients(), ["s@x.test"]);
+    test.is(SmtpEnvelope("", "root").recipients(), ["root"]);
+    for [
+        "To: b@x.test\r\n\r\n",
+        "From: a@x.test\r\n\r\n",
+        "Resent-From: r@x.test\r\nResent-From: q@x.test\r\nResent-To: s@x.test\r\n\r\n"
+    ] -> text {
+        test.throws(InvalidArgument) {
+            SmtpEnvelope(mails.read(text));
+        };
+    }
+    for ["a@x.test>\r\nRSET", "a b@x.test", "a@", "@x.test", "a\n@x.test"] -> bad {
+        test.throws(MailError) {
+            SmtpEnvelope("", bad);
+        };
+        test.throws(MailError) {
+            SmtpEnvelope(bad, "a@x.test");
+        };
+    }
+    test.throws(InvalidArgument) {
+        SmtpEnvelope("a@x.test", "");
+    };
+}
+
+test "nobody signs in over plaintext, and the client is a domain" {
+    test.throws(InvalidArgument) {
+        SmtpConnecting(
+            host: "smtp.x.test",
+            login: MailLogin("ada", "secret"),
+            security: MailSecurity.plaintext
+        );
+    };
+    for ["", "bad name", "x\r\nRSET", "-x.test", "x..test"] -> client {
+        test.throws(InvalidArgument) {
+            SmtpConnecting(host: "smtp.x.test", client: client);
+        };
+    }
+    SmtpConnecting(host: "smtp.x.test", client: "[192.0.2.1]", security: MailSecurity.implicit_tls);
+    test.throws(InvalidArgument) {
+        SmtpConnecting(host: "smtp.x.test", port: 0);
+    };
+    test.throws(InvalidArgument) {
+        SmtpConnecting(host: "");
+    };
+}
+
+// Sends nothing: what a program's own test gives in place of a server.
+hidden object SmtpTestFake does MailSending {
+    SmtpTestFake();
+
+    async submission(message is MailMessage) is SmtpSubmission {
+        SmtpSubmission(
+            accepted: message.addresses("To").map($.address()),
+            refusals: [SmtpRefusal("b@x.test", SmtpReply(550, "no such user"))],
+            reply: SmtpReply(250, "queued")
+        );
+    }
+}
+
+async test "a program is tested with a fake that sends nothing" {
+    let sending is MailSending = SmtpTestFake();
+    let submission = await sending.submission(SmtpTestMail().plain());
+    test.ok(!submission.complete());
+    test.is(submission.accepted(), ["grace@x.test"]);
+    let refused is SmtpRefusal = submission.refusals()[0];
+    let (:recipient, :code, :text) = refused::Refusal;
+    test.is(recipient + " " + code.string() + " " + text, "b@x.test 550 no such user");
 }

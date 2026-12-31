@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## The envelope comes from the message, and one login serves all of mail (#1816, 2026-12-31)
+
+`submission(message)` sends to everyone the message names; other people are given with it as text with commas. SMTP, IMAP and POP3
+share `mail/login` and `mail/internal/link`, not a role of transports each. Replies of servers are read leniently, what is sent is strict.
+
 ## A mail answers with values, not with fields (#1815, 2026-12-31)
 
 `MailMessage` decodes what people ask of a mail (subject, addresses, date, text, files); `headers()` has the fields as they came.

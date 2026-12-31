@@ -8,7 +8,47 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
-## `mail`, part 1, messages: #1815. In work, 2026-12-31
+## `mail`, part 2, SMTP: #1816. In work, 2026-12-31
+
+**What was wrong.** The sender and the recipients had to be written again next to a message that names them. One mail took a session, a
+`defer`, a submission and a `quit`, and five modules. Login was `AUTH PLAIN` only. Eight error enums, two objects of limits. Every
+recipient cost a round trip. Replies that real servers send ended the session (#1817 has the same for 0.12).
+
+**API.** The table is in the changelog. New: `mail/login` (`MailLogin`, `MailToken`, `NoLogin`, `MailSecurity`, `MailAuthenticating`), for IMAP
+and POP3 too; `MailSending` in `mail/smtp`. Internal: `mail/internal/link` (`MailServer`, `MailLink`: connecting, TLS, lines within a time),
+`mail/internal/smtp_lines`. The names that are gone: `mail/smtp_session` and `mail/smtp_reading` as modules, `SmtpCredentials`,
+`SmtpSecurity`, `SmtpFeature`, `SmtpExtension`, `SmtpReplyDecoder`, `SmtpReplyReading`, `SmtpReplyRead`, `SmtpReplyLimits`, `SmtpDataLimits`,
+`SmtpBodyMode`, `PreparedSmtpData`, and the eight enums.
+
+**Behaves differently.**
+- A message that was sent on (`Resent-From`) goes to `Resent-To`, `-Cc` and `-Bcc`. When it was sent on twice, which of the fields are the
+  newest cannot be told: `InvalidArgument`, and the envelope is given.
+- An address is given once to the server, however often the message has it. A domain beyond ASCII goes as punycode, so only a name before
+  the `@` needs `SMTPUTF8`.
+- LF and CR alone become CRLF; they were an error. A NUL is `SmtpError.missing("BINARYMIME")`, like a binary part.
+- A line of the message may be longer than 998 bytes: the server decides.
+- The answer to QUIT after a message sent by `SmtpConnecting.submission` is not looked at: the server has the message.
+- A reply has at most 200 lines of 4096 bytes.
+- Plaintext without a port goes to 25; it was 587.
+
+**Speed.** ns, best of 5 runs, two rounds in turn:
+
+| | Before | After | Python |
+|---|---|---|---|
+| A session's submission of a small message, in memory | 28779 | 19964 | |
+| 40 KB made ready for DATA | 346978 | 54117 | 369409 |
+| The reply to EHLO read | 14022 | 2426 | |
+
+**Decided.**
+- Recipients of an envelope are one text with commas, as in `MailMessage`.
+- `DATA` does not go in the group with the recipients: when all are refused, a server that said 354 would wait for a message.
+- At most 100 commands go in one write: a server that stops reading until its answers are read must not stop the client.
+- The user gives a login, the client takes the first mechanism of it that the server has. Getting a new token is the program's.
+- The limits are not parameters: nobody sets them.
+
+**Left for later.** `BDAT` (`CHUNKING`), so binary parts cannot be sent. SCRAM.
+
+## `mail`, part 1, messages: #1815. Done 2026-12-31
 
 `mail` goes in five parts: messages (this one), SMTP, mailboxes on disk (Maildir, mbox), POP3, IMAP.
 

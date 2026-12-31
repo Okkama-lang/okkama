@@ -5738,11 +5738,13 @@ Multipart("mixed", MimePart("See the menu."), Attachment("menu.pdf", bytes))`
 вместо `text:` отправляет файлы. `ParsedMail(bytes).message()` читает письмо
 обратно: `subject()`, `addresses("From")[0].address()`, `date()`, `text()`,
 `html()` и `attachments()`.
-`Maildir(path).created()` и `Mbox(path)` хранят письма на диске. `await SmtpConnecting(host:, credentials:).session()` открывает сессию
-отправки SMTP (по умолчанию STARTTLS, `SmtpSecurity.implicit_tls` на 465), а
-`await session.submission(message:, sender:, recipients:)` отправляет: конверт
-задаётся отдельно от заголовков, а результат говорит, каких получателей принял
-сервер. `ImapSession` выбирает ящики и ищет через `UnseenMail()`,
+`Maildir(path).created()` и `Mbox(path)` хранят письма на диске. `await SmtpConnecting(host:, login: MailLogin("ada", "secret"))
+.submission(message)` отправляет всем из To, Cc и Bcc: соединяется со STARTTLS
+(`security: MailSecurity.implicit_tls` — TLS на 465), входит, отправляет и
+прощается. `MailToken(user, token)` входит по OAuth. Результат говорит, каких
+получателей принял сервер. `session()` вместо `submission` держит соединение
+для нескольких писем, а `submission(message, sender:, recipients:)` отправляет
+не тем, кого называет письмо. `ImapSession` выбирает ящики и ищет через `UnseenMail()`,
 `SinceMail(date)`, `AndMail` и `OrMail`. Выбранный ящик отвечает
 `await box.copied(uids, to:)`, `moved` и `expunged`, сессия — `created`,
 `renamed`, `deleted` и `appended`, а `MailboxEvents` следит за изменениями.

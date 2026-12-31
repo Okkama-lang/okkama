@@ -61,6 +61,34 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **A mail is sent in one call to the people it names, with a password or a token (#1816).**
+
+  ```okkama
+  import "mail/login" take MailLogin;
+  import "mail/smtp" take SmtpConnecting;
+
+  let sending = SmtpConnecting(host: "smtp.example.test", login: MailLogin("ada", "secret"));
+  let submission = await sending.submission(message);      // everyone in To, Cc and Bcc; Bcc itself is not sent
+  submission.complete();                                   // every recipient was accepted
+  ```
+
+  | Was | Is |
+  |---|---|
+  | `import "mail/smtp_session"`, `"mail/smtp"`, `"mail/smtp_reading"` | `import "mail/smtp"` |
+  | `session()`, `submission(message:, sender:, recipients: [...])`, `quit()` | `submission(message)` of `SmtpConnecting`; the same of a session, for several messages |
+  | `recipients: ["a@x.test", "b@x.test"]` | `submission(message, sender: "…", recipients: "a@x.test, b@x.test")`, for others than the message names |
+  | `credentials: SmtpCredentials(user:, password: SecretBytes("secret"))` | `login: MailLogin("ada", "secret")`, also for servers with `LOGIN` only; `MailToken("ada@example.test", token)` for OAuth (`XOAUTH2`) |
+  | `SmtpSecurity.implicit_tls` with `port: 465` | `MailSecurity.implicit_tls` in `mail/login`; the port is the usual one of the security |
+  | `capabilities().features().membership(SmtpFeature.start_tls)` | `capabilities().has("STARTTLS")` |
+  | `has_maximum_size()`, `maximum_size()`, `extensions()` | `maximum_size()` is a `Maybe<int>`, `names()`, `parameters(name)` |
+  | `SmtpFailure`, `InvalidSmtpReply`, `SmtpLimitExceeded`, `InvalidSmtpEnvelope`, `InvalidSmtpData`, `MissingSmtpExtension`, `InvalidSmtpCapabilities`, `MissingSmtpSize` | `SmtpError`: `.rejected(step, code, text)`, `.unexpected`, `.malformed`, `.disconnected`, `.timed_out`, `.uncertain`, `.missing(extension)`, `.too_large(size, limit)`, `.closed` |
+  | `SmtpReply(code: 250, lines: ["a", "b"])`, `SmtpReplyDecoder`, `SmtpReplyReading` | `SmtpReply(250, "a", "b")`, `SmtpReply(bytes)` |
+  | `PreparedSmtpData(origin:, capabilities:)` | `SmtpData(message)` with `bytes()`, `size()`, `eight_bit()`, `binary()` |
+  | — | the role `MailSending`: a test gives a fake in place of a server |
+
+  With a server that has `PIPELINING` the sender and all recipients go in one round trip instead of one each. Replies are read as
+  servers write them: text in any language, long lines, `AUTH=`, a repeated extension. A mail with LF at the ends of its lines is sent
+  with CRLF. Forty kilobytes are made ready in 55 µs instead of 350.
 - **A mail is written with files and copies, and answers with its subject, people, date and text (#1815).**
 
   ```okkama

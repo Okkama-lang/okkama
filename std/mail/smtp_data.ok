@@ -1,277 +1,101 @@
-module mail/smtp_data v1.0.0;
+module mail/smtp_data v2.0.0;
 
-// The DATA content of an SMTP transaction: a message made ready to send.
+// A message as SMTP sends it after DATA (RFC 5321, 4.5.2).
 //
-//     let data = PreparedSmtpData(origin: message, capabilities: capabilities);
-//     data.body_mode();                    // seven_bit or eight_bit_mime, for MAIL FROM BODY=
-//     data.message_size();                 // for MAIL FROM SIZE=
-//     data.bytes();                        // dot-stuffed, ending in ".\r\n"
+//     let data = SmtpData(message);
+//     data.bytes();                        // without Bcc, a dot at the start of a line doubled, and `.` in a line of its own at the end
+//     data.size();                         // what SIZE= says of it
+//     data.eight_bit();                    // whether the server must take 8BITMIME
 //
-// The message is read once: Bcc and Resent-Bcc are removed, lines are checked
-// for CRLF and length, 8-bit content needs the server's 8BITMIME, leading dots
-// are doubled and the terminator added, after a line break when the last line
-// has none. Nothing is recoded to 7 bits and
-// nothing is sent. By default a message may have 64 MiB and lines of 1000
-// bytes.
+// `mail/smtp` makes it itself; this is for a program that speaks SMTP on its own.
 
-import "io" take ByteBuffer;
-import "mail/message" take MailMessage, ParsedMail;
-import "mail/smtp" take SmtpCapabilities, SmtpFeature;
-import "mail/smtp_reply" take SmtpLimitExceeded, SmtpReply;
-import "mime/part" take MimePart;
-import "message/header" take MessageHeader, MessageHeaders;
-import "mime/transfer" take TransferEncoding;
-import "mail/internal/gathering" take MimePosition;
-import "compare" take Order;
+import "encoding/charset" take Latin1Decoded, Latin1Encoded;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "io/stream" take ByteSource;
-import "error" take InvalidArgument;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "mail/message" take MailMessage, ParsedMail;
+import "mime/error" take MimeError;
+import "mime/transfer" take TransferEncoding;
 
-// The BODY parameter the data needs.
-enum SmtpBodyMode = (seven_bit, eight_bit_mime);
+// The data of one message. Bcc and Resent-Bcc are not sent. Every line ends with CRLF, whatever it ended with.
+object SmtpData does ByteSource {
+    has message is MailMessage;
+    has text is string;
 
-// How large DATA may be.
-object SmtpDataLimits {
-    has message_bytes, wire_bytes, line_bytes is int;
-
-    // 64 MiB of message, 128 MiB on the wire, 1000-byte lines.
-    SmtpDataLimits() {
-        message_bytes = 67108864;
-        wire_bytes = 134217731;
-        line_bytes = 1000;
+    SmtpData(message is MailMessage) {
+        self.message = message;
+        // Latin-1 is one character for one byte.
+        let sent = Latin1Decoded((message - "Bcc" - "Resent-Bcc").bytes())
+            .string()
+            .replace("\r\n", "\n")
+            .replace("\r", "\n");
+        text = if sent.ends_with("\n"): sent else: sent + "\n";
     }
 
-    // The limits as given.
-    SmtpDataLimits(message_bytes is int, wire_bytes is int, line_bytes is int) {
-        confirm message_bytes >= 0 && wire_bytes >= 0 && line_bytes >= 0
-            else throw InvalidArgument.because("SMTP DATA bounds must be nonnegative");
-        self.message_bytes = message_bytes;
-        self.wire_bytes = wire_bytes;
-        self.line_bytes = line_bytes;
+    // The message and the line with a dot that ends it.
+    bytes() is @byte {
+        let stuffed = (if text.starts_with("."): "." + text else: text).replace("\n.", "\n..");
+        Latin1Encoded(stuffed.replace("\n", "\r\n") + ".\r\n").bytes();
     }
 
-    // Message bytes, wire bytes and line bytes.
-    shows Limits {
-        message_bytes is int { message_bytes; }
+    // How many bytes the message has, without the dots that were added.
+    size() is int { text.length() + text.split("\n").size() - 1; }
 
-        wire_bytes is int { wire_bytes; }
+    // Whether it has bytes beyond ASCII, or a part that says so: a server without 8BITMIME does not take it.
+    eight_bit() is bool { text =~ m/[^\x{0}-\x{7f}]/ || self.encoded(TransferEncoding.eight_bit); }
 
-        line_bytes is int { line_bytes; }
-    }
-}
+    // Whether it has a binary part or a NUL: DATA cannot carry it.
+    binary() is bool { text.contains("\u{0}") || self.encoded(TransferEncoding.binary); }
 
-// A message as DATA bytes.
-object PreparedSmtpData does ByteSource {
-    has value is SmtpDataValue;
-
-    // Prepares origin for a server with capabilities, within the default
-    // limits.
-    PreparedSmtpData(origin is MailMessage, capabilities is SmtpCapabilities) {
-        value = SmtpDataValue(origin: origin, capabilities: capabilities, limits: SmtpDataLimits());
-    }
-
-    // The same within limits.
-    PreparedSmtpData(
-        origin is MailMessage,
-        capabilities is SmtpCapabilities,
-        limits is SmtpDataLimits
-    ) {
-        value = SmtpDataValue(origin: origin, capabilities: capabilities, limits: limits);
-    }
-
-    // The DATA bytes, dot-stuffed and terminated.
-    bytes() is @byte { value.bytes(); }
-
-    // The message size for SIZE, without the stuffing and terminator.
-    message_size() is int { value.message_size(); }
-
-    // Whether the message needs 8BITMIME.
-    body_mode() is SmtpBodyMode { value.body_mode(); }
-}
-
-// A message that cannot be sent as DATA; offset and reason say where and why.
-enum InvalidSmtpData is Error = (located(offset is int, reason is string));
-
-// The message needs an extension the server does not offer.
-enum MissingSmtpExtension is Error = (name(name is string));
-
-hidden object SmtpDataValue {
-    has wire is @byte;
-    has size is int;
-    has mode is SmtpBodyMode;
-
-    SmtpDataValue(
-        origin is MailMessage,
-        capabilities is SmtpCapabilities,
-        limits is SmtpDataLimits
-    ) {
-        let declared = SmtpDataPart(origin.part()).eight_bit();
-        let rendered = (origin - "Bcc" - "Resent-Bcc").bytes();
-        let ended = rendered.size() >= 2
-            && rendered[rendered.size() - 2].int() == 13
-            && rendered[rendered.size() - 1].int() == 10;
-        let content is @byte = if ended {
-            rendered;
+    // A message whose parts cannot be read is what its bytes are.
+    hidden encoded(encoding is TransferEncoding) is bool {
+        try {
+            message.part().leaves().any() -> part { part.encoding() == encoding; };
         }
-        else {
-            rendered + [13.byte(), 10.byte()];
-        };
-        confirm content.size() <= limits::Limits::message_bytes
-            else throw SmtpLimitExceeded.kind("message_bytes");
-        let high = content.reduce(false) -> found, octet { found || octet.int() > 127; };
-        let eight = declared || high;
-        confirm !eight || capabilities.features().membership(SmtpFeature.eight_bit_mime)
-            else throw MissingSmtpExtension.name("8BITMIME");
-        if capabilities.has_maximum_size() {
-            let maximum = capabilities.maximum_size();
-            confirm maximum.sign() == 0
-                || (content.size()).order(maximum) != Order.greater
-                else throw SmtpLimitExceeded.kind("server_size");
+        catch _broken is MimeError {
+            false;
         }
-        let buffer = ByteBuffer();
-        defer buffer.close();
-        let output = SmtpDataOutput(buffer: buffer, maximum: limits::Limits::wire_bytes);
-        let start = MimePosition(0);
-        loop {
-            last if start.index() == content.size();
-            let end = SmtpDataLine(
-                origin: content,
-                start: start.index(),
-                maximum: limits::Limits::line_bytes
-            )
-                .end();
-            if content[start.index()].int() == 46 {
-                output.write([46.byte()]);
-            }
-            output.write(content.slice(start.index(), end + 2));
-            start = start.following(end + 2);
-        }
-        output.write([46.byte(), 13.byte(), 10.byte()]);
-        wire = buffer.content();
-        size = content.size();
-        mode = if eight {
-            SmtpBodyMode.eight_bit_mime;
-        }
-        else {
-            SmtpBodyMode.seven_bit;
-        };
-    }
-
-    bytes() is @byte { wire; }
-
-    message_size() is int { size; }
-
-    body_mode() is SmtpBodyMode { mode; }
-}
-
-// What the parts of a message need of the server.
-hidden object SmtpDataPart {
-    has part is MimePart;
-
-    SmtpDataPart(part is MimePart) {
-        self.part = part;
-    }
-
-    // Whether a part says that it is 8bit; DATA cannot carry one that is binary.
-    eight_bit() is bool {
-        // Counts the parts and the levels before going down.
-        part.leaves();
-        self.declared(part);
-    }
-
-    hidden declared(part is MimePart) is bool {
-        let encoding = part.encoding();
-        confirm encoding != TransferEncoding.binary
-            else throw InvalidSmtpData.located(0, "a binary part requires BDAT, not DATA");
-        part.parts().reduce(encoding == TransferEncoding.eight_bit) -> found, child {
-            let own = self.declared(child);
-            found || own;
-        };
     }
 }
 
-hidden object SmtpDataLine {
-    has origin is @byte;
-    has start, maximum is int;
-
-    SmtpDataLine(origin is @byte, start is int, maximum is int) {
-        self.origin = origin;
-        self.start = start;
-        self.maximum = maximum;
-    }
-
-    end() is int {
-        for (start..origin.size()) -> index {
-            let code = origin[index].int();
-            confirm code != 0 && code != 10
-                else throw InvalidSmtpData.located(index, "NUL or bare LF in DATA");
-            confirm index - start < maximum else throw SmtpLimitExceeded.kind("data_line_bytes");
-            if code == 13 {
-                confirm index + 1 < origin.size() && origin[index + 1].int() == 10
-                    else throw InvalidSmtpData.located(index, "bare CR in DATA");
-                confirm index - start + 2 <= maximum
-                    else throw SmtpLimitExceeded.kind("data_line_bytes");
-                return index;
-            }
-        }
-        throw InvalidSmtpData.located(origin.size(), "DATA content requires terminal CRLF");
-    }
-}
-
-hidden object SmtpDataOutput {
-    has buffer is ByteBuffer;
-    has maximum is int;
-
-    SmtpDataOutput(buffer is ByteBuffer, maximum is int) {
-        self.buffer = buffer;
-        self.maximum = maximum;
-    }
-
-    write(bytes is @byte) is void {
-        confirm bytes.size() <= maximum - buffer.size()
-            else throw SmtpLimitExceeded.kind("data_bytes");
-        buffer.write(bytes);
-    }
-}
-
-test "SMTP DATA counts original content and quotes a dot-only line" {
-    let message = ParsedMail(Utf8Encoded("\r\n.\r\n").bytes()).message();
-    let prepared = PreparedSmtpData(
-        origin: message,
-        capabilities: SmtpCapabilities(SmtpReply(250, ["server", "SIZE 5"]))
-    );
-    test.is(prepared.message_size(), 5);
-    test.is(Utf8Decoded(prepared.bytes()).string(), "\r\n..\r\n.\r\n");
-}
-
-test "SMTP DATA terminates base64 and enforces declared transport encoding" {
-    let text = "Content-Transfer-Encoding: base64\r\n\r\nAQID";
-    let message = ParsedMail(Utf8Encoded(text).bytes()).message();
-    let capabilities = SmtpCapabilities(SmtpReply(250, ["server"]));
+test "the data has no Bcc, doubles the dots and ends with one" {
+    let message = ParsedMail(
+        Utf8Encoded("Subject: x\r\nBcc: b@example.test\r\n\r\n.\r\nand ..\r\n..two\r\n").bytes()
+    )
+        .message();
+    let data = SmtpData(message);
     test.is(
-        Utf8Decoded(PreparedSmtpData(message, capabilities).bytes()).string(),
-        text + "\r\n.\r\n"
+        Utf8Decoded(data.bytes()).string(),
+        "Subject: x\r\n\r\n..\r\nand ..\r\n...two\r\n.\r\n"
     );
-    let eight = ParsedMail(Utf8Encoded("Content-Transfer-Encoding: 8bit\r\n\r\na\r\n").bytes())
-        .message();
-    test.throws(MissingSmtpExtension) {
-        PreparedSmtpData(eight, capabilities);
-    };
-    let binary = ParsedMail(Utf8Encoded("Content-Transfer-Encoding: binary\r\n\r\na\r\n").bytes())
-        .message();
-    test.throws(InvalidSmtpData) {
-        PreparedSmtpData(binary, capabilities);
-    };
+    test.is(data.size(), Utf8Encoded("Subject: x\r\n\r\n.\r\nand ..\r\n..two\r\n").bytes().size());
+    test.ok(!data.eight_bit());
+    test.ok(!data.binary());
+    let empty = SmtpData(ParsedMail(Utf8Encoded("\r\n.\r\n").bytes()).message());
+    test.is(Utf8Decoded(empty.bytes()).string(), "\r\n..\r\n.\r\n");
+    test.is(empty.size(), 5);
 }
 
-test "SMTP DATA ends the last line of a text and says what an 8-bit part needs" {
-    let plain = SmtpCapabilities(SmtpReply(250, ["server"]));
-    let message = MailMessage(MessageHeaders(MessageHeader("Subject", "x")), MimePart("Hello"));
-    let sent = Utf8Decoded(PreparedSmtpData(message, plain).bytes()).string();
-    test.ok(sent.ends_with("\r\n\r\nHello\r\n.\r\n"));
-    let inside = ParsedMail(Utf8Encoded("Content-Type: multipart/mixed; boundary=b\r\n\r\n" +
-        "--b\r\nContent-Transfer-Encoding: 8bit\r\n\r\nHi\r\n--b--\r\n").bytes()).message();
-    test.throws(MissingSmtpExtension) {
-        PreparedSmtpData(inside, plain);
-    };
+test "every line ends with CRLF, the last one too" {
+    let message = MailMessage(from: "a@x.test", to: "b@x.test", subject: "Hi", text: "Hello");
+    test.ok(Utf8Decoded(SmtpData(message).bytes()).string().ends_with("\r\n\r\nHello\r\n.\r\n"));
+    let unix = ParsedMail(Utf8Encoded("Subject: x\n\na\n.b\n").bytes()).message();
+    test.is(Utf8Decoded(SmtpData(unix).bytes()).string(), "Subject: x\r\n\r\na\r\n..b\r\n.\r\n");
+}
+
+test "what the server must take is told" {
+    let said = ParsedMail(Utf8Encoded("Content-Transfer-Encoding: 8bit\r\n\r\nplain\r\n").bytes())
+        .message();
+    test.ok(SmtpData(said).eight_bit());
+    let inside = "Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n" +
+        "Content-Transfer-Encoding: 8bit\r\n\r\nHi\r\n--b--\r\n";
+    test.ok(SmtpData(ParsedMail(Utf8Encoded(inside).bytes()).message()).eight_bit());
+    let high = ParsedMail(Utf8Encoded("Subject: x\r\n\r\né\r\n").bytes()).message();
+    test.ok(SmtpData(high).eight_bit());
+    test.is(SmtpData(high).size(), 18);
+    let binary = ParsedMail(Utf8Encoded("Content-Transfer-Encoding: binary\r\n\r\nx\r\n").bytes())
+        .message();
+    test.ok(SmtpData(binary).binary());
+    test.ok(SmtpData(ParsedMail(Utf8Encoded("\r\n\u{0}\r\n").bytes()).message()).binary());
+    let broken = ParsedMail(Utf8Encoded("Content-Type: multipart/mixed\r\n\r\nx\r\n").bytes());
+    test.ok(!SmtpData(broken.message()).eight_bit());
 }

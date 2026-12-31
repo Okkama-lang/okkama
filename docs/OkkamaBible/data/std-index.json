@@ -667,6 +667,10 @@
     "IMAP message numbers and UIDs: different types, so they cannot be mixed."
    ],
    [
+    "mail/login",
+    "Who signs in to a mail server, and how the connection to it is protected."
+   ],
+   [
     "mail/mailbox",
     "Message flags, stored messages and Maildir folders."
    ],
@@ -700,23 +704,15 @@
    ],
    [
     "mail/smtp",
-    "SMTP server capabilities: what an EHLO reply advertises (RFC 5321 §4.1.1.1)."
+    "Sending e-mail through a server (SMTP submission: RFC 5321, RFC 6409)."
    ],
    [
     "mail/smtp_data",
-    "The DATA content of an SMTP transaction: a message made ready to send."
-   ],
-   [
-    "mail/smtp_reading",
-    "Reading one SMTP reply from a stream, keeping the bytes read past it."
+    "A message as SMTP sends it after DATA (RFC 5321, 4.5.2)."
    ],
    [
     "mail/smtp_reply",
-    "SMTP replies (RFC 5321 §4.2): a code and lines of text."
-   ],
-   [
-    "mail/smtp_session",
-    "Sending e-mail: an SMTP submission client (RFC 5321, RFC 6409)."
+    "What an SMTP server answers (RFC 5321, 4.2): a code and lines of text."
    ]
   ],
   "math": [

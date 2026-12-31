@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "mail/smtp_reply" take SmtpReply, SmtpReplyDecoder;
+import "mail/smtp_reply" take SmtpReply;
 import "encoding/utf" take Utf8Encoded;
 
 
@@ -14,7 +14,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let value = SmtpReplyDecoder().fed(Utf8Encoded("250-test\r\n250 value"+x+"\r\n").bytes()).finish();
+        let value = SmtpReply(Utf8Encoded("250-test\r\n250 value"+x+"\r\n").bytes());
         let contribution = value.text().length();
         self.run(i + 1, n, acc + contribution);
     }

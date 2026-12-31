@@ -6,10 +6,9 @@ import "async/atomic" take Atomic;
 import "encoding/utf" take Utf8Encoded;import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
 import "async/event" take Event;
-import "mail/smtp_session" take SmtpSession, SmtpConnecting, SmtpSecurity;
-import "mail/smtp" take SmtpCapabilities, SmtpExtension;
+import "mail/login" take MailSecurity;
+import "mail/smtp" take SmtpCapabilities, SmtpConnecting;
 import "mail/smtp_reply" take SmtpReply;
-import "mail/smtp_data" take SmtpDataLimits;
 import "mail/message" take MailMessage;
 import "message/header" take MessageHeader, MessageHeaders;
 import "crypto/x509" take TrustedCertificates;
@@ -21,10 +20,9 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let connection = SmtpConnecting(host:"smtp.example.test",port:1024+v,security:SmtpSecurity.plaintext,trust:TrustedCertificates(),resolver:FixedResolution(),clock:FixedClock());
-        let extension = SmtpExtension("SIZE "+x);
-        let limits = SmtpDataLimits(v,2*v,998);
-        let contribution = extension.parameters().item(0).length()+limits::Limits::message_bytes;
+        let connection = SmtpConnecting(host:"smtp.example.test",port:1024+v,security:MailSecurity.plaintext,trust:TrustedCertificates(),resolver:FixedResolution(),clock:FixedClock());
+        let extension = SmtpCapabilities(SmtpReply(250, "mx", "SIZE " + x));
+        let contribution = extension.parameters("SIZE")[0].length() + v;
         self.run(i + 1, n, acc + contribution);
     }
 }

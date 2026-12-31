@@ -5527,11 +5527,14 @@ RFC 5322 bytes with `bytes()`. `cc:`, `bcc:` and `reply_to:` are optional, and
 bytes))` in place of `text:` sends files. `ParsedMail(bytes).message()` reads
 a message back: `subject()`, `addresses("From")[0].address()`, `date()`,
 `text()`, `html()` and `attachments()`. `Maildir(path).created()` and `Mbox(path)` keep messages on disk.
-`await SmtpConnecting(host:, credentials:).session()` opens an SMTP
-submission session (STARTTLS by default, `SmtpSecurity.implicit_tls` on 465),
-and `await session.submission(message:, sender:, recipients:)` sends: the
-envelope is given apart from the headers, and the result tells which
-recipients the server accepted. `ImapSession` selects mailboxes and
+`await SmtpConnecting(host:, login: MailLogin("ada", "secret"))
+.submission(message)` sends to everyone in To, Cc and Bcc: it connects with
+STARTTLS (`security: MailSecurity.implicit_tls` is TLS on 465), signs in,
+sends and says QUIT. `MailToken(user, token)` signs in with OAuth. The result
+tells which recipients the server accepted. `session()` in place of
+`submission` keeps the connection for several messages, and
+`submission(message, sender:, recipients:)` sends to others than the message
+names. `ImapSession` selects mailboxes and
 searches with `UnseenMail()`, `SinceMail(date)`, `AndMail` and `OrMail`. A
 selected mailbox answers `await box.copied(uids, to:)`, `moved` and
 `expunged`, the session answers `created`, `renamed`, `deleted` and

@@ -1,0 +1,147 @@
+module mail/login v1.0.0;
+
+// Who signs in to a mail server, and how the connection to it is protected. The same for sending (`mail/smtp`) and for reading.
+//
+//     MailLogin("ada", "secret");                      // a user name and a password
+//     MailToken("ada@example.test", token);            // a user name and an OAuth token, as Gmail and Microsoft 365 ask
+//
+// A password and a token are kept in a `SecretBytes`, and no error has them.
+
+import "crypto" take SecretBytes;
+import "encoding/charset" take Latin1Decoded;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument;
+
+// How a connection is protected:
+// - start_tls: it begins in plain text and goes on in TLS before anything else is said. A server without STARTTLS is refused;
+// - implicit_tls: in TLS from the first byte;
+// - plaintext: never in TLS, for a trusted network or a test. Nobody can sign in over it.
+enum MailSecurity = (start_tls, implicit_tls, plaintext);
+
+// Signing in with the mechanisms of SASL (RFC 4422).
+role MailAuthenticating {
+    // The names of the mechanisms, the best first: "PLAIN". None: nobody signs in.
+    mechanisms() is @string;
+
+    // What the client says in a mechanism, one answer after another, before Base64.
+    answers(mechanism is string) is @SecretBytes;
+}
+
+// A user name and a password: PLAIN, or LOGIN where a server has no other.
+object MailLogin does MailAuthenticating {
+    has username is string;
+    has password is SecretBytes;
+
+    // InvalidArgument for an empty name, and for a line break or a NUL in either.
+    MailLogin(username is string, password is SecretBytes) {
+        LoginText("a user name", username);
+        LoginText("a password", Latin1Decoded(password.bytes()).string());
+        self.username = username;
+        self.password = password;
+    }
+
+    // The same with a password as text.
+    MailLogin(username is string, password is string) {
+        LoginText("a user name", username);
+        LoginText("a password", password);
+        self.username = username;
+        self.password = SecretBytes(password);
+    }
+
+    mechanisms() is @string { ["PLAIN", "LOGIN"]; }
+
+    answers(mechanism is string) is @SecretBytes {
+        let user = Utf8Encoded(username).bytes();
+        if mechanism == "LOGIN" {
+            return [SecretBytes(user), password];
+        }
+        [SecretBytes([0.byte()] + user + [0.byte()] + password.bytes())];
+    }
+}
+
+// A user name and an OAuth 2 access token: XOAUTH2. Getting a token and a new one when it has expired is the program's.
+object MailToken does MailAuthenticating {
+    has username is string;
+    has token is SecretBytes;
+
+    // InvalidArgument for an empty name, and for a control character in either.
+    MailToken(username is string, token is SecretBytes) {
+        LoginText("a user name", username);
+        LoginText("a token", Latin1Decoded(token.bytes()).string());
+        self.username = username;
+        self.token = token;
+    }
+
+    // The same with a token as text.
+    MailToken(username is string, token is string) {
+        LoginText("a user name", username);
+        LoginText("a token", token);
+        self.username = username;
+        self.token = SecretBytes(token);
+    }
+
+    mechanisms() is @string { ["XOAUTH2"]; }
+
+    answers(mechanism is string) is @SecretBytes {
+        let start = Utf8Encoded("user=" + username + "\u{1}auth=Bearer ").bytes();
+        [SecretBytes(start + token.bytes() + [1.byte(), 1.byte()])];
+    }
+}
+
+// Nobody signs in.
+object NoLogin does MailAuthenticating {
+    NoLogin();
+
+    mechanisms() is @string { []; }
+
+    answers(_mechanism is string) is @SecretBytes { []; }
+}
+
+// Refuses a text that would end a line or an answer of SASL.
+hidden object LoginText {
+    LoginText(what is string, text is string) {
+        confirm text != "" else throw InvalidArgument.because(what + " is not empty");
+        confirm text !~ m/[\x{0}\x{1}\r\n]/
+            else throw InvalidArgument.because(what + " has no NUL and no line break");
+    }
+}
+
+test "a password answers in PLAIN and in LOGIN" {
+    let login = MailLogin("ada", "secret");
+    test.is(login.mechanisms(), ["PLAIN", "LOGIN"]);
+    test.is(
+        login.answers("PLAIN").map() -> answer { Utf8Decoded(answer.bytes()).string(); },
+        ["\u{0}ada\u{0}secret"]
+    );
+    test.is(
+        login.answers("LOGIN").map() -> answer { Utf8Decoded(answer.bytes()).string(); },
+        ["ada", "secret"]
+    );
+    test.is(MailLogin("ada", SecretBytes("secret")).answers("LOGIN")[1].text(), "secret");
+}
+
+test "a token answers in XOAUTH2, and nobody in nothing" {
+    let token is MailAuthenticating = MailToken("ada@example.test", "ya29.x");
+    test.is(token.mechanisms(), ["XOAUTH2"]);
+    test.is(
+        token.answers("XOAUTH2")[0].text(),
+        "user=ada@example.test\u{1}auth=Bearer ya29.x\u{1}\u{1}"
+    );
+    test.is(MailToken("ada", SecretBytes("t")).answers("XOAUTH2").size(), 1);
+    test.is(NoLogin().mechanisms().size(), 0);
+    test.is(NoLogin().answers("PLAIN").size(), 0);
+}
+
+test "a line break or a NUL cannot be in a login" {
+    for ["", "ada\r\nRSET", "a\u{0}b"] -> bad {
+        test.throws(InvalidArgument) {
+            MailLogin(bad, "secret");
+        };
+        test.throws(InvalidArgument) {
+            MailLogin("ada", bad);
+        };
+        test.throws(InvalidArgument) {
+            MailToken("ada", bad);
+        };
+    }
+}

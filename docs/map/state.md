@@ -1,10 +1,17 @@
 # State (update at the end of every task)
 
+## #1816 — std `mail`, part 2: SMTP (2026-12-31)
+
+- `mail/smtp` is the whole client (session, one-call sending, capabilities, `SmtpError`); `mail/login` is for IMAP and POP3 too;
+  `mail/internal/link` connects, goes on in TLS and reads lines within a time: parts 4 and 5 use it.
+- `mail/smtp_session` and `mail/smtp_reading` are gone. The same leniency to replies in 0.12: #1817 (v0.12.7).
+- Next: Maildir and mbox, POP3, IMAP.
+
 ## #1815 — std `mail`, part 1: messages (2026-12-31)
 
 - `mail/message` is built on `mime/part`; new `mail/address`, `mail/date`, `mail/error`. The API, numbers and decisions are in
   docs/std-revision-log.md.
-- Next: SMTP (`smtp*`), then Maildir and mbox, POP3, IMAP. `mail/internal/gathering` goes away with them.
+- `mail/internal/gathering` goes away with the parts that follow.
 
 ## #1813, #1814 — tools know the 0.13 language (2026-12-31)
 

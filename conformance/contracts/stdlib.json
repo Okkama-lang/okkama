@@ -3557,6 +3557,22 @@
       }
     },
     {
+      "id": "STD.MAIL.LOGIN",
+      "title": "std mail/login public contract (MailAuthenticating, MailLogin, MailSecurity, MailToken, NoLogin)",
+      "family": "Standard library: mail",
+      "spec_refs": [
+        "std/mail/login.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.MAIL.MAILBOX",
       "title": "std mail/mailbox public contract (ChangedMaildirFlags, CommittedMaildirFailure, InvalidMailFlag, InvalidMailbox, KeywordFlag, MailFlag, MailFlagKind, MailFlags, MailboxLimitExceeded, Maildir, MaildirLimits, MissingStoredMail, StoredMail, SystemFlag, SystemMailFlag, WrongMailFlagKind)",
       "family": "Standard library: mail",
@@ -3686,7 +3702,7 @@
     },
     {
       "id": "STD.MAIL.SMTP",
-      "title": "std mail/smtp public contract (InvalidSmtpCapabilities, MissingSmtpSize, SmtpCapabilities, SmtpExtension, SmtpFeature)",
+      "title": "std mail/smtp public contract (MailSending, SmtpCapabilities, SmtpConnecting, SmtpError, SmtpRefusal, SmtpSession, SmtpStep, SmtpSubmission)",
       "family": "Standard library: mail",
       "spec_refs": [
         "std/mail/smtp.ok"
@@ -3702,7 +3718,7 @@
     },
     {
       "id": "STD.MAIL.SMTP_DATA",
-      "title": "std mail/smtp_data public contract (InvalidSmtpData, MissingSmtpExtension, PreparedSmtpData, SmtpBodyMode, SmtpDataLimits)",
+      "title": "std mail/smtp_data public contract (SmtpData)",
       "family": "Standard library: mail",
       "spec_refs": [
         "std/mail/smtp_data.ok"
@@ -3717,43 +3733,11 @@
       }
     },
     {
-      "id": "STD.MAIL.SMTP_READING",
-      "title": "std mail/smtp_reading public contract (SmtpReplyRead, SmtpReplyReading)",
-      "family": "Standard library: mail",
-      "spec_refs": [
-        "std/mail/smtp_reading.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.MAIL.SMTP_REPLY",
-      "title": "std mail/smtp_reply public contract (InvalidSmtpReply, SmtpLimitExceeded, SmtpReply, SmtpReplyDecoder, SmtpReplyLimits)",
+      "title": "std mail/smtp_reply public contract (SmtpReply)",
       "family": "Standard library: mail",
       "spec_refs": [
         "std/mail/smtp_reply.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.MAIL.SMTP_SESSION",
-      "title": "std mail/smtp_session public contract (InvalidSmtpEnvelope, SmtpConnecting, SmtpCredentials, SmtpFailure, SmtpRefusal, SmtpSecurity, SmtpSession, SmtpStep, SmtpSubmission)",
-      "family": "Standard library: mail",
-      "spec_refs": [
-        "std/mail/smtp_session.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -3770,6 +3754,38 @@
       "family": "Standard library: mail",
       "spec_refs": [
         "std/mail/internal/gathering.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.MAIL.INTERNAL.LINK",
+      "title": "std mail/internal/link public contract (LinkError, MailLink, MailServer)",
+      "family": "Standard library: mail",
+      "spec_refs": [
+        "std/mail/internal/link.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.MAIL.INTERNAL.SMTP_LINES",
+      "title": "std mail/internal/smtp_lines public contract (SmtpReplyLine, SmtpReplyLines)",
+      "family": "Standard library: mail",
+      "spec_refs": [
+        "std/mail/internal/smtp_lines.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

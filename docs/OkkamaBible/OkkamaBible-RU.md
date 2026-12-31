@@ -30380,6 +30380,7 @@ is a role`, раздел 4.7).
 | `mail/imap_session` | An IMAP session after login: mailboxes, searching, fetching, flags, copies and moves, IDLE. |
 | `mail/imap_state` | What SELECT or EXAMINE reports about a mailbox, kept up to date by later responses. |
 | `mail/imap_uid` | IMAP message numbers and UIDs: different types, so they cannot be mixed. |
+| `mail/login` | Who signs in to a mail server, and how the connection to it is protected. |
 | `mail/mailbox` | Message flags, stored messages and Maildir folders. |
 | `mail/mbox` | mbox archives in the mboxrd flavour: messages one after another, each behind a `From ` line. |
 | `mail/mbox_store` | An mbox file changed in place, under a lock. |
@@ -30388,11 +30389,9 @@ is a role`, раздел 4.7).
 | `mail/pop3_reading` | Reading one POP3 reply from a stream, keeping the bytes read past it. |
 | `mail/pop3_reply` | POP3 replies: `+OK` or `-ERR`, and for some commands a multiline body ended by a lone dot. |
 | `mail/pop3_session` | A POP3 session in the TRANSACTION state: listing, fetching and deleting messages. |
-| `mail/smtp` | SMTP server capabilities: what an EHLO reply advertises (RFC 5321 §4.1.1.1). |
-| `mail/smtp_data` | The DATA content of an SMTP transaction: a message made ready to send. |
-| `mail/smtp_reading` | Reading one SMTP reply from a stream, keeping the bytes read past it. |
-| `mail/smtp_reply` | SMTP replies (RFC 5321 §4.2): a code and lines of text. |
-| `mail/smtp_session` | Sending e-mail: an SMTP submission client (RFC 5321, RFC 6409). |
+| `mail/smtp` | Sending e-mail through a server (SMTP submission: RFC 5321, RFC 6409). |
+| `mail/smtp_data` | A message as SMTP sends it after DATA (RFC 5321, 4.5.2). |
+| `mail/smtp_reply` | What an SMTP server answers (RFC 5321, 4.2): a code and lines of text. |
 
 ### `math`
 

@@ -1,0 +1,373 @@
+module mail/internal/link v1.0.0;
+
+// A connection to a mail server: TCP, TLS over it, and lines with a limit of time. What SMTP, IMAP and POP3 have in common.
+//
+// Internal to the mail modules; programs do not import it.
+
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/timeout" take TimedOut, Within;
+import "crypto/x509" take CertificateIdentity, TrustedCertificates, TrustStore;
+import "encoding/charset" take Latin1Decoded, Latin1Encoded;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Decoded;
+import "error" take InvalidArgument;
+import "http" take ByteBodyInput;
+import "io" take ByteInput;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, IoError;
+import "mail/login" take MailSecurity;
+import "net/dns" take Resolving, SystemResolution;
+import "net/failure" take NetworkClosed, NetworkFailure;
+import "net/ip" take IpAddress;
+import "net/tcp" take TcpConnecting, TcpConnection;
+import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsConnection, TlsFailure;
+import "time/clock" take SystemClock, Timing;
+import "time/duration" take Duration;
+
+// What went wrong with a connection; the protocol above says at which step.
+enum LinkError is Error = (
+    disconnected,
+    timed_out,
+    handshake_timed_out,
+    too_long,
+    malformed(reason is string)
+);
+
+// A server and how to reach it.
+object MailServer {
+    has host is string;
+    has port is int;
+    has security is MailSecurity;
+    has trust is TrustStore;
+    has resolver is Resolving;
+    has timeout is Duration;
+    has clock is Timing;
+
+    MailServer(
+        host is string,
+        port is int,
+        security is MailSecurity,
+        trust is TrustStore,
+        resolver is Resolving,
+        timeout is Duration,
+        clock is Timing
+    ) {
+        confirm host != "" else throw InvalidArgument.because("the host is not empty");
+        confirm port > 0 && port <= 65535
+            else throw InvalidArgument.because("a port is 1 to 65535");
+        self.host = host;
+        self.port = port;
+        self.security = security;
+        self.trust = trust;
+        self.resolver = resolver;
+        self.timeout = timeout;
+        self.clock = clock;
+    }
+
+    security() is MailSecurity { security; }
+
+    // Connects, with TLS when it is implicit.
+    async link() is MailLink {
+        let tcp = await self.connection();
+        let ready = Event();
+        let anchor = UnreadyTcp(tcp, ready);
+        defer anchor.close();
+        let link = if security == MailSecurity.implicit_tls {
+            let secure = await self.handshake(tcp);
+            MailLink(secure.input(), secure.output(), secure, timeout, clock);
+        }
+        else {
+            MailLink(tcp, timeout, clock);
+        };
+        ready.set();
+        link;
+    }
+
+    // The same connection in TLS from now on, after STARTTLS. What the server sent in plain text after its answer must not be read
+    // as protected (CVE-2011-0411), so it is LinkError.malformed.
+    async secured(link is MailLink) is MailLink {
+        confirm !link.pending() else throw LinkError.malformed("data after the STARTTLS reply");
+        let tcp = link.tcp() else panic "only a TCP connection goes on in TLS";
+        let secure = await self.handshake(tcp);
+        MailLink(secure.input(), secure.output(), secure, timeout, clock);
+    }
+
+    hidden async connection() is TcpConnection {
+        let address = try {
+            [IpAddress(host)];
+        }
+        catch _failure is Error {
+            let named is @IpAddress = [];
+            named;
+        };
+        let pending = if address.size() == 1 {
+            TcpConnecting(address: address[0], port: port).connection();
+        }
+        else {
+            TcpConnecting(host: host, port: port, resolver: resolver, clock: clock).connection();
+        };
+        try {
+            await Within(origin: pending, limit: timeout, clock: clock).outcome();
+        }
+        catch _late is TimedOut {
+            throw LinkError.timed_out;
+        }
+    }
+
+    hidden async handshake(tcp is TcpConnection) is TlsConnection {
+        let pending = TlsClientHandshake(
+            origin: tcp,
+            server: CertificateIdentity(host),
+            policy: TlsClientPolicy(trust: trust),
+            clock: clock
+        )
+            .connection();
+        try {
+            await Within(origin: pending, limit: timeout, clock: clock).outcome();
+        }
+        catch _late is TimedOut {
+            throw LinkError.handshake_timed_out;
+        }
+    }
+}
+
+// Closes a connection that nobody has taken.
+hidden object UnreadyTcp {
+    has tcp is TcpConnection;
+    has ready is Event;
+
+    UnreadyTcp(tcp is TcpConnection, ready is Event) {
+        self.tcp = tcp;
+        self.ready = ready;
+    }
+
+    close() is void {
+        if !ready.ready() {
+            tcp.close();
+        }
+    }
+}
+
+// Bytes to a server and lines from it, each within timeout. After an error only closing is right.
+object MailLink does Closing {
+    has input is ByteInput;
+    has output is AsyncWriting;
+    has owner is Closing;
+    has plain is Maybe<TcpConnection>;
+    has timeout is Duration;
+    has clock is Timing;
+    has stopped is Event;
+
+    // Over these streams; close() closes owner.
+    MailLink(
+        input is AsyncReading,
+        output is AsyncWriting,
+        owner is Closing,
+        timeout is Duration,
+        clock is Timing
+    ) {
+        self.input = ByteInput(input);
+        self.output = output;
+        self.owner = owner;
+        plain = Maybe<TcpConnection>.none;
+        self.timeout = timeout;
+        self.clock = clock;
+        stopped = Event();
+    }
+
+    // Over a connection in plain text.
+    MailLink(tcp is TcpConnection, timeout is Duration, clock is Timing) {
+        input = ByteInput(tcp.input());
+        output = tcp.output();
+        owner = tcp;
+        plain = Maybe.some(tcp);
+        self.timeout = timeout;
+        self.clock = clock;
+        stopped = Event();
+    }
+
+    // The connection, when it is in plain text.
+    tcp() is Maybe<TcpConnection> { plain; }
+
+    // Whether something came that nobody has read.
+    pending() is bool { input.available() > 0; }
+
+    closed() is bool { stopped.ready() || owner.closed(); }
+
+    close() is void {
+        if !stopped.ready() {
+            stopped.set();
+            owner.close();
+        }
+    }
+
+    async send(bytes is @byte) is void {
+        try {
+            await Within(origin: output.write(bytes), limit: timeout, clock: clock).outcome();
+        }
+        catch _late is TimedOut {
+            throw LinkError.timed_out;
+        }
+        catch _gone is NetworkFailure, NetworkClosed, TlsFailure {
+            throw LinkError.disconnected;
+        }
+    }
+
+    // The next lines without their CRLF, up to the one of which last is true: at most count, each of at most size bytes. A line
+    // that is not UTF-8 is read as Latin-1.
+    async lines(count is int, size is int, last_line is (string) is bool) is @string {
+        try {
+            await Within(
+                origin: self.gathered(count, size, last_line),
+                limit: timeout,
+                clock: clock
+            )
+                .outcome();
+        }
+        catch _late is TimedOut {
+            throw LinkError.timed_out;
+        }
+        catch IoError.too_long(_) {
+            throw LinkError.too_long;
+        }
+        catch _gone is NetworkFailure, NetworkClosed, TlsFailure {
+            throw LinkError.disconnected;
+        }
+    }
+
+    hidden async gathered(count is int, size is int, last_line is (string) is bool) is @string {
+        let read is Atomic<@string> = Atomic([]);
+        loop {
+            confirm read.value().size() < count else throw LinkError.too_long;
+            let bytes = await input.line(
+                [13.byte(), 10.byte()],
+                size
+            ) else throw LinkError.disconnected;
+            let text = LinkText(bytes).string();
+            confirm text !~ m/[\r\n]/ else throw LinkError.malformed("a line ends with CRLF");
+            read.replace(read.value() + [text]);
+            if last_line(text) {
+                return read.value();
+            }
+        }
+    }
+}
+
+hidden object LinkText {
+    has bytes is @byte;
+
+    LinkText(bytes is @byte) {
+        self.bytes = bytes;
+    }
+
+    string() is string {
+        try {
+            Utf8Decoded(bytes).string();
+        }
+        catch _other is EncodingError {
+            Latin1Decoded(bytes).string();
+        }
+    }
+}
+
+// Keeps what is sent to it, or takes nothing.
+hidden object LinkTestSink does AsyncWriting, Closing {
+    has gone is bool;
+    has sent is Atomic<@byte>;
+    has stopped is Event;
+
+    LinkTestSink(gone is bool = false) {
+        self.gone = gone;
+        sent = Atomic([]);
+        stopped = Event();
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        confirm !gone else throw NetworkClosed.closed;
+        sent.replace(sent.value() + bytes);
+        self;
+    }
+
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
+
+    sent() is @byte { sent.value(); }
+
+    closed() is bool { stopped.ready(); }
+
+    close() is void { stopped.set(); }
+}
+
+hidden object LinkTest {
+    LinkTest();
+
+    link(text is string, sink is LinkTestSink = LinkTestSink()) is MailLink {
+        MailLink(
+            ByteBodyInput(Latin1Encoded(text).bytes()),
+            sink,
+            sink,
+            Duration(seconds: 1.rat()),
+            SystemClock()
+        );
+    }
+}
+
+async test "lines are read up to the last one, and what follows stays" {
+    let sink = LinkTestSink();
+    let link is MailLink = LinkTest().link("one\r\ntwo caf\u{e9}\r\n.\r\nrest\r\n", sink);
+    let dot is (string) is bool = (line is string) is bool {
+        line == ".";
+    };
+    let every is (string) is bool = (_line is string) is bool {
+        true;
+    };
+    test.is(await link.lines(3, 16, dot), ["one", "two café", "."]);
+    test.ok(link.pending());
+    test.is(await link.lines(1, 4, every), ["rest"]);
+    test.ok(!link.pending());
+    test.throws(LinkError) {
+        await link.lines(1, 4, every);
+    };
+    await link.send([1.byte(), 2.byte()]);
+    test.is(sink.sent(), [1.byte(), 2.byte()]);
+    test.ok(!link.closed());
+    link.close();
+    link.close();
+    test.ok(link.closed() && sink.closed());
+}
+
+async test "too many lines, a long one, a wrong end and a lost connection are errors" {
+    let never is (string) is bool = (_line is string) is bool {
+        false;
+    };
+    let told is async (string) is string = async (text is string) is string {
+        try {
+            (await LinkTest().link(text).lines(2, 4, never)).join("");
+        }
+        catch failure is LinkError {
+            failure.text();
+        }
+    };
+    test.is(await told("a\r\nb\r\nc\r\n"), "LinkError.too_long");
+    test.is(await told("abcde\r\n"), "LinkError.too_long");
+    test.is(await told("a\nb\r\n"), "LinkError.malformed(\"a line ends with CRLF\")");
+    test.is(await told("a\r\n"), "LinkError.disconnected");
+    test.throws(LinkError) {
+        await LinkTest().link("", LinkTestSink(gone: true)).send([1.byte()]);
+    };
+}
+
+test "a server has a name and a port" {
+    for ["", "h"] -> host {
+        test.throws(InvalidArgument) {
+            MailServer(
+                host,
+                if host == "": 25 else: 70000,
+                MailSecurity.plaintext,
+                TrustedCertificates(),
+                SystemResolution(),
+                Duration(seconds: 1.rat()),
+                SystemClock()
+            );
+        };
+    }
+}

@@ -14,7 +14,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let contribution = SmtpCapabilities(SmtpReply(250,["hello","SIZE "+x])).maximum_size();
+        let contribution = SmtpCapabilities(SmtpReply(250, "hello", "SIZE " + x)).maximum_size() else 0;
         self.run(i + 1, n, acc + contribution);
     }
 }
