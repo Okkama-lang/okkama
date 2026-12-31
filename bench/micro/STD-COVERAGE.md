@@ -238,10 +238,10 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `mime/types` | mime-extension, mime-types-map, mime-system-types |
 | `mime/word` | mime-encoded-word, mime-scanning |
 | `net/dns` | dns-fixed-record |
-| `net/endpoint` | dns-fixed-record, host-endpoint, public-suffix, http-endpoint-allowed, http-request-context-parameters, http-redirect-response, http-cache-response, net-interface-work, net-suffix-work |
+| `net/endpoint` | dns-fixed-record, host-endpoint, public-suffix, http-endpoint-allowed, http-request-context-parameters, http-redirect-response, http-cache-response, net-endpoint-text, net-interface-work, net-suffix-work |
 | `net/failure` | network-failure, net-failure-work |
 | `net/interface` | network-interface |
-| `net/ip` | ip-parse, http-endpoint-allowed, http-request-context-parameters, http-redirect-response, http-cache-response, net-ip-work, net-interface-work |
+| `net/ip` | ip-parse, http-endpoint-allowed, http-request-context-parameters, http-redirect-response, http-cache-response, net-ip-work, net-address-kinds, net-endpoint-text, net-interface-work |
 | `net/ip_registry` | ip-classification |
 | `net/multicast` | multicast-options |
 | `net/public_suffix` | public-suffix, net-suffix-work |

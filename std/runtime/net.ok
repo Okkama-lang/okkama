@@ -1,22 +1,27 @@
 module runtime/net v1.0.0;
 
-// The native layer under net/ip, net/multicast, net/tcp, net/udp: the calls
-// those modules make into the host runtime. Programs use those modules instead;
-// these declarations may change with the runtime.
+// The native layer under net/ip and the sockets: the calls those modules make
+// into the host runtime. Programs use those modules instead; these declarations
+// may change with the runtime.
 //
-// Private numeric address conversion through the existing core.net provider.
-// These two declarations do not resolve hostnames or allocate sockets. Their
-// versioned endpoint envelope is consumed and validated only inside net/ip;
-// application code uses IpAddress and receives plain packed address bytes.
+// An address is its 4 or 16 bytes here. Nothing asks a name server or opens a
+// socket.
 
-// text as an address of family with port, in the runtime's envelope.
-native ip_parse(family is int, text is string, port is int) is @byte;
+// The bytes of a numeric address, [] for any other text.
+native ip_parse(text is string) is @byte;
 
-// The address in origin as text.
-native ip_format(origin is @byte) is string;
+// The address of these bytes as text.
+native ip_format(address is @byte) is string;
 
-test "numeric address conversion uses the existing provider" {
-    let encoded = ip_parse(1, "192.0.2.1", 0);
-    test.is(encoded.size(), 10);
-    test.is(ip_format(encoded), "192.0.2.1");
+// The address and a port as the socket calls of runtime/network take them.
+native ip_endpoint(address is @byte, port is int) is @byte;
+
+test "an address goes from text to bytes and back" {
+    test.is(ip_parse("192.0.2.1"), [byte(192), byte(0), byte(2), byte(1)]);
+    test.is(ip_format(ip_parse("2001:DB8::1")), "2001:db8::1");
+    test.is(ip_parse("192.0.2"), []);
+    test.is(
+        ip_endpoint(ip_parse("192.0.2.1"), 258).slice(3, 7),
+        [byte(1), byte(1), byte(2), byte(192)]
+    );
 }

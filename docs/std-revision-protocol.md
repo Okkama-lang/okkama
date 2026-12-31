@@ -47,7 +47,7 @@ native is reviewed with the public module that uses it. The generated `locale/in
 9. **Fill in the progress table**, then the next module.
 
 A bug in the compiler or the runtime that the review finds gets its own ticket. A defect, of speed too, whose fix changes
-neither the language nor the std API is a patch: its ticket goes to the milestone of the current patch release (v0.12.7), its
+neither the language nor the std API is a patch: its ticket goes to the milestone of the current patch release (v0.12.8), its
 branch starts from main. When that milestone holds ten tickets or more, the module in hand is finished and the patch release
 follows at once (the owner, 2026-12-25). The owner decides only where the change
 contradicts an earlier decision or where two forms are equally good.
@@ -87,7 +87,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `math` | 4 | 807 | #1791 | done 2026-12-27 |
 | `message` | 1 | 379 | #1792 | done 2026-12-27 |
 | `mime` | 6 | 4303 | #1793 | done 2026-12-27 |
-| `net` | 14 | 5728 |  |  |
+| `net` | 14 | 5728 | #1825 (part 1: addresses) | in progress |
 | `numbers` | 3 | 723 |  |  |
 | `operators` | 1 | 80 |  |  |
 | `os` | 12 | 4613 |  |  |

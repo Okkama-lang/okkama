@@ -42,7 +42,7 @@ async main() is int {
         Any(path: "/echo", endpoint: site.echo),
     );
     let server = (await WebApplication(routes).server("127.0.0.1", 0)).started();
-    let base = "http://127.0.0.1:" + server::Local::port.string();
+    let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     let token = Headers(Header(name: "Authorization", value: "Bearer s3cret"));
 

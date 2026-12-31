@@ -837,12 +837,15 @@ name from `headers()`. An address has a `name()` and an `address()`. Writing
 goes through `MailMessage(from:, to:, subject:, text:)`, which stamps the date
 and a fresh `Message-ID`; a test passes its own clock and randomness for a
 fixed result. Several addresses are one text with commas, and `content:` in
-place of `text:` takes a message of several parts. An `IpNetwork` answers whether an address is inside it, and an
-address knows its properties (private, loopback, documentation and so on).
+place of `text:` takes a message of several parts. An `IpNetwork` is a
+collection of addresses: `address in network` asks whether one is inside, and
+`for network -> address` walks them. An address knows what it is for:
+`private()`, `loopback()`, `global()` and the like.
 The public suffix list, pinned in the library, says which part of a host
 name an organization registered: `example.co.uk` under `co.uk`, and the whole
 of `ada.github.io`, because `github.io` is a suffix under which anyone may
-register. A host name with letters outside ASCII keeps them for people
+register. A suffix itself belongs to nobody, and `registrable()` gives `none`
+for it. A host name with letters outside ASCII keeps them for people
 (`unicode()`) and travels as IDNA (`ascii()`).
 
 ## 22.18 Templates

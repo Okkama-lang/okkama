@@ -19,7 +19,6 @@ import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
 import "fs" take Directory, File, TemporaryDirectory;
 import "template2/html" take Html, HtmlRendering;
@@ -474,8 +473,8 @@ test "a file reply answers with the file and keeps the given fields" {
     File(base.child("q3.txt")).write("profit");
     let root = FileRoot(Directory(base));
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("127.0.0.1:50000")
     );
     let request = WebRequest(
         request: Request(target: RequestTarget("/report")),
@@ -519,8 +518,8 @@ test "a file reply dates its answer on the clock it is given" {
     File(base.child("q4.txt")).write("loss");
     let root = FileRoot(Directory(base));
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("127.0.0.1:50000")
     );
     let request = WebRequest(
         request: Request(target: RequestTarget("/report")),

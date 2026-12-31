@@ -917,7 +917,7 @@ async test "a TLS transport checks the certificate's dates on the clock it is gi
     let serve is async () is string = server.serve;
     let serving = spawn serve();
     let transport = PostgresTls(
-        endpoint: IpEndpoint(address: IpAddress("127.0.0.1"), port: listener::Local::port),
+        endpoint: IpEndpoint(address: IpAddress("127.0.0.1"), port: listener.port()),
         server: CertificateIdentity(IpAddress("127.0.0.1")),
         policy: TlsClientPolicy(trust: TrustedCertificates(PG_TLS_TEST_CA)),
         clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
@@ -952,7 +952,7 @@ async test "a database by URL checks the certificate's dates on the clock it is 
     let serve is async () is string = server.serve;
     let serving = spawn serve();
     let database = PostgresDatabase(
-        url: "postgres://app@127.0.0.1:" + listener::Local::port.string() + "/shop?sslmode=require",
+        url: "postgres://app@127.0.0.1:" + listener.port().string() + "/shop?sslmode=require",
         clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
     );
     let outcome = try {
@@ -1022,7 +1022,7 @@ async test "a TCP transport joins the server's two directions and knows how to c
     let serve is async () is int = server.serve;
     let serving = spawn serve();
     let transporting is PostgresTransporting = PostgresTcp(
-        IpEndpoint(address: IpAddress("127.0.0.1"), port: listener::Local::port)
+        IpEndpoint(address: IpAddress("127.0.0.1"), port: listener.port())
     );
     let transport is PostgresTransport = await transporting.transport();
     test.ok(match transport::Channels::cancel {

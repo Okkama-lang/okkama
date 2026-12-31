@@ -605,7 +605,7 @@ mod tests {
 
     #[test]
     fn ip_address_text_is_pure() {
-        pure_family("runtime/net@1::ip_", 2, "runtime/network@1::", NativeGroup::Net);
+        pure_family("runtime/net@1::ip_", 3, "runtime/network@1::", NativeGroup::Net);
     }
 
     #[test]

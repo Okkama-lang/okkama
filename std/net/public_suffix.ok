@@ -1,64 +1,80 @@
 module net/public_suffix v1.0.0;
 
-// The Public Suffix List, built in: which part of a host name is a public
-// suffix and which is the registrable domain.
+// Which part of a host name one owner has registered, and which part belongs
+// to everybody under it.
 //
 //     let list = PublicSuffixList();
-//     list.suffix(HostName("www.example.co.uk"));        // co.uk
-//     list.registrable(HostName("www.example.co.uk"));   // example.co.uk
-//     list.public(HostName("github.io"));                // true
+//     let host = HostName("www.example.co.uk");
+//     list.suffix(host).ascii();                     // "co.uk"
+//     (list.registrable(host) else host).ascii();    // "example.co.uk"
+//     list.public(HostName("github.io"));            // true
 //
-// Cookies use it so a site cannot set a cookie for a whole suffix.
+// `co.uk` is a public suffix: anybody can register a name in it. So a cookie
+// for the whole of it would reach strangers, and `a.co.uk` and `b.co.uk` are
+// two sites.
 
 import "net/endpoint" take HostName;
 import "runtime/public_suffix" take public_suffix_name, registrable_name, public_suffix_version;
 
-// The represented list includes the pinned ICANN and PRIVATE sections. There
-// is no runtime network update or host-installed public suffix database.
+// The Public Suffix List (publicsuffix.org) that this release was built with,
+// its private section too. It is never fetched.
 object PublicSuffixList {
-    // The bundled list.
+    // The list.
     PublicSuffixList();
 
-    // Which release of the list.
+    // Which release of the list it is.
     version() is string { public_suffix_version(); }
 
-    // The public suffix of origin.
-    suffix(origin is HostName) is HostName { HostName(public_suffix_name(origin.ascii())); }
+    // The public suffix that host ends with.
+    suffix(host is HostName) is HostName { HostName(public_suffix_name(host.ascii())); }
 
-    // The registrable domain of origin; MissingRegistrableDomain for a suffix
-    // itself.
-    registrable(origin is HostName) is HostName {
-        let domain = try {
-            registrable_name(origin.ascii());
-        }
-        catch failure is NativeFailure {
-            if failure.domain() == "core.public_suffix" && failure.code() == "not_found" {
-                throw MissingRegistrableDomain.host(origin.ascii());
-            }
-            throw;
-        };
-        HostName(domain);
+    // The suffix and the one label before it: what an owner has registered.
+    // none when host is a public suffix itself.
+    registrable(host is HostName) is Maybe<HostName> {
+        let domain = registrable_name(host.ascii());
+        if domain == "": Maybe<HostName>.none else: Maybe.some(HostName(domain));
     }
 
-    // Whether origin is a public suffix.
-    public(origin is HostName) is bool {
-        let present = try {
-            self.registrable(origin);
-            false;
-        }
-        catch failure is MissingRegistrableDomain {
-            true;
-        };
-        present;
-    }
+    // Whether host is a public suffix itself.
+    public(host is HostName) is bool { registrable_name(host.ascii()) == ""; }
 }
 
-// A public suffix has no registrable domain.
-enum MissingRegistrableDomain is Error = (host(name is string));
-
-test "private boundaries and wildcard exceptions are explicit pinned policy" {
-    let rules = PublicSuffixList();
-    test.is(rules.suffix(HostName("a.github.io")).ascii(), "github.io");
-    test.is(rules.registrable(HostName("a.www.ck")).ascii(), "www.ck");
-    test.ok(rules.public(HostName("com")));
+test "a name is divided at its public suffix" {
+    let list = PublicSuffixList();
+    let shown is @string = [
+        "www.example.co.uk",
+        "example.co.uk",
+        "co.uk",
+        "a.b.github.io",
+        "github.io",
+        "a.www.ck",
+        "x.y.ck",
+        "com",
+        "localhost",
+        "www.example.com."
+    ].map() -> text {
+        let host = HostName(text);
+        let owned = match list.registrable(host) {
+            case Maybe.some(domain): domain.ascii();
+            case Maybe.none: "-";
+        };
+        list.suffix(host).ascii() + " " + owned;
+    };
+    test.is(
+        shown,
+        [
+            "co.uk example.co.uk",
+            "co.uk example.co.uk",
+            "co.uk -",
+            "github.io b.github.io",
+            "github.io -",
+            "ck www.ck",
+            "y.ck x.y.ck",
+            "com -",
+            "localhost -",
+            "com example.com"
+        ]
+    );
+    test.ok(list.public(HostName("co.uk")) && !list.public(HostName("example.co.uk")));
+    test.ok(list.version() != "");
 }

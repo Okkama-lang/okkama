@@ -49,6 +49,8 @@ pub(crate) mod native_io;
 mod native_log;
 pub(crate) mod native_json;
 #[cfg(feature = "host")]
+mod native_interfaces;
+#[cfg(feature = "host")]
 pub(crate) mod native_multicast;
 pub(crate) mod native_net;
 #[cfg(feature = "host")]

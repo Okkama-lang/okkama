@@ -5357,12 +5357,16 @@ implementations.
 `examples/digest/` and `examples/crypto/` show each task.
 
 `net` keeps addresses, names and transport apart. `IpAddress(text)` parses
-strictly and classifies (`properties()`). `IpNetwork(address:, prefix:)`
-tests membership. `IpEndpoint(address:, port:)` shows `::Parts::port`.
+strictly and says what the address is for: `private()`, `loopback()`,
+`global()`. `address in IpNetwork("10.0.0.0/8")` tests membership, and `for`
+walks the addresses of a network. `IpEndpoint("[::1]:8080")` has an
+`address()` and a `port()`, `HostEndpoint("example.com:443")` a `host()` and a
+`port()`. A wrong text is `InvalidAddress`. `NetworkInterfaces()` lists the
+interfaces of the machine.
 `FixedResolution`/`SystemResolution` resolve names. TCP and UDP sockets are
 async:
 - `await TcpListening(port: 0).listener()` listens, on loopback unless
-  `address:` is given, and `listener::Local::port` is the port it got;
+  `address:` is given, and `listener.port()` is the port it got;
 - `await TcpConnecting(host: "example.com", port: 443).connection()` resolves
   the name and races its addresses (RFC 8305), staggered on the system's
   clock unless `clock:` is given, and

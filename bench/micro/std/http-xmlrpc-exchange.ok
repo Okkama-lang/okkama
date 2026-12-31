@@ -1,20 +1,17 @@
 // #244: http-xmlrpc-exchange; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "time/clock" take Timing, Instant, MonotonicInstant;
-import "time/duration" take Duration;
 import "http" take HttpVersion, Request;
 import "http/exchange" take ExchangeDetails, ClientResponse;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "http/exchange" take Exchanging;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
 import "async/cancellation" take Cancellation;
 import "http/xmlrpc" take XmlRpcCall, XmlRpcCalling, XmlRpcClient, XmlRpcHandling, XmlRpcValue;
 object Context { Context(); value() is HttpRequestContext {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(local:IpEndpoint(IpAddress("127.0.0.1"),80),remote:IpEndpoint(IpAddress("127.0.0.1"),50000));
+    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(local:IpEndpoint("127.0.0.1:80"),remote:IpEndpoint("127.0.0.1:50000"));
     HttpRequestContext(details:ExchangeDetails(endpoints:ends,version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());
 } }object Echo does XmlRpcCalling { Echo(); async result(call is XmlRpcCall) is XmlRpcValue { call.at(0); } }
 object RpcOrigin does Exchanging { RpcOrigin(); async response(request is Request) is ClientResponse { let context=Context().value(); let result=await XmlRpcHandling(Echo()).handling(request,context); ClientResponse(request,result.response(),ExchangeDetails(context.endpoints(),HttpVersion.http_1_1)); } }

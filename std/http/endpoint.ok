@@ -5,7 +5,7 @@ module http/endpoint v1.0.0;
 //
 //     HttpClient();                                         // PublicEndpoints
 //     HttpClient(endpoints: LoopbackEndpoints());           // tests, local servers
-//     HttpClient(endpoints: ListedNetworks(IpNetwork(address: IpAddress("10.0.0.0"), prefix: 8)));
+//     HttpClient(endpoints: ListedNetworks(IpNetwork("10.0.0.0/8")));
 //     HttpClient(endpoints: AllEndpoints());
 //
 // PublicEndpoints keeps a client off loopback, private and other special
@@ -16,7 +16,7 @@ import "collections/sequence" take Sequencing;
 import "http/exchange" take ClientError;
 import "net/dns" take Resolving;
 import "net/endpoint" take HostEndpoint, IpEndpoint;
-import "net/ip" take IpAddress, IpNetwork, IpProperty;
+import "net/ip" take IpNetwork;
 import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
 
 // The caller can inspect both the effective URL and the exact numeric candidate.
@@ -42,11 +42,7 @@ object PublicEndpoints does EndpointAllowing {
 
     // Whether the address is global and nothing else: not loopback, private, multicast or reserved.
     allowed(url is UrlParts, endpoint is IpEndpoint) is bool {
-        if endpoint::Parts::zone != "" {
-            return false;
-        }
-        let properties = endpoint.address().properties();
-        properties.size() == 1 && properties.membership(IpProperty.global);
+        endpoint.zone() == "" && endpoint.address().global();
     }
 }
 
@@ -58,8 +54,7 @@ object LoopbackEndpoints does EndpointAllowing {
 
     // Whether the address is a loopback one.
     allowed(url is UrlParts, endpoint is IpEndpoint) is bool {
-        endpoint::Parts::zone == ""
-            && endpoint.address().properties().membership(IpProperty.loopback);
+        endpoint.zone() == "" && endpoint.address().loopback();
     }
 }
 
@@ -74,9 +69,7 @@ object ListedNetworks does EndpointAllowing {
 
     // Whether the address is in one of the networks.
     allowed(url is UrlParts, endpoint is IpEndpoint) is bool {
-        networks.reduce(false) -> permitted, network {
-            permitted || network.membership(endpoint.address());
-        };
+        networks.any() -> network { endpoint.address() in network; };
     }
 }
 
@@ -134,7 +127,7 @@ object HttpEndpointSelection {
             else throw ClientError.request("the host has more than 256 addresses");
         let snapshot is @IpEndpoint = (0..count).map() -> index {
             let endpoint = source.item(index);
-            confirm endpoint::Parts::port == port
+            confirm endpoint.port() == port
                 else throw ClientError.request("the resolver changed the port");
             endpoint;
         };
@@ -148,7 +141,7 @@ object HttpEndpointSelection {
 
 test "explicit empty network selection grants no endpoint" {
     let url = ParsedUrl("https://example.test/").parts();
-    let endpoint = IpEndpoint(address: IpAddress("127.0.0.1"), port: 443);
+    let endpoint = IpEndpoint("127.0.0.1:443");
     test.ok(AllEndpoints().allowed(url, endpoint));
     test.ok(!ListedNetworks().allowed(url, endpoint));
     test.ok(!PublicEndpoints().allowed(url, endpoint));
@@ -157,9 +150,9 @@ test "explicit empty network selection grants no endpoint" {
 test "loopback endpoints allow this machine only" {
     let url = ParsedUrl("http://127.0.0.1:8080/").parts();
     let local = LoopbackEndpoints();
-    test.is(local.allowed(url, IpEndpoint(address: IpAddress("127.0.0.1"), port: 8080)), true);
-    test.is(local.allowed(url, IpEndpoint(address: IpAddress("127.5.0.9"), port: 8080)), true);
-    test.is(local.allowed(url, IpEndpoint(address: IpAddress("::1"), port: 8080)), true);
-    test.is(local.allowed(url, IpEndpoint(address: IpAddress("10.0.0.1"), port: 8080)), false);
-    test.is(local.allowed(url, IpEndpoint(address: IpAddress("93.184.216.34"), port: 80)), false);
+    test.is(local.allowed(url, IpEndpoint("127.0.0.1:8080")), true);
+    test.is(local.allowed(url, IpEndpoint("127.5.0.9:8080")), true);
+    test.is(local.allowed(url, IpEndpoint("[::1]:8080")), true);
+    test.is(local.allowed(url, IpEndpoint("10.0.0.1:8080")), false);
+    test.is(local.allowed(url, IpEndpoint("93.184.216.34:80")), false);
 }

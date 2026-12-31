@@ -15,7 +15,6 @@ import "http/exchange" take ExchangeDetails;
 import "io/stream" take Closing;
 import "net/endpoint" take IpEndpoint;
 import "net/failure" take NetworkClosed, NetworkFailure;
-import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "url/value" take UrlParts;
 
@@ -149,8 +148,8 @@ test "a conversation that nobody took is closed by its disposal" {
         session: session,
         details: ExchangeDetails(
             endpoints: ConnectionEndpoints(
-                local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
-                remote: IpEndpoint(IpAddress("127.0.0.1"), 80)
+                local: IpEndpoint("127.0.0.1:40000"),
+                remote: IpEndpoint("127.0.0.1:80")
             ),
             version: HttpVersion.http_1_1
         )

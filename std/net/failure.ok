@@ -16,7 +16,6 @@ module net/failure v1.0.0;
 
 import "runtime/network" as network;
 import "async/timeout" take TimedOut;
-import "error" take InvalidArgument;
 
 // Portable observations of the attempted network operation and failure kind.
 // They contain no socket, native symbol, host errno or provider handle.
@@ -101,8 +100,6 @@ object NetworkError {
 
     // The NetworkFailure it means.
     error() is Error {
-        confirm self.applicable()
-            else throw InvalidArgument.because("native failure is not a terminal core.net failure");
         if failure.code() == "timed_out" {
             return TimedOut.elapsed;
         }

@@ -2,45 +2,48 @@ module net/endpoint v1.0.0;
 
 // Where to connect: a host name or an address, and a port.
 //
-//     let site = HostEndpoint(HostName("bücher.example"), 443);
-//     site.host().ascii();                  // "xn--bcher-kva.example"
-//     let local = IpEndpoint(IpAddress("127.0.0.1"), 8080);
+//     let site = HostEndpoint("bücher.example:443");
+//     site.host().ascii();                     // "xn--bcher-kva.example"
+//     site.port();                             // 443
+//     let local = IpEndpoint("127.0.0.1:8080");
+//     let link = IpEndpoint("[fe80::1%eth0]:443");
 //
-// HostName checks the name and keeps its ASCII (IDNA) and Unicode forms.
+// Nothing here asks a name server: net/dns finds the addresses of a host.
 
-import "net/ip" take IpAddress, IpVersion;
+import "net/ip" take InvalidAddress, IpAddress, IpVersion;
 import "compare" take Comparing, Order;
+import "strings/parse" take Number;
 import "runtime/idna" take hostname_ascii, hostname_unicode;
 
-// A host name, checked, in its ASCII and Unicode forms.
+// The name of a host. A name with letters outside ASCII is written on the wire
+// in ASCII, and both spellings are the same name.
 object HostName does Comparing<HostName> {
-    has ascii, unicode is string;
+    has ascii is string;
 
-    // Reads origin in either form; anything that is not a host name is
-    // InvalidHostName.
-    HostName(origin is string) {
-        confirm origin.length() > 0 && origin.length() <= 1024
-            else throw InvalidHostName.origin(origin);
-        let encoded = try {
-            hostname_ascii(origin);
+    // Reads the name in either spelling and any case. Anything that no host
+    // can be called is InvalidAddress.host.
+    HostName(text is string) {
+        confirm text != "" && text.length() <= 1024 else throw InvalidAddress.host(text);
+        ascii = try {
+            hostname_ascii(text);
         }
         catch failure is NativeFailure {
             if failure.domain() == "core.idna" && failure.code() == "invalid_input" {
-                throw InvalidHostName.origin(origin);
+                throw InvalidAddress.host(text);
             }
             throw;
         };
-        ascii = encoded;
-        unicode = hostname_unicode(encoded);
     }
 
-    // The ASCII form, with punycode labels: what goes on the wire.
+    // The name as it goes on the wire: `xn--bcher-kva.example`.
     ascii() is string { ascii; }
 
-    // The Unicode form: what people read.
-    unicode() is string { unicode; }
+    // The name as people read it: `bücher.example`.
+    unicode() is string {
+        if ascii.contains("xn--"): hostname_unicode(ascii) else: ascii;
+    }
 
-    // Orders by the ASCII form.
+    // By the ASCII spelling.
     order(other is HostName) is Order { ascii.order(other.ascii()); }
 }
 
@@ -49,128 +52,179 @@ object HostEndpoint {
     has host is HostName;
     has port is int;
 
-    // host at port 0 to 65535.
+    // Reads `example.org:443`. The port has to be there.
+    HostEndpoint(text is string) {
+        confirm text =~ m/^(?<name>[^:]+):(?<digits>0|[1-9][0-9]{0,8})$/
+            else throw InvalidAddress.host(text);
+        host = HostName(name);
+        port = PortNumber(Number(digits).int()).int();
+    }
+
+    // A port is 0 to 65535; another one is InvalidAddress.port.
     HostEndpoint(host is HostName, port is int) {
-        confirm port >= 0 && port <= 65535 else throw InvalidPort.port(port);
         self.host = host;
-        self.port = port;
+        self.port = PortNumber(port).int();
     }
 
-    // HostEndpoint(host: "api.example.test", port: 443).
+    // The same, with the name as text.
     HostEndpoint(host is string, port is int) {
-        confirm port >= 0 && port <= 65535 else throw InvalidPort.port(port);
         self.host = HostName(host);
-        self.port = port;
+        self.port = PortNumber(port).int();
     }
 
-    // The host.
+    // The name.
     host() is HostName { host; }
 
-    // `host:port`.
-    string() is string { host.ascii() + ":" + port.string(); }
-
     // The port.
-    shows Parts {
-        port is int { port; }
-    }
+    port() is int { port; }
+
+    // Its text: `example.org:443`.
+    string() is string { host.ascii() + ":" + port.string(); }
 }
 
-// Text that is not a host name.
-enum InvalidHostName is Error = (origin(origin is string));
-
-// Immutable numeric endpoint. Construction performs no DNS, interface lookup,
-// service lookup or socket I/O. The original IpAddress stays undecorated.
-// Ports are 0..65535. Zero represents an OS-assigned bind request; a consuming
-// connect/send operation must reject it when a destination port is required.
-//
-//     IpEndpoint(IpAddress("fe80::1"),443,"eth0").string();
-//     // "[fe80::1%eth0]:443"
-//
-// Empty zone means absent. Nonempty zones require IPv6 and ASCII letters,
-// digits or -._~. This portable spelling subset preserves case/leading zeros;
-// it does not assert that the interface exists. Numeric zones stay strings.
-// string() is endpoint display text with a literal %, not a URI serializer.
-// Validation reports InvalidPort before InvalidIpv6Zone if both are invalid.
+// An address and a port. An IPv6 address that is valid on one link only can
+// have a zone: the name or the number of the network interface to that link.
 object IpEndpoint {
-    has origin is IpAddress;
-    has number is int;
-    has scope is string;
+    has address is IpAddress;
+    has port is int;
+    has zone is string;
 
-    // address at port 0 to 65535.
-    IpEndpoint(address is IpAddress, port is int) {
-        confirm port >= 0 && port <= 65535 else throw InvalidPort.port(port);
-        origin = address;
-        number = port;
-        scope = "";
+    // Reads `192.0.2.1:80`, `[2001:db8::1]:80` or `[fe80::1%eth0]:80`; anything
+    // else is InvalidAddress.address.
+    IpEndpoint(text is string) {
+        confirm text =~ m/^(?:(?<four>[0-9.]+)|\[(?<six>[0-9A-Fa-f:.]+)(?:%(?<scope>[^\]]+))?\]):(?<digits>0|[1-9][0-9]{0,8})$/
+            else throw InvalidAddress.address(text);
+        let found = IpAddress(four else six else "");
+        confirm (found.version() == IpVersion.v4) == ((four else "") != "")
+            else throw InvalidAddress.address(text);
+        address = found;
+        port = PortNumber(Number(digits).int()).int();
+        zone = ZoneName(text: scope else "", address: found).string();
     }
 
-    // An IPv6 link-local address in zone, at port.
+    // A port is 0 to 65535; another one is InvalidAddress.port. A server that
+    // listens on port 0 gets a free one from the system.
+    IpEndpoint(address is IpAddress, port is int) {
+        self.address = address;
+        self.port = PortNumber(port).int();
+        zone = "";
+    }
+
+    // The same, with a zone: letters, digits and `-._~`, and "" for none.
+    // Another text, or a zone of an IPv4 address, is InvalidAddress.zone.
     IpEndpoint(address is IpAddress, port is int, zone is string) {
-        confirm port >= 0 && port <= 65535 else throw InvalidPort.port(port);
-        confirm zone == "" || address.version() == IpVersion.v6
-            else throw InvalidIpv6Zone.origin(zone);
-        let valid = (0..zone.length())
-            .reduce(true) -> valid, index {
-                valid
-                    && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~"
-                    .split(zone.slice(index, index + 1))
-                    .size() == 2;
-            };
-        confirm valid else throw InvalidIpv6Zone.origin(zone);
-        origin = address;
-        number = port;
-        scope = zone;
+        self.address = address;
+        self.port = PortNumber(port).int();
+        self.zone = ZoneName(text: zone, address: address).string();
     }
 
     // The address.
-    address() is IpAddress { origin; }
+    address() is IpAddress { address; }
 
-    // `1.2.3.4:80` or `[::1]:80`.
+    // The port.
+    port() is int { port; }
+
+    // The zone, "" when it has none.
+    zone() is string { zone; }
+
+    // Its text, which IpEndpoint(text) reads: `[fe80::1%eth0]:80`.
     string() is string {
-        let host = origin.string();
-        let scoped = if scope == "" {
-            host;
-        }
-        else {
-            host + "%" + scope;
-        };
-        let formatted = if origin.version() == IpVersion.v6 {
-            "[" + scoped + "]";
-        }
-        else {
-            host;
-        };
-        formatted + ":" + number.string();
-    }
-
-    // The port and the IPv6 zone ("" when absent).
-    shows Parts {
-        port is int { number; }
-
-        zone is string { scope; }
+        let host = address.string();
+        let named = if address.version() == IpVersion.v4: host else: (if zone == "": "[" + host +
+            "]" else: "[" + host + "%" + zone + "]");
+        named + ":" + port.string();
     }
 }
 
-// Invalid numeric port, preserving the attempted value for structured handling.
-enum InvalidPort is Error = (port(port is int));
+hidden object PortNumber {
+    has number is int;
 
-// Zone spelling or family failure. The diagnostic preserves the input verbatim.
-enum InvalidIpv6Zone is Error = (origin(origin is string));
+    PortNumber(number is int) {
+        confirm number >= 0 && number <= 65535 else throw InvalidAddress.port(number);
+        self.number = number;
+    }
 
-test "zone diagnostic preserves exact spelling" {
-    test.is(InvalidIpv6Zone.origin("bad%zone").text(), "InvalidIpv6Zone.origin(\"bad%zone\")");
+    int() is int { number; }
 }
 
-test "IPv6 endpoint formatting keeps scope outside the bare address" {
-    let endpoint = IpEndpoint(address: IpAddress("fe80::1"), port: 443, zone: "eth0");
-    test.is(endpoint.string(), "[fe80::1%eth0]:443");
-    test.is(endpoint.address().string(), "fe80::1");
+hidden object ZoneName {
+    has text is string;
+    has address is IpAddress;
+
+    string() is string {
+        confirm text == ""
+            || address.version() == IpVersion.v6 && text =~ m/^[A-Za-z0-9._~-]+$/
+            else throw InvalidAddress.zone(text);
+        text;
+    }
 }
 
-test "hostnames canonicalize through nontransitional IDNA before endpoint formatting" {
-    test.is(
-        HostEndpoint(host: HostName("BÜCHER.example"), port: 443).string(),
-        "xn--bcher-kva.example:443"
-    );
+test "a host name is one name in both spellings" {
+    let name = HostName("BÜCHER.example");
+    test.is(name.ascii(), "xn--bcher-kva.example");
+    test.is(name.unicode(), "bücher.example");
+    test.ok(name == HostName("xn--bcher-kva.example") && HostName("a.test") < HostName("b.test"));
     test.is(HostName("faß.de").unicode(), "faß.de");
+    test.is(HostName("Example.ORG").ascii(), "example.org");
+    test.is(HostName("example.org").unicode(), "example.org");
+    for ["", "a b", "-a.test", "a..b", "a_b.test", "xn--a", "a".repeat(64) + ".test"] -> text {
+        test.throws(InvalidAddress) {
+            HostName(text);
+        };
+    }
+}
+
+test "a host and a port are read from one text" {
+    let site = HostEndpoint("Bücher.example:443");
+    test.is(site.string(), "xn--bcher-kva.example:443");
+    test.is(site.port(), 443);
+    test.ok(site == HostEndpoint(host: "bücher.example", port: 443)
+        && site == HostEndpoint(host: HostName("bücher.example"), port: 443));
+    for [
+        "",
+        "example.org",
+        ":80",
+        "example.org:",
+        "example.org:65536",
+        "a:b:1",
+        "a.test:080"
+    ] -> text {
+        test.throws(InvalidAddress) {
+            HostEndpoint(text);
+        };
+    }
+    test.throws(InvalidAddress) {
+        HostEndpoint(host: "a.test", port: -1);
+    };
+}
+
+test "an address and a port are read from one text and written back" {
+    for ["192.0.2.1:80", "[2001:db8::1]:443", "[fe80::1%eth0]:0", "0.0.0.0:65535"] -> text {
+        test.is(IpEndpoint(text).string(), text);
+    }
+    let link = IpEndpoint("[fe80::1%eth0]:443");
+    test.is(link.address().string(), "fe80::1");
+    test.is(link.port(), 443);
+    test.is(link.zone(), "eth0");
+    test.ok(link == IpEndpoint(address: IpAddress("fe80::1"), port: 443, zone: "eth0"));
+    test.ok(IpEndpoint(address: IpAddress("::1"), port: 1, zone: "").zone() == "");
+    for [
+        "",
+        "192.0.2.1",
+        "192.0.2.1:",
+        "192.0.2.1:65536",
+        "2001:db8::1:80",
+        "[192.0.2.1]:80",
+        "[::1]",
+        "[::1%]:80",
+        "[::1%a b]:80",
+        "localhost:80"
+    ] -> text {
+        test.throws(InvalidAddress) {
+            IpEndpoint(text);
+        };
+    }
+    test.throws(InvalidAddress) {
+        IpEndpoint(address: IpAddress("127.0.0.1"), port: 1, zone: "eth0");
+    };
 }

@@ -19,7 +19,6 @@ import "logging/queue" take QueuedLogs, LogOverflow, LogDelivering;
 import "logging/record" take LogRecord;
 import "logging/write" take LogWriting;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "net/udp" take DatagramTooLarge, UdpBinding, UdpConnecting, UdpConnection, UdpOptions;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
@@ -311,7 +310,7 @@ hidden object SyslogRun {
         let receiver = await UdpBinding(port: 0).socket();
         defer receiver.close();
         let connection = await UdpConnecting(
-            local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 0),
+            local: IpEndpoint("127.0.0.1:0"),
             remote: receiver.local_endpoint(),
             options: UdpOptions()
         )

@@ -5560,13 +5560,15 @@ summary:, options: [Option(name: "name", short: "n", value: "NAME", help:
 `examples/digest/` и `examples/crypto/` показывают каждую задачу.
 
 `net` разделяет адреса, имена и транспорт. `IpAddress(text)` строго
-разбирает адрес и классифицирует его (`properties()`).
-`IpNetwork(address:, prefix:)` проверяет принадлежность.
-`IpEndpoint(address:, port:)` показывает `::Parts::port`.
+разбирает адрес и говорит, для чего он: `private()`, `loopback()`, `global()`.
+`address in IpNetwork("10.0.0.0/8")` проверяет принадлежность, а `for` обходит
+адреса сети. У `IpEndpoint("[::1]:8080")` есть `address()` и `port()`, у
+`HostEndpoint("example.com:443")` — `host()` и `port()`. Неверный текст — это
+`InvalidAddress`. `NetworkInterfaces()` перечисляет интерфейсы машины.
 `FixedResolution`/`SystemResolution` разрешают имена. Сокеты TCP и UDP
 асинхронные:
 - `await TcpListening(port: 0).listener()` слушает, на loopback, если не
-  указан `address:`, а `listener::Local::port` — полученный порт;
+  указан `address:`, а `listener.port()` — полученный порт;
 - `await TcpConnecting(host: "example.com", port: 443).connection()`
   разрешает имя и устраивает гонку его адресов (RFC 8305) с интервалом по
   системным часам, если не передан `clock:`, а

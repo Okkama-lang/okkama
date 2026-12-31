@@ -433,6 +433,24 @@ fn dns_label(label: &str) -> bool {
 
 /// ASCII hostname conversion: UTS #46 processing, DNS and A-label validation.
 pub(crate) fn hostname_ascii(source: &str) -> Result<String, ()> {
+    if plain_hostname(source) {
+        return Ok(source.to_string());
+    }
+    mapped_hostname(source)
+}
+
+/// Whether the name is its own ASCII form at sight: lower-case letters, digits
+/// and hyphens, and no label with hyphens at places 3 and 4 (an A-label is
+/// one). Such a name needs no table.
+fn plain_hostname(source: &str) -> bool {
+    let unrooted = source.strip_suffix('.').unwrap_or(source);
+    unrooted.len() <= 253
+        && unrooted.split('.').all(|label| {
+            label.len() <= 63 && dns_label(label) && label.as_bytes().get(2..4) != Some(b"--")
+        })
+}
+
+fn mapped_hostname(source: &str) -> Result<String, ()> {
     let size = source.chars().count();
     if size == 0 || size > 1024 {
         return Err(());
@@ -592,15 +610,8 @@ impl Heap {
                     }
                 };
                 if native == PublicSuffixRegistrableName {
-                    if labels.len() <= width {
-                        return self.idna_failure(
-                            native,
-                            "core.public_suffix",
-                            "not_found",
-                            "public suffix has no registrable domain",
-                        );
-                    }
-                    width += 1;
+                    // A public suffix has none: its answer is the empty text.
+                    width = if labels.len() <= width { 0 } else { width + 1 };
                 }
                 labels[labels.len().saturating_sub(width)..].join(".")
             }
@@ -614,6 +625,30 @@ impl Heap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plain_name_is_what_the_tables_make_of_it() {
+        let long = "a".repeat(63);
+        let full = format!("{long}.{long}.{long}.{}", "b".repeat(61));
+        for name in [
+            "example.org", "example.org.", "a", "1.2", "a-b.c-d", "0a.z9", "a--b.test", "ab-c.test",
+            &long, &full,
+        ] {
+            assert!(plain_hostname(name), "{name}");
+            assert_eq!(mapped_hostname(name), Ok(name.into()), "{name}");
+        }
+        let wide = "a".repeat(64);
+        let over = format!("{full}b");
+        for name in [
+            "", ".", "a..b", ".a", "-a.b", "a-.b", "ab--c.d", "xn--a", "a_b", "a b", &wide, &over,
+        ] {
+            assert!(!plain_hostname(name), "{name}");
+            assert_eq!(mapped_hostname(name), Err(()), "{name}");
+        }
+        for name in ["Example.org", "xn--wgv71a.example", "bücher.example"] {
+            assert!(!plain_hostname(name), "{name}");
+        }
+    }
 
     #[test]
     fn idna_981_two_cjk_and_uppercase_alabel() {

@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## #1825 — std `net`, part 1: addresses (2027-01-01)
+
+- `net/ip`, `net/endpoint`, `net/interface`, `net/public_suffix` are rewritten; `InvalidAddress` of `net/ip` is their one error.
+- Natives: `runtime/net` works with plain address bytes (`ip_parse/1`, `ip_format/1`, `ip_endpoint/2`) and is no longer in `EFFECTFUL` of
+  `analysis/once.rs`; `runtime/network.network_interfaces/0` is in sparrow-core `host/native_interfaces.rs`; `hostname_ascii` takes a
+  plain name without the tables (`plain_hostname` in `host/native_idna.rs`).
+- Next parts: `dns`; `tcp`, `tls`, `stream`; `udp`, `multicast`, `unix`. The API, numbers and decisions are in `docs/std-revision-log.md`.
+
 ## #1821 — std `mail`, part 5: IMAP (2027-01-01)
 
 - `mail/imap` is the whole client; `mail/imap_search` and `mail/imap_uid` say what to look for and which message. The protocol's words are

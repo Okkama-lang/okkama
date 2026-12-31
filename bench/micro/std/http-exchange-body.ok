@@ -8,7 +8,6 @@ import "http" take Header, Headers, HttpVersion, JsonBody, Request, RequestHead,
 import "http/exchange" take ExchangeDetails, ClientResponse;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "json" take Json, JsonField;
 
 object FixedClock does Timing {
@@ -49,7 +48,7 @@ object Bench {
             let x = v.string();
             let clock = FixedClock();
             let now = clock.monotonic_instant();
-            let endpoint = IpEndpoint(IpAddress("127.0.0.1"), 80);
+            let endpoint = IpEndpoint("127.0.0.1:80");
             let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(endpoint, endpoint);
             let details = ExchangeDetails(ends, HttpVersion.http_1_1);
             let request = Request(url: "http://example.test/" + x);

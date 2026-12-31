@@ -6,12 +6,11 @@ import "../support/harness" take Measurement;
 
 import "net/udp" take Datagram;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 
 
 object Bench {
     has peer is IpEndpoint;
-    Bench() { peer = IpEndpoint(IpAddress("192.0.2.1"), 5353); }
+    Bench() { peer = IpEndpoint("192.0.2.1:5353"); }
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let contribution = Datagram(peer, [byte(i % 256), byte(255)], i % 2 == 0).bytes()[0].int();

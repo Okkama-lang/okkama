@@ -22,7 +22,6 @@ import "http/proxy" take NoProxy, Proxy, Proxying;
 import "io/stream" take Closing;
 import "net/dns" take FixedResolution, Resolving;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "net/tls" take TlsClientPolicy;
 import "testing/time" take ManualClock;
@@ -1003,7 +1002,7 @@ hidden object ProbeRouting does HttpConversationRouting, HttpConversationConnect
 
     async acquisition() is HttpConversationAcquisition {
         opened.replace(opened.value() + 1);
-        let endpoint = IpEndpoint(IpAddress("127.0.0.1"), 80);
+        let endpoint = IpEndpoint("127.0.0.1:80");
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(endpoint, endpoint);
         HttpConversationAcquisition(
             session: ProbeConversation(),
@@ -1154,8 +1153,8 @@ async test "a step that takes longer than its timeout names the step" {
 
 test "a kept connection is checked against the endpoints, but for one to a proxy" {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
-        remote: IpEndpoint(IpAddress("127.0.0.1"), 3128)
+        local: IpEndpoint("127.0.0.1:40000"),
+        remote: IpEndpoint("127.0.0.1:3128")
     );
     let details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
     let url = ParsedUrl("http://site.test/").parts();

@@ -7,18 +7,16 @@ import "http/exchange" take ExchangeDetails;
 import "http" take Header, Headers, HttpVersion, Method, Request, RequestTarget;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
 import "web/request" take WebRequest, WebLinks, RouteParameter;
-import "url/query" take QueryParameters;
 
 object Context {
     Context();
 
     value() is HttpRequestContext {
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint(IpAddress("127.0.0.1"), 80),
-            remote: IpEndpoint(IpAddress("127.0.0.1"), 50000)
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("127.0.0.1:50000")
         );
         HttpRequestContext(
             details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),

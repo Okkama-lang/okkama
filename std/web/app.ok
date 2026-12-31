@@ -157,8 +157,7 @@ object WebApplication does Handling {
         else {
             host.string();
         };
-        let own = ParsedUrl("http://" + literal + ":" + listener::Local::port.string() + "/")
-            .parts();
+        let own = ParsedUrl("http://" + literal + ":" + listener.port().string() + "/").parts();
         HttpServer(
             listener: listener,
             handling: self,
@@ -206,8 +205,7 @@ object WebApplication does Handling {
         else {
             host.string();
         };
-        let own = ParsedUrl("https://" + literal + ":" + listener::Local::port.string() + "/")
-            .parts();
+        let own = ParsedUrl("https://" + literal + ":" + listener.port().string() + "/").parts();
         HttpServer(
             listener: listener,
             handling: self,
@@ -720,7 +718,7 @@ async test "a web application routes requests over loopback and drains" {
         Fallback(greetings.missing),
     );
     let server = (await WebApplication(routes).server("127.0.0.1", 0)).started();
-    let base = "http://127.0.0.1:" + server::Local::port.string();
+    let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     test.is(await (await client.get(base + "/api/hello/Ada?mark=%21")).text(), "Hello, Ada!!");
     let created = await client.post(url: base + "/api/echo", body: TextBody(text: "quiet"));
@@ -730,7 +728,7 @@ async test "a web application routes requests over loopback and drains" {
     test.is(lost::Head::status, Status.not_found);
     test.is(await lost.text(), "no GET here");
     let socket = await WebSocketConnecting(
-        url: "ws://127.0.0.1:" + server::Local::port.string() + "/shout",
+        url: "ws://127.0.0.1:" + server.port().string() + "/shout",
         headers: Headers(Header(name: "Origin", value: base)),
         endpoints: LoopbackEndpoints()
     )
@@ -755,7 +753,7 @@ async test "a compressed reply reaches the client decoded" {
     let greetings = Greetings();
     let routes = WebRoutes(Around(Compression()), Get(path: "/long", endpoint: greetings.long));
     let server = (await WebApplication(routes).server("127.0.0.1", 0)).started();
-    let base = "http://127.0.0.1:" + server::Local::port.string();
+    let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     let page = await client.get(base + "/long");
     test.ok(!page::Head::headers.has("Content-Encoding"));
@@ -784,7 +782,7 @@ async test "a web application serves HTTPS with HTTP/2 and HTTP/1.1 by ALPN" {
     let routes = WebRoutes(Get(path: "/hello/:name", endpoint: greetings.hello));
     let identity = TlsIdentity(certificates: HTTPS_TEST_CERTIFICATE, key: HTTPS_TEST_KEY);
     let server = (await WebApplication(routes).server("127.0.0.1", 0, identity)).started();
-    let base = "https://127.0.0.1:" + server::Local::port.string();
+    let base = "https://127.0.0.1:" + server.port().string();
     let modern = HttpClient(
         trust: TrustedCertificates(HTTPS_TEST_CA),
         endpoints: LoopbackEndpoints(),
@@ -825,9 +823,7 @@ async test "a request log line carries the status the server answers (#1270)" {
     let plain = (await app.server("127.0.0.1", 0)).started();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     for 0..paths.size() -> index {
-        let page = await client.get(
-            "http://127.0.0.1:" + plain::Local::port.string() + paths[index]
-        );
+        let page = await client.get("http://127.0.0.1:" + plain.port().string() + paths[index]);
         test.is(page::Head::code, codes[index]);
     }
     client.close();
@@ -840,9 +836,7 @@ async test "a request log line carries the status the server answers (#1270)" {
         protocols: HttpProtocols.both
     );
     for 0..paths.size() -> index {
-        let page = await modern.get(
-            "https://127.0.0.1:" + secure::Local::port.string() + paths[index]
-        );
+        let page = await modern.get("https://127.0.0.1:" + secure.port().string() + paths[index]);
         test.ok(page::Head::version == HttpVersion.http_2);
         test.is(page::Head::code, codes[index]);
     }

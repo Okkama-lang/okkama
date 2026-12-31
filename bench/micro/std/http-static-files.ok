@@ -11,7 +11,6 @@ import "http/exchange" take ExchangeDetails;
 import "http" take HttpVersion, Request;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
 import "http/static" take StaticFiles, StaticPolicy;
 import "random/source" take PcgRandom;
@@ -36,8 +35,8 @@ object Context {
 
     value() is HttpRequestContext {
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint(IpAddress("127.0.0.1"), 80),
-            remote: IpEndpoint(IpAddress("127.0.0.1"), 50000)
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("127.0.0.1:50000")
         );
         HttpRequestContext(
             details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),

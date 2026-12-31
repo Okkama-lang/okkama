@@ -37,7 +37,6 @@ import "async/atomic" take Atomic;
 import "http/exchange" take ExchangeDetails;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
 
 // The request as an endpoint sees it: parameters, query, fields and a bounded
@@ -886,8 +885,8 @@ test "request JSON reading failures are 422 exceptions at the pointer" {
 
 test "the query is decoded once and read many times" {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("127.0.0.1:50000")
     );
     let context = HttpRequestContext(
         details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
@@ -920,8 +919,8 @@ test "the query is decoded once and read many times" {
 
 async test "a form over its field or byte limit is a client error, not a failure (#1651)" {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("127.0.0.1:50000")
     );
     let context = HttpRequestContext(
         details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
@@ -978,8 +977,8 @@ async test "a form over its field or byte limit is a client error, not a failure
 
 test "values a client sent are read by name, and a bad one is 400" {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("127.0.0.1:50000")
     );
     let context = HttpRequestContext(
         details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
@@ -1072,8 +1071,8 @@ test "values a client sent are read by name, and a bad one is 400" {
 
 test "a request built without a table has the fallback route" {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("127.0.0.1:50000")
     );
     let context = HttpRequestContext(
         details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
@@ -1124,8 +1123,8 @@ test "links fill the parameters of named routes" {
 
 test "the roles of request values: found by name, absent as none, JSON present or not" {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("127.0.0.1:50000")
     );
     let context = HttpRequestContext(
         details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),

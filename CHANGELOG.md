@@ -61,6 +61,36 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **Addresses, networks and endpoints are read from text and answer questions (#1825).**
+
+  ```okkama
+  import "net/endpoint" take HostEndpoint, IpEndpoint;
+  import "net/interface" take NetworkInterfaces;
+  import "net/ip" take IpAddress, IpNetwork;
+
+  let local = IpEndpoint("127.0.0.1:8080");             // and "[fe80::1%eth0]:443"
+  local.port();
+  IpAddress("10.1.2.3").private();
+  IpAddress("10.1.2.3") in IpNetwork("10.0.0.0/8");
+  for IpNetwork("192.168.1.0/30") -> each { out.writeln(each); }
+  for NetworkInterfaces() -> each { out.writeln(each.name(), " ", each.addresses()); }
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `address.properties().membership(IpProperty.private_network)`, `IpProperty` | `address.private()`, `loopback()`, `link_local()`, `global()`, `multicast()`, `unspecified()`, `reserved()`, `documentation()` |
+  | — | `address.unmapped()`: the IPv4 address behind `::ffff:192.0.2.1` |
+  | `IpNetwork(address: IpAddress("10.0.0.0"), prefix: 8)` | the same, and `IpNetwork("10.0.0.0/8")`, `IpInterface("10.0.0.5/24")` |
+  | `network::Mask::prefix`, `network.broadcast()` | `network.prefix()`, `network.first()`, `network.last()`; networks have an order |
+  | `for IpAddresses(network) -> address` | `for network -> address` |
+  | `endpoint::Parts::port`, `endpoint::Parts::zone` | `endpoint.port()`, `endpoint.zone()` |
+  | `listener::Local::port`, `server::Local::port` | `listener.port()`, `server.port()` |
+  | `IpEndpoint(IpAddress("127.0.0.1"), 8080)`, `HostEndpoint("example.org", 443)` | the same, and `IpEndpoint("127.0.0.1:8080")`, `HostEndpoint("example.org:443")` |
+  | `InvalidIpAddress`, `InvalidIpPrefix`, `InvalidHostName`, `InvalidPort`, `InvalidIpv6Zone` | `InvalidAddress` of `net/ip`: `address(text)`, `network(text)`, `prefix(bits)`, `host(text)`, `port(port)`, `zone(text)` |
+  | `list.registrable(host)`, or `MissingRegistrableDomain` | `list.registrable(host)`, a `Maybe<HostName>` |
+  | Nothing listed the interfaces of the machine | `NetworkInterfaces()`: `for`, `items()`, `maybe("en0")` |
+
+  A plain host name such as `www.example.org` is read in 0.07 µs instead of 4.8, an address in 0.09 to 0.18 instead of 0.34 to 0.66.
 - **IMAP connects, signs in and works with a mailbox (#1821).** `mail/imap` is the whole client. It speaks TLS on 993 unless
   another `security` is given, signs in with a `MailLogin` or a `MailToken`, and has no limit on how much a mailbox holds.
 

@@ -5,7 +5,7 @@ module net/udp v1.0.0;
 // Empty payloads are packets, not EOF; even an empty retained prefix may be
 // marked truncated. Discarded bytes and original packet size are not recoverable.
 //
-//     let packet=Datagram(IpEndpoint(IpAddress("192.0.2.7"),5353),
+//     let packet=Datagram(IpEndpoint("192.0.2.7:5353"),
 //         [byte(0),byte(255)],false);
 //     packet.source().string(); // "192.0.2.7:5353"
 //     packet.bytes();           // exact retained octets
@@ -16,11 +16,11 @@ module net/udp v1.0.0;
 
 import "io" take ByteSnapshot;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress, IpVersion, IpInterface;
+import "net/ip" take IpAddress, IpInterface;
 import "net/interface" take NetworkInterface;
 import "io/stream" take ByteSource;
 import "runtime/network";
-import "runtime/net" take ip_parse;
+import "runtime/net" take ip_endpoint;
 import "strings/parse" take Number;
 import "net/failure" take NetworkError, NetworkOperation, NetworkClosed;
 import "net/stream" take ConnectionEndpoints;
@@ -101,7 +101,7 @@ object UdpOptions {
 // Options are applied before bind; port zero is replaced by the OS-selected port.
 // Failures close unpublished descriptors and are attributed to binding.
 //
-//     let socket=await UdpBinding(IpEndpoint(IpAddress("127.0.0.1"),0),
+//     let socket=await UdpBinding(IpEndpoint("127.0.0.1:0"),
 //         UdpOptions()).socket();
 //     socket.local_endpoint(); // actual bound address and OS-selected port
 //     socket.close();          // also runs automatically on owner scope exit
@@ -133,17 +133,11 @@ object UdpBinding {
 
     // Binds and gives the socket.
     async socket() is UdpSocket {
-        let family = if local.address().version() == IpVersion.v4 {
-            1;
-        }
-        else {
-            2;
-        };
         try {
-            let address = ip_parse(family, local.address().string(), local::Parts::port);
+            let address = ip_endpoint(local.address().bytes(), local.port());
             let state = network.udp_bound(
                 address,
-                local::Parts::zone,
+                local.zone(),
                 options.address_reuse(),
                 options.broadcast(),
                 options.dual_stack()
@@ -217,19 +211,13 @@ object UdpSocket {
 
     // Sends source to target; how many bytes went.
     async send(target is IpEndpoint, source is ByteSource) is int {
-        confirm target::Parts::port > 0
+        confirm target.port() > 0
             else throw InvalidArgument.because("UDP destination port must be positive");
         confirm !self.closed() else throw NetworkClosed.closed;
         let payload = source.bytes();
-        let family = if target.address().version() == IpVersion.v4 {
-            1;
-        }
-        else {
-            2;
-        };
         try {
-            let address = ip_parse(family, target.address().string(), target::Parts::port);
-            await network.udp_send(state, address, target::Parts::zone, payload);
+            let address = ip_endpoint(target.address().bytes(), target.port());
+            await network.udp_send(state, address, target.zone(), payload);
         }
         catch failure is NativeFailure {
             if failure.domain() == "core.net" && failure.code() == "message_too_large" {
@@ -295,16 +283,10 @@ object UdpSocket {
         hop_limit is int,
         loopback is bool
     ) is UdpMembership {
-        let family = if group.version() == IpVersion.v4 {
-            1;
-        }
-        else {
-            2;
-        };
         UdpMembershipLease(
             state: network.multicast_join(
                 state,
-                ip_parse(family, group.string(), 0),
+                ip_endpoint(group.bytes(), 0),
                 interface.name(),
                 interface.index(),
                 hop_limit,
@@ -320,7 +302,7 @@ object UdpSocket {
 // bind/connect, while repeated await of the same Future shares its owner.
 // This does not consume or mutate an existing public UdpSocket.
 //
-//     let request=UdpConnecting(IpEndpoint(IpAddress("127.0.0.1"),0),
+//     let request=UdpConnecting(IpEndpoint("127.0.0.1:0"),
 //         peer,UdpOptions());
 //     let connection=await request.connection();
 //
@@ -341,24 +323,12 @@ object UdpConnecting {
 
     // Binds and connects.
     async connection() is UdpConnection {
-        confirm remote::Parts::port > 0
+        confirm remote.port() > 0
             else throw InvalidArgument.because("UDP destination port must be positive");
-        let local_family = if local.address().version() == IpVersion.v4 {
-            1;
-        }
-        else {
-            2;
-        };
-        let remote_family = if remote.address().version() == IpVersion.v4 {
-            1;
-        }
-        else {
-            2;
-        };
         let state = try {
             network.udp_bound(
-                ip_parse(local_family, local.address().string(), local::Parts::port),
-                local::Parts::zone,
+                ip_endpoint(local.address().bytes(), local.port()),
+                local.zone(),
                 options.address_reuse(),
                 options.broadcast(),
                 options.dual_stack()
@@ -375,8 +345,8 @@ object UdpConnecting {
         try {
             await network.udp_connect(
                 state,
-                ip_parse(remote_family, remote.address().string(), remote::Parts::port),
-                remote::Parts::zone
+                ip_endpoint(remote.address().bytes(), remote.port()),
+                remote.zone()
             );
             UdpConnection(state: state, owner: owner);
         }
@@ -484,7 +454,7 @@ object UdpConnection {
 
 test "datagram retains binary payload and sender" {
     let packet = Datagram(
-        source: IpEndpoint(IpAddress("192.0.2.7"), 5353),
+        source: IpEndpoint("192.0.2.7:5353"),
         bytes: [byte(0), byte(255)],
         truncated: false
     );
@@ -495,7 +465,7 @@ test "datagram retains binary payload and sender" {
 
 test "empty retained datagram can still be truncated" {
     let empty is @byte = [];
-    let packet = Datagram(source: IpEndpoint(IpAddress("::1"), 80), bytes: empty, truncated: true);
+    let packet = Datagram(source: IpEndpoint("[::1]:80"), bytes: empty, truncated: true);
     test.is(packet.bytes().size(), 0);
     test.ok(packet::Received::truncated);
 }
@@ -509,7 +479,7 @@ test "UDP option defaults and independent explicit requests" {
 }
 
 test "UDP binding construction accepts requests without acquiring sockets" {
-    let endpoint = IpEndpoint(address: IpAddress("127.0.0.1"), port: 0);
+    let endpoint = IpEndpoint("127.0.0.1:0");
     let request = UdpBinding(local: endpoint, options: UdpOptions(false, false, true));
     test.ok(request == UdpBinding(local: endpoint, options: UdpOptions(false, false, true)));
 }
@@ -526,7 +496,7 @@ test "receive creation is lazy and cancellation leaves its owner open" {
 test "send creation does not validate or submit until awaited" {
     let socket = UdpSocket(network.socket(1, 2, 2));
     let empty is @byte = [];
-    let target = IpEndpoint(address: IpAddress("127.0.0.1"), port: 0);
+    let target = IpEndpoint("127.0.0.1:0");
     let pending = socket.send(target, Datagram(source: target, bytes: empty, truncated: false));
     pending.cancel();
     test.ok(!socket.closed());
@@ -535,7 +505,7 @@ test "send creation does not validate or submit until awaited" {
 }
 
 test "connected request and unstarted cancellation do not acquire a socket" {
-    let endpoint = IpEndpoint(address: IpAddress("127.0.0.1"), port: 0);
+    let endpoint = IpEndpoint("127.0.0.1:0");
     let request = UdpConnecting(local: endpoint, remote: endpoint, options: UdpOptions());
     test.ok(request == UdpConnecting(local: endpoint, remote: endpoint, options: UdpOptions()));
     let pending = request.connection();
@@ -580,7 +550,7 @@ async test "a socket bound by port sends to another" {
     await sender.send(receiver.local_endpoint(), ByteSnapshot([7.byte(), 8.byte()]));
     let received = await receiver.datagram(64);
     test.is(received.bytes(), [7.byte(), 8.byte()]);
-    test.is(received.source()::Parts::port, sender.local_endpoint()::Parts::port);
+    test.is(received.source().port(), sender.local_endpoint().port());
 }
 
 async test "a connected socket talks to one peer, whose datagrams it alone hears" {
@@ -588,13 +558,13 @@ async test "a connected socket talks to one peer, whose datagrams it alone hears
     defer receiver.close();
     let target = receiver.local_endpoint();
     let connecting = UdpConnecting(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 0),
+        local: IpEndpoint("127.0.0.1:0"),
         remote: target,
         options: UdpOptions()
     );
     let connection is UdpConnection = await connecting.connection();
     test.ok(!connection.closed());
-    test.is(connection.endpoints().remote_endpoint()::Parts::port, target::Parts::port);
+    test.is(connection.endpoints().remote_endpoint().port(), target.port());
     test.is(await connection.send(ByteSnapshot([5.byte()])), 1);
     let heard = await receiver.datagram(16);
     test.is(heard.bytes(), [5.byte()]);

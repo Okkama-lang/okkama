@@ -2,7 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "net/ip" take IpAddress, IpNetwork, IpInterface, IpAddresses;
+import "net/ip" take IpAddress, IpNetwork, IpInterface;
 import "net/endpoint" take HostName, IpEndpoint;
 import "compare" take Order;
 
@@ -17,7 +17,7 @@ object Bench {
         let x = v.string();
         let ip = IpAddress("10.0.0." + x);
         let iface = IpInterface(ip, 24);
-        let cursor = IpAddresses(IpNetwork(ip, 30)).cursor();
+        let cursor = IpNetwork(ip, 30).cursor();
         let result = iface.string().length() + cursor.item().bytes()[3].int() + IpEndpoint(
             ip,
             8000 + v

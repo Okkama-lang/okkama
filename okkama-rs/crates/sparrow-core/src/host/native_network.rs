@@ -281,6 +281,7 @@ pub(crate) fn handles(n: Native) -> bool {
             | NetworkStreamHalfClosed
             | NetworkClose
             | NetworkClosed
+            | NetworkNetworkInterfaces
     )
 }
 pub(crate) fn failure(n: Native, code: &str, message: &str) -> NativeFailure {
@@ -539,6 +540,11 @@ impl Heap {
         let invalid = |code, message| ProviderError::Native(failure(n, code, message));
         let native = ProviderError::Native;
         match n {
+            NetworkNetworkInterfaces => {
+                let text = super::native_interfaces::text()
+                    .map_err(|e| native(host(n, "Cannot list the network interfaces", e)))?;
+                Ok(self.allocate_text(text)?)
+            }
             NetworkTcpConnect | NetworkTcpBound => {
                 let endpoint =
                     address(n, &self.native_bytes(a[0])?, self.text(a[1])?).map_err(native)?;

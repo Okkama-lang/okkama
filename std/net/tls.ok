@@ -674,10 +674,7 @@ async test "a TLS server answers a client that trusts its CA" {
     let server = TlsTestServer(listener: listener, policy: TlsServerPolicy(identity: identity));
     let serve is async () is string = server.serve;
     let serving = spawn serve();
-    let plain = await tcp.TcpConnecting(
-        address: IpAddress("127.0.0.1"),
-        port: listener::Local::port
-    )
+    let plain = await tcp.TcpConnecting(address: IpAddress("127.0.0.1"), port: listener.port())
         .connection();
     let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_2, TlsVersion.tls1_3]);
     let client = await TlsClientHandshake(
@@ -706,10 +703,7 @@ async test "a TLS client checks the certificate's dates on the clock it is given
     let server = TlsTestServer(listener: listener, policy: TlsServerPolicy(identity: identity));
     let serve is async () is string = server.serve;
     let serving = spawn serve();
-    let plain = await tcp.TcpConnecting(
-        address: IpAddress("127.0.0.1"),
-        port: listener::Local::port
-    )
+    let plain = await tcp.TcpConnecting(address: IpAddress("127.0.0.1"), port: listener.port())
         .connection();
     let outcome = try {
         let client = await TlsClientHandshake(
@@ -763,10 +757,7 @@ async test "a handshake gives a connection whose reading, writing and details ca
     defer listener.close();
     let accept is async () is TcpConnection = listener.connection;
     let accepted = spawn accept();
-    let plain = await tcp.TcpConnecting(
-        address: IpAddress("127.0.0.1"),
-        port: listener::Local::port
-    )
+    let plain = await tcp.TcpConnecting(address: IpAddress("127.0.0.1"), port: listener.port())
         .connection();
     let handshake is TlsServerHandshake = TlsServerHandshake(
         origin: await accepted,
@@ -794,7 +785,7 @@ async test "a handshake gives a connection whose reading, writing and details ca
     let details is TlsDetails = client.details();
     test.ok(details::Session::version == TlsVersion.tls1_3);
     test.is(details::Session::protocol, "http/1.1");
-    test.ok(details.endpoints().remote_endpoint()::Parts::port > 0);
+    test.ok(details.endpoints().remote_endpoint().port() > 0);
     test.throws(CertificateError) {
         server.details().peer();
     };

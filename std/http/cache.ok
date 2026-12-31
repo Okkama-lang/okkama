@@ -38,7 +38,6 @@ import "http/server" take HttpServer;
 import "io" take ByteBuffer;
 import "io/stream" take Closing, IoError;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "net/tcp" take TcpListening;
 import "time/clock" take Instant, SystemClock, Timing;
@@ -1031,7 +1030,7 @@ async test "a fresh response is served from memory without reaching the origin" 
     let clock = SystemClock();
     let origin = CountedOrigin();
     let server = HttpServer(listener: listener, handling: origin, clock: clock).started();
-    let base = "http://127.0.0.1:" + server::Local::port.string();
+    let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     let memory = MemoryCache(maximum: 1048576);
     let cached = HttpClient(Caching(origin: client, store: memory));
@@ -1113,8 +1112,8 @@ hidden object MemoryOrigin does Exchanging {
     // response to request, as it came over the wire.
     answer(request is Request, response is Response) is ClientResponse {
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
-            remote: IpEndpoint(IpAddress("127.0.0.1"), 80)
+            local: IpEndpoint("127.0.0.1:40000"),
+            remote: IpEndpoint("127.0.0.1:80")
         );
         ClientResponse(
             request: request,

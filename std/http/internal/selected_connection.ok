@@ -329,7 +329,7 @@ async test "a selected connection opens TCP to its route and speaks cleartext HT
     let accepting is async () is TcpConnection = listener.connection;
     let arriving = spawn accepting();
     let acquired = await HttpSelectedConnecting(
-        url: testing.url(listener::Local::port),
+        url: testing.url(listener.port()),
         resolver: FixedResolution(),
         policy: testing.tls(),
         client: testing.client(),
@@ -343,7 +343,7 @@ async test "a selected connection opens TCP to its route and speaks cleartext HT
     test.ok(acquired.session().accepting());
     test.is(
         acquired.details().endpoints().remote_endpoint().string(),
-        "127.0.0.1:" + listener::Local::port.string()
+        "127.0.0.1:" + listener.port().string()
     );
     acquired.session().close();
     test.ok(acquired.session().closed());
@@ -355,7 +355,7 @@ async test "an adopted connection speaks HTTP/2 on prior knowledge, without wait
     let testing = SelectedTesting();
     let accepting is async () is TcpConnection = listener.connection;
     let arriving = spawn accepting();
-    let tcp = await TcpConnecting(remote: IpEndpoint(IpAddress("127.0.0.1"), listener::Local::port))
+    let tcp = await TcpConnecting(remote: IpEndpoint(IpAddress("127.0.0.1"), listener.port()))
         .connection();
     let wire = await arriving;
     defer wire.close();
@@ -487,7 +487,7 @@ async test "a certificate's dates are checked on the clock the connection is giv
     let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_2, TlsVersion.tls1_3]);
     let outcome = try {
         let acquired = await HttpSelectedConnecting(
-            url: ParsedUrl("https://127.0.0.1:" + listener::Local::port.string() + "/").parts(),
+            url: ParsedUrl("https://127.0.0.1:" + listener.port().string() + "/").parts(),
             resolver: FixedResolution(),
             policy: TlsClientPolicy(
                 trust: TrustedCertificates(SELECTED_TEST_CA),
@@ -528,7 +528,7 @@ async test "a session waits for a 100 on the clock its connection is given" {
     let serving = spawn serve();
     let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
     let acquired = await HttpSelectedConnecting(
-        url: testing.url(listener::Local::port),
+        url: testing.url(listener.port()),
         resolver: FixedResolution(),
         policy: testing.tls(),
         client: testing.client(),
@@ -564,7 +564,7 @@ async test "a session waits for a 100 on the clock its connection is given" {
 async test "TLS through a proxy's tunnel is with the server that the URL names" {
     let listener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let through = Proxy("http://127.0.0.1:" + listener::Local::port.string());
+    let through = Proxy("http://127.0.0.1:" + listener.port().string());
     let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_2, TlsVersion.tls1_3]);
     let policy = TlsClientPolicy(
         trust: TrustedCertificates(SELECTED_TEST_CA),

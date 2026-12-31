@@ -632,7 +632,7 @@ hidden object PopTestTrial {
         let outcome = try {
             let session = await PopConnecting(
                 host: "127.0.0.1",
-                port: listener::Local::port,
+                port: listener.port(),
                 login: login,
                 security: security,
                 trust: TrustedCertificates(MAIL_TEST_CA),

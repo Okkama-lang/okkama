@@ -531,7 +531,7 @@ hidden object LoopbackRequest {
 async test "a client gets text and posts JSON through its shortcuts" {
     let listener is TcpListener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let base = "http://127.0.0.1:" + listener::Local::port.string();
+    let base = "http://127.0.0.1:" + listener.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     defer client.close();
     let accepting is async () is TcpConnection = listener.connection;
@@ -592,7 +592,7 @@ async test "a default client reaches public endpoints only" {
 async test "a client follows redirects and carries its cookies when told" {
     let listener is TcpListener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let base = "http://127.0.0.1:" + listener::Local::port.string();
+    let base = "http://127.0.0.1:" + listener.port().string();
     let jar = MemoryCookieJar();
     defer jar.close();
     let client = HttpClient(
@@ -657,7 +657,7 @@ hidden object LoopbackOnce {
 async test "shortcuts and composed requests go out the same way: content, forms, queries, streams" {
     let listener is TcpListener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let base = "http://127.0.0.1:" + listener::Local::port.string();
+    let base = "http://127.0.0.1:" + listener.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     defer client.close();
     let once = LoopbackOnce(listener);
@@ -721,7 +721,7 @@ async test "shortcuts and composed requests go out the same way: content, forms,
 async test "a body of unknown length goes out chunked over HTTP/1.1, read once and not before" {
     let listener is TcpListener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let base = "http://127.0.0.1:" + listener::Local::port.string();
+    let base = "http://127.0.0.1:" + listener.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     defer client.close();
     let once = LoopbackOnce(listener);
@@ -745,7 +745,7 @@ async test "a body of unknown length goes out chunked over HTTP/1.1, read once a
 async test "a mixed client opens a second connection while the first body is unread (#1310)" {
     let listener is TcpListener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let base = "http://127.0.0.1:" + listener::Local::port.string();
+    let base = "http://127.0.0.1:" + listener.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: HttpProtocols.both);
     defer client.close();
     let accepting is async () is TcpConnection = listener.connection;
@@ -779,7 +779,7 @@ async test "a mixed client opens a second connection while the first body is unr
 async test "at its connection limit a mixed client waits for the conversation in use (#1310)" {
     let listener is TcpListener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let base = "http://127.0.0.1:" + listener::Local::port.string();
+    let base = "http://127.0.0.1:" + listener.port().string();
     let client = HttpClient(
         endpoints: LoopbackEndpoints(),
         protocols: HttpProtocols.both,
@@ -842,7 +842,7 @@ hidden object ForgetfulServer {
 async test "a kept connection that closed is replaced for a request that may be sent twice" {
     let listener is TcpListener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let base = "http://127.0.0.1:" + listener::Local::port.string();
+    let base = "http://127.0.0.1:" + listener.port().string();
     let server = ForgetfulServer(listener);
     let serve is async (int) is int = server.serve;
     let serving = spawn serve(3);
@@ -858,7 +858,7 @@ async test "a kept connection that closed is replaced for a request that may be 
 async test "a POST on a kept connection that closed is not sent twice" {
     let listener is TcpListener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let base = "http://127.0.0.1:" + listener::Local::port.string();
+    let base = "http://127.0.0.1:" + listener.port().string();
     let server = ForgetfulServer(listener);
     let serve is async (int) is int = server.serve;
     let serving = spawn serve(1);
@@ -901,7 +901,7 @@ hidden object SignedClient does Exchanging {
 async test "every verb takes headers, and a decorator gets the verbs from a client around it" {
     let listener is TcpListener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let base = "http://127.0.0.1:" + listener::Local::port.string();
+    let base = "http://127.0.0.1:" + listener.port().string();
     let once = LoopbackOnce(listener);
     let origin = HttpClient(endpoints: LoopbackEndpoints());
     defer origin.close();
@@ -924,7 +924,7 @@ hidden object ProxyWire {
 
     ProxyWire(listener is TcpListener) {
         self.listener = listener;
-        url = "http://127.0.0.1:" + listener::Local::port.string();
+        url = "http://127.0.0.1:" + listener.port().string();
     }
 
     url() is string { url; }

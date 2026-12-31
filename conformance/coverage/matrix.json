@@ -21797,7 +21797,7 @@
     "std/net/endpoint.ok"
    ],
    "status": "mandatory",
-   "title": "std net/endpoint public contract (HostEndpoint, HostName, InvalidHostName, InvalidIpv6Zone, InvalidPort, IpEndpoint)"
+   "title": "std net/endpoint public contract (HostEndpoint, HostName, IpEndpoint)"
   },
   {
    "aspects": {
@@ -21872,7 +21872,7 @@
     "std/net/interface.ok"
    ],
    "status": "mandatory",
-   "title": "std net/interface public contract (NetworkInterface)"
+   "title": "std net/interface public contract (NetworkInterface, NetworkInterfaces)"
   },
   {
    "aspects": {
@@ -21908,7 +21908,7 @@
     "std/net/ip.ok"
    ],
    "status": "mandatory",
-   "title": "std net/ip public contract (InvalidIpAddress, InvalidIpPrefix, IpAddress, IpAddresses, IpInterface, IpNetwork, IpProperty, IpVersion)"
+   "title": "std net/ip public contract (InvalidAddress, IpAddress, IpInterface, IpNetwork, IpVersion)"
   },
   {
    "aspects": {
@@ -22016,7 +22016,7 @@
     "std/net/public_suffix.ok"
    ],
    "status": "mandatory",
-   "title": "std net/public_suffix public contract (MissingRegistrableDomain, PublicSuffixList)"
+   "title": "std net/public_suffix public contract (PublicSuffixList)"
   },
   {
    "aspects": {
@@ -33448,5 +33448,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "ea54c266463cca00f23327780be53fc0d3df220ed3a2696bf85b904ed50caf71"
+ "suite_tree_sha256": "dcaff4a4a98973fdd17d821dc6458e762d8d51b2faf5cf311fbb6863ff2be95d"
 }

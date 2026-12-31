@@ -131,7 +131,7 @@ async test "the server says what the script has and keeps what it heard" {
         ["A": "one\r\n", "B": "<close>"]
     ).served;
     let serving = spawn serve();
-    let tcp = await TcpConnecting(host: "127.0.0.1", port: listener::Local::port).connection();
+    let tcp = await TcpConnecting(host: "127.0.0.1", port: listener.port()).connection();
     defer tcp.close();
     await tcp.output().write(Utf8Encoded("A\r\nB\r\n").bytes());
     let input = ByteInput(tcp.input());

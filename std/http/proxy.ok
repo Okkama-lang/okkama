@@ -30,7 +30,6 @@ import "http" take Headers;
 import "http/auth" take BasicAuthorization;
 import "net/ip" take IpAddress, IpNetwork;
 import "os/environment" take Environment;
-import "strings/parse" take Number;
 import "url/percent" take PercentDecoded;
 import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
 
@@ -298,8 +297,8 @@ hidden object DirectText {
     }
 
     rule() is Direct {
-        if entry =~ m/^(?<base>[0-9A-Fa-f:.]+)\/(?<bits>[0-9]{1,3})$/ {
-            return Direct.network(IpNetwork(IpAddress(base), Number(bits).int()));
+        if entry.contains("/") {
+            return Direct.network(IpNetwork(entry));
         }
         let host = entry =~ s/^\*?\.//;
         // An IPv6 address may come without its brackets.

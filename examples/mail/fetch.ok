@@ -32,7 +32,7 @@ async main() is int {
     let inbox = Maildir(scratch.path()).created();
     let box = await PopConnecting(
         host: "127.0.0.1",
-        port: listener::Local::port,
+        port: listener.port(),
         login: MailLogin("ada", "secret"),
         security: MailSecurity.plaintext
     )

@@ -36,7 +36,6 @@ import "http/server_policy" take ServerPolicy, ServerTimeouts;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/endpoint" take IpEndpoint;
 import "net/failure" take NetworkClosed;
-import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "time/clock" take MonotonicInstant, SystemClock, Timing;
 import "time/duration" take Duration;
@@ -726,8 +725,8 @@ hidden object ServerTesting {
         let handler = ServerProbe();
         let known = ExchangeDetails(
             endpoints: ConnectionEndpoints(
-                local: IpEndpoint(IpAddress("127.0.0.1"), 80),
-                remote: IpEndpoint(IpAddress("127.0.0.1"), 40000)
+                local: IpEndpoint("127.0.0.1:80"),
+                remote: IpEndpoint("127.0.0.1:40000")
             ),
             version: HttpVersion.http_2
         );

@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "net/failure" take NetworkError, NetworkOperation, NetworkFailure;
 import "net/stream" take StreamFailure;
-import "runtime/net" take ip_parse;
+import "runtime/net" take ip_format;
 
 object Bench {
     Bench();
@@ -16,7 +16,7 @@ object Bench {
         let v = i % 23 + 1;
         let x = v.string();
         let result = try {
-            ip_parse(1, "invalid" + x, 0);
+            ip_format([]);
             0;
         }
         catch failure is NativeFailure {

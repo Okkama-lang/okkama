@@ -9481,11 +9481,57 @@
     ],
     "actions": [
       "net/ip:IpAddress.order",
-      "net/ip:IpAddress.properties",
+      "net/ip:IpAddress.private",
       "net/ip:IpNetwork.new",
       "net/ip:IpNetwork.size",
-      "net/ip:IpNetwork.broadcast",
+      "net/ip:IpNetwork.last",
       "net/ip:IpNetwork.membership"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
+  },
+  "net-address-kinds": {
+    "path": "std/net-address-kinds.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "net/ip"
+    ],
+    "actions": [
+      "net/ip:IpAddress.private",
+      "net/ip:IpAddress.loopback",
+      "net/ip:IpAddress.global",
+      "net/ip:IpAddress.link_local",
+      "net/ip:IpAddress.multicast",
+      "net/ip:IpAddress.unspecified",
+      "net/ip:IpAddress.documentation",
+      "net/ip:IpAddress.reserved",
+      "net/ip:IpAddress.unmapped",
+      "net/ip:IpAddress.bytes"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
+  },
+  "net-endpoint-text": {
+    "path": "std/net-endpoint-text.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "net/endpoint",
+      "net/ip"
+    ],
+    "actions": [
+      "net/endpoint:IpEndpoint.new",
+      "net/endpoint:IpEndpoint.port",
+      "net/endpoint:IpEndpoint.zone",
+      "net/endpoint:HostEndpoint.new",
+      "net/endpoint:HostEndpoint.port",
+      "net/endpoint:HostEndpoint.host",
+      "net/ip:IpNetwork.new",
+      "net/ip:IpNetwork.first",
+      "net/ip:IpNetwork.prefix",
+      "net/ip:IpNetwork.string",
+      "net/ip:IpNetwork.order"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -9501,7 +9547,7 @@
     "actions": [
       "net/ip:IpInterface.new",
       "net/ip:IpInterface.string",
-      "net/ip:IpAddresses.cursor",
+      "net/ip:IpNetwork.cursor",
       "net/endpoint:IpEndpoint.string",
       "net/endpoint:HostName.order"
     ],

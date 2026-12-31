@@ -37,7 +37,7 @@ async main() is int {
     let base = UrlParts(
         scheme: "http",
         host: Maybe.some("127.0.0.1"),
-        port: Maybe.some(listener::Local::port),
+        port: Maybe.some(listener.port()),
     );
     let server = HttpServer(listener: listener, handling: Greeting()).started();
     // A real program writes HttpClient(); this one may reach 127.0.0.1.

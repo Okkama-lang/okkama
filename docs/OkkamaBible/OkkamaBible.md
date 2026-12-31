@@ -24331,7 +24331,7 @@ module bible/net v1.0.0;
 // wire form, addresses tested against a network, and the registrable part
 // of a host name from the public suffix list.
 import "mail/message" take ParsedMail;
-import "net/ip" take IpAddress, IpNetwork, IpProperty;
+import "net/ip" take IpAddress, IpNetwork;
 import "net/endpoint" take HostName;
 import "net/public_suffix" take PublicSuffixList;
 import "encoding/utf" take Utf8Encoded;
@@ -24344,15 +24344,19 @@ main() is int {
         "Shall we try the new place?\r\n").bytes();
     let mail = ParsedMail(wire).message();
     out.writeln(mail.addresses("From")[0].name() + " asks: " + mail.subject());
-    let office = IpNetwork(IpAddress("10.0.0.0"), 8);
+    let office = IpNetwork("10.0.0.0/8");
     for ["10.1.2.3", "192.168.1.10", "8.8.8.8"] -> text {
         let address = IpAddress(text);
-        out.writeln(text + ": in the office " + office.membership(address).string()
-            + ", private " + address.properties().membership(IpProperty.private_network).string());
+        out.writeln(text + ": in the office " + (address in office).string()
+            + ", private " + address.private().string());
     }
     let suffixes = PublicSuffixList();
-    for ["www.example.co.uk", "ada.github.io", "пример.рф"] -> host {
-        out.writeln(host + " belongs to " + suffixes.registrable(HostName(host)).unicode());
+    for ["www.example.co.uk", "ada.github.io", "пример.рф", "co.uk"] -> text {
+        let owner = match suffixes.registrable(HostName(text)) {
+            case Maybe.some(domain): domain.unicode();
+            case Maybe.none: "everybody";
+        };
+        out.writeln(text + " belongs to " + owner);
     }
     out.writeln("on the wire: " + HostName("пример.рф").ascii());
     0;
@@ -24369,6 +24373,7 @@ Ada asks: Lunch on Thursday?
 www.example.co.uk belongs to example.co.uk
 ada.github.io belongs to ada.github.io
 пример.рф belongs to пример.рф
+co.uk belongs to everybody
 on the wire: xn--e1afmkfd.xn--p1ai
 ```
 
@@ -24382,12 +24387,15 @@ name from `headers()`. An address has a `name()` and an `address()`. Writing
 goes through `MailMessage(from:, to:, subject:, text:)`, which stamps the date
 and a fresh `Message-ID`; a test passes its own clock and randomness for a
 fixed result. Several addresses are one text with commas, and `content:` in
-place of `text:` takes a message of several parts. An `IpNetwork` answers whether an address is inside it, and an
-address knows its properties (private, loopback, documentation and so on).
+place of `text:` takes a message of several parts. An `IpNetwork` is a
+collection of addresses: `address in network` asks whether one is inside, and
+`for network -> address` walks them. An address knows what it is for:
+`private()`, `loopback()`, `global()` and the like.
 The public suffix list, pinned in the library, says which part of a host
 name an organization registered: `example.co.uk` under `co.uk`, and the whole
 of `ada.github.io`, because `github.io` is a suffix under which anyone may
-register. A host name with letters outside ASCII keeps them for people
+register. A suffix itself belongs to nobody, and `registrable()` gives `none`
+for it. A host name with letters outside ASCII keeps them for people
 (`unicode()`) and travels as IDNA (`ascii()`).
 
 ## 22.18 Templates
@@ -30128,11 +30136,11 @@ documented.
 | `net/dns` | Names to addresses and back. |
 | `net/endpoint` | Where to connect: a host name or an address, and a port. |
 | `net/failure` | What went wrong with a connection, as one kind code takes it apart by. |
-| `net/interface` | Immutable observation of one interface, supplied by a provider or a fixture. |
+| `net/interface` | The network interfaces of this machine and their addresses. |
 | `net/ip` | IP addresses and networks, IPv4 and IPv6. |
-| `net/ip_registry` | The IANA special-purpose address registries, built in; IpAddress.properties() reads them. |
+| `net/ip_registry` | The IANA special-purpose address registries, built in; private(), global() and the other questions of IpAddress read them. |
 | `net/multicast` | Immutable multicast send-option request. |
-| `net/public_suffix` | The Public Suffix List, built in: which part of a host name is a public suffix and which is the registrable domain. |
+| `net/public_suffix` | Which part of a host name one owner has registered, and which part belongs to everybody under it. |
 | `net/stream` | Immutable observations of the two ends of a connection. |
 | `net/tcp` | TCP connections and listeners. |
 | `net/tcp_racing` | Happy Eyeballs over numeric candidates (RFC 8305): attempts start a stagger apart, families interleave, and the first connection wins while the others are cancelled and closed. |
@@ -30244,7 +30252,7 @@ documented.
 | `runtime/layout` | The native layer under text/layout: the calls those modules make into the host runtime. |
 | `runtime/locale` | The native layer under locale/system: the calls those modules make into the host runtime. |
 | `runtime/math_aggregate` | The native layer under math/aggregate: the calls that module makes into the host runtime. |
-| `runtime/net` | The native layer under net/ip, net/multicast, net/tcp, net/udp: the calls those modules make into the host runtime. |
+| `runtime/net` | The native layer under net/ip and the sockets: the calls those modules make into the host runtime. |
 | `runtime/network` | The native layer under net/dns, net/multicast, net/stream, net/tcp: the calls those modules make into the host runtime. |
 | `runtime/number_text` | The native layer under json, math/decimal, numbers/bigint, strings/parse: the calls those modules make into the host runtime. |
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |

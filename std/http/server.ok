@@ -159,10 +159,8 @@ object HttpServer does Closing {
     // The address it listens on.
     local_endpoint() is IpEndpoint { state.local_endpoint(); }
 
-    // The port it listens on, as TcpListener shows it: server::Local::port.
-    shows Local {
-        port is int { state.local_endpoint()::Parts::port; }
-    }
+    // The port it listens on, also when 0 asked the system to pick.
+    port() is int { state.local_endpoint().port(); }
 
     // Whether it was closed.
     closed() is bool { state.closed(); }
@@ -1467,7 +1465,7 @@ async test "the server reports what it wrote for each request (#1281)" {
     );
     let server = HttpServer(listener: listener, handling: application, policy: policy, clock: clock)
         .started();
-    let base = "http://127.0.0.1:" + server::Local::port.string();
+    let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     test.is(await (await client.get(base + "/ok")).text(), "fine");
     test.is((await client.get(base + "/slow"))::Head::status, Status.service_unavailable);
@@ -1503,7 +1501,7 @@ async test "the HTTP/2 server reports what it wrote for each stream (#1281)" {
     );
     let server = HttpServer(listener: listener, handling: application, policy: policy, clock: clock)
         .started();
-    let base = "http://127.0.0.1:" + server::Local::port.string();
+    let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: HttpProtocols.http_2);
     test.is(await (await client.get(base + "/ok")).text(), "fine");
     test.is((await client.get(base + "/slow"))::Head::status, Status.service_unavailable);
@@ -1565,7 +1563,7 @@ hidden object StoppingExchange {
             .started();
         let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: protocols);
         defer client.close();
-        let base = "http://127.0.0.1:" + server::Local::port.string();
+        let base = "http://127.0.0.1:" + server.port().string();
         let asking = spawn StoppedClient(client, base + path).seen();
         await application.holding();
         let drained = try {
@@ -1633,7 +1631,7 @@ async test "a server answers over loopback, reads bodies, and drains" {
     let clock = SystemClock();
     let server = HttpServer(listener: listener, handling: EchoApplication(), clock: clock)
         .started();
-    let base = "http://127.0.0.1:" + server::Local::port.string();
+    let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     let page = await client.get(base + "/hello?x=1");
     test.is(page::Head::status, Status.ok);
@@ -1644,7 +1642,7 @@ async test "a server answers over loopback, reads bodies, and drains" {
     let posted = await client.post(url: base + "/notes", body: TextBody(text: "héllo"));
     test.is(await posted.text(), "POST /notes héllo");
     // A server accepts the absolute form too (RFC 9112 §3.2.2).
-    let raw = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server::Local::port)
+    let raw = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server.port())
         .connection();
     await raw.output().write(Utf8Encoded("GET " + base +
         "/absolute?y=2 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").bytes());
@@ -1676,7 +1674,7 @@ async test "a server speaks HTTP/2 over cleartext and multiplexes one connection
         clock: clock
     )
         .started();
-    let base = "http://127.0.0.1:" + server::Local::port.string();
+    let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: HttpProtocols.http_2);
     let get is async (string, Headers) is ClientResponse = client.get;
     let first = spawn get(base + "/one", Headers());
@@ -1699,7 +1697,7 @@ async test "a server answers HTTP/1.0 and keeps its connection only when asked" 
     let server = HttpServer(listener: listener, handling: EchoApplication(), clock: SystemClock())
         .started();
     // No Host and no keep-alive: the answer says close, and the server closes.
-    let plain = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server::Local::port)
+    let plain = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server.port())
         .connection();
     await plain.output().write("GET /old HTTP/1.0\r\n\r\n");
     let answer = Atomic("");
@@ -1713,7 +1711,7 @@ async test "a server answers HTTP/1.0 and keeps its connection only when asked" 
     test.ok(answer.value().contains("\r\nConnection: close\r\n"));
     test.ok(answer.value().ends_with("GET /old "));
     // Asked for keep-alive: a second request goes over the same connection.
-    let kept = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server::Local::port)
+    let kept = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server.port())
         .connection();
     for ["/one", "/two"] -> path {
         await kept.output().write("GET " + path + " HTTP/1.0\r\nConnection: keep-alive\r\n\r\n");
@@ -1752,7 +1750,7 @@ async test "a request body that pauses past the idle timeout is answered with 40
     )
         .started();
     // A body that keeps coming is read whole.
-    let quick = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server::Local::port)
+    let quick = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server.port())
         .connection();
     await quick.output()
         .write(
@@ -1768,7 +1766,7 @@ async test "a request body that pauses past the idle timeout is answered with 40
     test.ok(answer.value().starts_with("HTTP/1.1 200 OK\r\n"));
     test.ok(answer.value().ends_with("POST /quick hello"));
     // Three bytes of ten, then silence: 408, and the connection closes.
-    let slow = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server::Local::port)
+    let slow = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server.port())
         .connection();
     await slow.output().write("POST /slow HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nabc");
     let refusal = Atomic("");
@@ -1805,7 +1803,7 @@ async test "a server speaks HTTPS and offers HTTP/2 and HTTP/1.1 by ALPN" {
         clock: SystemClock()
     )
         .started();
-    let base = "https://127.0.0.1:" + server::Local::port.string();
+    let base = "https://127.0.0.1:" + server.port().string();
     let modern = HttpClient(
         trust: TrustedCertificates(HTTPS_TEST_CA),
         endpoints: LoopbackEndpoints(),
@@ -1839,7 +1837,7 @@ async test "plain HTTP to an HTTPS server is refused with an alert at once (#102
         clock: SystemClock()
     )
         .started();
-    let raw = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server::Local::port)
+    let raw = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server.port())
         .connection();
     await raw.output().write(Utf8Encoded("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").bytes());
     // "GET /" is no record header: not a wait for 8239 bytes until the
@@ -1888,14 +1886,14 @@ async test "a TLS client that never speaks delays nobody else's handshake" {
     // Accepted first, it holds its handshake open for the whole 30 seconds of
     // the headers timeout; a server that handshakes in its accept loop would
     // keep the next client waiting as long.
-    let silent = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server::Local::port)
+    let silent = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server.port())
         .connection();
     let client = HttpClient(
         trust: TrustedCertificates(HTTPS_TEST_CA),
         endpoints: LoopbackEndpoints()
     );
     let page is Within<ClientResponse> = Within(
-        origin: client.get("https://127.0.0.1:" + server::Local::port.string() + "/next"),
+        origin: client.get("https://127.0.0.1:" + server.port().string() + "/next"),
         limit: Duration(seconds: 10.rat()),
         clock: SystemClock()
     );
@@ -2190,7 +2188,7 @@ async test "an HTTP/1 server hands handling only HTTP/1 requests (#1270)" {
         "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n",
         "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade, HTTP2-Settings, close\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMAAABkAAQAAP__\r\n\r\n"
     ];
-    let answers = heads.map() -> head { HttpRawExchange(port: server::Local::port, head: head); };
+    let answers = heads.map() -> head { HttpRawExchange(port: server.port(), head: head); };
     let texts is @string = [];
     let replies = Atomic(texts);
     defer replies.close();
@@ -2243,7 +2241,7 @@ hidden object HttpGatedResolution does Resolving {
     async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
         await gate.wait();
         let found is @IpEndpoint = [
-            IpEndpoint(address: IpAddress("127.0.0.1"), port: origin::Parts::port)
+            IpEndpoint(address: IpAddress("127.0.0.1"), port: origin.port())
         ];
         found;
     }
@@ -2339,7 +2337,7 @@ async test "a request waiting for the connection another opens is answered after
     )
         .started();
     let h2 = HttpLeavingOpener(
-        base: "http://localhost:" + multiplexed::Local::port.string(),
+        base: "http://localhost:" + multiplexed.port().string(),
         protocols: HttpProtocols.http_2
     );
     test.is(await h2.text(false), "timed out in time; GET /second ; GET /third ");
@@ -2351,7 +2349,7 @@ async test "a request waiting for the connection another opens is answered after
     )
         .started();
     let mixed = HttpLeavingOpener(
-        base: "http://localhost:" + plain::Local::port.string(),
+        base: "http://localhost:" + plain.port().string(),
         protocols: HttpProtocols.both
     );
     test.is(await mixed.text(false), "timed out in time; GET /second ; GET /third ");

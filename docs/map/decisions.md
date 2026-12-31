@@ -1,5 +1,11 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## An address answers questions, a network is a collection (#1825, 2027-01-01)
+
+`IpAddress` has an action for each question, and `global()` means global and nothing else. `IpNetwork` holds its addresses: `in` and `for`.
+Whatever `string()` writes, a constructor reads. A public suffix has no registrable domain: that is `none`, not a failure. Part of the std
+revision: details in docs/std-revision-log.md.
+
 ## A message on an IMAP server is known by its mailbox, validity and number (#1821, 2027-01-01)
 
 `ImapUid` has all three, so it can be kept between runs and is refused in a wrong mailbox. What a server cannot do in one step (MOVE, UID

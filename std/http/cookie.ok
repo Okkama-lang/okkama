@@ -23,7 +23,8 @@ import "error" take InvalidArgument;
 import "http" take Header, HeaderField, Headers, HttpToken, Request;
 import "http/date" take HttpDate;
 import "http/internal/optional_space" take OptionalSpace;
-import "net/endpoint" take HostName, InvalidHostName;
+import "net/endpoint" take HostName;
+import "net/ip" take InvalidAddress;
 import "strings/parse" take InvalidInteger, Number;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
@@ -385,7 +386,7 @@ hidden object CookieDomain {
             HostName(if origin.starts_with("."): origin.slice(1, origin.length()) else: origin)
                 .ascii();
         }
-        catch failure is InvalidHostName {
+        catch failure is InvalidAddress {
             throw InvalidArgument.because("the domain of a cookie is a host name");
         };
         confirm !name.ends_with(".")

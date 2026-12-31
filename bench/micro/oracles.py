@@ -2450,6 +2450,8 @@ TAIL244_ORACLES = {
     'compression-failure-work': lambda i, v, x: v,
     'net-failure-work': lambda i, v, x: 2*v+2,
     'net-ip-work': lambda i, v, x: 513+v,
+    'net-address-kinds': lambda i, v, x: i%8+1,
+    'net-endpoint-text': lambda i, v, x: 3*v+4+len('node'+x+'.test')+16+len('10.'+x+'.0.0/16')+1,
     'net-interface-work': lambda i, v, x: len("10.0.0."+x+"/24")+(v//4)*4+len("10.0.0."+x+":"+str(8000+v))+1,
     'net-suffix-work': lambda i, v, x: 5+v,
     'random-continuous-work': lambda i, v, x: int((v+1)*1000)+int((v+2*math.sqrt(-math.log(0.875)))*1000)+int(-math.log(0.875)/2*1000)+int(math.exp(v/10+0.5*math.sqrt(-math.log(0.875)))*1000),

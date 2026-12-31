@@ -11,7 +11,7 @@ import "io" take ByteSnapshot;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "encoding/utf" take Utf8Encoded;
 import "runtime/network" as network;
-import "runtime/net" take ip_parse;
+import "runtime/net" take ip_endpoint;
 import "net/failure" take NetworkClosed, NetworkError, NetworkOperation, NetworkFailure,
     NetworkFailureKind;
 import "net/endpoint" take IpEndpoint;
@@ -506,16 +506,21 @@ test "connection endpoint observations preserve direction" {
 }
 
 async test "a loopback connection carries bytes, half-closes and closes once" {
-    let bound = network.tcp_bound(ip_parse(1, "127.0.0.1", 0), "", false, false);
+    let bound = network.tcp_bound(ip_endpoint(IpAddress("127.0.0.1").bytes(), 0), "", false, false);
     network.tcp_start_listening(bound, 4);
     let port = Number(network.tcp_listener_endpoint(bound)[1]).int();
     let accepting = network.tcp_accept(bound, false, false);
     let client = StreamConnection(
-        await network.tcp_connect(ip_parse(1, "127.0.0.1", port), "", false, true)
+        await network.tcp_connect(
+            ip_endpoint(IpAddress("127.0.0.1").bytes(), port),
+            "",
+            false,
+            true
+        )
     );
     let server = StreamConnection(await accepting);
     network.tcp_listener_close(bound);
-    test.is(client.endpoints().remote_endpoint()::Parts::port, port);
+    test.is(client.endpoints().remote_endpoint().port(), port);
     let writing is StreamWriting = client.output();
     let reading is StreamReading = server.input();
     await writing.write([byte(1), byte(2)]);

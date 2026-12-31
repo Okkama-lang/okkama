@@ -1,7 +1,7 @@
 module net/ip_registry v1.0.0;
 
-// The IANA special-purpose address registries, built in; IpAddress.properties()
-// reads them. Programs do not need this module directly.
+// The IANA special-purpose address registries, built in; private(), global()
+// and the other questions of IpAddress read them. Programs do not need this module directly.
 
 import "error" take InvalidArgument;
 

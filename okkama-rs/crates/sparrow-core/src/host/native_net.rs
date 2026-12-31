@@ -1,75 +1,50 @@
 //! Numeric addresses only: no resolver, network I/O or ambient DNS access.
+//! An address is its 4 or 16 bytes. A socket native takes an endpoint: the
+//! bytes 79, 75, 1, the family (1 or 2), the port and the address.
 use crate::host::*;
 use okkama_runtime_abi::{Native, NativeFailure};
 pub(crate) fn handles(native: Native) -> bool {
-    matches!(native, Native::NetIpParse | Native::NetIpFormat)
+    matches!(native, Native::NetIpParse | Native::NetIpFormat | Native::NetIpEndpoint)
 }
 impl Heap {
-    fn net_failure(&mut self, native: Native, code: &str, message: &str) -> Result<Outcome, Error> {
+    pub(crate) fn native_net(&mut self, native: Native, args: &[Slot]) -> Result<Outcome, Error> {
+        if native == Native::NetIpParse {
+            let bytes = parse(self.text(args[0])?);
+            return self.native_byte_array(bytes).map(Outcome::Value);
+        }
+        let bytes = self.native_bytes(args[0])?;
+        let family = match bytes.len() {
+            4 => 1,
+            16 => 2,
+            _ => return self.net_failure(native, "an IP address has 4 or 16 bytes"),
+        };
+        if native == Native::NetIpFormat {
+            return self.allocate_text(format(&bytes)).map(Outcome::Value);
+        }
+        let Some(port) = self.int64(args[1])?.and_then(|port| u16::try_from(port).ok()) else {
+            return self.net_failure(native, "a port is in the range 0..65535");
+        };
+        let mut endpoint = vec![79, 75, 1, family, (port >> 8) as u8, port as u8];
+        endpoint.extend_from_slice(&bytes);
+        self.native_byte_array(endpoint).map(Outcome::Value)
+    }
+    fn net_failure(&mut self, native: Native, message: &str) -> Result<Outcome, Error> {
         let payload = self.native_failure_new(NativeFailure {
             domain: "core.net".into(),
-            code: code.into(),
+            code: "invalid_input".into(),
             operation: native.symbol().into(),
             message: message.into(),
         })?;
         self.failure_new(crate::host::FailureKind::Native(payload))
             .map(Outcome::Failure)
     }
-    pub(crate) fn native_net(&mut self, native: Native, args: &[Slot]) -> Result<Outcome, Error> {
-        if native == Native::NetIpParse {
-            let family = match self.int64(args[0])? {
-                Some(1) => 1u8,
-                Some(2) => 2u8,
-                _ => {
-                    return self.net_failure(
-                        native,
-                        "unsupported",
-                        "IP address family is not supported",
-                    );
-                }
-            };
-            let Some(port) = self
-                .int64(args[2])?
-                .filter(|n| (0..=65535).contains(n))
-            else {
-                return self.net_failure(
-                    native,
-                    "invalid_input",
-                    "Network port must be in range 0..65535",
-                );
-            };
-            let source = self.text(args[1])?;
-            let address = if family == 1 {
-                source
-                    .parse::<std::net::Ipv4Addr>()
-                    .ok()
-                    .map(|a| a.octets().to_vec())
-            } else {
-                source
-                    .parse::<std::net::Ipv6Addr>()
-                    .ok()
-                    .map(|a| a.octets().to_vec())
-            };
-            let Some(address) = address else {
-                return self.net_failure(native, "invalid_input", "Invalid numeric IP address");
-            };
-            let mut bytes = vec![79, 75, 1, family, (port >> 8) as u8, port as u8];
-            bytes.extend(address);
-            self.native_byte_array(bytes).map(Outcome::Value)
-        } else {
-            let bytes = self.native_bytes(args[0])?;
-            let valid = bytes.len() >= 6
-                && bytes[..3] == [79, 75, 1]
-                && matches!((bytes[3], bytes.len()), (1, 10) | (2, 22));
-            if !valid {
-                return self.net_failure(
-                    native,
-                    "invalid_data",
-                    "Invalid network address envelope",
-                );
-            }
-            self.allocate_text(format(&bytes[6..])).map(Outcome::Value)
-        }
+}
+/// The bytes of a numeric address, none for any other text.
+fn parse(source: &str) -> Vec<u8> {
+    match source.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(address)) => address.octets().to_vec(),
+        Ok(std::net::IpAddr::V6(address)) => address.octets().to_vec(),
+        Err(_) => Vec::new(),
     }
 }
 /// BSD-style `inet_ntop`: compress the longest run of at least two zero groups to `::`.

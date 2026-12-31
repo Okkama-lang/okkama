@@ -22,7 +22,6 @@ import "io" take ByteBuffer, Copy;
 import "io/stream" take AsyncReading;
 import "json" take Json, ParsedJson;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "net/tls" take TlsDetails;
 
@@ -241,8 +240,8 @@ hidden object ExchangeBodyBytes does AsyncReading {
 
 async test "a client response reads its head through caps and its body whole" {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
-        remote: IpEndpoint(IpAddress("127.0.0.1"), 80)
+        local: IpEndpoint("127.0.0.1:40000"),
+        remote: IpEndpoint("127.0.0.1:80")
     );
     let details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
     let request = Request(url: "http://example.test/");
@@ -267,8 +266,8 @@ async test "a client response reads its head through caps and its body whole" {
 
 async test "text follows the charset, json parses, an unknown charset is refused" {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
-        remote: IpEndpoint(IpAddress("127.0.0.1"), 80)
+        local: IpEndpoint("127.0.0.1:40000"),
+        remote: IpEndpoint("127.0.0.1:80")
     );
     let details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
     let request = Request(url: "http://example.test/");

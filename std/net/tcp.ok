@@ -8,7 +8,7 @@ module net/tcp v1.0.0;
 //     let reply = await connection.input().bytes(4096);
 //
 //     let listener = await TcpListening(port: 0).listener();
-//     let port = listener::Local::port;
+//     let port = listener.port();
 //     let accepted = await listener.connection();
 //
 // TcpEndpointRace and net/tcp_racing's TcpRacing try several addresses a little
@@ -18,7 +18,6 @@ import "error" take InvalidArgument;
 import "runtime/network" as network;
 import "runtime/net" as net;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpVersion;
 import "net/stream" take StreamConnection, StreamReading, StreamWriting, ConnectionEndpoints,
     StreamFailure;
 import "net/failure" take NetworkOperation, NetworkClosed;
@@ -138,11 +137,11 @@ object TcpConnecting {
 
     // To remote with the default options.
     TcpConnecting(remote is IpEndpoint) {
-        confirm remote::Parts::port > 0
+        confirm remote.port() > 0
             else throw InvalidArgument.because("TCP destination port must be positive");
         self.remote = [remote];
         host = "";
-        port = remote::Parts::port;
+        port = remote.port();
         resolver = SystemResolution();
         options = TcpOptions();
         clock = [];
@@ -150,11 +149,11 @@ object TcpConnecting {
 
     // To remote with options.
     TcpConnecting(remote is IpEndpoint, options is TcpOptions) {
-        confirm remote::Parts::port > 0
+        confirm remote.port() > 0
             else throw InvalidArgument.because("TCP destination port must be positive");
         self.remote = [remote];
         host = "";
-        port = remote::Parts::port;
+        port = remote.port();
         resolver = SystemResolution();
         self.options = options;
         clock = [];
@@ -219,8 +218,8 @@ object TcpConnecting {
     hidden async direct(remote is IpEndpoint) is TcpConnection {
         try {
             let pending = network.tcp_connect(
-                TcpEndpointWire(remote).bytes(),
-                remote::Parts::zone,
+                net.ip_endpoint(remote.address().bytes(), remote.port()),
+                remote.zone(),
                 options.keep_alive(),
                 options.no_delay()
             );
@@ -270,7 +269,7 @@ object TcpListening {
     }
 
     // TcpListening(port: 0).listener(): loopback unless address: is given;
-    // port 0 picks a free port, and listener::Local::port tells which.
+    // port 0 picks a free port, and listener.port() tells which.
     TcpListening(
         port is int,
         address is IpAddress = IpAddress("127.0.0.1"),
@@ -293,8 +292,8 @@ object TcpListening {
     async listener() is TcpListener {
         let state = try {
             network.tcp_bound(
-                TcpEndpointWire(local).bytes(),
-                local::Parts::zone,
+                net.ip_endpoint(local.address().bytes(), local.port()),
+                local.zone(),
                 options.address_reuse(),
                 options.dual_stack()
             );
@@ -401,30 +400,7 @@ object TcpListener does Closing {
     }
 
     // The port it listens on, also when 0 asked the system to pick.
-    shows Local {
-        port is int { local::Parts::port; }
-    }
-}
-
-hidden object TcpEndpointWire {
-    has origin is IpEndpoint;
-
-    TcpEndpointWire(origin is IpEndpoint) {
-        self.origin = origin;
-    }
-
-    bytes() is @byte {
-        net.ip_parse(
-            if origin.address().version() == IpVersion.v4 {
-                1;
-            }
-            else {
-                2;
-            },
-            origin.address().string(),
-            origin::Parts::port
-        );
-    }
+    port() is int { local.port(); }
 }
 
 hidden object TcpUnpublished {
@@ -502,7 +478,7 @@ hidden object TcpRaceEndpoints {
         confirm count >= 1 && count <= 256 else throw InvalidTcpRace.because("candidate count");
         let source is @IpEndpoint = (0..count).map() -> index {
             let endpoint = origins.item(index);
-            confirm endpoint::Parts::port > 0 else throw InvalidTcpRace.because("destination port");
+            confirm endpoint.port() > 0 else throw InvalidTcpRace.because("destination port");
             endpoint;
         };
         let family = source[0].address().version();
@@ -835,8 +811,8 @@ hidden object TcpRaceCleanup {
 enum InvalidTcpRace is Error = (because(reason is string));
 
 test "the race keeps the first family first and interleaves the other" {
-    let four = IpEndpoint(address: IpAddress("127.0.0.1"), port: 80);
-    let six = IpEndpoint(address: IpAddress("::1"), port: 80);
+    let four = IpEndpoint("127.0.0.1:80");
+    let six = IpEndpoint("[::1]:80");
     let ordered = TcpRaceEndpoints([four, four, six]).items();
     test.is(ordered.size(), 3);
     test.is(ordered.item(1) == six, true);
@@ -845,7 +821,7 @@ test "the race keeps the first family first and interleaves the other" {
 async test "a listener on a port; connections by address and by host name" {
     let listener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let port = listener::Local::port;
+    let port = listener.port();
     test.is(port > 0, true);
     test.is(listener.local_endpoint().address().string(), "127.0.0.1");
     let accepting is async () is TcpConnection = listener.connection;
@@ -860,7 +836,7 @@ async test "a listener on a port; connections by address and by host name" {
     defer by_address.close();
     let served = await first;
     defer served.close();
-    test.is(by_address.endpoints().remote_endpoint()::Parts::port, port);
+    test.is(by_address.endpoints().remote_endpoint().port(), port);
 
     let names = FixedResolution(
         HostAddresses(host: HostName("db.local"), addresses: [IpAddress("127.0.0.1")])
@@ -912,7 +888,7 @@ hidden object TcpTestClock does Timing {
 async test "a host's addresses are staggered on the clock the caller gives" {
     let listener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let port = listener::Local::port;
+    let port = listener.port();
     let names = FixedResolution(
         HostAddresses(
             host: HostName("db.local"),
@@ -935,7 +911,7 @@ async test "a host's addresses are staggered on the clock the caller gives" {
 async test "a race connects to the first address that answers" {
     let listener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let port = listener::Local::port;
+    let port = listener.port();
     let accepting is async () is TcpConnection = listener.connection;
     let served = spawn accepting();
     let live = IpEndpoint(address: IpAddress("127.0.0.1"), port: port);
@@ -949,5 +925,5 @@ async test "a race connects to the first address that answers" {
     defer connection.close();
     let peer = await served;
     defer peer.close();
-    test.is(connection.endpoints().remote_endpoint()::Parts::port, port);
+    test.is(connection.endpoints().remote_endpoint().port(), port);
 }

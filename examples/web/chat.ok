@@ -44,7 +44,7 @@ async main() is int {
             0
         ))
         .started();
-    let port = server::Local::port.string();
+    let port = server.port().string();
     let socket = await WebSocketConnecting(
         url: "ws://127.0.0.1:" + port + "/chat",
         headers: Headers(Header(name: "Origin", value: "http://127.0.0.1:" + port)),

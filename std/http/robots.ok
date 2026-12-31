@@ -22,7 +22,6 @@ import "http/exchange" take ClientResponse, ExchangeDetails, Exchanging;
 import "http/redirect" take Redirecting;
 import "io" take ByteBuffer;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "runtime/collections" take string_star_match;
 import "strings/parse" take Number;
@@ -515,8 +514,8 @@ hidden object RobotsSite does Exchanging {
             asked.value() + [url.string() + " " + request::Head::headers.text("User-Agent")]
         );
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000),
-            remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80)
+            local: IpEndpoint("127.0.0.1:50000"),
+            remote: IpEndpoint("127.0.0.1:80")
         );
         let response = if url::Parts::host == Maybe.some("example.test") {
             Response(

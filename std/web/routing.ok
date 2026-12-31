@@ -13,7 +13,6 @@ import "async/atomic" take Atomic;
 import "async/cancellation" take Cancellation;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "web/request" take WebRequest, WebLinks, RouteParameter, WebRoute;
 import "http/static" take StaticFiles, StaticPolicy, FileTags;
 import "fs/root" take FileRoot;
@@ -1416,8 +1415,8 @@ hidden object RoutingDispatch {
 
     async answer(method is Method, path is string) is string {
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-            remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("127.0.0.1:50000")
         );
         let context = HttpRequestContext(
             details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
@@ -1576,8 +1575,8 @@ async test "an around refuses a WebSocket upgrade or lets it go on" {
         ),
     );
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("127.0.0.1:50000")
     );
     let context = HttpRequestContext(
         details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
@@ -1745,8 +1744,8 @@ async test "a WebSocket route gives its template to the arounds before the upgra
         Scope("/live", WebSocket(path: "/:room", application: SilentSocket())),
     );
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("127.0.0.1:50000")
     );
     let context = HttpRequestContext(
         details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
@@ -1779,8 +1778,8 @@ async test "files are served below a path, passing the arounds" {
     test.is(await dispatch.answer(Method.get, "/assets/own"), "own");
     test.is(await dispatch.answer(Method.get, "/assets/missing.txt"), "404");
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("127.0.0.1:50000")
     );
     let context = HttpRequestContext(
         details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),

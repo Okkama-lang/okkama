@@ -16,7 +16,6 @@ import "logging/write" take DiscardingLogs, CollectedLogs;
 import "http/exchange" take ExchangeDetails;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
 import "time/clock" take SystemClock;
 import "logging/write" take LogWriting;
@@ -232,8 +231,8 @@ test "request durations as milliseconds agree with the exact arithmetic (#1201)"
 test "disabled request logs do not build lines or read the finishing clock" {
     let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("192.0.2.7"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("192.0.2.7:50000")
     );
     let log = RequestLog(
         request: Request(url: "http://localhost/notes?limit=5"),
@@ -258,8 +257,8 @@ test "disabled request logs do not build lines or read the finishing clock" {
 
 test "a line the destination or the output refuses is dropped (#1212)" {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("192.0.2.7"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("192.0.2.7:50000")
     );
     let log = RequestLog(
         request: Request(url: "http://localhost/notes"),
@@ -284,8 +283,8 @@ test "a line the destination or the output refuses is dropped (#1212)" {
 
 test "a line says what the server reported it wrote (#1281)" {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("192.0.2.7"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("192.0.2.7:50000")
     );
     let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
     let kept = CollectedLogs();
@@ -338,8 +337,8 @@ test "a line says what the server reported it wrote (#1281)" {
 
 test "a watcher that comes after the end is told at once, one that throws is ignored (#1281)" {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("192.0.2.7"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("192.0.2.7:50000")
     );
     let context = HttpRequestContext(
         details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),

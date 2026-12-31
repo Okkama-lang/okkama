@@ -1,32 +1,28 @@
 module net/interface v1.0.0;
 
-// Immutable observation of one interface, supplied by a provider or a fixture.
-// Construction performs no device enumeration, existence check or configuration.
-// Name is exact nonempty text without NUL; index is a positive system identity.
-// The immutable address array preserves order, duplicates, host bits and prefixes.
-// Empty address lists and down loopback interfaces are valid observations.
-// Each value retains one snapshot; it never refreshes behind an observation.
+// The network interfaces of this machine and their addresses.
 //
-//     let addresses is @IpInterface=[IpInterface(IpAddress("192.0.2.7"),24)];
-//     let interface=NetworkInterface("en0",2,addresses,true,false);
-//     interface.addresses().first().string(); // "192.0.2.7/24"
-//
-// SystemInterfaces is a separate, still-unimplemented enumeration capability.
+//     for NetworkInterfaces() -> each {
+//         out.writeln(each.name(), " ", each.addresses());
+//     }
+//     let wired = NetworkInterfaces().maybe("en0") else throw NoNetwork.wired;
+//     wired.addresses().first().string();             // "192.0.2.7/24"
 
 import "net/ip" take IpInterface;
-import "collections/sequence" take Sequencing;
-import "encoding/utf" take Utf8Decoded;
+import "collections/iteration" take Cursor, Iterating;
 import "error" take InvalidArgument;
+import "runtime/network" take network_interfaces;
+import "net/failure" take NetworkError, NetworkOperation;
+import "strings/parse" take Number;
 
-// A network interface of this host, as seen when asked.
+// One network interface, as it was when it was read.
 object NetworkInterface {
-    has label is string;
-    has identity is int;
-    has assigned is @IpInterface;
-    has active is bool;
-    has local is bool;
+    has name is string;
+    has index is int;
+    has addresses is @IpInterface;
+    has up, loopback is bool;
 
-    // An interface as given.
+    // An interface as given. The name is not empty, and the index is positive.
     NetworkInterface(
         name is string,
         index is int,
@@ -34,50 +30,114 @@ object NetworkInterface {
         up is bool,
         loopback is bool
     ) {
-        let nul = Utf8Decoded([byte(0)]).string();
-        confirm name != "" && !name.contains(nul)
-            else throw InvalidArgument.because(
-                "network interface name must be nonempty and contain no NUL"
-            );
+        confirm name != "" && !name.contains("\u{0}")
+            else throw InvalidArgument.because("a network interface has a name without zero bytes");
         confirm index > 0
             else throw InvalidArgument.because(
-                "network interface index must be positive: " + index.string()
+                "the index of a network interface is positive, not " + index.string()
             );
-        label = name;
-        identity = index;
-        assigned = addresses;
-        active = up;
-        local = loopback;
+        self.name = name;
+        self.index = index;
+        self.addresses = addresses;
+        self.up = up;
+        self.loopback = loopback;
     }
 
     // Its name, such as `eth0`.
-    name() is string { label; }
+    name() is string { name; }
 
-    // Its index.
-    index() is int { identity; }
+    // The number that the system knows it by.
+    index() is int { index; }
 
-    // Its addresses with their prefixes.
-    addresses() is Sequencing<IpInterface> { assigned; }
+    // Its addresses, each with its network. There can be none.
+    addresses() is @IpInterface { addresses; }
 
     // Whether it is up.
-    up() is bool { active; }
+    up() is bool { up; }
 
-    // Whether it is the loopback.
-    loopback() is bool { local; }
+    // Whether it leads back to this machine.
+    loopback() is bool { loopback; }
 }
 
-test "empty interface snapshot retains independent flags" {
-    let addresses is @IpInterface = [];
-    let interface = NetworkInterface(
-        name: "lo",
-        index: 1,
-        addresses: addresses,
-        up: false,
-        loopback: true
+// The interfaces of this machine, by index. Every action asks the system anew.
+// A system that does not tell is a NetworkFailure.
+object NetworkInterfaces does Iterating<NetworkInterface> {
+    // The interfaces.
+    NetworkInterfaces();
+
+    // Walks them.
+    cursor() is Cursor<NetworkInterface> { self.items().cursor(); }
+
+    // All of them.
+    items() is @NetworkInterface {
+        let text = try {
+            network_interfaces();
+        }
+        catch failure is NativeFailure {
+            throw NetworkError(operation: NetworkOperation.resolving, failure: failure).error();
+        };
+        if text == "": [] else: text.split("\n").map(InterfaceLine(line: $).interface());
+    }
+
+    // The one of that name, or none.
+    maybe(name is string) is Maybe<NetworkInterface> {
+        self.items().find() -> each { each.name() == name; };
+    }
+}
+
+// A line of the runtime: the index, up, loopback, the name and the addresses.
+hidden object InterfaceLine {
+    has line is string;
+
+    interface() is NetworkInterface {
+        let parts = line.split("\t");
+        NetworkInterface(
+            name: parts[3],
+            index: Number(parts[0]).int(),
+            addresses: parts.slice(4, parts.size()).map(IpInterface($)),
+            up: parts[1] == "1",
+            loopback: parts[2] == "1"
+        );
+    }
+}
+
+test "an interface keeps what it is made of" {
+    let wired = NetworkInterface(
+        name: "en0",
+        index: 2,
+        addresses: [IpInterface("192.0.2.7/24")],
+        up: true,
+        loopback: false
     );
-    test.is(interface.name(), "lo");
-    test.is(interface.index(), 1);
-    test.is(interface.addresses().size(), 0);
-    test.ok(!interface.up());
-    test.ok(interface.loopback());
+    test.is(wired.name(), "en0");
+    test.is(wired.index(), 2);
+    test.is(wired.addresses(), [IpInterface("192.0.2.7/24")]);
+    test.ok(wired.up() && !wired.loopback());
+    test.throws(InvalidArgument) {
+        NetworkInterface(name: "", index: 1, addresses: [], up: true, loopback: false);
+    };
+    test.throws(InvalidArgument) {
+        NetworkInterface(name: "en0", index: 0, addresses: [], up: true, loopback: false);
+    };
+}
+
+test "a line of the runtime is an interface" {
+    let read = InterfaceLine(line: "7\t0\t1\tlo\t127.0.0.1/8\t::1/128").interface();
+    test.is(read.name() + read.index().string(), "lo7");
+    test.ok(!read.up() && read.loopback());
+    test.is(read.addresses(), [IpInterface("127.0.0.1/8"), IpInterface("::1/128")]);
+    test.is(InterfaceLine(line: "1\t1\t0\ttun").interface().addresses().size(), 0);
+}
+
+test "this machine has a loopback" {
+    let all = NetworkInterfaces();
+    let back = all.items().filter($.loopback() && $.up());
+    test.ok(back.size() > 0);
+    test.ok(all.reduce(false) -> found, each { found || each.name() == back[0].name(); });
+    let same = match all.maybe(back[0].name()) {
+        case Maybe.some(each): each.index() == back[0].index();
+        case Maybe.none: false;
+    };
+    test.ok(same);
+    test.ok(all.maybe("no such interface") == Maybe<NetworkInterface>.none);
 }

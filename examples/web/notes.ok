@@ -64,7 +64,7 @@ async main() is int {
         Fallback(notes.missing),
     );
     let server = (await WebApplication(routes).server("127.0.0.1", 0)).started();
-    let base = "http://127.0.0.1:" + server::Local::port.string();
+    let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
 
     for ["buy tea", "call Ada"] -> text {

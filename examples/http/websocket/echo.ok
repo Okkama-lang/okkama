@@ -40,7 +40,7 @@ object Shouting does Handling, WebSocketHandling {
 async main() is int {
     let out = Stdout();
     let listener = await TcpListening(port: 0).listener();
-    let site = "http://127.0.0.1:" + listener::Local::port.string();
+    let site = "http://127.0.0.1:" + listener.port().string();
     let server = HttpServer(
         listener: listener,
         handling: Shouting(),
@@ -48,7 +48,7 @@ async main() is int {
     ).started();
 
     let connection = await WebSocketConnecting(
-        url: "ws://127.0.0.1:" + server::Local::port.string() + "/shout",
+        url: "ws://127.0.0.1:" + server.port().string() + "/shout",
         headers: Headers(Header(name: "Origin", value: site)),
         endpoints: LoopbackEndpoints()
     ).connection();

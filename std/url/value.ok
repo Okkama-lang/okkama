@@ -26,8 +26,8 @@ import "url/query" take QueryParameters, QueryParameter, ParsedQuery;
 import "url/percent" take PercentEncoded, PercentDecoded, UrlComponent, InvalidPercentEncoding;
 import "encoding/error" take EncodingError;
 import "error" take InvalidArgument;
-import "net/endpoint" take HostName, InvalidHostName;
-import "net/ip" take IpAddress, IpVersion, InvalidIpAddress;
+import "net/endpoint" take HostName;
+import "net/ip" take InvalidAddress, IpAddress, IpVersion;
 import "collections/list" take List, EmptyList;
 import "cell" take Cell;
 
@@ -574,7 +574,7 @@ hidden object ParsedUrlAuthority {
                 let address = try {
                     IpAddress(raw);
                 }
-                catch failure is InvalidIpAddress {
+                catch failure is InvalidAddress {
                     throw InvalidUrl.located(1, "invalid IPv6 literal");
                 };
                 confirm address.version() == IpVersion.v6
@@ -608,11 +608,11 @@ hidden object ParsedUrlAuthority {
             try {
                 AddressUrlHost(IpAddress(decoded));
             }
-            catch failure is InvalidIpAddress {
+            catch failure is InvalidAddress {
                 let name = try {
                     HostName(decoded);
                 }
-                catch failure is InvalidHostName {
+                catch failure is InvalidAddress {
                     throw InvalidUrl.located(0, "invalid registered host name");
                 };
                 NamedUrlHost(name);
@@ -1450,7 +1450,7 @@ hidden object UrlCanonical {
                     let canonical is UrlHost = try {
                         AddressUrlHost(IpAddress(text));
                     }
-                    catch e is InvalidIpAddress {
+                    catch e is InvalidAddress {
                         host;
                     };
                     return [canonical];

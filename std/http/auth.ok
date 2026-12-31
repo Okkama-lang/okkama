@@ -39,7 +39,6 @@ import "http" take Header, Headers, HttpError, HttpVersion, Request, RequestTarg
 import "http/exchange" take ClientError, ClientResponse, ExchangeDetails, Exchanging;
 import "http/internal/url_origin" take UrlOrigin;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "url/value" take ParsedUrl, UrlParts;
 
@@ -381,8 +380,8 @@ hidden object EchoServer does Exchanging {
 
     EchoServer() {
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
-            remote: IpEndpoint(IpAddress("127.0.0.1"), 443)
+            local: IpEndpoint("127.0.0.1:40000"),
+            remote: IpEndpoint("127.0.0.1:443")
         );
         details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
         asked = Atomic(0);

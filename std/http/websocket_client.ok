@@ -266,7 +266,7 @@ hidden object ShoutingEcho does Handling, WebSocketHandling {
 
 async test "a client talks to a server over loopback and closes" {
     let listener = await TcpListening(port: 0).listener();
-    let host = "127.0.0.1:" + listener::Local::port.string();
+    let host = "127.0.0.1:" + listener.port().string();
     let server = HttpServer(
         listener: listener,
         handling: ShoutingEcho(),
@@ -320,7 +320,7 @@ hidden const WEBSOCKET_TEST_KEY = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqG
 
 async test "a client speaks TLS to a wss address, and checks the server" {
     let listener = await TcpListening(port: 0).listener();
-    let host = "127.0.0.1:" + listener::Local::port.string();
+    let host = "127.0.0.1:" + listener.port().string();
     let server = HttpServer(
         listener: listener,
         handling: ShoutingEcho(),
@@ -362,7 +362,7 @@ async test "a server that keeps silent is not waited for" {
     let listener = await TcpListening(port: 0).listener();
     test.throws(TimedOut) {
         await WebSocketConnecting(
-            url: "ws://127.0.0.1:" + listener::Local::port.string() + "/",
+            url: "ws://127.0.0.1:" + listener.port().string() + "/",
             endpoints: LoopbackEndpoints(),
             opening: Duration(seconds: rat(1, 20))
         )

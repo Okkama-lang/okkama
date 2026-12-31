@@ -12,11 +12,10 @@ module net/multicast v1.0.0;
 
 import "error" take InvalidArgument;
 import "net/udp" take UdpSocket, UdpMembership, UdpBinding;
-import "net/ip" take IpAddress, IpVersion, IpProperty, IpInterface;
+import "net/ip" take IpAddress, IpInterface;
 import "net/interface" take NetworkInterface;
 import "net/failure" take NetworkClosed, NetworkError, NetworkOperation;
 import "runtime/network";
-import "runtime/net" take ip_parse;
 
 // How multicast is sent: hop limit and loopback.
 object MulticastOptions {
@@ -64,7 +63,7 @@ object MulticastJoining {
         interface is NetworkInterface,
         options is MulticastOptions
     ) {
-        confirm group.properties().membership(IpProperty.multicast)
+        confirm group.multicast()
             else throw InvalidMulticastGroup.origin(group.string());
         self.socket = socket;
         self.group = group;
@@ -97,7 +96,7 @@ object MulticastMembership does UdpMembership {
         interface is NetworkInterface,
         options is MulticastOptions
     ) {
-        confirm group.properties().membership(IpProperty.multicast)
+        confirm group.multicast()
             else throw InvalidMulticastGroup.origin(group.string());
         lease = try {
             socket.membership(group, interface, options.hop_limit(), options.loopback());

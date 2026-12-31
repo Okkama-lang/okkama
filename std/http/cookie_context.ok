@@ -14,7 +14,7 @@ import "error" take InvalidArgument;
 import "http" take Method, MethodName, Request, RequestTargetKind;
 import "http/cookie" take SameSite;
 import "net/endpoint" take HostName;
-import "net/public_suffix" take MissingRegistrableDomain, PublicSuffixList;
+import "net/public_suffix" take PublicSuffixList;
 import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
 
 // Says on whose behalf a request is sent, for a client that keeps cookies.
@@ -165,12 +165,10 @@ hidden object CookieSite {
         if url.host_kind() == UrlHostKind.address {
             return url::Parts::host else "";
         }
-        try {
-            PublicSuffixList().registrable(HostName(host)).ascii();
+        match PublicSuffixList().registrable(HostName(host)) {
+            case Maybe.some(domain): domain.ascii();
+            case Maybe.none: host;
         }
-        catch failure is MissingRegistrableDomain {
-            host;
-        };
     }
 }
 

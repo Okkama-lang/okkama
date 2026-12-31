@@ -7,12 +7,11 @@ import "../support/harness" take Measurement;
 import "net/tls" take TlsDetails, TlsVersion;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 
 
 object Bench {
     has ends is ConnectionEndpoints<IpEndpoint>;
-    Bench() { let endpoint = IpEndpoint(IpAddress("192.0.2.1"), 443); ends = ConnectionEndpoints(endpoint, endpoint); }
+    Bench() { let endpoint = IpEndpoint("192.0.2.1:443"); ends = ConnectionEndpoints(endpoint, endpoint); }
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let details = TlsDetails(ends: ends, version: TlsVersion.tls1_3, cipher: "TLS_AES_128_GCM_SHA256", protocol: "h2-" + i.string());

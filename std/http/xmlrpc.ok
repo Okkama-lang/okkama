@@ -32,7 +32,6 @@ module http/xmlrpc v1.0.0;
 // attributes and no processing instructions, and values nest at most 64 deep.
 
 import "async/atomic" take Atomic;
-import "compare" take Order;
 import "encoding/base64" take Base64Decoded, Base64Encoded;
 import "encoding/charset" take Charset;
 import "encoding/error" take EncodingError;
@@ -45,7 +44,6 @@ import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
 import "math/decimal" take Decimal;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "strings/parse" take Number;
 import "time/date" take Date;
@@ -1606,8 +1604,8 @@ hidden object XmlRpcSite does Exchanging {
 
     async response(request is Request) is ClientResponse {
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint(IpAddress("127.0.0.1"), 80),
-            remote: IpEndpoint(IpAddress("127.0.0.1"), 40000)
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("127.0.0.1:40000")
         );
         let details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
         seen.replace(request::Head::headers.maybe("Authorization").text() else "");

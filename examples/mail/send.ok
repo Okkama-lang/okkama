@@ -36,7 +36,7 @@ async main() is int {
     );
     let submission = await SmtpConnecting(
         host: "127.0.0.1",
-        port: listener::Local::port,
+        port: listener.port(),
         security: MailSecurity.plaintext
     ).submission(message);
 

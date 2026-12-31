@@ -35,7 +35,7 @@ async main() is int {
     // A real program writes HttpClient(); this one may reach 127.0.0.1.
     let rpc = XmlRpcClient(
         origin: HttpClient(endpoints: LoopbackEndpoints()),
-        url: "http://127.0.0.1:" + listener::Local::port.string() + "/RPC2"
+        url: "http://127.0.0.1:" + listener.port().string() + "/RPC2"
     );
 
     let hello = await rpc.result(XmlRpcCall("greet", XmlRpcValue("Ann")));

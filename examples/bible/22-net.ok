@@ -4,7 +4,7 @@ module bible/net v1.0.0;
 // wire form, addresses tested against a network, and the registrable part
 // of a host name from the public suffix list.
 import "mail/message" take ParsedMail;
-import "net/ip" take IpAddress, IpNetwork, IpProperty;
+import "net/ip" take IpAddress, IpNetwork;
 import "net/endpoint" take HostName;
 import "net/public_suffix" take PublicSuffixList;
 import "encoding/utf" take Utf8Encoded;
@@ -17,15 +17,19 @@ main() is int {
         "Shall we try the new place?\r\n").bytes();
     let mail = ParsedMail(wire).message();
     out.writeln(mail.addresses("From")[0].name() + " asks: " + mail.subject());
-    let office = IpNetwork(IpAddress("10.0.0.0"), 8);
+    let office = IpNetwork("10.0.0.0/8");
     for ["10.1.2.3", "192.168.1.10", "8.8.8.8"] -> text {
         let address = IpAddress(text);
-        out.writeln(text + ": in the office " + office.membership(address).string()
-            + ", private " + address.properties().membership(IpProperty.private_network).string());
+        out.writeln(text + ": in the office " + (address in office).string()
+            + ", private " + address.private().string());
     }
     let suffixes = PublicSuffixList();
-    for ["www.example.co.uk", "ada.github.io", "пример.рф"] -> host {
-        out.writeln(host + " belongs to " + suffixes.registrable(HostName(host)).unicode());
+    for ["www.example.co.uk", "ada.github.io", "пример.рф", "co.uk"] -> text {
+        let owner = match suffixes.registrable(HostName(text)) {
+            case Maybe.some(domain): domain.unicode();
+            case Maybe.none: "everybody";
+        };
+        out.writeln(text + " belongs to " + owner);
     }
     out.writeln("on the wire: " + HostName("пример.рф").ascii());
     0;

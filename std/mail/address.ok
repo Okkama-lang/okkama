@@ -15,7 +15,8 @@ module mail/address v1.0.0;
 
 import "mail/error" take MailError;
 import "mime/word" take DecodedWords, EncodedWord;
-import "net/endpoint" take HostName, InvalidHostName;
+import "net/endpoint" take HostName;
+import "net/ip" take InvalidAddress;
 import "operators" take Adding;
 
 // One address and the name of its owner.
@@ -131,7 +132,7 @@ hidden object AddressParts {
             try {
                 HostName(given).ascii();
             }
-            catch InvalidHostName.origin(_) {
+            catch _failure is InvalidAddress {
                 throw MailError.malformed("an address", offset + user.length() + 1, "not a domain");
             };
         };

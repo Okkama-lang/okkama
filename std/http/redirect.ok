@@ -22,7 +22,6 @@ import "http/exchange" take ClientError, ClientResponse, ExchangeDetails, Exchan
 import "http/internal/unclaimed_response" take UnclaimedResponse;
 import "http/internal/url_origin" take UrlOrigin;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "strings/parse" take Number;
 import "url/value" take InvalidUrl, ParsedUrl, UrlParts;
@@ -235,8 +234,8 @@ hidden object RedirectSite does Exchanging {
         let key = if answers.has(again)
             && asked.value().filter() -> line { line.contains(path); }.size() > 1: again else: path;
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000),
-            remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80)
+            local: IpEndpoint("127.0.0.1:50000"),
+            remote: IpEndpoint("127.0.0.1:80")
         );
         let response = if answers.has(key) {
             let words = answers[key].split(" ");

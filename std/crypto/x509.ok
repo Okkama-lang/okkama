@@ -25,7 +25,7 @@ module crypto/x509 v1.0.0;
 import "crypto/key" take ParsedPublicKey, KeyAlgorithm;
 import "encoding/pem" take PemEncoded;
 import "net/endpoint" take HostName;
-import "net/ip" take IpAddress, InvalidIpAddress;
+import "net/ip" take IpAddress, InvalidAddress;
 import "runtime/x509" as x509;
 import "time/clock" take Instant, SystemClock;
 import "time/duration" take Duration;
@@ -451,7 +451,7 @@ object CertificateIdentity {
         let address = try {
             Maybe.some(IpAddress(name));
         }
-        catch failure is InvalidIpAddress {
+        catch failure is InvalidAddress {
             Maybe<IpAddress>.none;
         };
         kind = match address {

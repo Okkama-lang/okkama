@@ -12,7 +12,8 @@ import "http/cookie" take Cookie, SameSite;
 import "http/cookie_context" take CookieContext;
 import "http/internal/cookie_date" take InvalidCookieDate, ParsedCookieDate;
 import "http/internal/optional_space" take OptionalSpace;
-import "net/endpoint" take HostName, InvalidHostName;
+import "net/endpoint" take HostName;
+import "net/ip" take InvalidAddress;
 import "net/public_suffix" take PublicSuffixList;
 import "strings/parse" take Number;
 import "time/clock" take Instant;
@@ -244,7 +245,7 @@ hidden object ReceivedDomain {
         let host = try {
             HostName(if asked.starts_with("."): asked.slice(1, asked.length()) else: asked);
         }
-        catch failure is InvalidHostName {
+        catch failure is InvalidAddress {
             return Maybe<string>.none;
         };
         let name = host.ascii();

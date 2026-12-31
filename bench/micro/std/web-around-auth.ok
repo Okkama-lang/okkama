@@ -6,13 +6,12 @@ import "http/exchange" take ExchangeDetails;
 import "http" take Header, Headers, HttpVersion, Request, Responding;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
 import "web/around" take BearerAuth, Cors, Compression;
 import "web/request" take WebRequest;
 import "web/reply" take TextReply;
 object Context { Context(); value() is HttpRequestContext {
-    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(local:IpEndpoint(IpAddress("127.0.0.1"),80),remote:IpEndpoint(IpAddress("127.0.0.1"),50000));
+    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(local:IpEndpoint("127.0.0.1:80"),remote:IpEndpoint("127.0.0.1:50000"));
     HttpRequestContext(details:ExchangeDetails(endpoints:ends,version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());
 } }
 object Endpoint { Endpoint(); async answer(request is WebRequest) is Responding { TextReply("ok"); } }

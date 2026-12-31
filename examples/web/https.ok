@@ -35,7 +35,7 @@ async main() is int {
     let routes = WebRoutes(Get(path: "/hello/:name", endpoint: Greeting().hello));
     let identity = TlsIdentity(certificates: CERTIFICATE, key: KEY);
     let server = (await WebApplication(routes).server("127.0.0.1", 0, identity)).started();
-    let base = "https://127.0.0.1:" + server::Local::port.string();
+    let base = "https://127.0.0.1:" + server.port().string();
     let modern = HttpClient(
         trust: TrustedCertificates(AUTHORITY),
         endpoints: LoopbackEndpoints(),

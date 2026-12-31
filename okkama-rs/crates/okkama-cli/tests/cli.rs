@@ -3575,7 +3575,7 @@ object SlowResolver does Resolving {
         // Reached only when no failed request's close cancelled the opening that asked.
         Stdout().writeln("resolver answered");
         Stdout().flush();
-        let found is @IpEndpoint = [IpEndpoint(address: IpAddress("127.0.0.1"), port: origin::Parts::port)];
+        let found is @IpEndpoint = [IpEndpoint(address: IpAddress("127.0.0.1"), port: origin.port())];
         found;
     }
 
@@ -3725,7 +3725,7 @@ object GatedResolver does Resolving {
     async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
         await gate.wait();
         let found is @IpEndpoint = [
-            IpEndpoint(address: IpAddress("127.0.0.1"), port: origin::Parts::port)
+            IpEndpoint(address: IpAddress("127.0.0.1"), port: origin.port())
         ];
         found;
     }
@@ -3843,7 +3843,7 @@ object Served {
 
     async run(name is string) is void {
         let listener = await TcpListening(port: 0).listener();
-        let base = "http://localhost:" + listener::Local::port.string();
+        let base = "http://localhost:" + listener.port().string();
         let policy = ServerPolicy(protocols: protocols);
         let serving = HttpServer(listener: listener, handling: Hello(), policy: policy).started();
         Stdout().writeln(
@@ -3927,7 +3927,7 @@ object Asking {
 
 async main() is int {
     let listener = await TcpListening(port: 0).listener();
-    let base = "http://localhost:" + listener::Local::port.string();
+    let base = "http://localhost:" + listener.port().string();
     let serving = HttpServer(
         listener: listener,
         handling: Boom(),
@@ -4123,7 +4123,7 @@ object MarkedResolver does Resolving {
     MarkedResolver();
 
     async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
-        let found is @IpEndpoint = [IpEndpoint(address: IpAddress("127.0.0.1"), port: origin::Parts::port)];
+        let found is @IpEndpoint = [IpEndpoint(address: IpAddress("127.0.0.1"), port: origin.port())];
         found;
     }
 
@@ -4186,7 +4186,7 @@ object Served {
 
     async total(count is int) is int {
         let listener = await TcpListening(port: 0).listener();
-        let base = "http://localhost:" + listener::Local::port.string();
+        let base = "http://localhost:" + listener.port().string();
         let policy = ServerPolicy(protocols: server);
         let serving = HttpServer(listener: listener, handling: Hello(), policy: policy).started();
         let total = await Clients(base: base, protocols: client).rounds(count);

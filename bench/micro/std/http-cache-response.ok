@@ -6,7 +6,6 @@ import "../support/harness" take Measurement;
 import "http/cache" take Caching, MemoryCache;
 import "http" take Header, Headers, HttpVersion, Request, Response, Status;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
 import "http/exchange" take ClientResponse, ExchangeDetails, Exchanging;
 import "time/clock" take Instant, MonotonicInstant, Timing;
@@ -24,7 +23,7 @@ object Bench {
         for 0..n -> i {
             let v = i % 251 + 1;
             let x = v.string();
-            let endpoint = IpEndpoint(IpAddress("127.0.0.1"),80);
+            let endpoint = IpEndpoint("127.0.0.1:80");
             let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(endpoint,endpoint);
             let details = ExchangeDetails(ends,HttpVersion.http_1_1);
             let request = Request(url:"https://example.test/"+x,headers:Headers(Header("X-Value",x)));

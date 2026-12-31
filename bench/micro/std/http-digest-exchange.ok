@@ -5,7 +5,6 @@ import "http" take Header, Headers, HttpVersion, Request, Response, Status, Text
 import "http/exchange" take ExchangeDetails, ClientResponse;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "http/exchange" take Exchanging;
 import "http/auth" take Authorizing;
 import "http/digest" take DigestAuthorization;
@@ -19,7 +18,7 @@ object Bench {
         for 0..n -> i {
             let v = i % 251 + 1;
             let x = v.string();
-            let endpoint = IpEndpoint(IpAddress("127.0.0.1"),80);
+            let endpoint = IpEndpoint("127.0.0.1:80");
             let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(endpoint,endpoint);
             let details = ExchangeDetails(ends,HttpVersion.http_1_1);
             let request = Request(url:"https://example.test/"+x);

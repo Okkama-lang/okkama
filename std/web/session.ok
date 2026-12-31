@@ -11,7 +11,6 @@ import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "crypto" take SecretBytes, ConstantTimeEqual;
 import "crypto/hmac" take Hmac;
 import "encoding/base64" take Base64Encoded, Base64Alphabet;
@@ -411,8 +410,8 @@ hidden object SessionDispatch {
         body is string
     ) is Answering {
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-            remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("127.0.0.1:50000")
         );
         let context = HttpRequestContext(
             details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),

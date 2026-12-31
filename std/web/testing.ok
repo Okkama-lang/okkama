@@ -110,8 +110,8 @@ object WebTestClient {
         ) else: Cookies();
         let sent = if kept.string() == "": request else: request + kept.header();
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-            remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("127.0.0.1:50000")
         );
         let details = ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
         let context = HttpRequestContext(
@@ -599,7 +599,7 @@ async test "a test client answers a failure as an HTTP server does (#1269)" {
     let listener = await TcpListening(port: 0, address: IpAddress("127.0.0.1")).listener();
     let server = HttpServer(listener: listener, handling: routes).started();
     let wire = HttpClient(endpoints: LoopbackEndpoints());
-    let sent = await wire.get("http://127.0.0.1:" + server::Local::port.string() + "/broken");
+    let sent = await wire.get("http://127.0.0.1:" + server.port().string() + "/broken");
     let answered = await WebTestClient(routes).get("/broken");
     test.is(answered::Head::code, sent::Head::code);
     test.is(answered::Head::code, 500);

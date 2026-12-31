@@ -27,7 +27,6 @@ import "async/atomic" take Atomic;
 import "async/cancellation" take Cancellation;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "testing/time" take ManualClock;
 import "async/timeout" take TimedOut;
 
@@ -444,8 +443,8 @@ hidden object AroundDispatch {
 
     async status(path is string, query is Maybe<string>, authorization is string) is string {
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-            remote: IpEndpoint(address: IpAddress("192.0.2.7"), port: 50000)
+            local: IpEndpoint("127.0.0.1:80"),
+            remote: IpEndpoint("192.0.2.7:50000")
         );
         let context = HttpRequestContext(
             details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
@@ -595,8 +594,8 @@ async test "cors answers preflights and marks replies to its origin" {
         Get(path: "/notes", endpoint: probe.answer),
     );
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("127.0.0.1:50000")
     );
     let context = HttpRequestContext(
         details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
@@ -689,8 +688,8 @@ async test "replies are compressed for clients that accept it" {
         Get(path: "/json", endpoint: probe.json),
     );
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
-        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+        local: IpEndpoint("127.0.0.1:80"),
+        remote: IpEndpoint("127.0.0.1:50000")
     );
     let context = HttpRequestContext(
         details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),

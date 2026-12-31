@@ -6,9 +6,8 @@ import "../support/harness" take Measurement;
 import "http/request_context" take HttpRequestContext;
 import "async/cancellation" take Cancellation;
 import "net/endpoint" take IpEndpoint;
-import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
-import "http/exchange" take ClientResponse, ExchangeDetails;
+import "http/exchange" take ExchangeDetails;
 import "http" take HttpVersion;
 
 
@@ -19,7 +18,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let endpoint = IpEndpoint(IpAddress("127.0.0.1"),80);
+        let endpoint = IpEndpoint("127.0.0.1:80");
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(endpoint,endpoint);
         let details = ExchangeDetails(ends,HttpVersion.http_1_1);
         let cancel = Cancellation();

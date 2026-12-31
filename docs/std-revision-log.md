@@ -8,6 +8,55 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `net`, part 1, addresses: #1825. Done 2027-01-01
+
+`net/ip`, `net/ip_registry`, `net/endpoint`, `net/public_suffix`, `net/interface`.
+
+**What was wrong.** A question about an address took an enum and a set. No endpoint and no network could be read from text, though
+`string()` wrote it. A port was behind a view. Five errors for one thing. A network was not walked by `for`. Nobody could get a
+`NetworkInterface`, which multicast asks for. A plain host name went through the tables of IDNA twice.
+
+**API.** The table is in the changelog. New: `InvalidAddress`, `NetworkInterfaces`, `IpAddress.unmapped()` and the eight questions,
+`IpNetwork(text)`, `first()`, `last()`, `prefix()`, `order()`, `cursor()`, `IpInterface(text)`, `IpEndpoint(text)`, `HostEndpoint(text)`,
+`port()` of `IpEndpoint`, `HostEndpoint`, `TcpListener` and `HttpServer`, `zone()`. Gone: `IpProperty`, `properties()`, `IpAddresses`,
+`broadcast()`, `IpNetwork::Mask`, `IpEndpoint::Parts`, `HostEndpoint::Parts`, `TcpListener::Local`, `HttpServer::Local`,
+`InvalidIpAddress`, `InvalidIpPrefix`, `InvalidHostName`, `InvalidPort`, `InvalidIpv6Zone`, `MissingRegistrableDomain`.
+
+**Behaves differently.**
+- An `IpAddress` keeps its bytes; the text is made when it is asked for.
+- `NetworkError.error()` answers for every native failure; one that it does not know is `NetworkFailureKind.other`.
+- `no_proxy` takes a network only without zeros before its prefix: `10.0.0.0/08` is no entry.
+
+**Natives.** `runtime/net`: `ip_parse(text)` gives the 4 or 16 bytes, `[]` for another text; `ip_format(bytes)`;
+`ip_endpoint(bytes, port)` makes what the sockets take. `runtime/network.network_interfaces()` is new. `registrable_name` gives `""` for a
+public suffix. `runtime/net` is pure, so `once let` may use an address.
+
+**Speed.** ns, best of 14. Before is the installed 0.13 build with PGO, now is a build without it:
+
+| | Before | Now | Python |
+|---|---|---|---|
+| IPv4 read and written | 341 | 184 | 1441 |
+| IPv6 read | 659 | 90 | 1890 |
+| `private()` | 260 | 34 | 132 |
+| An address in a network | 63 | 17 | 89 |
+| A network | 496 | 58 | 2486 |
+| 256 addresses walked | 148666 | 20879 | 37404 |
+| An endpoint written | 54 | 135 | |
+| The same with a zone | 428 | 232 | |
+| `HostName("www.example.org")` | 4830 | 72 | |
+| `HostName("bücher.example")` | 5837 | 1828 | 11174 |
+| `registrable(host)` | 6664 | 390 | |
+
+An endpoint is written slower because the address no longer carries its text. Python's figure for a host name is its `idna` codec.
+
+**Decided.**
+- `global()` is true for an address that is global and nothing else, so `PublicEndpoints` needs no other question. `::ffff:8.8.8.8` is
+  not global: ask `unmapped()`.
+- `for network` walks every address, the first and the last too: which of them a machine can have depends on the network.
+- `reserved()` follows the IANA column, so 127.0.0.1 and fe80::1 are reserved too.
+- The port in the text of an endpoint is obligatory; the default port of a scheme is a matter of the URL.
+- `NetworkInterface` keeps its constructor: a test makes one.
+
 ## `mail`, part 5, IMAP: #1821. Done 2027-01-01
 
 **What was wrong.** Nothing connected or signed in. Each command was an object that began it in its constructor and gave a future; a number,

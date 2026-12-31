@@ -3798,7 +3798,7 @@
     },
     {
       "id": "STD.NET.ENDPOINT",
-      "title": "std net/endpoint public contract (HostEndpoint, HostName, InvalidHostName, InvalidIpv6Zone, InvalidPort, IpEndpoint)",
+      "title": "std net/endpoint public contract (HostEndpoint, HostName, IpEndpoint)",
       "family": "Standard library: net",
       "spec_refs": [
         "std/net/endpoint.ok"
@@ -3830,7 +3830,7 @@
     },
     {
       "id": "STD.NET.INTERFACE",
-      "title": "std net/interface public contract (NetworkInterface)",
+      "title": "std net/interface public contract (NetworkInterface, NetworkInterfaces)",
       "family": "Standard library: net",
       "spec_refs": [
         "std/net/interface.ok"
@@ -3846,7 +3846,7 @@
     },
     {
       "id": "STD.NET.IP",
-      "title": "std net/ip public contract (InvalidIpAddress, InvalidIpPrefix, IpAddress, IpAddresses, IpInterface, IpNetwork, IpProperty, IpVersion)",
+      "title": "std net/ip public contract (InvalidAddress, IpAddress, IpInterface, IpNetwork, IpVersion)",
       "family": "Standard library: net",
       "spec_refs": [
         "std/net/ip.ok"
@@ -3894,7 +3894,7 @@
     },
     {
       "id": "STD.NET.PUBLIC_SUFFIX",
-      "title": "std net/public_suffix public contract (MissingRegistrableDomain, PublicSuffixList)",
+      "title": "std net/public_suffix public contract (PublicSuffixList)",
       "family": "Standard library: net",
       "spec_refs": [
         "std/net/public_suffix.ok"

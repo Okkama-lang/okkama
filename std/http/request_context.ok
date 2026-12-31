@@ -21,7 +21,6 @@ import "async/cancellation" take Cancelling;
 import "async/atomic" take Atomic;
 import "http" take HttpVersion, Status;
 import "error" take InvalidArgument;
-import "net/ip" take IpAddress;
 import "async/cancellation" take Cancellation;
 
 // How one exchange ended on the wire, as the server knows it (#1281).
@@ -187,8 +186,8 @@ hidden object ContextProbe {
 
     context() is HttpRequestContext {
         let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
-            local: IpEndpoint(IpAddress("127.0.0.1"), 8080),
-            remote: IpEndpoint(IpAddress("127.0.0.1"), 40000)
+            local: IpEndpoint("127.0.0.1:8080"),
+            remote: IpEndpoint("127.0.0.1:40000")
         );
         HttpRequestContext(
             ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),

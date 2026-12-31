@@ -11,9 +11,9 @@ module net/dns v1.0.0;
 // Code takes a Resolving so tests can give a FixedResolution. SystemResolution
 // asks the operating system's resolver.
 
-import "net/endpoint" take HostName, HostEndpoint, IpEndpoint, InvalidHostName;
+import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
 import "runtime/network" as network;
-import "net/ip" take IpAddress;
+import "net/ip" take InvalidAddress, IpAddress;
 import "collections/sequence" take Sequencing;
 import "collections/ordering" take Sorted, SortedBy;
 import "compare" take Comparing, Order;
@@ -116,7 +116,7 @@ object FixedResolution does Resolving {
                 let source = record.addresses();
                 let endpoints is @IpEndpoint = (0..source.size())
                     .map() -> index {
-                        IpEndpoint(address: source.item(index), port: origin::Parts::port);
+                        IpEndpoint(address: source.item(index), port: origin.port());
                     };
                 return endpoints;
             }
@@ -143,14 +143,10 @@ object SystemResolution does Resolving {
     // Asks the system for the host's addresses.
     async addresses(origin is HostEndpoint) is Sequencing<IpEndpoint> {
         try {
-            let pending = network.dns_addresses(origin.host().ascii(), origin::Parts::port);
+            let pending = network.dns_addresses(origin.host().ascii(), origin.port());
             let records = await pending;
             let result is @IpEndpoint = records.map() -> record {
-                IpEndpoint(
-                    address: IpAddress(record[0]),
-                    port: origin::Parts::port,
-                    zone: record[2]
-                );
+                IpEndpoint(address: IpAddress(record[0]), port: origin.port(), zone: record[2]);
             };
             result;
         }
@@ -176,7 +172,7 @@ object SystemResolution does Resolving {
             try {
                 HostName(value);
             }
-            catch e is InvalidHostName {
+            catch e is InvalidAddress {
                 throw DnsFailure.because("invalid reverse hostname from system resolver");
             }
         }
@@ -294,7 +290,8 @@ async test "fixed lookup preserves requested port without a system resolver" {
     );
     test.is(
         (await resolver.addresses(HostEndpoint(host: HostName("EXAMPLE.com"), port: 443)))
-            .item(0)::Parts::port,
+            .item(0)
+            .port(),
         443
     );
 }

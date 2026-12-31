@@ -1,156 +1,129 @@
 module net/ip v1.0.0;
 
-import "numbers/bigint" take BoundedPower;
 // IP addresses and networks, IPv4 and IPv6.
 //
 //     let address = IpAddress("192.168.1.10");
-//     address.version();                                  // IpVersion.v4
-//     address.properties().membership(IpProperty.private_network);   // true
-//     let network = IpNetwork(IpAddress("10.0.0.0"), 8);
-//     network.membership(IpAddress("10.1.2.3"));           // true
-//     for IpAddresses(IpNetwork(IpAddress("192.168.0.0"), 30)) -> each { … }
+//     address.private();                       // true
+//     let office = IpNetwork("192.168.0.0/16");
+//     address in office;                       // true
+//     for IpNetwork("192.168.1.0/30") -> each { … }
 //
-// Properties come from the IANA special-purpose registries.
+// Nothing here asks a name server or opens a socket. What an address is for,
+// private(), global() and the others, comes from the IANA registries that this
+// release was built with.
 
 import "runtime/net" take ip_parse, ip_format;
 import "compare" take Comparing, Order;
-import "collections/set" take Set, OrderedSet;
+import "operators" take Membership;
 import "net/ip_registry" take IpClassification;
+import "strings/parse" take Number;
 import "error" take InvalidArgument;
 import "collections/iteration" take Cursor, Iterating, IterationEnded;
 
 // IPv4 or IPv6.
 enum IpVersion = (v4, v6);
 
-// What an address is for, by the IANA registries.
-enum IpProperty = (
-    unspecified,
-    loopback,
-    link_local,
-    private_network,
-    global,
-    multicast,
-    reserved,
-    documentation
+// What is wrong with the address of a machine: its text, its network, the
+// name of a host, a port or the zone of an IPv6 address.
+enum InvalidAddress is Error = (
+    address(text is string),
+    network(text is string),
+    prefix(bits is int),
+    host(text is string),
+    port(port is int),
+    zone(text is string)
 );
 
-// Immutable numeric IPv4/IPv6 address, without a port, prefix or interface zone.
-//
-//     let address=IpAddress("2001:0DB8:0:0::1");
-//     address.string();       // "2001:db8::1"
-//     address.version();      // IpVersion.v6
-//     address.bytes().size(); // 16 packed network-order octets
-//
-// Construction is strict and eager: hostnames, whitespace, NUL, brackets, zones,
-// IPv4 shorthand and leading-zero IPv4 octets throw InvalidIpAddress. Numeric
-// parsing never invokes DNS. Equivalent spellings produce equal values.
-// Canonical IPv6 text is lowercase, suppresses leading zeros and compresses the
-// first longest zero run of at least two words. Mapped IPv4 uses a dotted suffix.
-// order() compares version first (v4 < v6), then unsigned address bytes.
-// properties() returns a pinned IANA classification, not current reachability.
-// The immutable set may contain overlapping categories. Private means RFC1918
-// or IPv6 ULA, not every non-global address; conditional registry flags do not
-// assert global reachability. Mapped IPv6 retains its IPv6 classification.
-// Data versions and mapping rules are documented in docs/std/ip-properties.md.
-
-// An IPv4 or IPv6 address.
+// An IPv4 or IPv6 address, without a port, a prefix or a zone. The same address
+// is equal however it was written. In order, IPv4 comes before IPv6, and
+// addresses of one version go by their bytes.
 object IpAddress does Comparing<IpAddress> {
-    has family is IpVersion;
     has packed is @byte;
-    has canonical is string;
 
-    // Reads `1.2.3.4` or `2001:db8::1`; anything else is InvalidIpAddress.
-    IpAddress(origin is string) {
-        confirm origin.length() > 0 && origin.length() <= 45
-            else throw InvalidIpAddress.origin(origin);
-        // Hex digits, colons and dots, read as character codes (#503).
-        let valid = origin.characters().reduce(true) -> valid, character {
-            let code = character.code();
-            valid
-                && ((code >= 48 && code <= 58)
-                || (code >= 97 && code <= 102)
-                || (code >= 65 && code <= 70)
-                || code == 46);
-        };
-        confirm valid else throw InvalidIpAddress.origin(origin);
-        let ipv6 = origin.contains(":");
-        let number = if ipv6 {
-            2;
-        }
-        else {
-            1;
-        };
-        let encoded = try {
-            ip_parse(number, origin, 0);
-        }
-        catch failure is NativeFailure {
-            if failure.domain() == "core.net" && failure.code() == "invalid_input" {
-                throw InvalidIpAddress.origin(origin);
-            }
-            throw;
-        };
-        let length = if ipv6 {
-            22;
-        }
-        else {
-            10;
-        };
-        confirm encoded.size() == length
-            && encoded[0] == byte(79)
-            && encoded[1] == byte(75)
-            && encoded[2] == byte(1)
-            && encoded[3] == number.byte()
-            && encoded[4] == byte(0)
-            && encoded[5] == byte(0)
-            else panic "IP provider returned an invalid address envelope";
-        family = if ipv6 {
-            IpVersion.v6;
-        }
-        else {
-            IpVersion.v4;
-        };
-        packed = encoded.slice(6, encoded.size());
-        canonical = ip_format(encoded);
+    // Reads `1.2.3.4` or `2001:db8::1`. Anything else is
+    // InvalidAddress.address, a port, a zone and `010.0.0.1` too.
+    IpAddress(text is string) {
+        let read = ip_parse(text);
+        confirm read.size() > 0 else throw InvalidAddress.address(text);
+        packed = read;
+    }
+
+    // The address of its 4 or 16 bytes, the first one first.
+    IpAddress(bytes is @byte) {
+        confirm bytes.size() == 4 || bytes.size() == 16
+            else throw InvalidArgument.because(
+                "an address has 4 or 16 bytes, not " + bytes.size().string()
+            );
+        packed = bytes;
     }
 
     // v4 or v6.
-    version() is IpVersion { family; }
-
-    // 4 or 16 bytes.
-    bytes() is @byte { packed; }
-
-    // The canonical text; IPv6 compressed.
-    string() is string { canonical; }
-
-    // What the address is: loopback, private, global and so on.
-    properties() is Set<IpProperty> {
-        let flags = IpClassification(packed).flags();
-        let categories = [
-            IpProperty.unspecified,
-            IpProperty.loopback,
-            IpProperty.link_local,
-            IpProperty.private_network,
-            IpProperty.global,
-            IpProperty.multicast,
-            IpProperty.reserved,
-            IpProperty.documentation
-        ];
-        let positions = (0..8).filter() -> index { (flags & (1 << index)) != 0; };
-        let values is @IpProperty = positions.map() -> index { categories[index]; };
-        OrderedSet(values: values);
+    version() is IpVersion {
+        if packed.size() == 4: IpVersion.v4 else: IpVersion.v6;
     }
 
-    // v4 before v6, then by bytes.
-    order(other is IpAddress) is Order {
-        if family != other.version() {
-            return if family == IpVersion.v4 {
-                Order.less;
-            }
-            else {
-                Order.greater;
-            };
+    // Its 4 or 16 bytes.
+    bytes() is @byte { packed; }
+
+    // Its text: `192.0.2.1`, `2001:db8::1`.
+    string() is string { ip_format(packed); }
+
+    // Whether it is this machine: 127.0.0.0/8, ::1.
+    loopback() is bool { self.marked(2); }
+
+    // Whether it is of a private network: 10.0.0.0/8, 172.16.0.0/12,
+    // 192.168.0.0/16, fc00::/7.
+    private() is bool { self.marked(8); }
+
+    // Whether it is valid on one link only: 169.254.0.0/16, fe80::/10.
+    link_local() is bool { self.marked(4); }
+
+    // Whether the whole Internet can reach it. A group is not, nor is an IPv4
+    // address written as IPv6.
+    global() is bool { IpClassification(packed).flags() == 16; }
+
+    // Whether it is a group of machines: 224.0.0.0/4, ff00::/8.
+    multicast() is bool { self.marked(32); }
+
+    // Whether it is no address yet: 0.0.0.0, ::.
+    unspecified() is bool { self.marked(1); }
+
+    // Whether it is set aside and names no machine, such as 240.0.0.0/4.
+    reserved() is bool { self.marked(64); }
+
+    // Whether it is for examples in documents, such as 192.0.2.0/24.
+    documentation() is bool { self.marked(128); }
+
+    // The IPv4 address that an IPv6 one of the form `::ffff:192.0.2.1` stands
+    // for; any other address is given as it is. A server that listens on both
+    // versions sees its IPv4 clients so.
+    unmapped() is IpAddress {
+        let zeros = [
+            byte(0),
+            byte(0),
+            byte(0),
+            byte(0),
+            byte(0),
+            byte(0),
+            byte(0),
+            byte(0),
+            byte(0),
+            byte(0)
+        ];
+        if packed.size() == 16 && packed.slice(0, 12) == zeros + [byte(255), byte(255)] {
+            return IpAddress(packed.slice(12, 16));
         }
+        self;
+    }
+
+    hidden marked(flag is int) is bool { (IpClassification(packed).flags() & flag) != 0; }
+
+    // IPv4 before IPv6, then by the bytes.
+    order(other is IpAddress) is Order {
         let right = other.bytes();
+        if packed.size() != right.size() {
+            return packed.size().order(right.size());
+        }
         for 0..packed.size() -> index {
             let compared = packed[index].order(right[index]);
             if compared != Order.equal {
@@ -161,141 +134,175 @@ object IpAddress does Comparing<IpAddress> {
     }
 }
 
-// Text that is not an IP address.
-enum InvalidIpAddress is Error = (origin(origin is string));
-
-// Inclusive CIDR interval. Host bits are masked at construction; the original
-// IpAddress stays unchanged. broadcast() means the final address for both IP
-// versions, not an IPv6 broadcast transport. membership includes both ends.
-// size() uses int even for IPv4 and is exact for the entire IPv6 /0 space.
-// Every observation uses at most 16 octets; no address list is materialized.
-object IpNetwork {
+// A network: the addresses that begin with the same bits. `for` walks them all,
+// the first and the last too, one at a time.
+object IpNetwork does Membership<IpAddress>, Iterating<IpAddress>, Comparing<IpNetwork> {
     has base is IpAddress;
-    has length is int;
+    has bits is int;
 
-    // The network of address with prefix bits.
-    IpNetwork(address is IpAddress, prefix is int) {
+    // Reads `10.0.0.0/8`, or one address, which is a network of itself. The
+    // address may be any of the network: `10.1.2.3/8` is the same.
+    IpNetwork(text is string) {
+        let parts = text.split("/");
+        let address = try {
+            confirm parts.size() <= 2 else throw InvalidAddress.network(text);
+            IpAddress(parts[0]);
+        }
+        catch InvalidAddress.address(_) {
+            throw InvalidAddress.network(text);
+        };
         let width = address.bytes().size() * 8;
-        confirm prefix >= 0 && prefix <= width
-            else throw InvalidIpPrefix.detailed(prefix, address.version());
-        let masked = IpNetworkBytes(origin: address.bytes(), prefix: prefix, upper: false).bytes();
-        base = IpAddress(PackedIpText(masked).string());
-        length = prefix;
+        let length = if parts.size() == 1: width else: PrefixText(text: parts[1]).bits();
+        confirm length >= 0 && length <= width else throw InvalidAddress.network(text);
+        base = IpAddress(NetworkBytes(address: address, bits: length).first());
+        bits = length;
     }
 
-    // Its first address.
-    network() is IpAddress { base; }
-
-    // Its last address.
-    broadcast() is IpAddress {
-        IpAddress(
-            PackedIpText(IpNetworkBytes(origin: base.bytes(), prefix: length, upper: true).bytes())
-                .string()
-        );
+    // The network of address that has prefix bits in common.
+    IpNetwork(address is IpAddress, prefix is int) {
+        confirm prefix >= 0 && prefix <= address.bytes().size() * 8
+            else throw InvalidAddress.prefix(prefix);
+        base = IpAddress(NetworkBytes(address: address, bits: prefix).first());
+        bits = prefix;
     }
 
-    // Whether address is inside.
-    membership(address is IpAddress) is bool {
-        if address.version() != base.version() {
-            false;
-        }
-        else {
-            IpNetworkBytes(origin: address.bytes(), prefix: length, upper: false).bytes() ==
-                base.bytes();
-        }
-    }
+    // Its first address: the one that names the network.
+    first() is IpAddress { base; }
+
+    // Its last address: for IPv4, the one that reaches every machine of it.
+    last() is IpAddress { IpAddress(NetworkBytes(address: base, bits: bits).last()); }
+
+    // How many bits its addresses have in common.
+    prefix() is int { bits; }
 
     // How many addresses it has.
-    size() is int { BoundedPower(base: 2).int(base.bytes().size() * 8 - length, 129); }
+    size() is int { (bits..base.bytes().size() * 8).reduce(1) -> total, _bit { total * 2; }; }
 
-    // The prefix length in bits.
-    shows Mask {
-        prefix is int { length; }
+    // Its text: `10.0.0.0/8`.
+    string() is string { base.string() + "/" + bits.string(); }
+
+    // Whether address is in it: `address in network`. An address of the other
+    // version never is.
+    membership(address is IpAddress) is bool {
+        let mine = base.bytes();
+        let other = address.bytes();
+        if mine.size() != other.size() {
+            return false;
+        }
+        let whole = bits >> 3;
+        for 0..whole -> index {
+            if mine[index] != other[index] {
+                return false;
+            }
+        }
+        let shift = 8 - (bits & 7);
+        shift == 8 || mine[whole].int() >> shift == other[whole].int() >> shift;
+    }
+
+    // Walks the addresses, the first to the last.
+    cursor() is Cursor<IpAddress> { NetworkCursor(current: base, limit: self.last()); }
+
+    // By the first address, then the wider network first.
+    order(other is IpNetwork) is Order {
+        let compared = base.order(other.first());
+        if compared == Order.equal: bits.order(other.prefix()) else: compared;
     }
 }
 
-// Host address plus validated prefix, without OS interface ownership or lookup.
-// address() preserves host bits; network() observes their normalized CIDR range.
-// string() is canonical host/prefix (unbracketed IPv6, without a port or zone).
+// An address with the network that it is in, as a machine has it: `10.0.0.5/24`.
 object IpInterface {
-    has host is IpAddress;
-    has subnet is IpNetwork;
+    has address is IpAddress;
+    has network is IpNetwork;
 
-    // An address with the prefix of its network.
+    // Reads `10.0.0.5/24`; anything else is InvalidAddress.network.
+    IpInterface(text is string) {
+        network = IpNetwork(text);
+        address = IpAddress(text.split("/")[0]);
+    }
+
+    // The address, and how many bits of it name its network.
     IpInterface(address is IpAddress, prefix is int) {
-        host = address;
-        subnet = IpNetwork(address: address, prefix: prefix);
+        self.address = address;
+        network = IpNetwork(address: address, prefix: prefix);
     }
 
     // The address.
-    address() is IpAddress { host; }
+    address() is IpAddress { address; }
 
     // Its network.
-    network() is IpNetwork { subnet; }
+    network() is IpNetwork { network; }
 
-    // `10.0.0.5/24`.
-    string() is string { host.string() + "/" + subnet::Mask::prefix.string(); }
+    // Its text: `10.0.0.5/24`.
+    string() is string { address.string() + "/" + network.prefix().string(); }
 }
 
-// A prefix longer than the family allows.
-enum InvalidIpPrefix is Error = (detailed(prefix is int, family is IpVersion));
+// The digits after `/`; -1 for a text that is not a number without zeros
+// before it.
+hidden object PrefixText {
+    has text is string;
 
-// Lazy inclusive traversal of a CIDR network, including network/final addresses.
-// cursor() is independent and immutable; successor() never changes its receiver.
-// Only the current and final address are retained, even for IPv6 /0. Apply Taken
-// or use the cursor before materializing a bounded prefix of a huge interval.
-object IpAddresses does Iterating<IpAddress> {
-    has origin is IpNetwork;
-
-    // Every address of origin, first to last.
-    IpAddresses(origin is IpNetwork) {
-        self.origin = origin;
-    }
-
-    // Walks the addresses.
-    cursor() is Cursor<IpAddress> {
-        IpAddressCursor(current: origin.network(), limit: origin.broadcast());
+    bits() is int {
+        if text =~ m/^(?:0|[1-9][0-9]{0,2})$/: Number(text).int() else: -1;
     }
 }
 
-hidden object IpAddressCursor does Cursor<IpAddress> {
+// The bytes at the two ends of a network.
+hidden object NetworkBytes {
+    has address is IpAddress;
+    has bits is int;
+
+    first() is @byte {
+        let source = address.bytes();
+        (0..source.size()).map() -> index { (source[index].int() & self.mask(index)).byte(); };
+    }
+
+    last() is @byte {
+        let source = address.bytes();
+        (0..source.size())
+            .map() -> index { (source[index].int() | (255 - self.mask(index))).byte(); };
+    }
+
+    // The bits of the byte at index that belong to the prefix.
+    hidden mask(index is int) is int {
+        let left = bits - index * 8;
+        if left >= 8 {
+            return 255;
+        }
+        if left <= 0: 0 else: 256 - (1 << (8 - left));
+    }
+}
+
+hidden object NetworkCursor does Cursor<IpAddress> {
     has current, limit is IpAddress;
-
-    IpAddressCursor(current is IpAddress, limit is IpAddress) {
-        confirm current.version() == limit.version() && current.order(limit) != Order.greater
-            else throw InvalidArgument.because("invalid IP cursor interval");
-        self.current = current;
-        self.limit = limit;
-    }
 
     available() is bool { true; }
 
     item() is IpAddress { current; }
 
     successor() is Cursor<IpAddress> {
-        if current == limit {
-            ExhaustedIpAddressCursor();
-        }
-        else {
-            let bytes = current.bytes();
-            let following is @byte = (0..bytes.size()).map() -> index {
-                let carry = (index + 1..bytes.size())
-                    .reduce(true) -> carry, position { carry && bytes[position] == byte(255); };
-                if carry {
-                    ((bytes[index].int() + 1) % 256).byte();
-                }
-                else {
-                    bytes[index];
-                }
-            };
-            IpAddressCursor(current: IpAddress(PackedIpText(following).string()), limit: limit);
-        }
+        if current == limit: NetworkEnd() else: NetworkCursor(
+            current: IpAddress(self.following()),
+            limit: limit
+        );
+    }
+
+    // The bytes of the next address. There is one: this is not the last.
+    hidden following() is @byte {
+        let bytes = current.bytes();
+        let grown = self.growing(bytes, bytes.size() - 1);
+        (0..bytes.size()).map() -> index {
+            if index < grown: bytes[index] else: (if index == grown: bytes[index].int() + 1 else: 0)
+                .byte();
+        };
+    }
+
+    // The place of the last byte that is not 255 yet.
+    hidden growing(bytes is @byte, index is int) is int {
+        if bytes[index] != byte(255): index else: self.growing(bytes, index - 1);
     }
 }
 
-hidden object ExhaustedIpAddressCursor does Cursor<IpAddress> {
-    ExhaustedIpAddressCursor();
-
+hidden object NetworkEnd does Cursor<IpAddress> {
     available() is bool { false; }
 
     item() is IpAddress { throw IterationEnded.ended; }
@@ -303,120 +310,171 @@ hidden object ExhaustedIpAddressCursor does Cursor<IpAddress> {
     successor() is Cursor<IpAddress> { throw IterationEnded.ended; }
 }
 
-// Implementation representation of the lower/upper packed CIDR endpoint.
-hidden object IpNetworkBytes {
-    has origin is @byte;
-    has prefix is int;
-    has upper is bool;
-
-    IpNetworkBytes(origin is @byte, prefix is int, upper is bool) {
-        confirm (origin.size() == 4 || origin.size() == 16)
-            && prefix >= 0
-            && prefix <= origin.size() * 8
-            else throw InvalidArgument.because("invalid packed IP network");
-        self.origin = origin;
-        self.prefix = prefix;
-        self.upper = upper;
-    }
-
-    bytes() is @byte {
-        (0..origin.size()).map() -> index {
-            let remaining = prefix - index * 8;
-            if remaining >= 8 {
-                origin[index];
-            }
-            else {
-                if remaining <= 0 {
-                    if upper {
-                        byte(255);
-                    }
-                    else {
-                        byte(0);
-                    }
-                }
-                else {
-                    let mask = 256 - (1 << (8 - remaining));
-                    let kept = origin[index].int() & mask;
-                    if upper {
-                        (kept | (255 - mask)).byte();
-                    }
-                    else {
-                        kept.byte();
-                    }
-                }
-            }
-        };
-    }
-}
-
-// Canonical text of packed address bytes. The provider envelope remains private.
-hidden object PackedIpText {
-    has origin is @byte;
-
-    PackedIpText(origin is @byte) {
-        confirm origin.size() == 4 || origin.size() == 16
-            else throw InvalidArgument.because("IP text needs 4 or 16 bytes");
-        self.origin = origin;
-    }
-
-    string() is string {
-        let family = if origin.size() == 4 {
-            1;
-        }
-        else {
-            2;
-        };
-        let header = [byte(79), byte(75), byte(1), family.byte(), byte(0), byte(0)];
-        let envelope is @byte = header + origin;
-        ip_format(envelope);
-    }
-}
-
-test "numeric address aliases have canonical identity" {
+test "an address is read, written and compared" {
     let address = IpAddress("2001:0DB8:0:0:0:0:0:1");
     test.is(address.string(), "2001:db8::1");
-    test.ok(address == IpAddress("2001:db8::1"));
-    test.is(address.bytes().size(), 16);
-}
-
-test "address rejects endpoint decorations" {
-    let rejected = try {
-        IpAddress("[::1]:80");
-        false;
+    test.ok(address == IpAddress("2001:db8::1") && address.version() == IpVersion.v6);
+    test.is(IpAddress(address.bytes()).string(), "2001:db8::1");
+    test.is(IpAddress([byte(192), byte(0), byte(2), byte(1)]).string(), "192.0.2.1");
+    test.ok(
+        IpAddress("9.0.0.0") < IpAddress("10.0.0.0") && IpAddress("255.0.0.0") < IpAddress("::")
+    );
+    for [
+        "",
+        "[::1]:80",
+        "010.0.0.1",
+        "1.2.3",
+        "fe80::1%eth0",
+        " 1.2.3.4",
+        "localhost",
+        "1.2.3.4/8",
+        "::1\u{0}"
+    ] -> text {
+        test.throws(InvalidAddress) {
+            IpAddress(text);
+        };
     }
-    catch failure is InvalidIpAddress {
-        true;
+    test.throws(InvalidArgument) {
+        IpAddress([byte(1)]);
     };
-    test.ok(rejected);
 }
 
-test "CIDR masks host bits and keeps inclusive endpoints" {
-    let network = IpNetwork(address: IpAddress("192.0.2.7"), prefix: 30);
-    test.is(network.network().string(), "192.0.2.4");
-    test.is(network.broadcast().string(), "192.0.2.7");
-    test.is(network.size().string(), "4");
-    test.ok(network.membership(IpAddress("192.0.2.4")));
-    test.ok(!network.membership(IpAddress("192.0.2.8")));
+test "an address says what it is for" {
+    let shown is @string = [
+        "8.8.8.8",
+        "10.1.2.3",
+        "127.0.0.1",
+        "169.254.1.1",
+        "224.0.0.1",
+        "0.0.0.0",
+        "240.0.0.1",
+        "192.0.2.1",
+        "2a00:1450::1",
+        "fd00::1",
+        "::1",
+        "fe80::1",
+        "ff02::1",
+        "::",
+        "2001:db8::1",
+        "::ffff:8.8.8.8",
+        "100.64.0.1"
+    ].map() -> text {
+        let address = IpAddress(text);
+        [
+            if address.global(): "global" else: "",
+            if address.private(): "private" else: "",
+            if address.loopback(): "loopback" else: "",
+            if address.link_local(): "link" else: "",
+            if address.multicast(): "group" else: "",
+            if address.unspecified(): "none" else: "",
+            if address.documentation(): "example" else: "",
+            if address.reserved(): "reserved" else: ""
+        ]
+            .filter($ != "")
+            .join(" ");
+    };
+    test.is(
+        shown,
+        [
+            "global",
+            "private",
+            "loopback reserved",
+            "link reserved",
+            "group",
+            "none reserved",
+            "reserved",
+            "example",
+            "global",
+            "private",
+            "loopback reserved",
+            "link reserved",
+            "group",
+            "none reserved",
+            "example",
+            "reserved",
+            ""
+        ]
+    );
 }
 
-test "single-address network cursor ends without wrapping" {
-    let cursor = IpAddresses(IpNetwork(address: IpAddress("255.255.255.255"), prefix: 32)).cursor();
-    test.ok(cursor.available());
-    test.is(cursor.item().string(), "255.255.255.255");
-    test.ok(!cursor.successor().available());
-    test.ok(cursor.available());
+test "an IPv4 address written as IPv6 stands for itself" {
+    test.is(IpAddress("::ffff:192.0.2.1").unmapped().string(), "192.0.2.1");
+    for ["192.0.2.1", "::1", "::fffe:192.0.2.1", "1::ffff:192.0.2.1"] -> text {
+        test.ok(IpAddress(text).unmapped() == IpAddress(text));
+    }
 }
 
-test "interface preserves host bits alongside its normalized network" {
-    let interface = IpInterface(address: IpAddress("2001:0DB8::7"), prefix: 64);
+test "a network masks the bits of a machine and knows its ends" {
+    let network = IpNetwork("192.0.2.7/30");
+    test.is(network.string(), "192.0.2.4/30");
+    test.is(network.first().string(), "192.0.2.4");
+    test.is(network.last().string(), "192.0.2.7");
+    test.is(network.size(), 4);
+    test.ok(IpAddress("192.0.2.4") in network && !(IpAddress("192.0.2.8") in network));
+    test.ok(network == IpNetwork(address: IpAddress("192.0.2.5"), prefix: 30));
+    test.is(IpNetwork("2001:db8::7").string(), "2001:db8::7/128");
+    test.ok(IpAddress("10.200.0.1") in IpNetwork("10.0.0.0/8")
+        && IpAddress("8.8.8.8") in IpNetwork("0.0.0.0/0"));
+    test.ok(!(IpAddress("::1") in IpNetwork("0.0.0.0/0"))
+        && !(IpAddress("172.32.0.1") in IpNetwork("172.16.0.0/12")));
+    test.is(IpNetwork("::/0").size(), 340282366920938463463374607431768211456);
+    test.is(IpNetwork("::/0").last().string(), "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
+    test.ok(IpNetwork("10.0.0.0/8") < IpNetwork("10.0.0.0/16")
+        && IpNetwork("10.0.0.0/16") < IpNetwork("11.0.0.0/8"));
+    for [
+        "",
+        "/8",
+        "10.0.0.0/",
+        "10.0.0.0/33",
+        "10.0.0.0/08",
+        "10.0.0.0/+8",
+        "10.0.0.0/8/8",
+        "::/129",
+        "x/8"
+    ] -> text {
+        test.throws(InvalidAddress) {
+            IpNetwork(text);
+        };
+    }
+    test.throws(InvalidAddress) {
+        IpNetwork(address: IpAddress("10.0.0.0"), prefix: 33);
+    };
+}
+
+test "a network is walked from the first address to the last" {
+    let walked is @string = IpNetwork("10.0.1.254/29").map() -> address { address.string(); };
+    test.is(
+        walked,
+        [
+            "10.0.1.248",
+            "10.0.1.249",
+            "10.0.1.250",
+            "10.0.1.251",
+            "10.0.1.252",
+            "10.0.1.253",
+            "10.0.1.254",
+            "10.0.1.255"
+        ]
+    );
+    let over is @string = IpNetwork("0.0.0.0/0").cursor().successor().item().string().split(".");
+    test.is(over, ["0", "0", "0", "1"]);
+    let carried = NetworkCursor(current: IpAddress("10.0.255.255"), limit: IpAddress("11.0.0.0"))
+        .successor();
+    test.is(carried.item().string(), "10.1.0.0");
+    let single = IpNetwork("255.255.255.255").cursor();
+    test.ok(single.available() && !single.successor().available());
+    test.throws(IterationEnded) {
+        single.successor().item();
+    };
+}
+
+test "an interface keeps the address of the machine beside its network" {
+    let interface = IpInterface("2001:0DB8::7/64");
     test.is(interface.string(), "2001:db8::7/64");
     test.is(interface.address().string(), "2001:db8::7");
-    test.is(interface.network().network().string(), "2001:db8::");
-}
-
-test "511 IPv6 full space size is an exact int" {
-    let size is int = IpNetwork(address: IpAddress("::"), prefix: 0).size();
-    test.is(size, 340282366920938463463374607431768211456);
-    test.is(IpNetwork(address: IpAddress("0.0.0.0"), prefix: 0).size(), 4294967296);
-    test.is(IpNetwork(address: IpAddress("::1"), prefix: 128).size(), 1);
+    test.is(interface.network().string(), "2001:db8::/64");
+    test.is(IpInterface(address: IpAddress("10.0.0.5"), prefix: 24).string(), "10.0.0.5/24");
+    test.throws(InvalidAddress) {
+        IpInterface("10.0.0.5/x");
+    };
 }
