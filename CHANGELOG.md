@@ -6,6 +6,39 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.12.7] — 2027-01-01
+
+A fix release of the stable line. A program that compiled with 0.12.6 compiles with 0.12.7 and needs no change. The mail clients
+work with the servers and the mailboxes that people have: Gmail over IMAP, Postfix and Exchange over SMTP, Maildir and mbox
+files of other programs. A log goes on after one failed write, and secrets are hidden at any depth. `json` can be used in the REPL.
+
+### Fixed
+
+- The IMAP client opens a mailbox of Gmail. Its `* OK [HIGHESTMODSEQ 1234]` has a code and no text after it, and that ended the
+  session with `InvalidImapResponse`. A status text may have letters beyond ASCII, and a line of an answer may be as long as 1 MiB,
+  so that a search which finds many messages is read (#1822).
+- The SMTP client reads what servers answer to `EHLO`: `AUTH=PLAIN LOGIN` beside `AUTH PLAIN LOGIN`, a keyword given twice, a
+  parameter that nobody asked for. Each of them was `InvalidSmtpCapabilities`. The text of a reply may be in UTF-8 or Latin-1, and
+  a line may have 4096 bytes: a refusal in the language of the server was lost, and the message counted as `uncertain` (#1817).
+- `Maildir` reads a mailbox of another program: with the flag `P`, with Dovecot's keywords `a` to `z`, with a file in `cur/` that
+  has no flags. The letters that it does not know stay in the name when the flags change. `ParsedMbox` reads an archive with CRLF, with
+  an empty line at the start, and without one at the end. One such file or line made the whole mailbox unreadable (#1818).
+- `HttpClient` takes a 204 with `Content-Length: 0`, which many servers send. A response with the status 1xx, 204 or 304 ends
+  with its head, whatever its fields say; it was `InvalidHttpMessage` (#1774).
+- `RotatingLogFile` tries again after a write or a rotation that failed. The first failure, a disk that was full for a second,
+  ended the log until the program was started again (#1786).
+- `QueuedLogs`, and `SyslogLogs` with it, go on after a record that could not be delivered. `dropped_records()` counts it, and the
+  next `drain()` throws the failure once. One record too long for a datagram, or a restart of the syslog daemon, ended the log (#1787).
+- `RedactedLogs` hides the named fields inside objects and arrays too. `{"user": {"password": …}}` was written as it is (#1788).
+- `LocalizedCurrency` with `CurrencyDisplay.name` writes an amount in Central Kurdish, `٥ USD`. Its data has no pattern for a
+  unit, and that was `InvalidLocalizedNumber`; now the pattern of the root locale is taken (#1782).
+- The REPL keeps a session that uses an error enum with data in two or more cases, such as `JsonError`. After
+  `import "json" take ParsedJson;` every input failed with "the session program repeats the object name" (#1779).
+- Completion in an editor offers the capabilities of an object after `customer::`, and the computed fields after
+  `customer::Card::`. It offered variables and keywords (#1814).
+- `match` with a case of an enum on a value of another type says so: `Pattern Maybe.some(x) cannot match a value of type int`. It
+  said `Undefined variable "x"`. For the subscript of a map it also says what to write, since `known[key]` is the value itself (#1823).
+
 ## [0.12.6] — 2026-12-27
 
 A fix release of the stable line. A program that compiled with 0.12.5 compiles with 0.12.6 and needs no change. HTTP streams of
@@ -11755,7 +11788,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.6...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.7...HEAD
+[0.12.7]: https://github.com/Okkama-lang/okkama/compare/v0.12.6...v0.12.7
 [0.12.6]: https://github.com/Okkama-lang/okkama/compare/v0.12.5...v0.12.6
 [0.12.5]: https://github.com/Okkama-lang/okkama/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/Okkama-lang/okkama/compare/v0.12.3...v0.12.4

@@ -4,6 +4,18 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## What a peer sends is read, what we send is strict (#1774, #1817, #1818, #1822; 0.12.7)
+
+- A 1xx, 204 or 304 response ends with its head whatever its fields say, and the writer still refuses to send a framing field
+  on 1xx and 204 (`Http1OutgoingFraming`).
+- SMTP, IMAP, Maildir and mbox: what other programs write is read; what Okkama writes did not change. Letters that Okkama does not
+  know stay where they are.
+
+## A log goes on after a failure (#1786, #1787; 0.12.7)
+
+A failed write is an error of that write. `RotatingLogFile` keeps no failure; `LogQueueState` counts the record as dropped and
+keeps the first failure for the next `drain()`, which throws it once. Only a cancelled worker closes the queue.
+
 ## A computed operand has an owner until the instruction that takes it (#1753, 2026-12-27; 0.12.6)
 
 - An operand that a call made is free: the callee adopts it, and dies with it. While later operands were computed nobody
