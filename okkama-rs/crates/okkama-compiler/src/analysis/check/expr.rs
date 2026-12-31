@@ -1156,6 +1156,12 @@ impl Checker<'_, '_> {
     ) -> Expr {
         let subject = Self::consume(self.value(&body.subject, Expected::Free));
         let subject_ty = Self::ty_of(&subject).taken();
+        // #1823: a `Maybe` pattern over `map[key]` is told that this is the value itself.
+        let map = match (&subject.kind, &body.subject.kind) {
+            (ExprKind::Index { object, fallback: None, .. }, ast::ExprKind::Index { object: written, .. })
+                if matches!(Self::ty_of(object).taken(), Ty::Map(..)) => self.reg.source_text(self.module, written.span).map(str::to_string),
+            _ => None,
+        };
         // #1580: `case m/…/ if guard` is `case _ if subject =~ m/…/ && guard` over the evaluated subject.
         let (bound_subject, subject, regex_subject) = if body.cases.iter().any(|case| Self::regex_case(case).is_some()) {
             match self.regex_case_subject(&body.subject, subject) {
@@ -1203,8 +1209,8 @@ impl Checker<'_, '_> {
                     patterns.push(Pat { span: pattern.span, ty: subject_ty.clone(), kind: PatKind::Wild });
                     continue;
                 }
-                // #1438: a role is never taken apart by a variant pattern.
-                if self.role_variant_pattern(pattern, &subject_ty, &mut poisoned) {
+                // #1438, #1823: only a value of the enum is taken apart by a variant pattern.
+                if self.foreign_variant_pattern(pattern, map.as_deref(), &subject_ty, &mut poisoned) {
                     refused = true;
                     continue;
                 }

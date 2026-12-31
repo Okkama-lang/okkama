@@ -3139,6 +3139,38 @@ fn a_guarded_remainder_covers_nothing() {
     }
 }
 
+/// #1823: a case of an enum on a value of another type is reported at the pattern with both types; its names are not
+/// called undefined. A subscript of a map, where a `Maybe` is expected most often, says what to write.
+#[test]
+fn a_variant_pattern_on_a_value_of_another_type_names_the_type() {
+    let program = |body: &str| {
+        format!(
+            "enum Found = (some(value is int), none); enum Mark = (low, high); \
+             object Q {{ has kept is %string:int; Q(:kept); f(m is Maybe<int>, n is int, l is Mark, known is %int:int) is int {{ {body} }} }} \
+             main() is int {{ 0; }}"
+        )
+    };
+    let other = |pattern: &str, ty: &str| format!("Pattern {pattern} cannot match a value of type {ty}");
+    let hint = |map: &str| format!("; a subscript gives the value itself: ask `{map}.has(key)`, or name another value with `{map}[key] else …`");
+    for (body, expected) in [
+        ("match n { case Maybe.some(x) { x; } else { 0; } }", vec![other("Maybe.some(x)", "int")]),
+        ("match n { case Maybe.some(_) { 1; } case Maybe.none { 0; } }", vec![other("Maybe.some(_)", "int"), other("Maybe.none", "int")]),
+        ("let k = match n { case Found.some(x) if x > 0 { x; } }; k;", vec![other("Found.some(x)", "int")]),
+        ("match l { case Found.none { 1; } else { 0; } }", vec![other("Found.none", "Mark")]),
+        ("match m { case Found.some(x) { x; } else { 0; } }", vec![other("Found.some(x)", "Maybe<int>")]),
+        ("match known[1] { case Maybe.some(x) { x; } else { 0; } }", vec![other("Maybe.some(x)", "int") + &hint("known")]),
+        ("match self.kept[\"a\"] { case Maybe.some(x) { x; } else { 0; } }", vec![other("Maybe.some(x)", "int") + &hint("self.kept")]),
+        ("match known[1] { case Found.some(x) { x; } else { 0; } }", vec![other("Found.some(x)", "int")]),
+        ("match known[1] else 2 { case Maybe.some(x) { x; } else { 0; } }", vec![other("Maybe.some(x)", "int")]),
+        // The subject is reported already: nothing more about the pattern.
+        ("match missing { case Maybe.some(x) { x; } else { 0; } }", vec!["Undefined variable \"missing\"".to_string()]),
+    ] {
+        assert_eq!(messages(&program(body)), expected, "{body}");
+    }
+    let text = format!("module app v1.0.0; {}", program("match n { case Maybe.some(x) { x; } else { 0; } }"));
+    assert_eq!(errors(&text)[0].span.start as usize, text.find("Maybe.some(x)").unwrap());
+}
+
 /// #1438: a value of a role type is never taken apart by a variant pattern,
 /// at the top of a `match` (scalar path) or in a payload; the error names the
 /// pattern, the role and the enum, at the pattern, with no undefined names
