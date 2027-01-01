@@ -87,7 +87,7 @@ pub struct Profile {
 /// randomness come from the page; standard input is a buffer given before the run; workers are emulated in the same
 /// instance (#1127, owner's decision 8); what reaches files, sockets, processes, the environment or the terminal is
 /// refused, and so are the pure providers left out of the wasm build: zstd and Brotli (`compression` codecs 3 and 4
-/// fail inside the codec instead), collation (the system's ICU) and X.509 (aws-lc). RSA, also aws-lc's, is not
+/// fail inside the codec instead), collation (the system's ICU), TLS settings (rustls) and X.509 (aws-lc). RSA, also aws-lc's, is not
 /// refused by the profile: it fails inside the operation as unsupported, while the rest of the cryptography (digests,
 /// AEAD, ECDSA signing and verification) runs on RustCrypto (#1124, #1142). Its budgets are
 /// the starting ones of §5.5. The owner's decisions 4, 6, 7, 9 and 10 of §9 are taken as recommended there and
@@ -100,7 +100,7 @@ pub const PLAYGROUND: Profile = Profile {
         // The processors workers can use (#1127): one in the playground, whose workers are emulated one at a time.
         ("runtime/system", "system_cpu_count"),
     ],
-    refused: &[("runtime/collation", ""), ("runtime/x509", "")],
+    refused: &[("runtime/collation", ""), ("runtime/tls_settings", ""), ("runtime/x509", "")],
     steps: 50_000_000,
     memory: 256 << 20,
     output: 1 << 20,
