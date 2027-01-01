@@ -42,8 +42,8 @@ object Http1Body does BodyReading {
             case Http1Ending.fixed(length): length;
             case _: 0;
         };
-        confirm length <= limits::Limits::body_bytes
-            else throw HttpError.body_limit(limits::Limits::body_bytes);
+        confirm length <= limits::Limits::body_size
+            else throw HttpError.body_limit(limits::Limits::body_size);
         self.input = input;
         self.ending = ending;
         self.head = head;
@@ -138,7 +138,7 @@ object Http1Body does BodyReading {
     }
 
     hidden async closing(limit is int) is @byte {
-        let most = limits::Limits::body_bytes;
+        let most = limits::Limits::body_size;
         let chunk = await input.bytes(limit);
         confirm chunk.size() <= most - used.value() else throw HttpError.body_limit(most);
         used.replace(used.value() + chunk.size());
@@ -147,7 +147,7 @@ object Http1Body does BodyReading {
 
     hidden async chunked(limit is int) is @byte {
         if left.value() < 0 {
-            confirm await input.line(limits::Limits::line_bytes) == ""
+            confirm await input.line(limits::Limits::line_size) == ""
                 else throw HttpError.message("a chunk ends with CRLF");
             left.replace(0);
         }
@@ -169,15 +169,15 @@ object Http1Body does BodyReading {
 
     // The size of the next chunk.
     hidden async size() is int {
-        let line = await input.line(limits::Limits::line_bytes);
-        let size = Http1ChunkLine(line).size(limits::Limits::body_bytes - used.value());
+        let line = await input.line(limits::Limits::line_size);
+        let size = Http1ChunkLine(line).size(limits::Limits::body_size - used.value());
         used.replace(used.value() + size);
         // Two CRLF and the line are the price of a chunk. It is bounded by the data the chunk brings: what is over 16 bytes and
         // twice the data adds up, so a stream of small chunks goes on for as long as it likes, and a peer that sends framing
         // without data does not (#1772).
         let over = excess.value() + line.length() + 4 - 16 - 2 * size;
         excess.replace(if over > 0: over else: 0);
-        confirm over <= limits::Limits::header_bytes
+        confirm over <= limits::Limits::header_size
             else throw HttpError.message("chunks with more framing than data");
         size;
     }
@@ -188,10 +188,10 @@ object Http1Body does BodyReading {
         let lines = Atomic(none_yet);
         let size = Atomic(0);
         loop {
-            let line = await input.line(limits::Limits::line_bytes);
+            let line = await input.line(limits::Limits::line_size);
             last if line == "";
             size.replace(size.value() + line.length() + 2);
-            confirm size.value() <= limits::Limits::header_bytes
+            confirm size.value() <= limits::Limits::header_size
                 else throw HttpError.too_many("bytes of trailers");
             confirm lines.value().size() < 128 else throw HttpError.too_many("trailers");
             lines.replace(lines.value() + [line]);
@@ -377,7 +377,7 @@ async test "a body has as many chunks as its data needs, and framing without dat
 }
 
 async test "a body has a limit" {
-    let limits = HttpLimits(body_bytes: 4);
+    let limits = HttpLimits(body_size: 4);
     test.throws(HttpError) {
         BodyTesting("").body(Http1Ending.fixed(5), limits);
     };

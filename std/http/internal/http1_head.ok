@@ -66,7 +66,7 @@ object Http1HeadText {
         confirm lines.size() - 3 <= 128 else throw HttpError.too_many("fields");
         confirm lines.join("") !~ m/[\r\n]/
             else throw HttpError.message("a CR or LF stands alone in a head");
-        let most = limits::Limits::line_bytes;
+        let most = limits::Limits::line_size;
         for lines -> line {
             confirm line.length() <= most else throw HttpError.too_many("bytes of a line");
         }
@@ -204,7 +204,7 @@ test "a request head is read" {
 }
 
 test "a head has limits" {
-    let small = HttpLimits(header_bytes: 64, line_bytes: 16);
+    let small = HttpLimits(header_size: 64, line_size: 16);
     test.throws(HttpError) {
         Http1HeadText("GET /a-long-target HTTP/1.1\r\nHost: a\r\n\r\n", small).request();
     };

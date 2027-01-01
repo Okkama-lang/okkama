@@ -243,7 +243,7 @@ object Http2Conversation does HttpConversation, Closing, Http2Side {
 
     // The body after head. One that is here already is a value.
     hidden body(head is ResponseHead, stream is Http2Stream) is BodyOpening {
-        let most = limits::Limits::body_bytes;
+        let most = limits::Limits::body_size;
         let length = stream.length();
         confirm length <= most else throw HttpError.body_limit(most);
         if stream.heard() && stream.trailers().items().size() == 0 {
@@ -824,7 +824,7 @@ async test "a conversation that is closed takes no request" {
 }
 
 async test "a body over the limit is refused" {
-    let testing = ConversationTesting(HttpLimits(body_bytes: 10));
+    let testing = ConversationTesting(HttpLimits(body_size: 10));
     let conversation = testing.conversation();
     defer await conversation.settled();
     defer conversation.close();

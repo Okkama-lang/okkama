@@ -94,7 +94,7 @@ object Http1Message {
         }
     }
 
-    hidden head() is @byte { head.bytes(limits::Limits::header_bytes); }
+    hidden head() is @byte { head.bytes(limits::Limits::header_size); }
 
     // The next piece of the body, at most limit bytes.
     hidden async piece(reader is BodyReading, limit is int) is @byte {
@@ -154,7 +154,7 @@ object Http1Message {
             .items()
             .map() -> field { field.name() + ": " + field.value() + "\r\n"; };
         let text = "0\r\n" + lines.join("") + "\r\n";
-        confirm text.length() <= limits::Limits::header_bytes
+        confirm text.length() <= limits::Limits::header_size
             else throw HttpError.too_many("bytes of trailers");
         Latin1Encoded(text).bytes();
     }

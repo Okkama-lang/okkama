@@ -816,7 +816,7 @@ hidden object HttpServerPeer {
     ) is bool {
         let limits = policy::Policy::limits;
         let heading is HttpServerDeadline<string> = HttpServerDeadline(
-            waiting: reading.head(limits::Limits::header_bytes),
+            waiting: reading.head(limits::Limits::header_size),
             limit: policy::Policy::timeouts::Timeouts::headers,
             clock: clock
         );
@@ -1093,8 +1093,8 @@ hidden object HttpServerBody {
         let length = framing.length();
         let here is Maybe<@byte> = match length {
             case Maybe.some(size) {
-                confirm size <= limits::Limits::body_bytes
-                    else throw HttpError.body_limit(limits::Limits::body_bytes);
+                confirm size <= limits::Limits::body_size
+                    else throw HttpError.body_limit(limits::Limits::body_size);
                 input.ready(size);
             }
             case _: Maybe<@byte>.none;

@@ -16,7 +16,7 @@ object Bench {
         let name = "X-N";
         let headers = Headers(
             fields: [Header(name, x)],
-            limits: HeaderLimits(entries: 8, bytes: 1024)
+            limits: HeaderLimits(fields: 8, size: 1024)
         ) + Header("Accept", "text/plain, application/json");
         let contribution = headers.text(name).length() + headers.values(name).size() + headers.list(
             "Accept"

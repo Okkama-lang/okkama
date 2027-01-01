@@ -136,7 +136,7 @@ object Http1Conversation does HttpConversation, Closing {
         let none_yet is @Response = [];
         let information = Atomic(none_yet);
         loop {
-            let reading = input.head(limits::Limits::header_bytes);
+            let reading = input.head(limits::Limits::header_size);
             let text = try {
                 if waiting.value() {
                     let bounded is Before<string> = Before(
@@ -200,8 +200,8 @@ object Http1Conversation does HttpConversation, Closing {
     hidden body(head is ResponseHead, framing is Http1Framing, persistent is bool) is BodyOpening {
         match framing.length() {
             case Maybe.some(length) {
-                confirm length <= limits::Limits::body_bytes
-                    else throw HttpError.body_limit(limits::Limits::body_bytes);
+                confirm length <= limits::Limits::body_size
+                    else throw HttpError.body_limit(limits::Limits::body_size);
                 match input.ready(length) {
                     case Maybe.some(whole) {
                         self.over(persistent);

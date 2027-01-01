@@ -82,6 +82,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   | `malformed(…, expected, value)` of `CsvError`, `IniError`, `SettingError`; `EnvironmentError.invalid(name, value, expected)`: the value is not what was asked for | `wrong_value(…, expected, value)`, as in XML |
   | `UrlError.wrong_value(name, value, expected)` | `wrong_value(name, expected, value)` |
   | `DbError.malformed(column, expected, found)` | `wrong_kind(column, expected, actual)` |
+  | `HeaderLimits(entries:, bytes:)` | `HeaderLimits(fields:, size:)` |
+  | `HttpLimits(header_bytes:, line_bytes:, body_bytes:)` | `header_size:`, `line_size:`, `body_size:` |
+  | `WebSocketLimits(message_bytes:, frame_bytes:)` | `message_size:`, `frame_size:` |
+  | `FormLimits(field_bytes:, file_bytes:, total_bytes:)` | `field_size:`, `file_size:`, `total_size:` |
+  | `MimeLimits(bytes:, header_bytes:, levels:)` | `size:`, `header_size:`, `depth:` |
   <!-- #1892 -->
 
 - **Mail with raw letters in its head is read (#1887).** A subject, a name or the name of a file in UTF-8 without encoding, or in the charset of an old program, no

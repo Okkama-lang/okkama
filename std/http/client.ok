@@ -27,7 +27,7 @@ module http/client v1.0.0;
 //     await api.get("https://api.example.com/v1/items");
 //
 // A response body is read once: whole with bytes(), text() or json(), or piece by piece with reading(). Either way it is at
-// most the body limit (HttpLimits(body_bytes:), 1 GiB): a longer one fails as it is read, or at once when its Content-Length
+// most the body limit (HttpLimits(body_size:), 1 GiB): a longer one fails as it is read, or at once when its Content-Length
 // says so.
 //
 // A request without an Accept-Encoding of its own goes out with `Accept-Encoding: br, gzip` (gzip alone where Brotli is
@@ -99,7 +99,7 @@ object HttpClient does Exchanging, Closing {
             proxy: proxy
         );
         transport = Maybe.some(built);
-        chain = Decoding(Followed(built, redirects).exchanging(), limits::Limits::body_bytes);
+        chain = Decoding(Followed(built, redirects).exchanging(), limits::Limits::body_size);
     }
 
     // The same, keeping cookies in cookies.
@@ -126,7 +126,7 @@ object HttpClient does Exchanging, Closing {
         // Cookies inside the redirects: each hop gets its own.
         let kept = CookieExchanging(built, cookies);
         transport = Maybe.some(built);
-        chain = Decoding(Followed(kept, redirects).exchanging(), limits::Limits::body_bytes);
+        chain = Decoding(Followed(kept, redirects).exchanging(), limits::Limits::body_size);
     }
 
     // The verbs of a client for origin, a decorator of one. Closing it leaves origin open.

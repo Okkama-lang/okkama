@@ -38,7 +38,7 @@ module http/form v1.0.0;
 //
 // # Errors
 //
-// What is wrong in a body that is read is an HttpError: media_type when it is another type, body_limit past `total_bytes`, too_many past
+// What is wrong in a body that is read is an HttpError: media_type when it is another type, body_limit past `total_size`, too_many past
 // another limit, whose name it gives, and message for a body that breaks the rules of the format. A part read twice, or after the
 // form has gone on, and a form read by two tasks at once are InvalidState. A file to send that cannot be read is a FileError, and one
 // whose size changes while it is sent is HttpError.message.
@@ -63,28 +63,28 @@ import "runtime/fs_root" take RootedEntryState, file_entry, rooted_entry_close, 
 
 // How much a form may hold; a limit that is not given keeps its default.
 object FormLimits {
-    has fields, files, field_bytes, file_bytes, total_bytes is int;
+    has fields, files, field_size, file_size, total_size is int;
 
     // At most so many fields, files, bytes in one field, bytes in one file, and bytes in the whole body. InvalidArgument for a
     // negative one.
     FormLimits(
         fields is int = 1000,
         files is int = 100,
-        field_bytes is int = 1048576,
-        file_bytes is int = 67108864,
-        total_bytes is int = 134217728
+        field_size is int = 1048576,
+        file_size is int = 67108864,
+        total_size is int = 134217728
     ) {
         confirm fields >= 0
             && files >= 0
-            && field_bytes >= 0
-            && file_bytes >= 0
-            && total_bytes >= 0
+            && field_size >= 0
+            && file_size >= 0
+            && total_size >= 0
             else throw InvalidArgument.because("a limit of a form must not be negative");
         self.fields = fields;
         self.files = files;
-        self.field_bytes = field_bytes;
-        self.file_bytes = file_bytes;
-        self.total_bytes = total_bytes;
+        self.field_size = field_size;
+        self.file_size = file_size;
+        self.total_size = total_size;
     }
 
     // The limits.
@@ -93,11 +93,11 @@ object FormLimits {
 
         files is int { files; }
 
-        field_bytes is int { field_bytes; }
+        field_size is int { field_size; }
 
-        file_bytes is int { file_bytes; }
+        file_size is int { file_size; }
 
-        total_bytes is int { total_bytes; }
+        total_size is int { total_size; }
     }
 }
 
@@ -726,7 +726,7 @@ hidden object FormSource {
         let body = FormPartReading(
             source: self,
             number: number.value(),
-            maximum: if field: limits::Limits::field_bytes else: limits::Limits::file_bytes,
+            maximum: if field: limits::Limits::field_size else: limits::Limits::file_size,
             kind: if field: "field bytes" else: "file bytes"
         );
         Maybe.some(
@@ -817,7 +817,7 @@ hidden object FormSource {
     hidden async fill() is void {
         confirm !over.value()
             else throw HttpError.message("the form ends before its last boundary");
-        let maximum = limits::Limits::total_bytes;
+        let maximum = limits::Limits::total_size;
         let left = maximum - taken.value();
         let bytes = await origin.bytes(if left < 65536: left + 1 else: 65536);
         confirm bytes.size() <= left else throw HttpError.body_limit(maximum);
@@ -1139,15 +1139,12 @@ async test "each limit of a form has its name, and a body that breaks the format
     test.is(await shown(FormLimits()), "a=123;b=4;c[x]=56;");
     test.is(await shown(FormLimits(fields: 1)), "a=123; " + HttpError.too_many("fields").text());
     test.is(await shown(FormLimits(files: 0)), "a=123;b=4; " + HttpError.too_many("files").text());
+    test.is(await shown(FormLimits(field_size: 2)), " " + HttpError.too_many("field bytes").text());
     test.is(
-        await shown(FormLimits(field_bytes: 2)),
-        " " + HttpError.too_many("field bytes").text()
-    );
-    test.is(
-        await shown(FormLimits(file_bytes: 1)),
+        await shown(FormLimits(file_size: 1)),
         "a=123;b=4; " + HttpError.too_many("file bytes").text()
     );
-    test.is(await shown(FormLimits(total_bytes: 20)), " " + HttpError.body_limit(20).text());
+    test.is(await shown(FormLimits(total_size: 20)), " " + HttpError.body_limit(20).text());
     test.throws(InvalidArgument) {
         FormLimits(files: -1);
     };

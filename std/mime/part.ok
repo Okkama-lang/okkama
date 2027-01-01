@@ -131,7 +131,7 @@ object MimePart does MimeEntity, ByteSource, Adding<MessageHeader, MimePart>,
     MimePart(origin is ParsedMime) {
         let bytes = origin::Source::bytes;
         let read = try {
-            MessageHead(bytes, origin::Source::limits::Limits::header_bytes);
+            MessageHead(bytes, origin::Source::limits::Limits::header_size);
         }
         catch MessageError.field(_, offset, reason) {
             throw MimeError.malformed("a header", offset, reason);
@@ -218,7 +218,7 @@ object MimePart does MimeEntity, ByteSource, Adding<MessageHeader, MimePart>,
         if !self.multipart() {
             return [self];
         }
-        confirm level < limits::Limits::levels else throw MimeError.too_many("levels");
+        confirm level < limits::Limits::depth else throw MimeError.too_many("levels");
         let empty is @MimePart = [];
         let found = self.parts().reduce(empty) -> found, part { found + part.leaves(); };
         confirm found.size() <= limits::Limits::parts else throw MimeError.too_many("parts");
@@ -519,32 +519,32 @@ hidden object PartEncoding {
 // How much of a mail is read: bytes in all, bytes of one header, parts in one multipart and under one part, and multiparts
 // inside each other.
 object MimeLimits {
-    has bytes, header_bytes, parts, levels is int;
+    has size, header_size, parts, depth is int;
 
     // 64 MiB, 64 KiB, 1000 parts and 16 levels unless told.
     MimeLimits(
-        bytes is int = 67108864,
-        header_bytes is int = 65536,
+        size is int = 67108864,
+        header_size is int = 65536,
         parts is int = 1000,
-        levels is int = 16
+        depth is int = 16
     ) {
-        confirm bytes >= 0 && header_bytes >= 0 && parts >= 0 && levels >= 0
+        confirm size >= 0 && header_size >= 0 && parts >= 0 && depth >= 0
             else throw InvalidArgument.because("MIME limits must be nonnegative");
-        self.bytes = bytes;
-        self.header_bytes = header_bytes;
+        self.size = size;
+        self.header_size = header_size;
         self.parts = parts;
-        self.levels = levels;
+        self.depth = depth;
     }
 
     // The limits.
     shows Limits {
-        bytes is int { bytes; }
+        size is int { size; }
 
-        header_bytes is int { header_bytes; }
+        header_size is int { header_size; }
 
         parts is int { parts; }
 
-        levels is int { levels; }
+        depth is int { depth; }
     }
 }
 
@@ -572,7 +572,7 @@ object ParsedMime {
     // The part. Its header is read here: MimeError.malformed when it is not one, too_many over the limits. The body is read
     // when it is asked for.
     part() is MimePart {
-        confirm origin.size() <= limits::Limits::bytes else throw MimeError.too_many("bytes");
+        confirm origin.size() <= limits::Limits::size else throw MimeError.too_many("bytes");
         MimePart(self);
     }
 
@@ -928,13 +928,13 @@ test "a wrong body does not hide the rest" {
 test "limits hold" {
     let inner = Multipart("mixed", MimePart("a"), MimePart("b"));
     let bytes = Multipart("mixed", inner, inner).part().bytes();
-    test.is(ParsedMime(bytes, MimeLimits(parts: 4, levels: 2)).part().leaves().size(), 4);
-    for [MimeLimits(parts: 3), MimeLimits(levels: 1), MimeLimits(parts: 1)] -> limits {
+    test.is(ParsedMime(bytes, MimeLimits(parts: 4, depth: 2)).part().leaves().size(), 4);
+    for [MimeLimits(parts: 3), MimeLimits(depth: 1), MimeLimits(parts: 1)] -> limits {
         test.throws(MimeError) {
             ParsedMime(bytes, limits).part().leaves();
         };
     }
-    for [MimeLimits(bytes: 10), MimeLimits(header_bytes: 10)] -> limits {
+    for [MimeLimits(size: 10), MimeLimits(header_size: 10)] -> limits {
         test.throws(MimeError) {
             ParsedMime(bytes, limits).part();
         };

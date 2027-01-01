@@ -165,7 +165,7 @@ object Http2ServerSession does Closing, Http2Side {
                 stream.head(length);
                 let expectations = request::Head::headers.values("Expect");
                 let expected = expectations.size() > 0;
-                if length > limits::Limits::body_bytes {
+                if length > limits::Limits::body_size {
                     self.refuse(stream, Status.content_too_large);
                     return;
                 }
@@ -522,7 +522,7 @@ hidden object Http2ServerExchange {
     // The body of the request. One that is here already is a value.
     hidden body() is BodyOpening {
         let limits = session.policy()::Policy::limits;
-        let most = limits::Limits::body_bytes;
+        let most = limits::Limits::body_size;
         if stream.heard() && stream.trailers().items().size() == 0 {
             let whole = stream.take(1048576);
             connection.consumed(stream, whole.size());
@@ -907,7 +907,7 @@ async test "a body of known length ends its stream with its last DATA frame (#13
 }
 
 async test "a request that cannot be taken is answered without its handler" {
-    let testing = ServerTesting(HttpLimits(header_bytes: 1000, line_bytes: 300, body_bytes: 10));
+    let testing = ServerTesting(HttpLimits(header_size: 1000, line_size: 300, body_size: 10));
     let peer = testing.peer();
     let group is FutureGroup<bool> = FutureGroup();
     group.start(testing.served());
@@ -936,7 +936,7 @@ async test "a request that cannot be taken is answered without its handler" {
 
 async test "a body is read as it comes, and one that is wrong, too long or late has its status" {
     let testing = ServerTesting(
-        HttpLimits(body_bytes: 10),
+        HttpLimits(body_size: 10),
         ServerTimeouts(
             body_idle: Duration(seconds: rat(1, 20)),
             handling: Duration(seconds: rat(1, 5))

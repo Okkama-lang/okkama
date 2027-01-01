@@ -597,21 +597,21 @@ hidden object HeaderValue {
 
 // How many fields and bytes Headers may hold.
 object HeaderLimits {
-    has count, budget is int;
+    has most_fields, most_size is int;
 
     // 1024 fields and 1 MiB unless told.
-    HeaderLimits(entries is int = 1024, bytes is int = 1048576) {
-        confirm entries >= 0 && bytes >= 0
+    HeaderLimits(fields is int = 1024, size is int = 1048576) {
+        confirm fields >= 0 && size >= 0
             else throw InvalidArgument.because("HTTP header limits must be nonnegative");
-        count = entries;
-        budget = bytes;
+        most_fields = fields;
+        most_size = size;
     }
 
     // The number of fields and of bytes.
     shows Limits {
-        entries is int { count; }
+        fields is int { most_fields; }
 
-        bytes is int { budget; }
+        size is int { most_size; }
     }
 }
 
@@ -695,9 +695,9 @@ object Headers does Adding<Header, Headers>, Subtracting<string, Headers> {
 
     // headers + field: with one more field at the end. Only the new one is checked against the limits.
     plus(field is Header) is Headers {
-        confirm fields.size() < limits::Limits::entries else throw HttpError.too_many("fields");
+        confirm fields.size() < limits::Limits::fields else throw HttpError.too_many("fields");
         let bytes = field.name().length() + field.value().length() + 4;
-        confirm bytes <= limits::Limits::bytes - used else throw HttpError.too_many("bytes");
+        confirm bytes <= limits::Limits::size - used else throw HttpError.too_many("bytes");
         self.changed(fields + [field], used + bytes);
     }
 
@@ -731,11 +731,11 @@ hidden object HeaderBytes {
     }
 
     total() is int {
-        confirm fields.size() <= limits::Limits::entries else throw HttpError.too_many("fields");
+        confirm fields.size() <= limits::Limits::fields else throw HttpError.too_many("fields");
         let total = fields.reduce(0) -> sum, field {
             sum + field.name().length() + field.value().length() + 4;
         };
-        confirm total <= limits::Limits::bytes else throw HttpError.too_many("bytes");
+        confirm total <= limits::Limits::size else throw HttpError.too_many("bytes");
         total;
     }
 }
@@ -2339,7 +2339,7 @@ test "headers grow, shrink and replace a field, within their limits" {
     test.is(shown(fields), "A=1 B=2 a=3");
     let small = Headers(
         fields: [Header(name: "A", value: "1")],
-        limits: HeaderLimits(entries: 2, bytes: 40)
+        limits: HeaderLimits(fields: 2, size: 40)
     );
     let more = small + Header(name: "B", value: "22");
     test.throws(HttpError) {
@@ -2349,7 +2349,7 @@ test "headers grow, shrink and replace a field, within their limits" {
     // A: 1 takes 6 bytes of 12, B: 22 would take 7 more.
     let tight = Headers(
         fields: [Header(name: "A", value: "1")],
-        limits: HeaderLimits(entries: 10, bytes: 12)
+        limits: HeaderLimits(fields: 10, size: 12)
     );
     test.throws(HttpError) {
         tight + Header(name: "B", value: "22");
@@ -2357,7 +2357,7 @@ test "headers grow, shrink and replace a field, within their limits" {
     test.is(shown(tight + Header(name: "B", value: "2")), "A=1 B=2");
     test.is(shown(tight.replaced(Header(name: "A", value: "1234567"))), "A=1234567");
     test.throws(HttpError) {
-        Headers(fields: [Header(name: "A", value: "1")], limits: HeaderLimits(bytes: 5));
+        Headers(fields: [Header(name: "A", value: "1")], limits: HeaderLimits(size: 5));
     };
 }
 

@@ -13,8 +13,8 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let value = WebSocketLimits(message_bytes: 1024 + v, frame_bytes: 512);
-        let contribution = value::Limits::message_bytes;
+        let value = WebSocketLimits(message_size: 1024 + v, frame_size: 512);
+        let contribution = value::Limits::message_size;
         self.run(i + 1, n, acc + contribution);
     }
 }

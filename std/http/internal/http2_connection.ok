@@ -97,7 +97,7 @@ object Http2Connection {
         own = Http2Settings(
             streams: H2_STREAMS,
             window: 262144,
-            head: limits::Limits::header_bytes
+            head: limits::Limits::header_size
         );
         decoder = HpackDecoder();
         // Until it says so, a server is taken for one that has a hundred streams at once, as most do.
@@ -110,7 +110,7 @@ object Http2Connection {
         window = Http2Window(H2_CONNECTION_WINDOW);
         room = Http2Signal();
         vacated = Http2Signal();
-        head = Http2HeadInParts(limits::Limits::header_bytes);
+        head = Http2HeadInParts(limits::Limits::header_size);
         greeted = Atomic(false);
         leaving = Atomic(false);
         stopped = Atomic(false);
@@ -142,7 +142,7 @@ object Http2Connection {
     // How large a head may be, for the peer and for this side.
     head_bytes() is int {
         let most = peer.value()::Settings::head;
-        let own = limits::Limits::header_bytes;
+        let own = limits::Limits::header_size;
         if most < own: most else: own;
     }
 
@@ -600,7 +600,7 @@ object Http2Connection {
         let id = head.stream();
         let ending = head.ending();
         // Up to twice the limit it is taken in, so that it can be answered.
-        let fields = decoder.fields(head.taken(), 2 * limits::Limits::header_bytes);
+        let fields = decoder.fields(head.taken(), 2 * limits::Limits::header_size);
         let all = streams.value();
         try {
             if all.has(id) {

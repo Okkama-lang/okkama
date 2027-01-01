@@ -79,35 +79,35 @@ object WebSocketMessage {
 
 // How large messages and frames may be, and how many wait.
 object WebSocketLimits {
-    has message_bytes, frame_bytes, queue is int;
+    has message_size, frame_size, queue is int;
 
     // The most bytes of a message, of one frame (a longer message is sent in several), and how many messages wait to be read
     // or to be sent: 16 MiB, 64 KiB, 16. A message may have 1 GiB, a frame 1 MiB, a queue 1024.
     WebSocketLimits(
-        message_bytes is int = 16777216,
-        frame_bytes is int = 65536,
+        message_size is int = 16777216,
+        frame_size is int = 65536,
         queue is int = 16
     ) {
-        confirm message_bytes > 0 && message_bytes <= 1073741824
+        confirm message_size > 0 && message_size <= 1073741824
             else throw InvalidArgument.because(
                 "a message is limited to 1 byte at least and 1 GiB at most"
             );
-        confirm frame_bytes > 0 && frame_bytes <= 1048576
+        confirm frame_size > 0 && frame_size <= 1048576
             else throw InvalidArgument.because(
                 "a frame is limited to 1 byte at least and 1 MiB at most"
             );
         confirm queue > 0 && queue <= 1024
             else throw InvalidArgument.because("a queue holds 1 to 1024 messages");
-        self.message_bytes = message_bytes;
-        self.frame_bytes = frame_bytes;
+        self.message_size = message_size;
+        self.frame_size = frame_size;
         self.queue = queue;
     }
 
     // The limits.
     shows Limits {
-        message_bytes is int { message_bytes; }
+        message_size is int { message_size; }
 
-        frame_bytes is int { frame_bytes; }
+        frame_size is int { frame_size; }
 
         queue is int { queue; }
     }
@@ -196,15 +196,15 @@ test "a text message reads as JSON and a binary one does not" {
 }
 
 test "limits have defaults, and one that cannot be kept is refused" {
-    let limits = WebSocketLimits(message_bytes: 1024);
-    test.is(limits::Limits::message_bytes, 1024);
-    test.is(limits::Limits::frame_bytes, 65536);
+    let limits = WebSocketLimits(message_size: 1024);
+    test.is(limits::Limits::message_size, 1024);
+    test.is(limits::Limits::frame_size, 65536);
     test.is(limits::Limits::queue, 16);
     test.throws(InvalidArgument) {
-        WebSocketLimits(message_bytes: 0);
+        WebSocketLimits(message_size: 0);
     };
     test.throws(InvalidArgument) {
-        WebSocketLimits(frame_bytes: 1048577);
+        WebSocketLimits(frame_size: 1048577);
     };
     test.throws(InvalidArgument) {
         WebSocketLimits(queue: 1025);

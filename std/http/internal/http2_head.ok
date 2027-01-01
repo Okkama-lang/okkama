@@ -123,7 +123,7 @@ hidden object Http2Section {
     only(names is @string) is void {
         confirm origin.size() <= 128 + names.size() else throw HttpError.too_many("fields");
         let size is int = origin.reduce(0) -> sum, field { sum + field.size(); };
-        confirm size <= limits::Limits::header_bytes
+        confirm size <= limits::Limits::header_size
             else throw HttpError.too_many("bytes of a head");
         let empty is @string = [];
         let seen = Atomic(empty);
@@ -162,7 +162,7 @@ hidden object Http2Section {
 
     // The fields. A client may send a cookie in pieces, one field for each (RFC 9113 §8.2.3); here they are one again.
     headers(request is bool) is Headers {
-        let most = limits::Limits::line_bytes;
+        let most = limits::Limits::line_size;
         let fields is @HpackField = origin.filter() -> field {
             confirm field::Field::name.length() + field::Field::value.length() + 2 <= most
                 else throw HttpError.too_many("bytes of a line");
@@ -377,10 +377,10 @@ test "a line that is too long is told from a malformed one" {
         HpackField(":authority", "a"),
         HpackField(":path", "/")
     ];
-    let limits = HttpLimits(line_bytes: 20);
+    let limits = HttpLimits(line_size: 20);
     Http2Head(fields + [HpackField("a", "12345678901234567")], limits).request();
     test.throws(HttpError) {
-        Http2Head(fields + [HpackField("a", "1")], HttpLimits(header_bytes: 190, line_bytes: 100))
+        Http2Head(fields + [HpackField("a", "1")], HttpLimits(header_size: 190, line_size: 100))
             .request();
     };
     test.throws(HttpError) {
