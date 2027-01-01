@@ -195,7 +195,13 @@ impl App {
     fn said(&self, text: &str, limit: Duration) {
         let deadline = Instant::now() + limit;
         while !self.stderr.lock().expect("stderr").contains(text) {
-            assert!(Instant::now() < deadline, "the program never said {text:?}");
+            if Instant::now() >= deadline {
+                // Whether the request hangs in this program or went to another one on the same port (#1938).
+                let runs = Command::new("sh").arg("-c").arg(format!("kill -0 {}", self.child.id())).stderr(Stdio::null()).status();
+                let listens = TcpStream::connect(("127.0.0.1", self.port)).map(|_| ());
+                let said = self.stderr.lock().expect("stderr").clone();
+                panic!("the program never said {text:?}; it runs: {runs:?}; its port answers: {listens:?}; stderr so far:\n{said}");
+            }
             sleep(Duration::from_millis(50));
         }
     }
