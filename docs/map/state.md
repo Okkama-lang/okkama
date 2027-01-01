@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## 0.12.9 is released (2027-01-02)
+
+- v0.12.9: #1931, #1933, #1935, #1936, #1939, #1940, #1941. Released with seven tickets and not ten: #1940 and #1941 let a client stop a web server.
+  The next patch milestone is v0.12.10.
+
 ## A server takes 1024 connections (2027-01-01; #1942)
 
 - `HttpServerState.run` in `std/http/server.ok` accepts one connection over the limit; `place()` holds it until there is room, and `make_room()` closes the oldest
