@@ -4,47 +4,47 @@ module testing/signal v1.0.0;
 //
 //     let signals = ManualSignals();
 //     let interruption = Interruption(source: signals);
-//     signals.raise(CaughtSignal.interrupt);
+//     signals.raise(Signal.interrupt);
 //     interruption.check();                   // throws Interrupted.signal(interrupt)
 //
 // The first signal raised is the one kept, as with the process's own. It works
 // only inside a test.
 
 import "testing/check" take CheckContext;
-import "os/signal" take Signaling, CaughtSignal, Interruption, Interrupted;
+import "os/signal" take Signaling, Signal, Interruption, Interrupted;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 
 // Signals a test raises by hand.
 object ManualSignals does Signaling {
-    has first is Atomic<Maybe<CaughtSignal>>;
+    has first is Atomic<Maybe<Signal>>;
     has came is Event;
     has open is Atomic<bool>;
 
     // No signal yet; only inside a test.
     ManualSignals() {
         CheckContext().verify();
-        let nothing = Maybe<CaughtSignal>.none;
+        let nothing = Maybe<Signal>.none;
         first = Atomic(nothing);
         came = Event();
         open = Atomic(true);
     }
 
     // Raises signal; only the first one raised before close() is kept.
-    raise(signal is CaughtSignal) is void {
-        if open.value() && first.compare_and_replace(Maybe<CaughtSignal>.none, Maybe.some(signal)) {
+    raise(signal is Signal) is void {
+        if open.value() && first.compare_and_replace(Maybe<Signal>.none, Maybe.some(signal)) {
             came.set();
         }
     }
 
     // The first signal raised, if one was.
-    arrived() is Maybe<CaughtSignal> { first.value(); }
+    arrived() is Maybe<Signal> { first.value(); }
 
     // Waits until a signal is raised; the first one.
-    async arrival() is CaughtSignal {
+    async arrival() is Signal {
         let raised = came.wait();
         await raised;
-        first.value() else CaughtSignal.interrupt;
+        first.value() else Signal.interrupt;
     }
 
     // Takes no more signals.
@@ -62,14 +62,14 @@ test "a raised signal stops a loop at its check, with the status of the signal" 
         for 0..10 -> step {
             interruption.check();
             if step == 3 {
-                signals.raise(CaughtSignal.terminate);
+                signals.raise(Signal.terminate);
             }
             done.replace(done.value() + 1);
         }
         "finished";
     }
     catch Interrupted.signal(signal) {
-        if signal == CaughtSignal.terminate {
+        if signal == Signal.terminate {
             "terminated";
         }
         else {
@@ -79,8 +79,8 @@ test "a raised signal stops a loop at its check, with the status of the signal" 
     test.is(stopped, "terminated");
     test.is(done.value(), 4);
     test.is(interruption.status(), 143);
-    test.is(interruption.signal(), Maybe.some(CaughtSignal.terminate));
-    signals.raise(CaughtSignal.interrupt);
+    test.is(interruption.signal(), Maybe.some(Signal.terminate));
+    signals.raise(Signal.interrupt);
     test.is(interruption.status(), 143);
 }
 
@@ -88,14 +88,14 @@ async test "an asynchronous program waits for the signal" {
     let signals = ManualSignals();
     let interruption = Interruption(source: signals);
     let waiting = interruption.arrival();
-    signals.raise(CaughtSignal.interrupt);
-    test.is(await waiting, CaughtSignal.interrupt);
+    signals.raise(Signal.interrupt);
+    test.is(await waiting, Signal.interrupt);
     test.is(interruption.status(), 130);
     let hung = ManualSignals();
-    hung.raise(CaughtSignal.hangup);
+    hung.raise(Signal.hangup);
     test.is(Interruption(source: hung).status(), 129);
     let closed = ManualSignals();
     closed.close();
-    closed.raise(CaughtSignal.interrupt);
+    closed.raise(Signal.interrupt);
     test.ok(!Interruption(source: closed).interrupted());
 }

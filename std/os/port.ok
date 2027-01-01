@@ -1,6 +1,6 @@
 module os/port v1.0.0;
 
-import "error" take InvalidArgument;
+import "error" take InvalidArgument, InvalidState;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/lock" take Lock;
@@ -12,9 +12,8 @@ import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "encoding/binary" take IntegerBytes;
 import "json" take Json, JsonField, ParsedJson, JsonError, JsonKind;
 import "cbor" take Cbor, CborEntry, ParsedCbor, CborError, CborKind;
-import "os/command" take Commanding, InheritedCommand;
-import "os/process" take Process, ProcessFailure, ExitKind;
-import "fs/path" take Path;
+import "os/command" take Command;
+import "os/process" take Exit, Process, ProcessError;
 import "fs" take TemporaryDirectory;
 import "testing/time" take ManualClock;
 
@@ -25,12 +24,11 @@ import "testing/time" take ManualClock;
 // helper side in a few lines.
 //
 // ```okkama
-// import "os/command" take InheritedCommand;
-// import "fs/path" take Path;
+// import "os/command" take Command;
 // import "json" take Json, JsonField;
 //
 // async main() is int {
-//     let images = Port(command: InheritedCommand(program: Path("bin/image-helper")));
+//     let images = Port(command: Command("bin/image-helper"));
 //     let thumb = await images.call(method: "resize", payload: Json(JsonField("width", 200)), bytes: [byte(137)]);
 //     let size = thumb.json().int("bytes");
 //     images.close();
@@ -93,12 +91,11 @@ enum PortFailure is Error = (
 // after a crash or a hang.
 //
 // ```okkama
-// import "os/command" take InheritedCommand;
-// import "fs/path" take Path;
+// import "os/command" take Command;
 // import "json" take Json, JsonField;
 //
 // async main() is int {
-//     let text = Port(command: InheritedCommand(program: Path("bin/text-helper")), instances: 2);
+//     let text = Port(command: Command("bin/text-helper"), instances: 2);
 //     let words = await text.call("words", Json(JsonField("text", "to be or not")));
 //     let count = words.json().int("count");
 //     text.close();
@@ -114,7 +111,7 @@ object Port {
     // frame_limit bytes (16 MiB unless told otherwise). Timeouts run on
     // clock, the system's unless given: a test passes a ManualClock.
     Port(
-        command is Commanding,
+        command is Command,
         instances is int = 1,
         frame_limit is int = 16777216,
         clock is Timing = SystemClock()
@@ -203,11 +200,10 @@ object Port {
 // raw bytes it attached.
 //
 // ```okkama
-// import "os/command" take InheritedCommand;
-// import "fs/path" take Path;
+// import "os/command" take Command;
 //
 // async main() is int {
-//     let hashes = Port(command: InheritedCommand(program: Path("bin/hash-helper")));
+//     let hashes = Port(command: Command("bin/hash-helper"));
 //     let reply = await hashes.call(method: "digest", bytes: [byte(1), byte(2)]);
 //     let hex = reply.json().text("hex");
 //     let raw = reply.bytes();
@@ -382,7 +378,7 @@ hidden object PortWaiter {
 // One slot of a port: the helper process running in it now, if any, and the
 // calls in flight there.
 hidden object PortHelper {
-    has command is Commanding;
+    has command is Command;
     has frame_limit is int;
     has current is Atomic<@PortSession>;
     has starting is Lock;
@@ -390,7 +386,7 @@ hidden object PortHelper {
     has shut is Atomic<bool>;
     has clock is Timing;
 
-    PortHelper(command is Commanding, frame_limit is int, clock is Timing) {
+    PortHelper(command is Command, frame_limit is int, clock is Timing) {
         self.command = command;
         self.frame_limit = frame_limit;
         self.clock = clock;
@@ -459,13 +455,27 @@ hidden object PortHelper {
         }
         else {
             let fresh = PortSession(
-                process: Process(command: command),
+                process: self.process(),
                 frame_limit: frame_limit,
                 clock: clock
             );
             current.replace([fresh]);
-            await fresh.open(command.string(), method, deadline);
+            await fresh.open(method, deadline);
             fresh;
+        }
+    }
+
+    hidden process() is Process {
+        try {
+            command.process();
+        }
+        catch failure is ProcessError {
+            throw PortFailure.unavailable(command.string(), match failure {
+                case ProcessError.not_found(_program): "there is no such program";
+                case ProcessError.missing_directory(path): "there is no directory " + path;
+                case ProcessError.refused(reason): reason;
+                case _: "it cannot be started";
+            });
         }
     }
 }
@@ -533,19 +543,8 @@ hidden object PortSession {
         ids.value();
     }
 
-    // Starts the helper and waits for its hello.
-    async open(command is string, method is string, deadline is MonotonicInstant) is void {
-        try {
-            process.streams();
-        }
-        catch failure is ProcessFailure {
-            ended.replace([PortEnd.stopped("not started")]);
-            match failure {
-                case ProcessFailure.detailed(_code, message) {
-                    throw PortFailure.unavailable(command, message);
-                }
-            }
-        };
+    // Greets the helper and waits for its hello.
+    async open(method is string, deadline is MonotonicInstant) is void {
         let reading is async () is int = self.read;
         let draining is async () is int = self.drain;
         let reader = spawn reading();
@@ -593,14 +592,10 @@ hidden object PortSession {
         let guard = await writing.guard();
         defer guard.close();
         try {
-            await process.streams().input().write(frames);
+            await process.write(frames);
         }
-        catch failure is ProcessFailure {
-            match failure {
-                case ProcessFailure.detailed(_code, message) {
-                    self.stop(PortEnd.crashed("cannot write to the helper: " + message));
-                }
-            }
+        catch failure is ProcessError, InvalidState {
+            self.stop(PortEnd.crashed("the helper takes no more input"));
         };
         frames.size();
     }
@@ -621,12 +616,7 @@ hidden object PortSession {
     // Ends the session for reason and kills the helper.
     stop(reason is PortEnd) is void {
         self.end(reason);
-        try {
-            process.close();
-        }
-        catch failure is ProcessFailure {
-            // It is gone already.
-        };
+        process.close();
         for tasks.value() -> task {
             task.cancel();
         }
@@ -634,7 +624,7 @@ hidden object PortSession {
 
     // Reads frames until the helper's output ends or breaks the protocol.
     hidden async read() is int {
-        let input = ByteInput(process.streams().output());
+        let input = ByteInput(process);
         try {
             loop {
                 let frame is @byte = await self.frame(input);
@@ -648,7 +638,7 @@ hidden object PortSession {
                 case PortBreach.reason(text) { self.stop(PortEnd.malformed(text)); }
             }
         }
-        catch failure is ProcessFailure {
+        catch failure is ProcessError, InvalidState {
             self.stop(PortEnd.crashed("cannot read the helper's output"));
         };
         0;
@@ -656,17 +646,9 @@ hidden object PortSession {
 
     // The helper's output ended: record how it ended.
     hidden async finish() is void {
-        let detail = try {
-            let exit = await process.exit();
-            if exit::Status::kind == ExitKind.exited {
-                "exited with code " + exit.code().string();
-            }
-            else {
-                "ended by a signal";
-            }
-        }
-        catch failure is ProcessFailure {
-            "its output ended";
+        let detail = match await process.exit() {
+            case Exit.code(code): "exited with code " + code.string();
+            case Exit.signal(_signal): "ended by a signal";
         };
         // Give the error stream a moment to reach its end.
         let draining is Before<Event> = Before(
@@ -761,7 +743,7 @@ hidden object PortSession {
 
     // Keeps the last 2 KiB of the helper's standard error.
     hidden async drain() is int {
-        let stream = process.streams().errors();
+        let stream = process.errors();
         try {
             loop {
                 let chunk = await stream.bytes(4096);
@@ -775,7 +757,7 @@ hidden object PortSession {
                 });
             }
         }
-        catch failure is ProcessFailure {
+        catch failure is ProcessError, InvalidState {
             // The helper is gone; what was kept stays.
         };
         drained.set();
@@ -1006,12 +988,7 @@ hidden object PortScript {
 
     // The command that runs the script; after its last step it reads its
     // input until the end, answering nothing.
-    command() is InheritedCommand {
-        InheritedCommand(
-            program: Path("sh"),
-            arguments: ["-c", (steps + ["exec cat >/dev/null"]).join("\n")]
-        );
-    }
+    command() is Command { Command("sh", "-c", (steps + ["exec cat >/dev/null"]).join("\n")); }
 }
 
 // Bytes as a printf line of octal escapes.
@@ -1414,7 +1391,7 @@ async test "a pool sends a call to the helper with the fewest calls in flight" {
 }
 
 async test "a missing helper is unavailable; a closed port refuses calls" {
-    let missing = Port(command: InheritedCommand(program: Path("/nonexistent/okkama-port-helper")));
+    let missing = Port(command: Command("/nonexistent/okkama-port-helper"));
     test.is(await PortTestCall(port: missing, method: "ping").run(), "unavailable");
     let port = Port(command: PortScript().hello(1, ["json"]).command());
     port.close();

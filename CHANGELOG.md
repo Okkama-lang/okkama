@@ -61,6 +61,54 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **One `Command` runs a program, a `Process` is a program one talks to, and `ProcessError` says what went wrong (#1829).**
+
+  ```okkama
+  import "os/command" take Command, Pipeline;
+  import "os/process" take Exit;
+  import "os/signal" take Signal;
+
+  let head = await Command("git", "rev-parse", "HEAD").text();
+  let done = await Command("make", ["test"], directory: Directory("build"), limit: 65536).completion();
+  done.success();  done.exit() == Exit.code(2);  done.errors();
+  await Command("sort", input: "b\na\n").text();
+  await Pipeline(Command("du", "-k", "."), Command("sort", "-n"), Command("tail", "-3")).text();
+  await Command("vi", "notes.txt").exit();                // with the terminal of this program
+
+  let cat = Command("cat").process();
+  await cat.writeln("hello");
+  for await cat.lines() -> line { … }
+  cat.signal(Signal.terminate);
+  await cat.exit();                                       // Exit.signal(Signal.terminate)
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `os/run` `Run("git", ["status"]).text()` | `Command("git", "status").text()` |
+  | `InheritedCommand(program: Path("x"), arguments: a)` | `Command("x", a)` |
+  | `Command(program: Path("x"), arguments: a, environment: e, directory: d)` | `Command("x", a, environment: e, directory: d)` |
+  | `command.program()`, `arguments()`, `environment()`, `directory()` | `command::Parts::program`, … |
+  | `CommandCapture(origin: c, text: t, limit: n).completion()` | `Command("x", input: t, limit: n).completion()` |
+  | `done::Captured::output`, `done::Bytes::output` | `done.text()`, `done.bytes()` |
+  | `done::Captured::errors`, `done::Bytes::errors` | `done.errors()`, which takes any bytes, `done.error_bytes()` |
+  | `done.exit().success()` | `done.success()` |
+  | `exit.code()`, `exit::Status::kind == ExitKind.killed` | `exit == Exit.code(3)`, `exit == Exit.signal(Signal.kill)`, or a `match` |
+  | `PipelineCapture(commands: [a, b], text: t, limit: n).completion()` | `Pipeline(a, b)` with the input in `a` and a limit in each |
+  | `completed.exits()`, `completed::Captured::errors` | `completions()`, a `CompletedCommand` for each command |
+  | `Process(command: c)` | `c.process()`, which starts it |
+  | `process.input().write(…)`, `process.streams().input().write(…)` | `await process.write(…)` |
+  | `process.input().close()`, `process.streams().input().close()` | `await process.finish()` |
+  | `process.output().text(limit:)`, `process.streams().output()` | `await process.text(limit:)`, `bytes(limit)`, `lines()` |
+  | `process.streams().errors()` | `process.errors()` |
+  | `Signal.interrupt` of `os/process`, `CaughtSignal.interrupt` of `os/signal` | `Signal.interrupt` of `os/signal`, with `quit`, `abort`, `fault`, `pipe`, … and `other(number)` |
+  | `CommandFailed.exited(code, errors)`, `CommandFailed.stopped(kind, errors)` | `ProcessError.failed(program, exit, errors)` |
+  | `ProcessFailure.detailed(code, message)` | `ProcessError.not_found(program)`, `missing_directory(path)`, `refused(reason)`, `gone(program)` |
+  | `CaptureLimitExceeded`, `PipelineCaptureLimitExceeded`, `OutputLimitExceeded` | `ProcessError.too_long(program, limit)` |
+  | `InvalidCaptureLimit`, `EmptyPipeline` | `InvalidArgument` |
+
+  New: `exit()` of a command, `ExitStatus(exit).int()` to end with the status of a command, `SignalNumber`, and `FixedCommand` for the tests of
+  code that takes a `Commanding`. A process that nobody holds any more is killed at once. `Port` takes a `Command`.
+
 - **`math/integer` answers what an int does not, and the wrappers of int and rat are gone (#1828).**
 
   ```okkama

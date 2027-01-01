@@ -1,7 +1,6 @@
 module tests/port/suite v1.0.0;
 
-import "fs/path" take Path;
-import "os/command" take InheritedCommand;
+import "os/command" take Command;
 import "os/environment" take Environment;
 import "os/port" take Port, PortFailure, PortCodec;
 import "json" take Json, JsonField;
@@ -132,9 +131,9 @@ hidden object PortFailureName {
 
 async main() is int {
     let out = Stdout();
-    let helper = Path(Environment().text("OKKAMA_PORT_TEST_HELPER"));
+    let helper = Environment().text("OKKAMA_PORT_TEST_HELPER");
     let short = Duration(seconds: rat(300, 1000));
-    let port = Port(command: InheritedCommand(program: helper));
+    let port = Port(command: Command(helper));
     defer port.close();
 
     // Concurrent calls on one helper: each gets its own answer, the quick one first.
@@ -208,7 +207,7 @@ async main() is int {
     );
 
     // A pool of two: a call goes to the helper with the fewest calls in flight.
-    let pool = Port(command: InheritedCommand(program: helper), instances: 2);
+    let pool = Port(command: Command(helper), instances: 2);
     defer pool.close();
     let busy = spawn Sleeper(port: pool, ms: 300, finished: finished).run();
     let second = (await pool.call("pid")).json().int("pid");
@@ -217,7 +216,7 @@ async main() is int {
     out.writeln("two helpers: ", first != second);
 
     // A helper without CBOR refuses it before anything is sent.
-    let plain = Port(command: InheritedCommand(program: helper, arguments: ["--json-only"]));
+    let plain = Port(command: Command(helper, "--json-only"));
     defer plain.close();
     try {
         await plain.call("echo", Cbor(1));
@@ -227,7 +226,7 @@ async main() is int {
     };
 
     // A missing helper, and a closed port.
-    let missing = Port(command: InheritedCommand(program: Path("/nonexistent/okkama-helper")));
+    let missing = Port(command: Command("/nonexistent/okkama-helper"));
     out.writeln(await Outcome(port: missing, method: "pid", timeout: short).run());
     port.close();
     out.writeln(await Outcome(port: port, method: "pid", timeout: short).run());

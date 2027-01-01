@@ -4016,13 +4016,16 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "os/process"
+      "os/process",
+      "os/signal"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "os/process:Exit.code",
-      "os/process:Exit.new",
-      "os/process:Exit.success"
+      "os/process:ExitStatus.int",
+      "os/process:ExitStatus.new",
+      "os/signal:SignalNumber.int",
+      "os/signal:SignalNumber.new",
+      "os/signal:SignalNumber.signal"
     ]
   },
   "environment-values": {
@@ -4821,28 +4824,6 @@
       "logging/queue:QueuedLogs.drain",
       "logging/queue:QueuedLogs.new",
       "logging/queue:QueuedLogs.write"
-    ]
-  },
-  "process-capture": {
-    "path": "std/process-capture.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "os/command_capture",
-      "os/pipeline_capture",
-      "os/run"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "os/command_capture:CommandCapture.completion",
-      "os/command_capture:CommandCapture.new",
-      "os/command_capture:CompletedCommand.exit",
-      "os/pipeline_capture:CompletedPipeline.exits",
-      "os/pipeline_capture:PipelineCapture.completion",
-      "os/pipeline_capture:PipelineCapture.new",
-      "os/run:Run.new",
-      "os/run:Run.text"
     ]
   },
   "host-facts": {
@@ -8482,13 +8463,11 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "os/command",
       "os/environment",
       "os/platform"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "os/command:InheritedCommand.string",
       "os/environment:Environment.home",
       "os/environment:Environment.maybe",
       "os/environment:Environment.membership",
@@ -8516,82 +8495,6 @@
       "os/environment:SearchPath.size",
       "os/platform:Host.name",
       "os/platform:Platform.operating_system"
-    ]
-  },
-  "os-process-pipe": {
-    "path": "std/os-process-pipe.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "os/process"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "os/process:Process.exit",
-      "os/process:Process.id",
-      "os/process:Process.input_close",
-      "os/process:Process.input_closed",
-      "os/process:Process.input_flush",
-      "os/process:Process.input_write",
-      "os/process:Process.new",
-      "os/process:Process.output_bytes"
-    ]
-  },
-  "os-process-readers": {
-    "path": "std/os-process-readers.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "os/process"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "os/process:Process.close",
-      "os/process:Process.error_bytes",
-      "os/process:Process.running",
-      "os/process:Process.signal",
-      "os/process:ProcessErrors.text",
-      "os/process:ProcessInput.write",
-      "os/process:ProcessInput.writeln",
-      "os/process:ProcessOutput.text"
-    ]
-  },
-  "os-process-streams": {
-    "path": "std/os-process-streams.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "os/process"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "os/process:ProcessLines.next",
-      "os/process:ProcessStreamInput.close",
-      "os/process:ProcessStreamInput.closed",
-      "os/process:ProcessStreamInput.write",
-      "os/process:ProcessStreamInput.writeln",
-      "os/process:ProcessStreamOutput.bytes",
-      "os/process:ProcessStreamOutput.lines",
-      "os/process:ProcessStreamOutput.text"
-    ]
-  },
-  "os-process-misc": {
-    "path": "std/os-process-misc.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "os/process",
-      "os/run"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "os/process:Process.streams",
-      "os/run:Run.bytes",
-      "os/run:Run.completion"
     ]
   },
   "math-integer-work": {
@@ -10578,6 +10481,54 @@
       "net/unix:UnixPairing.pair",
       "net/unix:UnixConnection.write",
       "net/unix:UnixConnection.bytes"
+    ]
+  },
+  "command-run": {
+    "path": "std/command-run.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "os/command"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "os/command:Command.completion",
+      "os/command:Command.new",
+      "os/command:Command.text",
+      "os/command:CompletedCommand.bytes",
+      "os/command:CompletedCommand.success",
+      "os/command:CompletedCommand.text",
+      "os/command:Pipeline.completions",
+      "os/command:Pipeline.new"
+    ]
+  },
+  "process-talk": {
+    "path": "std/process-talk.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "os/command",
+      "os/process"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "os/command:Command.process",
+      "os/process:Process.bytes",
+      "os/process:Process.close",
+      "os/process:Process.errors",
+      "os/process:Process.exit",
+      "os/process:Process.finish",
+      "os/process:Process.id",
+      "os/process:Process.lines",
+      "os/process:Process.running",
+      "os/process:Process.signal",
+      "os/process:Process.text",
+      "os/process:Process.write",
+      "os/process:Process.writeln",
+      "os/process:ProcessLines.next",
+      "os/process:ProcessStream.text"
     ]
   }
 }

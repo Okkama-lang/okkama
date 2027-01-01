@@ -8,6 +8,52 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `os`, part 1 (commands, processes, signals): #1829. Done 2027-01-01
+
+`os/command`, `os/process` and `os/signal` are rewritten; `os/run`, `os/command_capture` and `os/pipeline_capture` are no more.
+
+**What was wrong.** Reading the output of a program took four objects, `Run` was a second way to do it, and a pipeline had objects and errors
+of its own. A `Process` had blocking and asynchronous streams, and one that was read through both failed while it ran. It could be made and not
+started, so each action asked. Two enums `Signal`, of three signals each. Nine error enums. A command could not use the terminal.
+
+**API.** The table is in the changelog. `Command(program, arguments...)`, or a list and `directory:`, `environment:`, `input:` (text or bytes),
+`limit:`; `text()`, `bytes()`, `completion()`, `exit()`, `process()`, `string()`, `::Parts`. `Pipeline(commands...)`: the same and
+`completions()`. `Commanding` is the role of both and of `FixedCommand`. `CompletedCommand`: `exit`, `success`, `text`, `bytes`, `errors`,
+`error_bytes`. `Process`: `write`, `writeln`, `finish`, `bytes`, `text`, `lines`, `errors`, `exit`, `signal`, `running`, `id`, `close`.
+`enum Exit = (code(code), signal(signal))`, `ExitStatus`, `ProcessError`, `Signal`, `SignalNumber`.
+
+**Behaves differently.**
+- A process is started when it is made, and closed as soon as nobody holds it; before, the garbage collector found it some time later.
+- `exit()`, `running()` and `id()` answer after `close()`. A signal to a process that has ended is no error.
+- `errors()` of a completed command never fails: what is not UTF-8 is U+FFFD.
+- In a pipeline a command that is stopped by a broken pipe, as in `yes | head -1`, has not failed.
+- `string()` is the line as one would type it in a shell, not `Command(program: …)`.
+- A command takes the environment of the program when it is made, not when it runs. Nothing can change it between the two.
+
+**Natives.** 30 retired, 15 new: `process_start`, `_read`, `_write`, `_finish`, `_exit`, `_signal`, `_running`, `_id`, `_close`, `_closed`, and one
+`process_capture` for a command and for a pipeline, with `captured_exit`, `_output`, `_errors`, `_overflow`. The pipes stay with Tokio. 580
+natives.
+
+**Speed.** µs, best of 5. Before is the installed 0.13 build with PGO, now is a build without it. The time is that of the system: `fork` and
+`exec`.
+
+| | Before | Now | Python |
+|---|---|---|---|
+| `true` | 984 | 988 | 1822 |
+| `echo` for its text | 1032 | 1011 | 1893 |
+| A pipeline of three `cat` | 1546 | 1534 | 4312 |
+| 1 MB of output | 1415 | 1458 | 2379 |
+| A line to a running `cat` and back | 11 | 12 | 5 (blocking) |
+
+**Decided.**
+- No blocking streams of a process: an asynchronous one does the same and does not hold up the others.
+- `Exit` is an enum, so an error can carry it and a test can compare it.
+- The parts of a pipeline keep their own limits, environments and directories; only the first has an input.
+- A command that is given an input has no `process()`: its input is what the program writes.
+- A fake command is an object of `os/command`, as `FixedResolution` is of `net/dns`.
+
+**Left.** Signals to a group of processes; a `Process` with the input or the errors of the program.
+
 ## `numbers`: #1828. Done 2027-01-01
 
 `numbers/bigint`, `numbers/bigrational` and `numbers/float` are no more; `math/integer` is new.

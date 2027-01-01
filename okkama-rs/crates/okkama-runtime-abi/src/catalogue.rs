@@ -264,9 +264,9 @@ mod tests {
         let total: usize = counts.values().sum();
         assert_eq!(total, Native::ALL.len());
         // A change to the table changes these counts: review its classification with it.
-        let expected = [((AbiKind::Sync, Transport::Data), 218), ((AbiKind::Sync, Transport::Handle), 322),
+        let expected = [((AbiKind::Sync, Transport::Data), 218), ((AbiKind::Sync, Transport::Handle), 309),
             ((AbiKind::Sync, Transport::Opaque), 6), ((AbiKind::Async, Transport::Data), 6),
-            ((AbiKind::Async, Transport::Handle), 43)];
+            ((AbiKind::Async, Transport::Handle), 41)];
         assert_eq!(counts, expected.into_iter().collect());
         let mut roles = std::collections::BTreeMap::new();
         let mut effects = std::collections::BTreeMap::new();
@@ -283,15 +283,15 @@ mod tests {
         // #1737: the one native of runtime/html takes and gives text.
         // #1720: the six natives of runtime/digest: 2 use its handle, 4 publish it.
         // #1670: the three prefork natives take and give plain data (one is async), all host.
-        let roles_expected = [(HandleRole::None, 224), (HandleRole::Uses, 234), (HandleRole::Publishes, 110),
-            (HandleRole::Closes, 21)];
+        let roles_expected = [(HandleRole::None, 224), (HandleRole::Uses, 222), (HandleRole::Publishes, 108),
+            (HandleRole::Closes, 20)];
         assert_eq!(roles, roles_expected.into_iter().collect());
         // #1180: the four log natives are stdio (log_drain the one async stdio native); rfc3339_text and
         // json_quoted pure.
         // #1133: 23 natives that compute without the host (net, postgres pages, the zone-local
         // date-times, the build's platform, architecture and byte order) moved from host to pure.
         // Part 1 of the net revision: network_interfaces reads the host and gives a text; ip_endpoint is pure.
-        let effects_expected = [(Effect::Pure, 326), (Effect::Stdio, 7), (Effect::Host, 256)];
+        let effects_expected = [(Effect::Pure, 326), (Effect::Stdio, 7), (Effect::Host, 241)];
         assert_eq!(effects, effects_expected.into_iter().collect());
     }
 
@@ -314,7 +314,7 @@ mod tests {
             *modules.entry(contract.native.module()).or_insert(0) += 1;
         }
         let expected = [("runtime/application", 5), ("runtime/database", 15), ("runtime/fs", 1),
-            ("runtime/fs_root", 1), ("runtime/network", 13), ("runtime/process", 7), ("runtime/signal", 1), ("runtime/stdio", 1),
+            ("runtime/fs_root", 1), ("runtime/network", 13), ("runtime/process", 5), ("runtime/signal", 1), ("runtime/stdio", 1),
             ("runtime/time", 1), ("runtime/tls_transport", 4)];
         assert_eq!(modules, expected.into_iter().collect());
     }

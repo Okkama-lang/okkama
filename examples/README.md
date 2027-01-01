@@ -54,8 +54,8 @@ The language itself rather than a module.
 
 | Program | Task |
 |---|---|
-| `os/command/capture.ok` | `Run` a tool and read its text, run a program with its own environment, collect its output and exit code, feed a pipeline, stop at a limit |
-| `os/process/talk.ok` | write to a running program, read its answer, stop a long-running one with a signal |
+| `os/command/capture.ok` | run a tool and read its text, give one a directory and an environment, take its exit code and its errors, feed a pipeline, stop at a limit |
+| `os/process/talk.ok` | write to a running program, read its lines as they come, stop a long-running one with a signal |
 | `os/environment/variables.ok` | read variables like json values, derive a child's environment, find home and the search path |
 
 ## toml

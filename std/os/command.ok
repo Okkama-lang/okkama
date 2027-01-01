@@ -1,238 +1,598 @@
 module os/command v1.0.0;
 
-import "fs" take DirectoryLocating;
-import "fs/path" take Path;
+// Running other programs. No shell is involved: every argument reaches the
+// program as it is, whatever it contains.
+//
+//     let head = (await Command("git", "rev-parse", "HEAD").text()).trim();
+//
+//     let done = await Command("make", ["test"], directory: Directory("build")).completion();
+//     out.writeln(done.text()) if !done.success();
+//
+//     let sorted = await Command("sort", input: "b\na\n").text();
+//
+//     let largest = Pipeline(Command("du", "-k", "."), Command("sort", "-n"), Command("tail", "-3"));
+//     out.write(await largest.text());
+//
+// A name without a slash is looked for on the PATH of the command's
+// environment. A command runs in the working directory and with the environment
+// of this program, unless it is given others. It runs when it is asked for
+// something, and once more each time.
+//
+// text() and bytes() want the command to succeed, else they are
+// ProcessError.failed with what the command wrote to its errors; completion()
+// takes every end. exit() lets the command use the terminal of this program, as
+// an editor or a build does. process() starts one to talk to.
+//
+// What a command writes is kept in memory, up to its limit. Cancelling the
+// waiting, as Within does when its time is over, kills the command:
+//
+//     await Within(command.text(), Duration(seconds: 10)).outcome();
+//
+// Code that takes a Commanding can be tested with a FixedCommand.
+
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument, InvalidState;
+import "fs" take Directory, DirectoryLocating;
 import "os/directory" take WorkingDirectory;
 import "os/environment" take Environment;
+import "os/process" take Exit, Process, ProcessError, ProcessFailure;
+import "os/signal" take Signal, SignalNumber;
+import "runtime/process" as host;
 
-// Commanding is the immutable description accepted by process consumers. It
-// never invokes a shell: every argument remains one exact string.
-//
-// Command retains a completely explicit execution context. A Path containing
-// a directory component selects that executable directly. A bare Path such as
-// Path("git") asks the runtime to search PATH from this command's Environment:
-//
-//     let status is Commanding = Command(
-//         program: Path("/usr/bin/git"),
-//         arguments: ["status", "--short"],
-//         environment: environment,
-//         directory: repository,
-//     );
-//
-// InheritedCommand deliberately observes the process environment and working
-// directory through its corresponding actions. Its constructor only retains
-// the program and arguments:
-//
-//     let version is Commanding = InheritedCommand(
-//         program: Path("/usr/bin/git"),
-//         arguments: ["--version"],
-//     );
-//
-// Use Path("git") to search PATH from the command's own Environment. The
-// runtime performs direct process lookup; no shell parses the name or args.
-//
-// string() is diagnostic and never shell-round-trippable. It omits the
-// environment, but arguments themselves can still contain secrets.
+// How many bytes a command may write unless it says otherwise.
+hidden const LIMIT = 1048576;
 
-// A program to run, its arguments, environment and directory; never a shell
-// line.
+// Something to run for what it writes: a command, a pipeline, or a fixed answer
+// in a test.
 role Commanding {
-    // The program: a path with a directory runs that file, a bare name is
-    // looked up in PATH.
-    program() is Path;
-    // The arguments, each one exact string.
-    arguments() is @string;
-    // The environment the program gets.
-    environment() is Environment;
-    // The directory it runs in.
-    directory() is DirectoryLocating;
-    // A line for logs and errors, not for a shell; it leaves out the
-    // environment.
-    string() is string;
+    // The output as UTF-8 text, when it succeeds; else ProcessError.failed.
+    async text() is string;
+    // The output as it is, when it succeeds; else ProcessError.failed.
+    async bytes() is @byte;
+    // How it ended and what it wrote, whatever its end.
+    async completion() is CompletedCommand;
 }
 
-// A command with everything given: program, arguments, environment and
-// directory.
+// A program with its arguments.
 object Command does Commanding {
-    has command_program is Path;
-    has command_arguments is @string;
-    has command_environment is Environment;
-    has command_directory is DirectoryLocating;
+    has program is string;
+    has arguments is @string;
+    has directory is DirectoryLocating;
+    has environment is Environment;
+    has input is @byte;
+    has limit is int;
 
-    // Runs program with arguments in directory, with exactly environment.
+    // Command("git", "log", "-1")
+    Command(program is string, arguments is ...string) {
+        self.program = CommandName(program).string();
+        self.arguments = arguments...;
+        directory = WorkingDirectory();
+        environment = Environment();
+        input = [];
+        limit = LIMIT;
+    }
+
+    // The arguments as a list, and what else there is to say: where it runs,
+    // its whole environment, the text it reads, and how many bytes it may write
+    // to its output, and as many to its errors.
     Command(
-        program is Path,
-        environment is Environment,
-        directory is DirectoryLocating,
+        program is string,
         arguments is @string = [],
+        directory is DirectoryLocating = WorkingDirectory(),
+        environment is Environment = Environment(),
+        input is string = "",
+        limit is int = 1048576,
     ) {
-        command_program = program;
-        command_arguments = arguments;
-        command_environment = environment;
-        command_directory = directory;
+        self.program = CommandName(program).string();
+        self.arguments = arguments;
+        self.directory = directory;
+        self.environment = environment;
+        self.input = Utf8Encoded(input).bytes();
+        self.limit = CommandLimit(limit).int();
     }
 
-    // The program.
-    program() is Path { command_program; }
-
-    // The arguments.
-    arguments() is @string { command_arguments; }
-
-    // The environment given.
-    environment() is Environment { command_environment; }
-
-    // The directory given.
-    directory() is DirectoryLocating { command_directory; }
-
-    // The program and arguments, for logs.
-    string() is string {
-        "Command(program: " +
-            self.quoted(command_program.string()) +
-            ", arguments: [" +
-            self.rendered_arguments() +
-            "], directory: " +
-            self.quoted(command_directory.path().string()) +
-            ")";
+    // The same with bytes to read.
+    Command(
+        program is string,
+        arguments is @string,
+        input is @byte,
+        directory is DirectoryLocating = WorkingDirectory(),
+        environment is Environment = Environment(),
+        limit is int = 1048576,
+    ) {
+        self.program = CommandName(program).string();
+        self.arguments = arguments;
+        self.directory = directory;
+        self.environment = environment;
+        self.input = input;
+        self.limit = CommandLimit(limit).int();
     }
 
-    hidden rendered_arguments() is string { self.rendered_arguments_from(0); }
+    // What it is made of.
+    shows Parts {
+        program is string { program; }
 
-    hidden rendered_arguments_from(index is int) is string {
-        if index >= command_arguments.size() {
-            "";
-        }
-        else {
-            self.quoted(command_arguments[index]) +
-                if index + 1 < command_arguments.size() {
-                ", " + self.rendered_arguments_from(index + 1);
+        arguments is @string { arguments; }
+
+        directory is DirectoryLocating { directory; }
+
+        environment is Environment { environment; }
+
+        input is @byte { input; }
+
+        limit is int { limit; }
+    }
+
+    // Its output as UTF-8 text, when it succeeds.
+    async text() is string { (await self.succeeded()).text(); }
+
+    // Its output as it is, when it succeeds.
+    async bytes() is @byte { (await self.succeeded()).bytes(); }
+
+    // How it ended and what it wrote, whatever its end.
+    async completion() is CompletedCommand { (await CommandRun([self]).completions())[0]; }
+
+    // Runs it with the input, the output and the errors of this program, and
+    // tells how it ended. If it is given an input, it reads that.
+    async exit() is Exit {
+        let process = self.start(input: input.size() > 0, output: false);
+        defer process.close();
+        if input.size() > 0 {
+            try {
+                await process.write(input);
             }
-            else {
-                "";
+            catch ProcessError.gone(_program) {
+                // It needs no more of it.
             };
+            await process.finish();
         }
+        await process.exit();
     }
 
-    hidden quoted(origin is string) is string {
-        "\"" +
-            origin.replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-            .replace("\n", "\\n")
-            .replace("\r", "\\r")
-            .replace("\t", "\\t") +
-            "\"";
+    // Starts it, for a program that writes to it and reads from it while it
+    // runs. Such a command is given no input of its own.
+    process() is Process {
+        confirm input.size() == 0
+            else throw InvalidState.because("the input of a process is written to it");
+        self.start(input: true, output: true);
+    }
+
+    // The command as one would type it in a shell, for messages. Its arguments
+    // may hold secrets.
+    string() is string {
+        ([program] + arguments).map() -> word { ShellWord(word).string(); }.join(" ");
+    }
+
+    hidden async succeeded() is CompletedCommand {
+        await SuccessfulCommand(program, self.completion()).completion();
+    }
+
+    hidden start(input is bool, output is bool) is Process {
+        let state = try {
+            host.process_start(
+                program,
+                arguments,
+                directory.path().string(),
+                environment.variables(),
+                input,
+                output
+            );
+        }
+        catch failure is NativeFailure {
+            throw ProcessFailure(failure).error();
+        };
+        Process(program, state);
     }
 }
 
-// A command that takes the process's environment and working directory.
-object InheritedCommand does Commanding {
-    has command_program is Path;
-    has command_arguments is @string;
+// Commands that run at the same time, each reading what the one before writes.
+// The first reads its own input.
+//
+// It succeeds when all of them do. One that is stopped because the next has read
+// enough, as in `yes | head -1`, has not failed.
+object Pipeline does Commanding {
+    has commands is @Command;
 
-    // Runs program with arguments, inheriting the rest.
-    InheritedCommand(
-        program is Path,
-        arguments is @string = [],
-    ) {
-        command_program = program;
-        command_arguments = arguments;
-    }
-
-    // The program.
-    program() is Path { command_program; }
-
-    // The arguments.
-    arguments() is @string { command_arguments; }
-
-    // The process environment, read when asked.
-    environment() is Environment { Environment(); }
-
-    // The working directory of the process.
-    directory() is DirectoryLocating { WorkingDirectory(); }
-
-    // The program and arguments, for logs.
-    string() is string {
-        "Command(program: " +
-            self.quoted(command_program.string()) +
-            ", arguments: [" +
-            self.rendered_arguments() +
-            "], directory: " +
-            self.quoted(self.directory().path().string()) +
-            ")";
-    }
-
-    hidden rendered_arguments() is string { self.rendered_arguments_from(0); }
-
-    hidden rendered_arguments_from(index is int) is string {
-        if index >= command_arguments.size() {
-            "";
+    // One command or more.
+    Pipeline(commands is ...Command) {
+        let given is @Command = commands...;
+        confirm given.size() > 0 else throw InvalidArgument.because("a pipeline has a command");
+        for given.slice(1, given.size()) -> command {
+            confirm command::Parts::input.size() == 0
+                else throw InvalidArgument.because(
+                    "only the first command of a pipeline has an input"
+                );
         }
-        else {
-            self.quoted(command_arguments[index]) +
-                if index + 1 < command_arguments.size() {
-                ", " + self.rendered_arguments_from(index + 1);
-            }
-            else {
-                "";
-            };
-        }
+        self.commands = given;
     }
 
-    hidden quoted(origin is string) is string {
-        "\"" +
-            origin.replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-            .replace("\n", "\\n")
-            .replace("\r", "\\r")
-            .replace("\t", "\\t") +
-            "\"";
+    // The output of the last command as UTF-8 text, when all succeed.
+    async text() is string { (await self.succeeded()).text(); }
+
+    // The output of the last command as it is, when all succeed.
+    async bytes() is @byte { (await self.succeeded()).bytes(); }
+
+    // The output of the last command, the errors of all, and the end of the last
+    // command that failed.
+    async completion() is CompletedCommand {
+        let done = await self.completions();
+        let failed = PipelineFailures(done).places();
+        let nothing is @byte = [];
+        let errors = done.reduce(nothing) -> all, one { all + one.error_bytes(); };
+        CompletedCommand(
+            done[done.size() - 1].bytes(),
+            errors: errors,
+            exit: if failed.size() == 0: Exit.code(0) else: done[failed[failed.size() - 1]].exit(),
+        );
+    }
+
+    // How each command ended and what it wrote to its errors, in their order.
+    // Only the last has an output.
+    async completions() is @CompletedCommand { await CommandRun(commands).completions(); }
+
+    // The commands as one would type them in a shell, for messages.
+    string() is string { commands.map($.string()).join(" | "); }
+
+    hidden async succeeded() is CompletedCommand {
+        let done = await self.completions();
+        for PipelineFailures(done).places() -> place {
+            throw ProcessError.failed(
+                commands[place]::Parts::program,
+                done[place].exit(),
+                done[place].errors()
+            );
+        }
+        done[done.size() - 1];
     }
 }
 
-test "a command keeps its context exactly; string() quotes every argument" {
-    let env = Environment(values: ["LANG": "C"]);
-    let here = WorkingDirectory();
+// How a command ended and what it wrote.
+object CompletedCommand {
+    has output, errors is @byte;
+    has exit is Exit;
+
+    // What a test needs one to be.
+    CompletedCommand(output is string = "", errors is string = "", exit is Exit = Exit.code(0)) {
+        self.output = Utf8Encoded(output).bytes();
+        self.errors = Utf8Encoded(errors).bytes();
+        self.exit = exit;
+    }
+
+    // The same with bytes.
+    CompletedCommand(output is @byte, errors is @byte = [], exit is Exit = Exit.code(0)) {
+        self.output = output;
+        self.errors = errors;
+        self.exit = exit;
+    }
+
+    // How it ended.
+    exit() is Exit { exit; }
+
+    // Whether it ended with code 0.
+    success() is bool { exit == Exit.code(0); }
+
+    // Its output as UTF-8 text; other bytes are an EncodingError.
+    text() is string { Utf8Decoded(output).string(); }
+
+    // Its output as it is.
+    bytes() is @byte { output; }
+
+    // What it wrote to its errors, for people: what is not UTF-8 is U+FFFD.
+    errors() is string { Utf8Decoded(errors).lenient(); }
+
+    // What it wrote to its errors as it is.
+    error_bytes() is @byte { errors; }
+}
+
+// A command that runs nothing and has always the same end, for tests.
+//
+//     Release(git: FixedCommand("v1.2.0\n")).version();
+object FixedCommand does Commanding {
+    has completed is CompletedCommand;
+
+    // It succeeds and writes output.
+    FixedCommand(output is string) {
+        completed = CompletedCommand(output);
+    }
+
+    // It ends as completed did.
+    FixedCommand(completed is CompletedCommand) {
+        self.completed = completed;
+    }
+
+    // The output as UTF-8 text, if it is a success.
+    async text() is string { (await self.succeeded()).text(); }
+
+    // The output as it is, if it is a success.
+    async bytes() is @byte { (await self.succeeded()).bytes(); }
+
+    // The end it was given.
+    async completion() is CompletedCommand { completed; }
+
+    hidden async succeeded() is CompletedCommand {
+        await SuccessfulCommand("fixed", self.completion()).completion();
+    }
+}
+
+// The completion of a command that must succeed.
+hidden object SuccessfulCommand {
+    has program is string;
+    has origin is Future<CompletedCommand>;
+
+    SuccessfulCommand(program is string, origin is Future<CompletedCommand>) {
+        self.program = program;
+        self.origin = origin;
+    }
+
+    async completion() is CompletedCommand {
+        let done = await origin;
+        confirm done.success()
+            else throw ProcessError.failed(program, done.exit(), done.errors());
+        done;
+    }
+}
+
+// Commands run together, and what comes of them.
+hidden object CommandRun {
+    has commands is @Command;
+
+    CommandRun(commands is @Command) {
+        self.commands = commands;
+    }
+
+    async completions() is @CompletedCommand {
+        let captured = try {
+            await host.process_capture(
+                commands.map($::Parts::program),
+                commands.map($::Parts::arguments),
+                commands.map($::Parts::directory.path().string()),
+                commands.map($::Parts::environment.variables()),
+                commands.map($::Parts::limit),
+                commands[0]::Parts::input
+            );
+        }
+        catch failure is NativeFailure {
+            throw ProcessFailure(failure).error();
+        };
+        let long = host.captured_overflow(captured);
+        if long >= 0 {
+            let parts = commands[long]::Parts;
+            throw ProcessError.too_long(parts::program, parts::limit);
+        }
+        let last_place = commands.size() - 1;
+        (0..commands.size()).map() -> place {
+            let number = host.captured_exit(captured, place);
+            CompletedCommand(
+                if place == last_place: host.captured_output(captured) else: [],
+                errors: host.captured_errors(captured, place),
+                exit: if number >= 0: Exit.code(number) else: Exit.signal(
+                    SignalNumber(-number).signal()
+                ),
+            );
+        };
+    }
+}
+
+// The places of the commands of a pipeline that failed.
+hidden object PipelineFailures {
+    has done is @CompletedCommand;
+
+    PipelineFailures(done is @CompletedCommand) {
+        self.done = done;
+    }
+
+    places() is @int {
+        (0..done.size()).filter() -> place {
+            let read_enough = place + 1 < done.size()
+                && done[place].exit() == Exit.signal(Signal.pipe);
+            !done[place].success() && !read_enough;
+        };
+    }
+}
+
+hidden object CommandName {
+    has name is string;
+
+    CommandName(name is string) {
+        confirm name != "" else throw InvalidArgument.because("a command has a program");
+        self.name = name;
+    }
+
+    string() is string { name; }
+}
+
+hidden object CommandLimit {
+    has limit is int;
+
+    CommandLimit(limit is int) {
+        confirm limit > 0 else throw InvalidArgument.because("a limit is a byte or more");
+        self.limit = limit;
+    }
+
+    int() is int { limit; }
+}
+
+// A word as a shell reads it.
+hidden object ShellWord {
+    has word is string;
+
+    ShellWord(word is string) {
+        self.word = word;
+    }
+
+    string() is string {
+        if word =~ m{^[A-Za-z0-9_@%+=:,./-]+$}: word else: "'" + word.replace("'", "'\\''") + "'";
+    }
+}
+
+// Commands for the tests below.
+hidden object ShellCommand {
+    has script is string;
+
+    ShellCommand(script is string) {
+        self.script = script;
+    }
+
+    command() is Command { Command("sh", "-c", script); }
+}
+
+async test "a command gives its output, and arguments are never split" {
+    test.is(await Command("printf", "%s|%s", "a b", "c;d $HOME").text(), "a b|c;d $HOME");
+    test.is(await Command("printf", ["hi"]).bytes(), Utf8Encoded("hi").bytes());
+    test.is(await Command("true").text(), "");
+    let running is Commanding = Command("printf", "x");
+    test.is((await running.completion()).text(), "x");
+}
+
+async test "a command that fails says so with its end and its errors" {
+    let command = ShellCommand("printf partial; printf 'no such file' >&2; exit 3").command();
+    let failed = try {
+        await command.text();
+    }
+    catch ProcessError.failed(program, exit, errors) {
+        test.is(exit, Exit.code(3));
+        program + ": " + errors;
+    };
+    test.is(failed, "sh: no such file");
+    let done = await command.completion();
+    test.ok(!done.success());
+    test.is(done.text(), "partial");
+    test.is(done.errors(), "no such file");
+    test.is(
+        (await ShellCommand("kill -9 $$").command().completion()).exit(),
+        Exit.signal(Signal.kill)
+    );
+}
+
+async test "a command has a directory, an environment and an input" {
+    let environment = Environment().addition("GREETING", "hello");
     let command = Command(
-        program: Path("/usr/bin/git"),
-        arguments: ["log", "--format=%h \"%s\"", "a\tb"],
-        environment: env,
-        directory: here,
+        "sh",
+        ["-c", "echo $GREETING; pwd; cat"],
+        directory: Directory("/"),
+        environment: environment,
+        input: "tö",
     );
-    test.is(command.program(), Path("/usr/bin/git"));
-    test.is(command.arguments(), ["log", "--format=%h \"%s\"", "a\tb"]);
-    test.ok(command.environment() == env);
-    test.is(command.directory().path(), here.path());
-    test.is(
-        command.string(),
-        "Command(program: \"/usr/bin/git\", arguments: [\"log\", \"--format=%h \\\"%s\\\"\", \"a\\tb\"], directory: \"" +
-            here.path().string() + "\")",
-    );
-    let bare = Command(program: Path("git"), arguments: [], environment: env, directory: here);
-    test.is(
-        bare.string(),
-        "Command(program: \"git\", arguments: [], directory: \"" + here.path().string() + "\")"
-    );
+    test.is(await command.text(), "hello\n/\ntö");
+    test.is(command::Parts::arguments[1], "echo $GREETING; pwd; cat");
+    test.is(command::Parts::directory.path(), Directory("/").path());
+    test.is(command::Parts::environment.variables()["GREETING"], "hello");
+    test.is(await Command("cat", [], input: [byte(0), byte(255)]).bytes(), [byte(0), byte(255)]);
+    test.is(await Command("true", input: "x".repeat(200000)).text(), "");
 }
 
-test "an inherited command observes the process environment and directory" {
-    let command = InheritedCommand(program: Path("printf"), arguments: ["x"]);
-    test.ok(command.environment() == Environment());
-    test.is(command.directory().path(), WorkingDirectory().path());
-    test.is(command.arguments(), ["x"]);
+async test "what cannot be started says why" {
+    let program = try {
+        await Command("okkama-no-such-program").text();
+    }
+    catch ProcessError.not_found(program) {
+        program;
+    };
+    test.is(program, "okkama-no-such-program");
+    let directory = try {
+        await Command("true", directory: Directory("/okkama-no-such-directory")).text();
+    }
+    catch ProcessError.missing_directory(path) {
+        path;
+    };
+    test.is(directory, "/okkama-no-such-directory");
+    let reason = try {
+        await Command("/etc/hosts").text();
+    }
+    catch ProcessError.refused(reason) {
+        reason;
+    };
+    test.ok(reason.starts_with("/etc/hosts: "));
+    test.throws(InvalidArgument) {
+        Command("");
+    };
+    test.throws(InvalidArgument) {
+        Command("true", limit: 0);
+    };
+    test.throws(InvalidArgument) {
+        await Command("printf", "a" + Utf8Decoded([byte(0)]).string()).text();
+    };
 }
 
-test "any Commanding gives the same view of its context" {
-    let env = Environment(values: ["A": "1"]);
-    let here = WorkingDirectory();
-    let command is Commanding = Command(
-        program: Path("ls"),
-        arguments: ["-l"],
-        environment: env,
-        directory: here
+async test "a command that writes more than its limit is killed" {
+    let limit = try {
+        await Command("yes", limit: 1000).text();
+    }
+    catch ProcessError.too_long(program, limit) {
+        program + " " + limit.string();
+    };
+    test.is(limit, "yes 1000");
+    test.is(await Command("printf", ["1234"], limit: 4).text(), "1234");
+}
+
+async test "a pipeline passes output on and tells which command failed" {
+    let sorting = Pipeline(
+        Command("cat", input: "b\na\n"),
+        Command("sort"),
+        Command("tr", "a-z", "A-Z")
     );
-    test.is(command.program(), Path("ls"));
-    test.is(command.arguments(), ["-l"]);
-    test.ok(command.environment() == env);
-    test.is(command.directory().path(), here.path());
-    let inherited is Commanding = InheritedCommand(program: Path("ls"));
-    test.is(inherited.arguments(), []);
+    test.is(await sorting.text(), "A\nB\n");
+    test.is(await Pipeline(Command("yes"), Command("head", "-1")).text(), "y\n");
+    let broken = Pipeline(
+        ShellCommand("echo x; echo first >&2; exit 4").command(),
+        ShellCommand("cat; echo second >&2").command()
+    );
+    let done = await broken.completion();
+    test.is(done.exit(), Exit.code(4));
+    test.is(done.text(), "x\n");
+    test.is(done.errors(), "first\nsecond\n");
+    let each = await broken.completions();
+    test.is(each.map($.errors()), ["first\n", "second\n"]);
+    let failed = try {
+        await broken.bytes();
+        Exit.code(0);
+    }
+    catch ProcessError.failed(_program, exit, _errors) {
+        exit;
+    };
+    test.is(failed, Exit.code(4));
+    let nothing is @Command = [];
+    test.throws(InvalidArgument) {
+        Pipeline(nothing...);
+    };
+    test.throws(InvalidArgument) {
+        Pipeline(Command("cat"), Command("cat", input: "x"));
+    };
+}
+
+async test "a command can share the streams of this program, or be talked to" {
+    test.is(await ShellCommand("exit 5").command().exit(), Exit.code(5));
+    test.is(await Command("grep", ["-q", "needle"], input: "a needle\n").exit(), Exit.code(0));
+    let process = Command("cat").process();
+    await process.writeln("hello");
+    test.is(await process.lines().next(), Maybe.some("hello"));
+    process.close();
+    test.throws(InvalidState) {
+        Command("cat", input: "x").process();
+    };
+}
+
+test "a command is shown as one would type it" {
+    test.is(
+        Command("git", "log", "--format=%h", "it's", "").string(),
+        "git log --format=%h 'it'\\''s' ''"
+    );
+    test.is(Pipeline(Command("ls"), Command("wc", "-l")).string(), "ls | wc -l");
+}
+
+async test "a fixed command answers without running anything" {
+    test.is(await FixedCommand("v1.2.0\n").text(), "v1.2.0\n");
+    let broken is Commanding = FixedCommand(
+        CompletedCommand("", errors: "no tag", exit: Exit.code(128))
+    );
+    test.is((await broken.completion()).errors(), "no tag");
+    let errors = try {
+        await broken.text();
+    }
+    catch ProcessError.failed(_program, _exit, errors) {
+        errors;
+    };
+    test.is(errors, "no tag");
+    test.is(CompletedCommand([byte(255)]).bytes(), [byte(255)]);
+    test.is(CompletedCommand([], errors: [byte(255)]).error_bytes(), [byte(255)]);
 }

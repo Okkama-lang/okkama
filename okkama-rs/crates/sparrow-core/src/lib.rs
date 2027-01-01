@@ -1255,7 +1255,7 @@ mod feature_tests {
             Native::FsOpen,
             Native::FsPathJoin,
             Native::EnvironmentEnvironmentSnapshot,
-            Native::ProcessProcessStateStart,
+            Native::ProcessProcessStart,
             Native::AccountAccountCurrentUser,
             Native::X509SystemCertificates,
         ] {

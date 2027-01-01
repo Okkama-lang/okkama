@@ -1,23 +1,34 @@
-//! Rust process ownership: Tokio owns child readiness/reaping and async pipes.
+//! Rust process ownership: Tokio owns child readiness/reaping and the pipes.
 //! Synchronous close waits for termination without reaping outside Tokio.
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
-    fs::File,
     future::Future,
     io,
     path::PathBuf,
+    pin::Pin,
     process::{ExitStatus, Stdio},
     rc::Rc,
     task::{Context, Poll, Waker},
 };
+use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 #[derive(Debug, Clone)]
 pub(crate) struct Command {
     pub program: String,
     pub arguments: Vec<String>,
     pub directory: PathBuf,
     pub environment: BTreeMap<String, String>,
+}
+/// Why a command did not start.
+#[derive(Debug)]
+pub(crate) enum Refused {
+    /// There is no such program.
+    Program(String),
+    /// There is no such directory to run it in.
+    Directory(String),
+    /// Anything else: the program and the reason.
+    Host(String, io::Error),
 }
 impl Command {
     fn executable(&self) -> PathBuf {
@@ -103,15 +114,14 @@ impl Child {
             Ok(true)
         }
     }
-    pub fn signal(&self, signal: Signal) -> io::Result<()> {
+    /// Sends `signal`; whether the child was still there to get it.
+    pub fn signal(&self, signal: Signal) -> io::Result<bool> {
         if !self.running()? {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Process has completed",
-            ));
+            return Ok(false);
         }
         let pid = Pid::from_raw(self.pid as i32).expect("child pid");
-        rustix::process::kill_process(pid, signal).map_err(Into::into)
+        rustix::process::kill_process(pid, signal)?;
+        Ok(true)
     }
     pub fn start_kill(&self) -> io::Result<()> {
         if self.running()? {
@@ -173,20 +183,26 @@ impl Drop for Child {
 #[derive(Debug)]
 pub(crate) struct Spawned {
     pub child: Rc<Child>,
-    pub input: Option<File>,
-    pub output: Option<File>,
-    pub errors: Option<File>,
+    pub input: Option<ChildStdin>,
+    pub output: Option<ChildStdout>,
+    pub errors: Option<ChildStderr>,
 }
-pub(crate) fn launch(commands: &[Command]) -> io::Result<Vec<Spawned>> {
-    tokio::runtime::Handle::try_current().map_err(|_| {
-        io::Error::new(
-            io::ErrorKind::Unsupported,
-            "Process I/O requires a Tokio runtime",
-        )
-    })?;
-    let mut spawned = vec![];
-    let mut previous = None;
-    for (i, command) in commands.iter().enumerate() {
+/// Which streams of the commands are pipes of ours; the others are the streams
+/// of this process.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Pipes {
+    pub input: bool,
+    pub output: bool,
+}
+/// Starts `commands`, the output of each going to the next. When one does not
+/// start, those before it are killed and reaped as they are dropped.
+pub(crate) fn launch(commands: &[Command], pipes: Pipes) -> Result<Vec<Spawned>, Refused> {
+    let stream = |piped: bool| if piped { Stdio::piped() } else { Stdio::inherit() };
+    // Buffered output goes before the child's own (#132).
+    let _ = okkama_runtime_core::stdout::flush();
+    let mut spawned: Vec<Spawned> = vec![];
+    for command in commands {
+        let refused = |reason| Refused::Host(command.program.clone(), reason);
         let mut builder = tokio::process::Command::new(command.executable());
         builder
             .args(&command.arguments)
@@ -194,250 +210,124 @@ pub(crate) fn launch(commands: &[Command]) -> io::Result<Vec<Spawned>> {
             .env_clear()
             .envs(&command.environment)
             .kill_on_drop(true)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        builder.stdin(previous.take().map_or_else(Stdio::piped, Stdio::from));
-        // Buffered output goes before the child's own (#132).
-        let _ = okkama_runtime_core::stdout::flush();
-        let mut child = builder.spawn()?;
-        // The pipes become blocking files: Tokio's `into_owned_fd` clears
-        // O_NONBLOCK itself (tokio 1.54.1, `src/process/unix/mod.rs`,
-        // `convert_to_blocking_file`: "Ensure that the fd to be inherited is
-        // set to *blocking* mode"); `tokio_hands_child_pipes_over_blocking`
-        // pins that across upgrades.
-        let input = child
-            .stdin
-            .take()
-            .map(|s| s.into_owned_fd().map(File::from))
-            .transpose()?;
-        let output = child
-            .stdout
-            .take()
-            .map(|s| s.into_owned_fd().map(File::from))
-            .transpose()?;
-        let errors = child
-            .stderr
-            .take()
-            .map(|s| s.into_owned_fd().map(File::from))
-            .transpose()?;
-        let owner = Child::new(child);
-        let output = if i + 1 < commands.len() {
-            previous = output;
-            None
-        } else {
-            output
-        };
+            .stdout(stream(pipes.output))
+            .stderr(stream(pipes.output));
+        builder.stdin(match spawned.last_mut().and_then(|before| before.output.take()) {
+            Some(output) => output.into_owned_fd().map(Stdio::from).map_err(refused)?,
+            None => stream(pipes.input),
+        });
+        let mut child = builder.spawn().map_err(|reason| {
+            if !command.directory.is_dir() {
+                Refused::Directory(command.directory.display().to_string())
+            } else if reason.kind() == io::ErrorKind::NotFound {
+                Refused::Program(command.program.clone())
+            } else {
+                refused(reason)
+            }
+        })?;
         spawned.push(Spawned {
-            child: owner,
-            input,
-            output,
-            errors,
+            input: child.stdin.take(),
+            output: child.stdout.take(),
+            errors: child.stderr.take(),
+            child: Child::new(child),
         });
     }
     Ok(spawned)
 }
-pub(crate) fn async_input(file: File) -> io::Result<tokio::process::ChildStdin> {
-    tokio::process::ChildStdin::from_std(std::process::ChildStdin::from(
-        std::os::fd::OwnedFd::from(file),
-    ))
-}
-pub(crate) fn async_output(file: File) -> io::Result<tokio::process::ChildStdout> {
-    tokio::process::ChildStdout::from_std(std::process::ChildStdout::from(
-        std::os::fd::OwnedFd::from(file),
-    ))
-}
-pub(crate) fn async_errors(file: File) -> io::Result<tokio::process::ChildStderr> {
-    tokio::process::ChildStderr::from_std(std::process::ChildStderr::from(
-        std::os::fd::OwnedFd::from(file),
-    ))
+/// The exit code, or the signal that ended the child, negative.
+pub(crate) fn ending(status: ExitStatus) -> i64 {
+    use std::os::unix::process::ExitStatusExt;
+    i64::from(status.code().unwrap_or_else(|| -status.signal().unwrap_or(0)))
 }
 #[derive(Debug)]
 pub(crate) struct Captured {
-    pub statuses: Vec<ExitStatus>,
+    pub endings: Vec<i64>,
     pub output: Vec<u8>,
     pub errors: Vec<Vec<u8>>,
-    pub overflow: (i64, i64),
+    /// The command that wrote more than its limit.
+    pub overflow: Option<usize>,
 }
-struct CaptureControl {
-    children: Vec<Rc<Child>>,
-    overflow: std::cell::Cell<(i64, i64)>,
-    stop: tokio::sync::watch::Sender<bool>,
+/// What a capture stopped at.
+enum Stopped {
+    Overflow(usize),
+    Failed(io::Error),
 }
-impl CaptureControl {
-    fn stop(&self) {
-        self.stop.send_replace(true);
-        for child in &self.children {
-            let _ = child.start_kill();
-        }
-    }
-    fn overflow(&self, kind: i64, index: i64) {
-        if self.overflow.get().0 == 0 {
-            self.overflow.set((kind, index));
-        }
-        self.stop();
+impl From<io::Error> for Stopped {
+    fn from(error: io::Error) -> Self {
+        Stopped::Failed(error)
     }
 }
-async fn drain<R: tokio::io::AsyncRead + Unpin>(
-    mut stream: R,
+/// Reads `stream` to its end; more than `limit` bytes stop the capture.
+async fn drain(
+    stream: Option<impl tokio::io::AsyncRead + Unpin>,
+    into: &mut Vec<u8>,
     limit: u64,
-    control: Rc<CaptureControl>,
-    kind: i64,
-    index: i64,
-) -> io::Result<Vec<u8>> {
+    index: usize,
+) -> Result<(), Stopped> {
     use tokio::io::AsyncReadExt;
-    let mut stop = control.stop.subscribe();
-    let mut output = Vec::new();
-    let mut buffer = vec![0; 65536];
+    let Some(mut stream) = stream else { return Ok(()) };
     loop {
-        if *stop.borrow() {
-            return Ok(output);
+        into.reserve(8192);
+        if stream.read_buf(into).await? == 0 {
+            return Ok(());
         }
-        let count = tokio::select! {
-            biased;
-            _ = stop.changed() => return Ok(output),
-            result = stream.read(&mut buffer) => match result {
-                Ok(n) => n,
-                Err(e) => {
-                    control.stop();
-                    return Err(e);
-                }
-            },
-        };
-        if count == 0 {
-            return Ok(output);
-        }
-        output.extend_from_slice(&buffer[..count]);
-        if output.len() as u64 > limit {
-            control.overflow(kind, index);
-            return Ok(output);
+        if into.len() as u64 > limit {
+            return Err(Stopped::Overflow(index));
         }
     }
 }
-pub(crate) async fn capture(
-    children: Vec<Rc<Child>>,
-    input: Option<File>,
-    output: Option<File>,
-    errors: Vec<Option<File>>,
-    payload: Vec<u8>,
-    limit: u64,
-) -> io::Result<Captured> {
+/// Gives the first command its input. One that takes less of it, or ends, is
+/// no failure of the capture.
+async fn feed(input: Option<ChildStdin>, payload: Vec<u8>) -> Result<(), Stopped> {
     use tokio::io::AsyncWriteExt;
-    let (stop, _) = tokio::sync::watch::channel(false);
-    let control = Rc::new(CaptureControl {
-        children,
-        overflow: std::cell::Cell::new((0, -1)),
-        stop,
-    });
-    let mut tasks = tokio::task::JoinSet::new();
-    if let Some(output) = output {
-        let stream = async_output(output)?;
-        let shared = control.clone();
-        let last = control.children.len() as i64 - 1;
-        tasks.spawn_local(async move { (1, last, drain(stream, limit, shared, 1, last).await) });
-    }
-    let count = errors.len();
-    for (i, error) in errors.into_iter().enumerate() {
-        if let Some(error) = error {
-            let stream = async_errors(error)?;
-            let shared = control.clone();
-            tasks.spawn_local(async move {
-                (2, i as i64, drain(stream, limit, shared, 2, i as i64).await)
-            });
-        }
-    }
-    if let Some(input) = input {
-        let mut stream = async_input(input)?;
-        let shared = control.clone();
-        let mut stop = shared.stop.subscribe();
-        tasks.spawn_local(async move {
-            let result = if *stop.borrow() {
-                Ok(())
-            } else {
-                tokio::select! {
-                    biased;
-                    _ = stop.changed() => Ok(()),
-                    result = stream.write_all(&payload) => result,
-                }
-            };
-            let result = match result {
-                Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(vec![]),
-                Err(e) => {
-                    shared.stop();
-                    Err(e)
-                }
-                Ok(()) => Ok(vec![]),
-            };
-            (0, 0, result)
-        });
-    }
-    let mut result = Captured {
-        statuses: vec![],
-        output: vec![],
-        errors: vec![vec![]; count],
-        overflow: (0, -1),
-    };
-    let mut failure = None;
-    while let Some(task) = tasks.join_next().await {
-        match task {
-            Ok((kind, index, Ok(bytes))) => match kind {
-                1 => result.output = bytes,
-                2 => result.errors[index as usize] = bytes,
-                _ => {}
-            },
-            Ok((_, _, Err(e))) => {
-                control.stop();
-                if failure.is_none() {
-                    failure = Some(e);
-                }
-            }
-            Err(e) => {
-                control.stop();
-                if failure.is_none() {
-                    failure = Some(io::Error::other(e.to_string()));
-                }
-            }
-        }
-    }
-    for child in &control.children {
-        match child.wait().await {
-            Ok(status) => result.statuses.push(status),
-            Err(e) => {
-                if failure.is_none() {
-                    failure = Some(e);
-                }
-            }
-        }
-    }
-    result.overflow = control.overflow.get();
-    if let Some(error) = failure {
-        Err(error)
-    } else {
-        Ok(result)
+    let Some(mut input) = input else { return Ok(()) };
+    match input.write_all(&payload).await {
+        Err(error) if error.kind() != io::ErrorKind::BrokenPipe => Err(error.into()),
+        _ => Ok(()),
     }
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::os::fd::OwnedFd;
-
-    fn nonblocking(fd: &impl std::os::fd::AsFd) -> bool {
-        rustix::fs::fcntl_getfl(fd).unwrap().contains(rustix::fs::OFlags::NONBLOCK)
+type Stream<'a> = Pin<Box<dyn Future<Output = Result<(), Stopped>> + 'a>>;
+/// Waits for all of `streams`, or for the first that stops the capture.
+async fn finished(mut streams: Vec<Stream<'_>>) -> Result<(), Stopped> {
+    std::future::poll_fn(move |cx| {
+        let mut index = 0;
+        while index < streams.len() {
+            match streams[index].as_mut().poll(cx) {
+                Poll::Ready(Ok(())) => drop(streams.swap_remove(index)),
+                Poll::Ready(stopped) => return Poll::Ready(stopped),
+                Poll::Pending => index += 1,
+            }
+        }
+        if streams.is_empty() { Poll::Ready(Ok(())) } else { Poll::Pending }
+    })
+    .await
+}
+/// Feeds the first of `spawned`, reads all that they write, each within its
+/// limit, and waits for them to end. Whatever stops that kills them all.
+pub(crate) async fn capture(mut spawned: Vec<Spawned>, payload: Vec<u8>, limits: Vec<u64>) -> io::Result<Captured> {
+    let last = spawned.len() - 1;
+    let input = spawned[0].input.take();
+    let output = spawned[last].output.take();
+    let mut result = Captured { endings: vec![], output: vec![], errors: vec![vec![]; spawned.len()], overflow: None };
+    let mut streams: Vec<Stream> = vec![
+        Box::pin(feed(input, payload)),
+        Box::pin(drain(output, &mut result.output, limits[last], last)),
+    ];
+    for (index, (one, into)) in spawned.iter_mut().zip(&mut result.errors).enumerate() {
+        streams.push(Box::pin(drain(one.errors.take(), into, limits[index], index)));
     }
-
-    /// #1006: `launch` relies on Tokio's `into_owned_fd` handing a child's
-    /// pipe back in blocking mode (the blocking reads and writes of
-    /// `Process` would otherwise fail with WouldBlock).
-    #[test]
-    fn tokio_hands_child_pipes_over_blocking() {
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_io().build().unwrap();
-        let _entered = runtime.enter();
-        let (reader, writer) = std::io::pipe().unwrap();
-        let input = tokio::process::ChildStdin::from_std(std::process::ChildStdin::from(OwnedFd::from(writer))).unwrap();
-        let output = tokio::process::ChildStdout::from_std(std::process::ChildStdout::from(OwnedFd::from(reader))).unwrap();
-        assert!(nonblocking(&input) && nonblocking(&output), "Tokio polls them nonblocking");
-        let input = File::from(input.into_owned_fd().unwrap());
-        let output = File::from(output.into_owned_fd().unwrap());
-        assert!(!nonblocking(&input), "stdin handed over blocking");
-        assert!(!nonblocking(&output), "stdout handed over blocking");
+    let ended = finished(streams).await;
+    if ended.is_err() {
+        for one in &spawned {
+            one.child.start_kill()?;
+        }
+    }
+    for one in &spawned {
+        result.endings.push(ending(one.child.wait().await?));
+    }
+    match ended {
+        Ok(()) => Ok(result),
+        Err(Stopped::Overflow(index)) => Ok(Captured { overflow: Some(index), ..result }),
+        Err(Stopped::Failed(error)) => Err(error),
     }
 }

@@ -1,6 +1,7 @@
 a b|c;d
 success: true
-stderr: hello from stderr
-exit code: 3
-unique: a b 
-noisy: over the limit
+stderr: hello from /
+code 3: true
+sh failed: hello from /
+unique: a b
+printf wrote more than 4 bytes

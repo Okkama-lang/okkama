@@ -90,7 +90,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `net` | 14 | 5728 | #1825 (addresses), #1826 (dns), #1827 (connections) | done 2027-01-01 |
 | `numbers` | 3 | 723 | #1828 (now `math/integer`) | done 2027-01-01 |
 | `operators` | 1 | 80 | read with #1828 | nothing to change |
-| `os` | 12 | 4613 |  |  |
+| `os` | 12 | 4613 | #1829 (part 1 of 3: commands, processes, signals) | part 1 done 2027-01-01 |
 | `parallel` | 1 | 362 |  |  |
 | `plist` | 3 | 3131 |  |  |
 | `random` | 2 | 1043 |  |  |

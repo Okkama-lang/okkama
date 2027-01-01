@@ -1,5 +1,6 @@
 heard: QUIET WORDS
-exit: true
+heard: MORE OF THEM
+success: true
 running: true
 terminated: true
 running: false

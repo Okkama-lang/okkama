@@ -134,7 +134,7 @@ line to standard error and exits with status 2.
 
 ## Finding the helper
 
-The program names the helper by its command: `Port(command: InheritedCommand(program: Path("bin/helper")))`. A path
+The program names the helper by its command: `Port(command: Command("bin/helper"))`. A path
 with a directory runs that file, and a bare name is looked up in `PATH`. Arguments and an environment go in the
 command like any other (`os/command`). For now Blade does not carry helper binaries. A project builds its helper
 (for example `cargo build --release`) and names the path. Packaging helpers in Blade shares its step with native

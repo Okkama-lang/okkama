@@ -6,6 +6,7 @@ mod tree;
 use std::io::Write;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Output, Stdio};
+use std::sync::{Mutex, PoisonError};
 
 /// Which standard stream of the run goes to a pipe nobody reads.
 #[derive(Clone, Copy)]
@@ -15,6 +16,10 @@ enum Closed {
 }
 
 fn run_closed(source: &str, closed: Closed) -> Output {
+    // One test at a time: macOS makes a pipe and only then marks it close-on-exec, so the program that another
+    // test starts in between would hold the read end, and the write would succeed.
+    static STARTING: Mutex<()> = Mutex::new(());
+    let starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
     let (reader, writer) = std::io::pipe().expect("pipe");
     drop(reader);
     let mut command = tree::okkama();
@@ -27,6 +32,7 @@ fn run_closed(source: &str, closed: Closed) -> Output {
     child.stdin.take().expect("stdin").write_all(source.as_bytes()).expect("write the program");
     // The command keeps the pipe's write end until it is dropped: drop it so only the child holds one.
     drop(command);
+    drop(starting);
     child.wait_with_output().expect("wait for okkama")
 }
 

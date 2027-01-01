@@ -22342,46 +22342,7 @@
     "std/os/command.ok"
    ],
    "status": "mandatory",
-   "title": "std os/command public contract (Command, Commanding, InheritedCommand)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L10.process.capture"
-     ],
-     "mandatory_cases": [
-      "L10.process.capture"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.OS.COMMAND_CAPTURE",
-   "discrepancies": [],
-   "family": "Standard library: os",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/os/command_capture.ok"
-   ],
-   "status": "mandatory",
-   "title": "std os/command_capture public contract (CaptureLimitExceeded, CapturedStream, CommandCapture, CompletedCommand, InvalidCaptureLimit)"
+   "title": "std os/command public contract (Command, Commanding, CompletedCommand, FixedCommand, Pipeline)"
   },
   {
    "aspects": {
@@ -22494,42 +22455,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.OS.PIPELINE_CAPTURE",
-   "discrepancies": [],
-   "family": "Standard library: os",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/os/pipeline_capture.ok"
-   ],
-   "status": "mandatory",
-   "title": "std os/pipeline_capture public contract (CompletedPipeline, EmptyPipeline, InvalidPipelineCaptureLimit, PipelineCapture, PipelineCaptureLimitExceeded, PipelineStream)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.OS.PLATFORM",
    "discrepancies": [],
    "family": "Standard library: os",
@@ -22613,7 +22538,7 @@
     "std/os/process.ok"
    ],
    "status": "mandatory",
-   "title": "std os/process public contract (Exit, ExitKind, MissingExitCode, OutputLimitExceeded, Process, ProcessErrors, ProcessFailure, ProcessInput, ProcessLines, ProcessOutput, ProcessStreamInput, ProcessStreamOutput, ProcessStreams, Signal, UnsupportedSignal)"
+   "title": "std os/process public contract (Exit, ExitStatus, Process, ProcessError, ProcessFailure, ProcessLines, ProcessStream)"
   },
   {
    "aspects": {
@@ -22635,45 +22560,12 @@
      "requirement": "required"
     },
     "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.OS.RUN",
-   "discrepancies": [],
-   "family": "Standard library: os",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/os/run.ok"
-   ],
-   "status": "mandatory",
-   "title": "std os/run public contract (CommandFailed, Run)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L10.process.capture"
+     ],
+     "mandatory_cases": [
+      "L10.process.capture"
+     ],
      "requirement": "required"
     }
    },
@@ -22685,7 +22577,7 @@
     "std/os/signal.ok"
    ],
    "status": "mandatory",
-   "title": "std os/signal public contract (CaughtSignal, Interrupted, Interruption, ProcessSignals, Signaling)"
+   "title": "std os/signal public contract (Interrupted, Interruption, ProcessSignals, Signal, SignalNumber, Signaling)"
   },
   {
    "aspects": {
@@ -32782,14 +32674,9 @@
    "STD.OS.ACCOUNT [invalid]",
    "STD.OS.COMMAND [boundary]",
    "STD.OS.COMMAND [invalid]",
-   "STD.OS.COMMAND_CAPTURE [boundary]",
-   "STD.OS.COMMAND_CAPTURE [invalid]",
    "STD.OS.DIRECTORY [normal]",
    "STD.OS.DIRECTORY [boundary]",
    "STD.OS.DIRECTORY [invalid]",
-   "STD.OS.PIPELINE_CAPTURE [normal]",
-   "STD.OS.PIPELINE_CAPTURE [boundary]",
-   "STD.OS.PIPELINE_CAPTURE [invalid]",
    "STD.OS.PLATFORM [normal]",
    "STD.OS.PLATFORM [boundary]",
    "STD.OS.PLATFORM [invalid]",
@@ -32798,10 +32685,6 @@
    "STD.OS.PORT [invalid]",
    "STD.OS.PROCESS [boundary]",
    "STD.OS.PROCESS [invalid]",
-   "STD.OS.RUN [normal]",
-   "STD.OS.RUN [boundary]",
-   "STD.OS.RUN [invalid]",
-   "STD.OS.SIGNAL [normal]",
    "STD.OS.SIGNAL [boundary]",
    "STD.OS.SIGNAL [invalid]",
    "STD.OS.STORAGE [normal]",
@@ -33180,11 +33063,8 @@
    "STD.NET.UNIX",
    "STD.OS.ACCOUNT",
    "STD.OS.DIRECTORY",
-   "STD.OS.PIPELINE_CAPTURE",
    "STD.OS.PLATFORM",
    "STD.OS.PORT",
-   "STD.OS.RUN",
-   "STD.OS.SIGNAL",
    "STD.OS.STORAGE",
    "STD.PARALLEL.MAP",
    "STD.PLIST.PARSE",
@@ -33245,5 +33125,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "55a8d482e512afa903816f65fd27459eb545f18b1567c104b6aa6094aaf8f03e"
+ "suite_tree_sha256": "5558ccf99d73790bed153babe973325f14edd4c8f20d1dbfd81ba048f13831f2"
 }

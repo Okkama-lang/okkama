@@ -17,7 +17,6 @@
   "net/udp": "opens sockets",
   "net/unix": "opens sockets",
   "os/account": "reads host accounts",
-  "os/signal": "waits for process signals",
   "os/storage": "reads host storage",
   "terminal/*": "needs a terminal",
   "testing/*": "needs the test context of okkama run -t",

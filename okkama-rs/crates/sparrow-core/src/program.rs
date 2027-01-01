@@ -187,7 +187,7 @@ impl Loaded {
         }
         let worker_reuse_safe = !program.functions.iter().any(|function| matches!(
             function.native.as_deref().and_then(okkama_runtime_abi::Native::resolve),
-            Some(okkama_runtime_abi::Native::ProcessProcessStateStart | okkama_runtime_abi::Native::ProcessPipelineStateCapture)
+            Some(okkama_runtime_abi::Native::ProcessProcessStart | okkama_runtime_abi::Native::ProcessProcessCapture)
         ));
         let stub_fields = program.stub_fields();
         Self { program, functions, events, workers, worker_reuse_safe, stub_fields, every_field_checked: false }
@@ -473,8 +473,8 @@ mod worker_tests {
         for (native, safe) in [
             (Native::ProcessProcessCurrentId, true),
             (Native::ProcessProcessArguments, true),
-            (Native::ProcessProcessStateStart, false),
-            (Native::ProcessPipelineStateCapture, false),
+            (Native::ProcessProcessStart, false),
+            (Native::ProcessProcessCapture, false),
         ] {
             // Classification alone; this synthetic native is never executed.
             let mut program = program.clone();

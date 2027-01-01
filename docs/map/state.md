@@ -1,5 +1,14 @@
 # State (update at the end of every task)
 
+## #1829 — std `os`, part 1: commands, processes, signals (2027-01-01)
+
+- `os/command` (`Command`, `Pipeline`, `CompletedCommand`, `FixedCommand`, role `Commanding`), `os/process` (`Process`, `Exit`, `ProcessError`),
+  `os/signal` (one `Signal`, `SignalNumber`). `os/run`, `os/command_capture`, `os/pipeline_capture` are gone. `Port` takes a `Command`.
+- Natives: `runtime/process` has one start and one capture, asynchronous pipes only (`sparrow-core/src/host/native_process.rs`,
+  `process_host.rs`). 580 natives.
+- Parts to come: 2 (environment, account, platform, directory, storage) and 3 (port). The API, numbers and decisions are in
+  `docs/std-revision-log.md`.
+
 ## #1828 — std `numbers` becomes `math/integer` (2027-01-01)
 
 - `Integer(n)`: `bits`, `gcd`, `lcm`, `power(exponent, bits:)`. `BigInt`, `BigRational`, `ShortestFloat` and the directory `numbers` are gone;

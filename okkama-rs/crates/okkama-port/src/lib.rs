@@ -2,7 +2,7 @@
 //! input and output, as `docs/port-protocol.md` (protocol 1) describes. The Okkama side is std's `os/port`:
 //!
 //! ```okkama
-//! let text = Port(command: InheritedCommand(program: Path("bin/text-helper")));
+//! let text = Port(command: Command("bin/text-helper"));
 //! let reply = await text.call("upper", Json(JsonField("text", "hello")));
 //! ```
 //!

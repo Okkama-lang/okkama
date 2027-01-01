@@ -1,54 +1,49 @@
 module examples/os/command/capture v1.0.0;
 
-import "fs/path" take Path;
-import "os/command" take Command, InheritedCommand;
-import "os/run" take Run;
-import "os/command_capture" take CommandCapture, CaptureLimitExceeded;
-import "os/directory" take WorkingDirectory;
-import "os/environment" take Environment;
-import "os/pipeline_capture" take PipelineCapture;
+import "fs" take Directory;
 import "io/stdout" take Stdout;
+import "os/command" take Command, Pipeline;
+import "os/environment" take Environment;
+import "os/process" take Exit, ProcessError;
 
-// Run a program and collect what it prints. No shell is involved: each
-// argument reaches the program as one exact string. Run finds a program on
-// PATH and runs it with this process's environment; CommandCapture over a
-// Command sets the environment, directory, input and limit. Output is bounded.
+// Run a program and collect what it writes. No shell is involved: each argument
+// reaches the program as one exact string. text() wants the program to succeed;
+// completion() takes every end. What it may write is limited.
 
 async main() is int {
     let out = Stdout();
 
     // Arguments with spaces and semicolons stay whole.
-    out.writeln(await Run("printf", ["%s|%s", "a b", "c;d"]).text());
-    out.writeln("success: ", (await Run("printf", ["x"]).completion()).exit().success());
+    out.writeln(await Command("printf", "%s|%s", "a b", "c;d").text());
+    out.writeln("success: ", (await Command("true").completion()).success());
 
-    // Explicit context: an environment of our own, and the exit code.
+    // A directory and an environment of its own, and its exit code.
     let check = Command(
-        program: Path("sh"),
-        arguments: ["-c", "echo \"$GREETING\" >&2; exit 3"],
-        environment: Environment().addition("GREETING", "hello from stderr"),
-        directory: WorkingDirectory(),
+        "sh",
+        ["-c", "echo \"$GREETING\" from $PWD >&2; exit 3"],
+        directory: Directory("/"),
+        environment: Environment().addition("GREETING", "hello"),
     );
-    let checked = await CommandCapture(origin: check, limit: 1024).completion();
-    out.write("stderr: " + checked::Captured::errors);
-    out.writeln("exit code: ", checked.exit().code());
+    let checked = await check.completion();
+    out.write("stderr: ", checked.errors());
+    out.writeln("code 3: ", checked.exit() == Exit.code(3));
+    try {
+        await check.text();
+    }
+    catch ProcessError.failed(program, _exit, errors) {
+        out.write(program, " failed: ", errors);
+    };
 
-    // Standard input, then a pipeline: sort | uniq -c style counting.
-    let sort = InheritedCommand(program: Path("sort"));
-    let unique = InheritedCommand(program: Path("uniq"));
-    let counted = await PipelineCapture(commands: [sort, unique], text: "b\na\nb\n", limit: 1024).completion();
-    let words = counted::Captured::output;
-    out.write("unique: " + words.replace("\n", " "));
-    out.writeln("");
+    // Standard input, and a pipeline.
+    let counted = Pipeline(Command("sort", input: "b\na\nb\n"), Command("uniq"));
+    out.writeln("unique: ", (await counted.text()).replace("\n", " ").trim());
 
     // Too much output is an error, not a silent cut.
-    let noisy = InheritedCommand(program: Path("printf"), arguments: ["0123456789"]);
-    let verdict = try {
-        await CommandCapture(origin: noisy, limit: 4).completion();
-        "fit";
+    try {
+        await Command("printf", ["0123456789"], limit: 4).text();
     }
-    catch failure is CaptureLimitExceeded {
-        "over the limit";
+    catch ProcessError.too_long(program, limit) {
+        out.writeln(program, " wrote more than ", limit, " bytes");
     };
-    out.writeln("noisy: " + verdict);
     0;
 }

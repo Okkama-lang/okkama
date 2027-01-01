@@ -5175,17 +5175,17 @@ makes are tidy: `.` and repeated separators go away, and `..` stays.
 `FileEvent`, whose kind is in `event::Change::kind`. `examples/fs/` shows each
 task as a program.
 
-`os` runs programs and reads the system without a shell. `Command(program:,
-environment:, directory:, arguments: = [])` keeps an explicit context, while
-`InheritedCommand(program:, arguments: = [])` takes the process's own. Each
-argument reaches the program as one exact string. `await
-CommandCapture(origin:, limit:).completion()` collects the output: the text
-of `done::Captured::output` and `::errors` (UTF-8), the exact bytes of
-`done::Bytes::output` and `::errors`, and `done.exit()`, which answers
-`success()`, `code()` and `exit::Status::kind`. `text:` or `input:` gives it
-standard input. `PipelineCapture(commands:, …)` chains commands.
-`Process(command:)` talks to a running program: `process.input().write("…")`,
-`process.output().text(limit:)`, `errors()` and `signal()`.
+`os` runs programs and reads the system without a shell: each argument
+reaches the program as one exact string. `await Command("git", "log",
+"-1").text()` is what a command wrote. `Command("make", ["test"], directory:,
+environment:, input:, limit:)` says more about it. `text()` and `bytes()`
+want it to succeed, else `ProcessError.failed(program, exit, errors)`;
+`completion()` takes every end, and its `exit()` is `Exit.code(0)` or
+`Exit.signal(Signal.kill)`. `exit()` of the command itself lets it use the
+terminal of the program. `Pipeline(Command("sort"), Command("uniq"))`
+answers the same questions. `process()` starts a `Process` to talk to:
+`await process.write("…")`, `for await process.lines()`, `finish()`,
+`errors()`, `signal()` and `exit()`.
 `Environment()` is a snapshot, and `Environment(values:)` an isolated one.
 Both answer `variable(name)`, `home()`, `addition()` and `difference()`;
 `SearchPath(environment:)` walks PATH. `Platform()`, `Host()`, `User()`,
@@ -5962,7 +5962,7 @@ exceptional exit.
 |---|---|
 | `runtime/time` | `wall_clock()` (Unix-epoch ns), `monotonic_clock()` (ordering-only ns), `clock_domain`, async `sleep_nanoseconds(text)` |
 | `runtime/fs` | lexical path helpers; `@byte` paths with fallible `path_encode`/`path_decode`; binary `open/write/flush/sync/close` over `FileHandle`, and the readable, seekable `FileState` (`file_state_read`, `_seek`, `_truncate`) with advisory shared/exclusive locks (`FileLockState`); metadata, directory and watch operations |
-| `runtime/process` | `ProcessState` and `PipelineState`: explicit start, async exit and capture, stream I/O, signals and close; process arguments and id |
+| `runtime/process` | `ProcessState`: start, async read, write and exit, signals and close; a capture of one command or a pipeline; process arguments and id |
 | `runtime/network` | nonblocking socket state, async TCP/UDP I/O, listeners and async DNS; readiness is handled inside the runtime |
 | `runtime/net` | `ip_parse`, `ip_format` |
 | `runtime/environment` | environment snapshots (`environment_snapshot`, `environment_add`, `environment_diff`), name normalization, the home directory and the path separator |

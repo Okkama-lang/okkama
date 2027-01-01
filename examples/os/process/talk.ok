@@ -1,32 +1,30 @@
 module examples/os/process/talk v1.0.0;
 
-import "fs/path" take Path;
-import "os/command" take InheritedCommand;
-import "os/process" take ExitKind, Process, Signal;
 import "io/stdout" take Stdout;
+import "os/command" take Command;
+import "os/process" take Exit;
+import "os/signal" take Signal;
 
-// Talk to a running program: write to its input, close it to send EOF, read
-// its output, wait for its exit. Nothing starts until the first question.
-// A long-running program is stopped with a signal.
+// Talk to a running program: write to its input, read what it writes while it
+// runs, finish its input, wait for its end. One that runs for long is stopped
+// with a signal.
 
 async main() is int {
     let out = Stdout();
 
-    let upper = Process(command: InheritedCommand(program: Path("tr"), arguments: ["a-z", "A-Z"]));
-    let input = upper.input();
-    input.write("quiet words\n");
-    input.close();
-    let heard = upper.output().text(limit: 64);
-    out.write("heard: " + heard);
-    out.writeln("exit: ", (await upper.exit()).success());
-    upper.close();
+    let upper = Command("tr", "a-z", "A-Z").process();
+    await upper.writeln("quiet words");
+    await upper.writeln("more of them");
+    await upper.finish();
+    for await upper.lines() -> line {
+        out.writeln("heard: ", line);
+    }
+    out.writeln("success: ", await upper.exit() == Exit.code(0));
 
-    let sleeper = Process(command: InheritedCommand(program: Path("sleep"), arguments: ["60"]));
+    let sleeper = Command("sleep", "60").process();
     out.writeln("running: ", sleeper.running());
     sleeper.signal(Signal.terminate);
-    let ended = await sleeper.exit();
-    out.writeln("terminated: ", ended::Status::kind == ExitKind.terminated);
+    out.writeln("terminated: ", await sleeper.exit() == Exit.signal(Signal.terminate));
     out.writeln("running: ", sleeper.running());
-    sleeper.close();
     0;
 }

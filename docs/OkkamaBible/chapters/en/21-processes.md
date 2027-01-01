@@ -103,8 +103,8 @@ Closing a handle is idempotent, and using a closed handle fails safely:
 Programs rarely hold handles directly. Many std wrappers, including files
 and connections, have a `destroy` (Chapter 11), so they close when their
 owner's scope ends; the handle is a private field. Check each wrapper's
-lifecycle: `Process` and `Port` require explicit `close()` for release before
-the run ends.
+lifecycle: a `Port` requires an explicit `close()` for release before the run
+ends.
 
 ## 21.4 Authority is a value
 
@@ -197,8 +197,8 @@ std keeps the discipline (issue #1460): every std object that waits,
 measures or checks a date takes its clock from its caller, with the
 system's as a default the signature shows, and hands it to the parts it is
 made of, so a test gives a whole HTTP client, TLS handshake or helper port
-one manual clock. `InheritedCommand` and `Run` read `Environment()` because inheriting it is
-what they are for. Making every module take its clock and its environment as
+one manual clock. A `Command` takes its environment and its directory in the
+same way, with those of the program as defaults the signature shows. Making every module take its clock and its environment as
 values is a principle of the standard library's review (issue #352).
 
 ## 21.5 Running other programs
@@ -206,66 +206,69 @@ values is a principle of the standard library's review (issue #352).
 A program that runs another one describes it first, as a value:
 
 ```typescript okkama
-let status is Commanding = Command(
-    program: Path("/usr/bin/git"),
-    arguments: ["status", "--short"],
-    environment: environment,
+let branch = await Command("git", "rev-parse", "--abbrev-ref", "HEAD").text();
+let checks = Command(
+    "make",
+    ["test"],
     directory: repository,
+    environment: environment,
+    limit: 65536,
 );
 ```
 
 `Command` (`os/command`) holds the program, the exact arguments, the
-environment and the directory, and nothing reads the process's own state
-behind its back. No shell is involved at any point: each argument reaches
-the child as one string, so a file name with a space, a quote or a
-semicolon is a file name and not a second command. `Path("git")` without a
-directory asks the runtime to look the program up in the `PATH` of the
-command's *own* environment. A program that does want to inherit says so
-with `InheritedCommand`, which reads the process environment and working
-directory when it runs and only then.
+directory, the environment, the input and how much it may write. No shell is
+involved at any point: each argument reaches the child as one string, so a
+file name with a space, a quote or a semicolon is a file name and not a
+second command. A name without a slash is looked up in the `PATH` of the
+command's *own* environment. What a command is not given it takes from the
+program: its working directory and its environment, which the signature shows
+as defaults. Code that must not hand its environment to a child gives another
+one.
 
-`Process` (`os/process`) owns the child of a command: its standard streams,
-`signal`, and `async exit()`, which waits for the child without blocking
-the other tasks. Constructing a `Process` does not start it. `streams()`,
-`id()`, `running()`, `exit()`, `signal()` or an actual stream operation start
-it exactly once; merely obtaining a synchronous stream view does not.
-`close()` never starts an unstarted child and is idempotent: it stops and reaps a
-running child and discards what was left unread. A process handle still
-open when the run ends is closed by the runtime like any other
-(Section 21.3), so no child outlives the program by accident.
-
-The common case needs neither object spelled out. `Run` (`os/run`, issue
-#197) runs a program found on `PATH` with this process's environment and
-directory, and gives back what it printed:
+A command runs when it is asked for something. `text()` and `bytes()` give its
+output and want it to succeed; another end is `ProcessError.failed(program,
+exit, errors)`, with what the command wrote to standard error, so a tool that
+failed cannot pass for one that printed nothing. `completion()` takes every
+end:
 
 ```typescript okkama
-let branch = await Run("git", ["rev-parse", "--abbrev-ref", "HEAD"]).text();
-let finished = await Run("make", ["test"]).completion();   // any exit code
-```
-
-`text()` and `bytes()` want exit code 0. A nonzero exit is
-`CommandFailed.exited(code, errors)`; termination by a signal is
-`CommandFailed.stopped(kind, errors)`. Both carry what the program wrote to
-standard error, so a tool that failed cannot pass for one that printed
-nothing. Each stream is kept up to 1 MiB; more is `CaptureLimitExceeded`,
-not a silent cut. `Run` inherits the way `InheritedCommand` does, and its
-documentation says so; code that must not hand the process's environment to
-a child builds a `Command` and captures it with `CommandCapture`, which also
-sets the input, the directory and the limit.
-
-A child that has to be talked to rather than waited for is driven through
-`Process.streams()` (issue #196). Its input does `AsyncWriting` and
-`Closing`; its outputs do `AsyncReading`, with `lines()` for `for await`.
-A slow child then holds up only the task that talks to it:
-
-```typescript okkama
-let child = Process(command: InheritedCommand(program: Path("sort")));
-await child.streams().input().write("pear\napple\n");
-child.streams().input().close();
-for await child.streams().output().lines() -> line {
-    Stdout().writeln(line);    // apple, then pear
+let done = await checks.completion();
+match done.exit() {
+    case Exit.code(code): out.writeln("ended with ", code);
+    case Exit.signal(signal): out.writeln("stopped by ", SignalNumber(signal).int());
 }
 ```
+
+The output and the errors are each kept up to the limit, 1 MiB unless the
+command says otherwise; more is `ProcessError.too_long`, not a silent cut.
+A `Pipeline` of several commands answers the same questions: it succeeds when
+all of them do, and the failure names the one that did not. Cancelling the
+wait, as `Within` does when its time is over (Chapter 20), kills the command.
+
+A child that has to be talked to rather than waited for is a `Process`
+(`os/process`), which `process()` starts. It does `AsyncWriting` for its input
+and `AsyncReading` for its output, with `lines()` for `for await`, and
+`errors()` is a second stream. A slow child then holds up only the task that
+talks to it:
+
+```typescript okkama
+let sorting = Command("sort").process();
+await sorting.write("pear\napple\n");
+await sorting.finish();                // the end of its input
+for await sorting.lines() -> line {
+    out.writeln(line);                 // apple, then pear
+}
+let end = await sorting.exit();
+```
+
+`signal` sends it a signal, and `close()` kills and reaps it if it still runs.
+A process has a `destroy` (Chapter 11), so one that nobody holds any more is
+closed, and no child outlives the program by accident.
+
+Code that runs commands takes a `Commanding`, the role of a command and of a
+pipeline. Its tests give it a `FixedCommand` with the output or the end they
+need, and nothing runs.
 
 The design leaves out what the shell gives for free and what most process
 APIs inherit by default: globbing, word splitting, redirection syntax, an
@@ -362,7 +365,7 @@ in frames of a small protocol. This is Erlang's *port*
 way, so that a crash in it cannot take the machine down.
 
 ```typescript okkama
-let images = Port(command: InheritedCommand(program: Path("bin/image-helper")), instances: 2);
+let images = Port(command: Command("bin/image-helper"), instances: 2);
 defer images.close();
 try {
     let reply = await images.call(

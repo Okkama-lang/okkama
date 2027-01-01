@@ -766,11 +766,7 @@
    ],
    [
     "os/command",
-    "Commanding is the immutable description accepted by process consumers."
-   ],
-   [
-    "os/command_capture",
-    "CommandCapture is the safe bounded alternative to manually coordinating ProcessInput, ProcessOutput and ProcessErrors."
+    "Running other programs."
    ],
    [
     "os/directory",
@@ -779,10 +775,6 @@
    [
     "os/environment",
     "Environment is an immutable snapshot."
-   ],
-   [
-    "os/pipeline_capture",
-    "PipelineCapture connects commands directly without a shell."
    ],
    [
     "os/platform",
@@ -794,15 +786,11 @@
    ],
    [
     "os/process",
-    "Process owns one shared lazy runtime state."
-   ],
-   [
-    "os/run",
-    "Run a tool and read what it printed (#197):"
+    "A running command that a program talks to: it writes to its input and reads what it writes."
    ],
    [
     "os/signal",
-    "Stopping cleanly on Ctrl-C (SIGINT), SIGTERM or SIGHUP."
+    "The signals of the system, and stopping cleanly on Ctrl-C (SIGINT), SIGTERM or SIGHUP."
    ],
    [
     "os/storage",
@@ -1042,7 +1030,7 @@
    ],
    [
     "runtime/process",
-    "The native layer under cli/arguments, logging/logger, os/command_capture, os/pipeline_capture: the calls those modules make into the host runtime."
+    "The native layer under cli/arguments, logging/logger, os/command, os/process and web/app: the calls those modules make into the host runtime."
    ],
    [
     "runtime/public_suffix",

@@ -1,7 +1,7 @@
 {
   "schema": "ocs-case/2",
   "id": "L10.process.capture",
-  "title": "a child process runs without a shell and is captured",
+  "title": "a command runs without a shell and tells its output and its end",
   "purpose": "Observe host-resource behaviour inside the case's isolated working directory.",
   "level": "L10",
   "contracts": [
@@ -12,13 +12,13 @@
       ]
     },
     {
-      "contract": "STD.OS.COMMAND_CAPTURE",
+      "contract": "STD.OS.PROCESS",
       "aspects": [
         "normal"
       ]
     },
     {
-      "contract": "STD.OS.PROCESS",
+      "contract": "STD.OS.SIGNAL",
       "aspects": [
         "normal"
       ]
@@ -39,20 +39,20 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "a b|c;d\nsuccess\n1\n"
+      "text": "a b|c;d\ntrue false\ntrue\nA\nB\nsh: why\n"
     }
   },
   "spec_refs": [
     "std/os/command.ok",
-    "std/os/command_capture.ok",
-    "POSIX printf/false"
+    "std/os/process.ok",
+    "POSIX printf/false/sort/tr"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "os/command never invokes a shell, so `a b` and `c;d` stay single arguments; POSIX printf formats them and `false` exits 1."
+    "expected_basis": "os/command never invokes a shell, so `a b` and `c;d` stay single arguments; POSIX printf formats them, `false` exits 1, SIGKILL is signal 9, and a failed command is ProcessError.failed with what it wrote to its errors."
   },
   "status": "mandatory"
 }

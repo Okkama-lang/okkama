@@ -210,33 +210,6 @@ natives! {
     PemPemBlockSources = 346, "runtime/pem@1::pem_block_sources/1", "(string) -> @string";
     ProcessProcessArguments = 350, "runtime/process@1::process_arguments/0", "() -> @@byte";
     ProcessProcessCurrentId = 351, "runtime/process@1::process_current_id/0", "() -> int";
-    ProcessProcessStateCreate = 352, "runtime/process@1::process_state_create/0", "() -> runtime.process::ProcessState";
-    ProcessProcessStateStart = 353, "runtime/process@1::process_state_start/5", "(runtime.process::ProcessState, string, @string, string, %string:string) -> bool";
-    ProcessProcessStateStarted = 354, "runtime/process@1::process_state_started/1", "(runtime.process::ProcessState) -> bool";
-    ProcessProcessStateId = 355, "runtime/process@1::process_state_id/1", "(runtime.process::ProcessState) -> int";
-    ProcessProcessStateRunning = 356, "runtime/process@1::process_state_running/1", "(runtime.process::ProcessState) -> bool";
-    ProcessProcessStateExit = 357, "runtime/process@1::process_state_exit/1", "async (runtime.process::ProcessState) -> %string:int";
-    ProcessProcessStateSignal = 358, "runtime/process@1::process_state_signal/2", "(runtime.process::ProcessState, int) -> bool";
-    ProcessProcessStateClose = 359, "runtime/process@1::process_state_close/1", "(runtime.process::ProcessState) -> bool";
-    ProcessProcessStateInputWrite = 360, "runtime/process@1::process_state_input_write/2", "(runtime.process::ProcessState, @byte) -> int";
-    ProcessProcessStateInputFlush = 361, "runtime/process@1::process_state_input_flush/1", "(runtime.process::ProcessState) -> bool";
-    ProcessProcessStateInputClosed = 362, "runtime/process@1::process_state_input_closed/1", "(runtime.process::ProcessState) -> bool";
-    ProcessProcessStateInputClose = 363, "runtime/process@1::process_state_input_close/1", "(runtime.process::ProcessState) -> bool";
-    ProcessProcessStateOutputRead = 364, "runtime/process@1::process_state_output_read/2", "(runtime.process::ProcessState, int) -> @byte";
-    ProcessProcessStateErrorsRead = 365, "runtime/process@1::process_state_errors_read/2", "(runtime.process::ProcessState, int) -> @byte";
-    ProcessProcessStateCapture = 366, "runtime/process@1::process_state_capture/3", "async (runtime.process::ProcessState, @byte, int) -> runtime.process::CapturedProcess";
-    ProcessCapturedProcessStatus = 367, "runtime/process@1::captured_process_status/1", "(runtime.process::CapturedProcess) -> %string:int";
-    ProcessCapturedProcessOverflow = 368, "runtime/process@1::captured_process_overflow/1", "(runtime.process::CapturedProcess) -> int";
-    ProcessCapturedProcessOutput = 369, "runtime/process@1::captured_process_output/1", "(runtime.process::CapturedProcess) -> @byte";
-    ProcessCapturedProcessErrors = 370, "runtime/process@1::captured_process_errors/1", "(runtime.process::CapturedProcess) -> @byte";
-    ProcessPipelineStateCreate = 371, "runtime/process@1::pipeline_state_create/0", "() -> runtime.process::PipelineState";
-    ProcessPipelineStateAdd = 372, "runtime/process@1::pipeline_state_add/5", "(runtime.process::PipelineState, string, @string, string, %string:string) -> bool";
-    ProcessPipelineStateCapture = 373, "runtime/process@1::pipeline_state_capture/3", "async (runtime.process::PipelineState, @byte, int) -> runtime.process::CapturedPipeline";
-    ProcessCapturedPipelineStatuses = 374, "runtime/process@1::captured_pipeline_statuses/1", "(runtime.process::CapturedPipeline) -> @%string:int";
-    ProcessCapturedPipelineOverflowStream = 375, "runtime/process@1::captured_pipeline_overflow_stream/1", "(runtime.process::CapturedPipeline) -> int";
-    ProcessCapturedPipelineOverflowIndex = 376, "runtime/process@1::captured_pipeline_overflow_index/1", "(runtime.process::CapturedPipeline) -> int";
-    ProcessCapturedPipelineOutput = 377, "runtime/process@1::captured_pipeline_output/1", "(runtime.process::CapturedPipeline) -> @byte";
-    ProcessCapturedPipelineErrors = 378, "runtime/process@1::captured_pipeline_errors/1", "(runtime.process::CapturedPipeline) -> @@byte";
     PublicSuffixPublicSuffixName = 379, "runtime/public_suffix@1::public_suffix_name/1", "(string) -> string";
     PublicSuffixRegistrableName = 380, "runtime/public_suffix@1::registrable_name/1", "(string) -> string";
     PublicSuffixPublicSuffixVersion = 381, "runtime/public_suffix@1::public_suffix_version/0", "() -> string";
@@ -429,9 +402,6 @@ natives! {
     JsonJsonSplitState = 651, "runtime/json@1::json_split_state/1", "(int) -> runtime.json::JsonSplitState";
     JsonJsonSplitError = 656, "runtime/json@1::json_split_error/1", "(runtime.json::JsonSplitState) -> string";
     JsonJsonSplitOffset = 657, "runtime/json@1::json_split_offset/1", "(runtime.json::JsonSplitState) -> int";
-    ProcessProcessStateOutputReadAsync = 669, "runtime/process@1::process_state_output_read_async/2", "async (runtime.process::ProcessState, int) -> @byte";
-    ProcessProcessStateErrorsReadAsync = 670, "runtime/process@1::process_state_errors_read_async/2", "async (runtime.process::ProcessState, int) -> @byte";
-    ProcessProcessStateInputWriteAsync = 671, "runtime/process@1::process_state_input_write_async/2", "async (runtime.process::ProcessState, @byte) -> int";
     FsFileStateSync = 672, "runtime/fs@1::file_state_sync/1", "(runtime.fs::FileState) -> bool";
     FsTemporaryFileReplace = 673, "runtime/fs@1::temporary_file_replace/2", "(runtime.fs::FileState, @byte) -> bool";
     FsDirectorySync = 674, "runtime/fs@1::directory_sync/1", "(@byte) -> bool";
@@ -596,5 +566,20 @@ natives! {
     NetIpEndpoint = 833, "runtime/net@1::ip_endpoint/2", "(@byte, int) -> @byte";
     IntegerIntBits = 834, "runtime/integer@1::int_bits/1", "(int) -> int";
     IntegerIntGcd = 835, "runtime/integer@1::int_gcd/2", "(int, int) -> int";
+    ProcessProcessStart = 836, "runtime/process@1::process_start/6", "(string, @string, string, %string:string, bool, bool) -> runtime.process::ProcessState";
+    ProcessProcessId = 837, "runtime/process@1::process_id/1", "(runtime.process::ProcessState) -> int";
+    ProcessProcessRunning = 838, "runtime/process@1::process_running/1", "(runtime.process::ProcessState) -> bool";
+    ProcessProcessExit = 839, "runtime/process@1::process_exit/1", "async (runtime.process::ProcessState) -> int";
+    ProcessProcessSignal = 840, "runtime/process@1::process_signal/2", "(runtime.process::ProcessState, int) -> bool";
+    ProcessProcessClose = 841, "runtime/process@1::process_close/1", "(runtime.process::ProcessState) -> bool";
+    ProcessProcessClosed = 842, "runtime/process@1::process_closed/1", "(runtime.process::ProcessState) -> bool";
+    ProcessProcessWrite = 843, "runtime/process@1::process_write/2", "async (runtime.process::ProcessState, @byte) -> bool";
+    ProcessProcessFinish = 844, "runtime/process@1::process_finish/1", "(runtime.process::ProcessState) -> bool";
+    ProcessProcessRead = 845, "runtime/process@1::process_read/3", "async (runtime.process::ProcessState, bool, int) -> @byte";
+    ProcessProcessCapture = 846, "runtime/process@1::process_capture/6", "async (@string, @@string, @string, @%string:string, @int, @byte) -> runtime.process::CapturedProcess";
+    ProcessCapturedExit = 847, "runtime/process@1::captured_exit/2", "(runtime.process::CapturedProcess, int) -> int";
+    ProcessCapturedOverflow = 848, "runtime/process@1::captured_overflow/1", "(runtime.process::CapturedProcess) -> int";
+    ProcessCapturedOutput = 849, "runtime/process@1::captured_output/1", "(runtime.process::CapturedProcess) -> @byte";
+    ProcessCapturedErrors = 850, "runtime/process@1::captured_errors/2", "(runtime.process::CapturedProcess, int) -> @byte";
 }
-// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 85, 86, 87, 88, 89, 90, 91, 92, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 153, 161, 163, 164, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 289, 291, 296, 297, 301, 321, 322, 327, 343, 345, 347, 348, 349, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 652, 653, 654, 655, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668
+// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 85, 86, 87, 88, 89, 90, 91, 92, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 149, 150, 151, 152, 153, 161, 163, 164, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 289, 291, 296, 297, 301, 321, 322, 327, 343, 345, 347, 348, 349, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 652, 653, 654, 655, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668, 669, 670, 671

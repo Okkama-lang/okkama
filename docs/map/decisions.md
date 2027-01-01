@@ -1,5 +1,11 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## One command, one process, one signal (#1829, 2027-01-01)
+
+A command is described once and asked for what is wanted of it: its text, its completion, its exit, a process to talk to. A pipeline is a
+command too. Streams of a process are asynchronous only. `Exit` and `Signal` are enums with payloads, so errors carry them. A process goes with
+its last owner. Part of the std revision: details in docs/std-revision-log.md.
+
 ## One integer and one fraction (#1828, 2027-01-01)
 
 `int` has any size and `rat` is exact, so std has no wrapper of either. What the language does not say about an int is `Integer` of

@@ -22401,8 +22401,8 @@ write after close: already_closed
 Программы редко хранят дескрипторы напрямую. У многих обёрток std, в том
 числе файлов и соединений, есть `destroy` (глава 11), поэтому они закрываются
 при завершении области владельца; дескриптор остаётся закрытым полем.
-Проверяйте жизненный цикл каждой обёртки: `Process` и `Port` требуют явного
-`close()` для освобождения до конца запуска.
+Проверяйте жизненный цикл каждой обёртки: `Port` требует явного `close()` для
+освобождения до конца запуска.
 
 ## 21.4 Полномочия — это значение
 
@@ -22583,8 +22583,8 @@ hello, stranger, at 43200 s
 отмеряет время или проверяет дату, получает часы от вызывающего, с
 системными как умолчанием, которое видно в сигнатуре, и передаёт их своим
 частям, так что тест даёт одни ручные часы целому HTTP-клиенту,
-TLS-рукопожатию или порту помощника. `InheritedCommand` и
-`Run` читают `Environment()`, потому что унаследовать окружение — их задача.
+TLS-рукопожатию или порту помощника. `Command` так же получает окружение и
+каталог, а умолчания, видные в сигнатуре, — те, что у программы.
 Чтобы каждый модуль получал часы и окружение как значения — один из
 принципов ревизии стандартной библиотеки (задача #352).
 
@@ -22593,68 +22593,68 @@ TLS-рукопожатию или порту помощника. `InheritedComma
 Программа, которая запускает другую, сначала описывает её значением:
 
 ```typescript okkama
-let status is Commanding = Command(
-    program: Path("/usr/bin/git"),
-    arguments: ["status", "--short"],
-    environment: environment,
+let branch = await Command("git", "rev-parse", "--abbrev-ref", "HEAD").text();
+let checks = Command(
+    "make",
+    ["test"],
     directory: repository,
+    environment: environment,
+    limit: 65536,
 );
 ```
 
-`Command` (`os/command`) держит программу, точные аргументы, окружение и
-каталог, и ничто не читает собственное состояние процесса у неё за спиной.
-Shell не участвует ни на каком шаге: каждый аргумент доходит до дочернего
-процесса одной строкой, так что имя файла с пробелом, кавычкой или точкой с
-запятой остаётся именем файла, а не второй командой. `Path("git")` без
-каталога просит runtime найти программу в `PATH` *собственного* окружения
-команды. Программа, которая действительно хочет унаследовать окружение,
-говорит это через `InheritedCommand`: он читает окружение и рабочий каталог
-процесса в момент запуска, и только тогда.
+`Command` (`os/command`) держит программу, точные аргументы, каталог,
+окружение, ввод и предел того, сколько ей можно написать. Shell не участвует
+ни на каком шаге: каждый аргумент доходит до дочернего процесса одной строкой,
+так что имя файла с пробелом, кавычкой или точкой с запятой остаётся именем
+файла, а не второй командой. Имя без косой черты ищется в `PATH`
+*собственного* окружения команды. Чего команде не дали, она берёт у программы:
+рабочий каталог и окружение, и сигнатура показывает это умолчаниями. Код,
+которому нельзя отдавать потомку своё окружение, даёт другое.
 
-`Process` (`os/process`) владеет дочерним процессом команды: его
-стандартными потоками, `signal` и `async exit()`, который ждёт дочерний
-процесс, не блокируя остальные задачи. Создание `Process` его не запускает.
-`streams()`, `id()`, `running()`, `exit()`, `signal()` или настоящая операция
-с потоком запускают его ровно один раз; простое получение синхронного
-представления потока — нет. `close()` не запускает ещё не начатый процесс
-и идемпотентен: он
-останавливает и подбирает работающий дочерний процесс и выбрасывает
-непрочитанное. Handle процесса, оставшийся открытым к концу запуска, runtime
-закрывает, как любой другой (раздел 21.3), так что никакой дочерний процесс не
-переживёт программу случайно.
-
-Обычному случаю не нужен ни один из этих объектов явно. `Run` (`os/run`,
-тикет #197) запускает программу, найденную в `PATH`, с окружением и каталогом
-этого процесса и отдаёт то, что она напечатала:
+Команда выполняется, когда её о чём-то спрашивают. `text()` и `bytes()` отдают
+её вывод и ждут успеха; любой другой конец — это `ProcessError.failed(program,
+exit, errors)` с тем, что команда написала в стандартный поток ошибок, так что
+упавший инструмент не выдаст себя за тот, что просто ничего не напечатал.
+`completion()` принимает любой конец:
 
 ```typescript okkama
-let branch = await Run("git", ["rev-parse", "--abbrev-ref", "HEAD"]).text();
-let finished = await Run("make", ["test"]).completion();   // любой код выхода
-```
-
-`text()` и `bytes()` ждут кода выхода 0. Ненулевой выход — это
-`CommandFailed.exited(code, errors)`, а завершение сигналом —
-`CommandFailed.stopped(kind, errors)`. Оба несут то, что программа написала в
-стандартный поток ошибок, так что упавший инструмент не выдаст себя за тот,
-что просто ничего не напечатал. Каждый поток хранится до 1 МиБ; больше —
-`CaptureLimitExceeded`, а не тихая обрезка. `Run` наследует окружение так же,
-как `InheritedCommand`, и его документация это говорит; код, которому нельзя
-отдавать потомку окружение процесса, строит `Command` и захватывает вывод
-через `CommandCapture` — там же задаются ввод, каталог и предел.
-
-С потомком, с которым надо разговаривать, а не ждать его, работают через
-`Process.streams()` (тикет #196). Его вход умеет `AsyncWriting` и `Closing`,
-выходы — `AsyncReading` с `lines()` для `for await`. Медленный потомок тогда
-задерживает только ту задачу, что с ним говорит:
-
-```typescript okkama
-let child = Process(command: InheritedCommand(program: Path("sort")));
-await child.streams().input().write("pear\napple\n");
-child.streams().input().close();
-for await child.streams().output().lines() -> line {
-    Stdout().writeln(line);    // apple, затем pear
+let done = await checks.completion();
+match done.exit() {
+    case Exit.code(code): out.writeln("код ", code);
+    case Exit.signal(signal): out.writeln("сигнал ", SignalNumber(signal).int());
 }
 ```
+
+Вывод и ошибки хранятся каждый до предела — 1 МиБ, если команда не говорит
+другого; больше — `ProcessError.too_long`, а не тихая обрезка. `Pipeline` из
+нескольких команд отвечает на те же вопросы: он успешен, когда успешны все, а
+ошибка называет ту, что не справилась. Отмена ожидания, как у `Within` по
+истечении времени (глава 20), убивает команду.
+
+Потомок, с которым надо разговаривать, а не ждать его, — это `Process`
+(`os/process`); его запускает `process()`. Для своего ввода он умеет
+`AsyncWriting`, для вывода — `AsyncReading` с `lines()` для `for await`, а
+`errors()` — второй поток. Медленный потомок тогда задерживает только ту
+задачу, что с ним говорит:
+
+```typescript okkama
+let sorting = Command("sort").process();
+await sorting.write("pear\napple\n");
+await sorting.finish();                // конец его ввода
+for await sorting.lines() -> line {
+    out.writeln(line);                 // apple, затем pear
+}
+let end = await sorting.exit();
+```
+
+`signal` посылает ему сигнал, а `close()` убивает и подбирает его, если он ещё
+работает. У процесса есть `destroy` (глава 11), так что процесс, которым никто
+больше не владеет, закрыт, и никакой потомок не переживёт программу случайно.
+
+Код, который запускает команды, берёт `Commanding` — роль команды и конвейера.
+Его тесты дают ему `FixedCommand` с нужным выводом или концом, и ничего не
+запускается.
 
 Замысел оставляет за бортом то, что shell даёт даром и что большинство API
 процессов наследует по умолчанию: подстановку шаблонов, разбиение на слова,
@@ -22751,7 +22751,7 @@ Erlang держит код на C снаружи виртуальной маши
 уронило саму машину.
 
 ```typescript okkama
-let images = Port(command: InheritedCommand(program: Path("bin/image-helper")), instances: 2);
+let images = Port(command: Command("bin/image-helper"), instances: 2);
 defer images.close();
 try {
     let reply = await images.call(
@@ -30433,16 +30433,13 @@ is a role`, раздел 4.7).
 | Модуль | Для чего |
 |---|---|
 | `os/account` | User() denotes the effective security identity of the current process. |
-| `os/command` | Commanding is the immutable description accepted by process consumers. |
-| `os/command_capture` | CommandCapture is the safe bounded alternative to manually coordinating ProcessInput, ProcessOutput and ProcessErrors. |
+| `os/command` | Running other programs. |
 | `os/directory` | WorkingDirectory denotes the process working directory without changing it. |
 | `os/environment` | Environment is an immutable snapshot. |
-| `os/pipeline_capture` | PipelineCapture connects commands directly without a shell. |
 | `os/platform` | Platform answers the portable runtime identity when asked. |
 | `os/port` | Code in any language, called from Okkama through a helper process (#1081): the Erlang "ports" model. |
-| `os/process` | Process owns one shared lazy runtime state. |
-| `os/run` | Run a tool and read what it printed (#197): |
-| `os/signal` | Stopping cleanly on Ctrl-C (SIGINT), SIGTERM or SIGHUP. |
+| `os/process` | A running command that a program talks to: it writes to its input and reads what it writes. |
+| `os/signal` | The signals of the system, and stopping cleanly on Ctrl-C (SIGINT), SIGTERM or SIGHUP. |
 | `os/storage` | Storage denotes the mounted filesystem or volume containing a path, not a physical disk. |
 
 ### `parallel`
@@ -30529,7 +30526,7 @@ is a role`, раздел 4.7).
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |
 | `runtime/pem` | The native layer under encoding/pem: the calls those modules make into the host runtime. |
 | `runtime/postgres` | The native layer under db/internal/postgres: the calls that module makes into the host runtime. |
-| `runtime/process` | The native layer under cli/arguments, logging/logger, os/command_capture, os/pipeline_capture: the calls those modules make into the host runtime. |
+| `runtime/process` | The native layer under cli/arguments, logging/logger, os/command, os/process and web/app: the calls those modules make into the host runtime. |
 | `runtime/public_suffix` | The native layer under net/public_suffix: the calls those modules make into the host runtime. |
 | `runtime/quoted_printable` | The native layer under encoding/quoted_printable: the calls those modules make into the host runtime. |
 | `runtime/random` | The native layer under random/source: the calls those modules make into the host runtime. |

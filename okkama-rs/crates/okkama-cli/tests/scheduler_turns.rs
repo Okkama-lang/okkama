@@ -71,13 +71,12 @@ async main() is int {
 #[cfg(unix)]
 #[test]
 fn a_process_ends_while_other_tasks_stay_ready() {
-    let printed = outcome("process", "import \"os/process\" take Process;\nimport \"os/command\" take InheritedCommand;\nimport \"fs/path\" take Path;\n", r#"
+    let printed = outcome("process", "import \"os/command\" take Command;\n", r#"
 object Child {
     has stopped is Event;
     Child(:stopped);
     async end() is void {
-        let process = Process(command: InheritedCommand(program: Path("sleep"), arguments: ["0.05"]));
-        await process.exit();
+        await Command("sleep", "0.05").exit();
         stopped.set();
     }
 }

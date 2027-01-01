@@ -4,7 +4,7 @@ module suite v1.0.0;
 // process worker can end. "slow" finishes last although it is declared first,
 // so the report's order must come from the declarations.
 import "io/stdout" take Stdout, Stderr;
-import "os/run" take Run;
+import "os/command" take Command;
 import "time/clock" take SystemClock;
 import "time/duration" take Duration;
 
@@ -41,5 +41,5 @@ test "hangs" {
 }
 
 async test "crashes" {
-    await Run("sh", ["-c", "kill -9 $PPID"]).completion();
+    await Command("sh", "-c", "kill -9 $PPID").completion();
 }

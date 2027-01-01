@@ -516,7 +516,7 @@ before it are not named; history says "Sparrow 0.5".
 - handles (`21-handle`: idempotent close, `already_closed`);
 - authority as values (`21-directory`; FileRoot, no chdir; Miller, Dennis–Van Horn);
 - 21.4.1 the environment and the clock (`21-authority`: snapshots, `Timing`, a fixed clock, clock domains; where std still makes its own `SystemClock()`, #352);
-- running programs (Command without a shell, InheritedCommand, Process lifecycle);
+- running programs (Command without a shell, pipelines, Process lifecycle);
 - native groups and embedding budgets (#269 MemoryScope);
 - the command line keeps the user's authority (Deno, WASI, JEP 411);
 - limits, costs.

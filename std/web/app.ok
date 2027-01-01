@@ -28,7 +28,7 @@ import "net/ip" take IpAddress, IpVersion;
 import "net/tcp" take TcpListening;
 import "net/tls" take TlsIdentity, TlsServerPolicy;
 import "os/platform" take Host;
-import "os/signal" take CaughtSignal, Interruption;
+import "os/signal" take Signal, Interruption;
 import "runtime/process" take prefork_worker, prefork_supervise, prefork_stop;
 import "testing/time" take ManualClock;
 import "time/clock" take Instant, SystemClock, Timing;
@@ -475,12 +475,12 @@ hidden object AppLogging {
 // earlier actions back if none came.
 hidden object AppStopping {
     has interruption is Interruption;
-    has signals is FutureGroup<CaughtSignal>;
+    has signals is FutureGroup<Signal>;
     has draining is FutureGroup<bool>;
 
     AppStopping() {
-        let taking = Interruption(signals: [CaughtSignal.terminate, CaughtSignal.interrupt]);
-        let waiting is FutureGroup<CaughtSignal> = FutureGroup();
+        let taking = Interruption(signals: [Signal.terminate, Signal.interrupt]);
+        let waiting is FutureGroup<Signal> = FutureGroup();
         waiting.start(taking.arrival());
         interruption = taking;
         signals = waiting;

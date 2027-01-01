@@ -1,20 +1,23 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "os/command" take Command;
-import "os/command_capture" take CommandCapture;
-import "os/environment" take Environment;
-import "fs/path" take Path;
-import "fs" take Directory;
+import "os/command" take Command, Pipeline;
+import "os/process" take Exit, ProcessError;
+import "os/signal" take Signal;
 
 async main() is int {
     let out = Stdout();
-    let command = Command(program: Path("printf"), arguments: ["%s|%s", "a b", "c;d"], environment: Environment(), directory: Directory("."));
-    let completed = await CommandCapture(origin: command, limit: 4096).completion();
-    out.writeln(completed::Captured::output);
-    out.writeln(if completed.exit().success() { "success"; } else { "failure"; });
-    let failing = Command(program: Path("false"), arguments: [], environment: Environment(), directory: Directory("."));
-    let failed = await CommandCapture(origin: failing, limit: 4096).completion();
-    out.writeln(failed.exit().code().string());
+    out.writeln(await Command("printf", "%s|%s", "a b", "c;d").text());
+    let failed = await Command("false").completion();
+    out.writeln(failed.exit() == Exit.code(1), " ", failed.success());
+    let killed = await Command("sh", "-c", "kill -9 $$").completion();
+    out.writeln(killed.exit() == Exit.signal(Signal.kill));
+    out.write(await Pipeline(Command("sort", input: "b\na\n"), Command("tr", "a-z", "A-Z")).text());
+    try {
+        await Command("sh", "-c", "printf why >&2; exit 3").text();
+    }
+    catch ProcessError.failed(program, _exit, errors) {
+        out.writeln(program, ": ", errors);
+    };
     0;
 }

@@ -4,74 +4,38 @@ use crate::host::{
     handle::Handle,
     {Outcome, ProviderError},
     native_io::Output,
-    process_host::{self, Captured, Child, Command},
+    process_host::{self, Captured, Child, Command, Pipes, Refused},
     *,
 };
+use num_traits::ToPrimitive;
 use okkama_runtime_abi::{Native, NativeFailure};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
-    fs::File,
-    io::{Read, Write},
-    os::unix::process::ExitStatusExt,
     rc::Rc,
 };
+use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
+/// The places of a child's streams in `State::busy`.
+const INPUT: usize = 0;
+const OUTPUT: usize = 1;
+const ERRORS: usize = 2;
+/// The pipes of a running child.
 #[derive(Debug, Default)]
 pub(crate) struct State {
-    child: Option<Rc<Child>>,
-    input: Option<File>,
-    output: Option<File>,
-    errors: Option<File>,
-    input_closed: bool,
+    input: Option<ChildStdin>,
+    output: Option<ChildStdout>,
+    errors: Option<ChildStderr>,
+    finished: bool,
     closed: bool,
-    capturing: bool,
-    /// The streams read or written asynchronously (#196): once a stream is
-    /// used so, it stays a tokio stream here.
-    input_async: Option<tokio::process::ChildStdin>,
-    output_async: Option<tokio::process::ChildStdout>,
-    errors_async: Option<tokio::process::ChildStderr>,
-    /// A stream away in a pending operation: input, output, errors.
+    /// A stream away in a pending operation.
     busy: [bool; 3],
 }
-impl State {
-    fn close(&mut self) -> std::io::Result<()> {
-        self.closed = true;
-        self.input_closed = true;
-        self.input.take();
-        self.output.take();
-        self.errors.take();
-        self.input_async.take();
-        self.output_async.take();
-        self.errors_async.take();
-        if let Some(child) = &self.child {
-            child.close()?;
-        }
-        Ok(())
-    }
-    /// Whether output (`slot` 1) or errors (2) moved to the async side: a
-    /// stream read asynchronously once is read so afterwards (#196, #1010).
-    fn read_asynchronously(&self, slot: usize) -> bool {
-        let moved = match slot {
-            1 => self.output_async.is_some(),
-            _ => self.errors_async.is_some(),
-        };
-        moved || self.busy[slot]
-    }
-    fn cancel(&mut self) {
-        self.closed = true;
-        self.input_closed = true;
-        self.input.take();
-        self.output.take();
-        self.errors.take();
-        self.input_async.take();
-        self.output_async.take();
-        self.errors_async.take();
-    }
-}
-impl Drop for State {
-    fn drop(&mut self) {
-        let _ = self.close();
-    }
+/// A child and its pipes. It is killed and reaped when it goes ([`Child`]).
+#[derive(Debug)]
+pub(crate) struct Process {
+    program: String,
+    child: Rc<Child>,
+    state: Rc<RefCell<State>>,
 }
 /// A stream away in a pending asynchronous read or write (#196). The guard
 /// lives in the request's future, so it is dropped both when the operation
@@ -86,6 +50,11 @@ struct Away<S> {
     give_back: fn(&mut State, S),
 }
 impl<S> Away<S> {
+    /// Takes `stream`, just taken from `state`, the borrowed state of `owner`.
+    fn new(owner: &Rc<RefCell<State>>, state: &mut State, slot: usize, stream: S, give_back: fn(&mut State, S)) -> Self {
+        state.busy[slot] = true;
+        Self { owner: owner.clone(), slot, stream: Some(stream), give_back }
+    }
     fn stream(&mut self) -> &mut S {
         self.stream.as_mut().expect("the stream is away until the guard drops")
     }
@@ -103,36 +72,14 @@ impl<S> Drop for Away<S> {
         }
     }
 }
-#[derive(Debug, Default)]
-pub(crate) struct Pipeline {
-    commands: Vec<Command>,
-    children: Vec<Rc<Child>>,
-    started: bool,
-    closed: bool,
-    capturing: bool,
-}
-impl Drop for Pipeline {
-    fn drop(&mut self) {
-        for child in &self.children {
-            let _ = child.close();
-        }
-    }
-}
 #[derive(Debug)]
 pub(crate) enum ProcessHandle {
-    State(Rc<RefCell<State>>),
-    Pipeline(Rc<RefCell<Pipeline>>),
+    Process(Rc<Process>),
     Captured(Rc<Captured>),
 }
 impl Output for Captured {
     fn publish(self: Box<Self>, h: &mut Heap) -> Result<Slot, crate::natives::Refusal> {
         h.process_new(ProcessHandle::Captured(Rc::new(*self))).map_err(Into::into)
-    }
-}
-struct Status(std::process::ExitStatus);
-impl Output for Status {
-    fn publish(self: Box<Self>, h: &mut Heap) -> Result<Slot, crate::natives::Refusal> {
-        h.process_status(self.0).map_err(Into::into)
     }
 }
 fn failure(n: Native, code: &str, message: &str) -> NativeFailure {
@@ -155,6 +102,19 @@ fn host(n: Native, error: std::io::Error) -> NativeFailure {
         _ => unreachable!(),
     }
 }
+/// Why a command did not start, for `ProcessFailure` of `os/process`: the
+/// message is the program, the directory, or the program and the reason.
+fn refused(n: Native, why: Refused) -> ProviderError {
+    match why {
+        Refused::Program(program) => fail(n, "not_found", &program),
+        Refused::Directory(directory) => fail(n, "missing_directory", &directory),
+        Refused::Host(program, reason) => fail(n, "refused", &format!("{program}: {}", host(n, reason).message)),
+    }
+}
+/// The place of a command, a small integer that Okkama counted.
+fn index(v: Slot) -> usize {
+    v.bits as usize
+}
 pub(crate) fn handles(n: Native) -> bool {
     n.symbol().starts_with("runtime/process@1::")
 }
@@ -174,72 +134,45 @@ impl Heap {
             _ => Err(Error("expected process handle".into())),
         }
     }
-    fn process_state(&self, v: Slot) -> Result<Rc<RefCell<State>>, Error> {
+    fn process(&self, v: Slot) -> Result<Rc<Process>, Error> {
         match self.process_handle(v)? {
-            ProcessHandle::State(state) => Ok(state.clone()),
+            ProcessHandle::Process(process) => Ok(process.clone()),
             _ => Err(Error("expected ProcessState".into())),
         }
     }
-    fn process_pipeline(&self, v: Slot) -> Result<Rc<RefCell<Pipeline>>, Error> {
+    fn captured(&self, v: Slot) -> Result<Rc<Captured>, Error> {
         match self.process_handle(v)? {
-            ProcessHandle::Pipeline(state) => Ok(state.clone()),
-            _ => Err(Error("expected PipelineState".into())),
+            ProcessHandle::Captured(captured) => Ok(captured.clone()),
+            _ => Err(Error("expected CapturedProcess".into())),
         }
     }
-    fn process_status(&mut self, status: std::process::ExitStatus) -> Result<Slot, Error> {
-        let (state, code) = if let Some(signal) = status.signal() {
-            (
-                2,
-                match signal {
-                    libc::SIGTERM => 1,
-                    libc::SIGKILL => 2,
-                    libc::SIGINT => 3,
-                    _ => 0,
-                },
-            )
-        } else {
-            (1, i64::from(status.code().unwrap_or(0)))
-        };
-        let state_key = self.allocate_text("state".into())?;
-        let code_key = self.allocate_text("code".into())?;
-        self.map_new(
-            [
-                (state_key, Slot::small(state)),
-                (code_key, Slot::small(code)),
-            ]
-            .into_iter(),
-        )
-    }
-    fn process_command(&mut self, n: Native, a: &[Slot]) -> Result<Command, ProviderError> {
+    /// The command of `a`: program, arguments, directory and environment.
+    fn process_command(&mut self, n: Native, a: [Slot; 4]) -> Result<Command, ProviderError> {
         let checked = |s: &str| {
             if s.contains('\0') {
-                Err(fail(n, "invalid_input", "Process text contains NUL"))
+                Err(fail(n, "invalid_input", "a command has no NUL"))
             } else {
                 Ok(s.to_owned())
             }
         };
-        let program = checked(self.text(a[1])?)?;
-        let directory = checked(self.text(a[3])?)?;
-        if program.is_empty() || directory.is_empty() {
-            return Err(fail(
-                n,
-                "invalid_input",
-                "Program and directory must be nonempty",
-            ));
+        let program = checked(self.text(a[0])?)?;
+        if program.is_empty() {
+            return Err(fail(n, "invalid_input", "a command has a program"));
         }
         let arguments = self
-            .elements(a[2])?
+            .elements(a[1])?
             .iter()
             .map(|v| checked(self.text(*v)?))
             .collect::<Result<Vec<_>, ProviderError>>()?;
-        if a[4].kind() != MAP {
+        let directory = checked(self.text(a[2])?)?;
+        if a[3].kind() != MAP {
             return Err(Error("expected environment map".into()).into());
         }
         let mut environment = BTreeMap::new();
-        for (k, v) in self.map_entries(a[4])? {
+        for (k, v) in self.map_entries(a[3])? {
             let name = checked(self.text(k)?)?;
             if name.is_empty() || name.contains('=') {
-                return Err(fail(n, "invalid_input", "Invalid process environment name"));
+                return Err(fail(n, "invalid_input", "the name of a variable is not empty and has no ="));
             }
             environment.insert(name, checked(self.text(v)?)?);
         }
@@ -249,6 +182,43 @@ impl Heap {
             directory: self.working_directory()?.join(directory),
             environment,
         })
+    }
+    /// A limit in bytes: positive, and as large as the host can count.
+    fn process_limit(&self, n: Native, v: Slot) -> Result<u64, ProviderError> {
+        let limit = self.bigint(v)?;
+        if *limit <= 0.into() {
+            return Err(fail(n, "invalid_input", "a limit is a byte or more"));
+        }
+        Ok(limit.to_u64().unwrap_or(u64::MAX))
+    }
+    fn process_capture(&mut self, n: Native, a: &[Slot]) -> Result<Slot, ProviderError> {
+        let columns = a[..5].iter().map(|v| self.elements(*v)).collect::<Result<Vec<_>, _>>()?;
+        let count = columns[0].len();
+        if count == 0 || columns.iter().any(|column| column.len() != count) {
+            return Err(fail(n, "invalid_input", "a capture has a command or more"));
+        }
+        let mut commands = vec![];
+        let mut limits = vec![];
+        for i in 0..count {
+            commands.push(self.process_command(n, [columns[0][i], columns[1][i], columns[2][i], columns[3][i]])?);
+            limits.push(self.process_limit(n, columns[4][i])?);
+        }
+        let payload = self.native_bytes(a[5])?;
+        let spawned = process_host::launch(&commands, Pipes { input: true, output: true }).map_err(|why| refused(n, why))?;
+        let children = spawned.iter().map(|s| s.child.clone()).collect::<Vec<_>>();
+        let body = async move { process_host::capture(spawned, payload, limits).await.map_err(|e| host(n, e)) };
+        let cleanup = Box::new(move || {
+            for child in &children {
+                let _ = child.start_kill();
+            }
+            Box::pin(async move {
+                for child in children {
+                    child.terminate().await.map_err(|e| host(n, e))?;
+                }
+                Ok(())
+            }) as std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), NativeFailure>>>>
+        });
+        Ok(self.native_io_with_cleanup(body, Some(cleanup))?)
     }
     pub(crate) fn native_process(&mut self, n: Native, a: &[Slot]) -> Result<Outcome, Error> {
         match self.process_execute(n, a) {
@@ -290,407 +260,127 @@ impl Heap {
                     .collect::<Result<Vec<_>, _>>()?;
                 return Ok(self.allocate_array(values)?);
             }
-            ProcessProcessStateCreate => {
-                return Ok(self.process_new(ProcessHandle::State(Rc::new(RefCell::new(
-                    State::default(),
-                ))))?);
+            ProcessProcessStart => {
+                let command = self.process_command(n, [a[0], a[1], a[2], a[3]])?;
+                let pipes = Pipes { input: a[4].bits != 0, output: a[5].bits != 0 };
+                let one = process_host::launch(std::slice::from_ref(&command), pipes)
+                    .map_err(|why| refused(n, why))?
+                    .remove(0);
+                let state = State { input: one.input, output: one.output, errors: one.errors, ..State::default() };
+                return Ok(self.process_new(ProcessHandle::Process(Rc::new(Process {
+                    program: command.program,
+                    child: one.child,
+                    state: Rc::new(RefCell::new(state)),
+                })))?);
             }
-            ProcessPipelineStateCreate => {
-                return Ok(
-                    self.process_new(ProcessHandle::Pipeline(Rc::new(RefCell::new(
-                        Pipeline::default(),
-                    ))))?,
-                );
+            ProcessProcessCapture => return self.process_capture(n, a),
+            ProcessCapturedExit => {
+                let ending = self.captured(a[0])?.endings.get(index(a[1])).copied();
+                return Ok(Slot::small(ending.ok_or_else(|| Error("no such command".into()))?));
+            }
+            ProcessCapturedOverflow => {
+                return Ok(Slot::small(self.captured(a[0])?.overflow.map_or(-1, |index| index as i64)));
+            }
+            ProcessCapturedOutput => {
+                let captured = self.captured(a[0])?;
+                return Ok(self.native_byte_array(captured.output.clone())?);
+            }
+            ProcessCapturedErrors => {
+                let errors = self.captured(a[0])?.errors.get(index(a[1])).cloned();
+                return Ok(self.native_byte_array(errors.ok_or_else(|| Error("no such command".into()))?)?);
             }
             _ => {}
         }
-        if n.symbol().contains("::captured_") {
-            let ProcessHandle::Captured(result) = self.process_handle(a[0])? else {
-                return Err(Error("expected captured process".into()).into());
-            };
-            let result = result.clone();
-            return match n {
-                ProcessCapturedProcessStatus => Ok(self.process_status(result.statuses[0])?),
-                ProcessCapturedPipelineStatuses => {
-                    let values = result
-                        .statuses
-                        .iter()
-                        .map(|s| self.process_status(*s))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    Ok(self.allocate_array(values)?)
-                }
-                ProcessCapturedProcessOverflow | ProcessCapturedPipelineOverflowStream => {
-                    Ok(Slot::small(result.overflow.0))
-                }
-                ProcessCapturedPipelineOverflowIndex => Ok(Slot::small(result.overflow.1)),
-                ProcessCapturedProcessOutput | ProcessCapturedPipelineOutput => {
-                    Ok(self.native_byte_array(result.output.clone())?)
-                }
-                ProcessCapturedProcessErrors => {
-                    Ok(self.native_byte_array(result.errors[0].clone())?)
-                }
-                ProcessCapturedPipelineErrors => {
-                    let values = result
-                        .errors
-                        .iter()
-                        .map(|b| self.native_byte_array(b.clone()))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    Ok(self.allocate_array(values)?)
-                }
-                _ => Err(Error("unsupported captured process native".into()).into()),
-            };
-        }
-        if matches!(n, ProcessPipelineStateAdd | ProcessPipelineStateCapture) {
-            let shared = self.process_pipeline(a[0])?;
-            let mut state = shared.borrow_mut();
-            if state.closed {
-                return Err(fail(n, "already_closed", "Pipeline is closed"));
-            }
-            if state.started || state.capturing {
-                return Err(fail(n, "invalid_input", "Pipeline has already started"));
-            }
-            if n == ProcessPipelineStateAdd {
-                state.commands.push(self.process_command(n, a)?);
-                return Ok(yes);
-            }
-            let limit = self.bigint(a[2])?.into_owned();
-            if limit <= 0.into() {
-                return Err(fail(n, "invalid_input", "Capture limit must be positive"));
-            }
-            use num_traits::ToPrimitive;
-            let limit = limit.to_i64().unwrap_or(i64::MAX) as u64;
-            if state.commands.is_empty() {
-                return Err(fail(n, "invalid_input", "Pipeline must contain a command"));
-            }
-            let mut spawned = process_host::launch(&state.commands)
-                .map_err(|e| ProviderError::Native(host(n, e)))?;
-            let children = spawned.iter().map(|s| s.child.clone()).collect::<Vec<_>>();
-            state.children = children.clone();
-            state.started = true;
-            state.capturing = true;
-            let input = spawned.first_mut().and_then(|s| s.input.take());
-            let output = spawned.last_mut().and_then(|s| s.output.take());
-            let errors = spawned.iter_mut().map(|s| s.errors.take()).collect();
-            let payload = self.native_bytes(a[1])?;
-            drop(state);
-            let cancelled = shared.clone();
-            let cleanup_children = children.clone();
-            let body = async move {
-                let result =
-                    process_host::capture(children.clone(), input, output, errors, payload, limit)
-                        .await;
-                if result.is_err() {
-                    for child in &children {
-                        let _ = child.start_kill();
-                    }
-                    for child in &children {
-                        let _ = child.wait().await;
-                    }
-                }
-                shared.borrow_mut().closed = true;
-                result.map_err(|e| host(n, e))
-            };
-            let cleanup = Box::new(move || {
-                cancelled.borrow_mut().closed = true;
-                for child in &cleanup_children {
-                    let _ = child.start_kill();
-                }
-                Box::pin(async move {
-                    for child in cleanup_children {
-                        child.terminate().await.map_err(|e| host(n, e))?;
-                    }
-                    Ok(())
-                })
-                    as std::pin::Pin<
-                        Box<dyn std::future::Future<Output = Result<(), NativeFailure>>>,
-                    >
-            });
-            return Ok(self.native_io_with_cleanup(body, Some(cleanup))?);
-        }
-        let shared = self.process_state(a[0])?;
-        let mut state = shared.borrow_mut();
-        if n == ProcessProcessStateClose {
-            state
-                .close()
-                .map_err(|e| ProviderError::Native(host(n, e)))?;
-            return Ok(yes);
-        }
-        if n == ProcessProcessStateInputClosed {
-            return Ok(Slot::boolean(state.closed || state.input_closed));
-        }
-        if n == ProcessProcessStateInputClose && (state.closed || state.input_closed) {
-            return Ok(yes);
-        }
-        if state.closed {
-            return Err(fail(n, "already_closed", "Process is closed"));
-        }
-        if n == ProcessProcessStateStarted {
-            return Ok(Slot::boolean(state.child.is_some()));
-        }
-        if n == ProcessProcessStateStart {
-            if state.child.is_some() {
-                return Ok(yes);
-            }
-            let command = self.process_command(n, a)?;
-            let mut spawned = process_host::launch(&[command])
-                .map_err(|e| ProviderError::Native(host(n, e)))?
-                .remove(0);
-            state.child = Some(spawned.child);
-            state.input = spawned.input.take();
-            state.output = spawned.output.take();
-            state.errors = spawned.errors.take();
-            return Ok(yes);
-        }
-        let child = state
-            .child
-            .clone()
-            .ok_or_else(|| fail(n, "invalid_input", "Process has not started"))?;
+        let process = self.process(a[0])?;
+        let child = &process.child;
+        let failed = |e| ProviderError::Native(host(n, e));
+        let mut state = process.state.borrow_mut();
         match n {
-            ProcessProcessStateId => Ok(Slot::small(i64::from(child.pid))),
-            ProcessProcessStateRunning => Ok(Slot::boolean(
-                child
-                    .running()
-                    .map_err(|e| ProviderError::Native(host(n, e)))?,
-            )),
-            ProcessProcessStateExit => Ok(self.native_io(async move {
-                child.wait().await.map(Status).map_err(|e| host(n, e))
-            })?),
-            ProcessProcessStateSignal => {
-                let signal = match self.int64(a[1])? {
-                    Some(0) => rustix::process::Signal::INT,
-                    Some(1) => rustix::process::Signal::TERM,
-                    Some(2) => rustix::process::Signal::KILL,
-                    _ => return Err(fail(n, "unsupported", "Unsupported process signal")),
-                };
-                child
-                    .signal(signal)
-                    .map_err(|e| ProviderError::Native(host(n, e)))?;
-                Ok(yes)
-            }
-            ProcessProcessStateInputClose => {
-                state.input_closed = true;
-                state.input.take();
-                state.input_async.take();
-                Ok(yes)
-            }
-            ProcessProcessStateInputFlush | ProcessProcessStateInputWrite => {
-                if state.input_closed {
-                    return Err(fail(n, "already_closed", "Process input is closed"));
-                }
-                if n == ProcessProcessStateInputFlush {
-                    return Ok(yes);
-                }
-                let bytes = self.native_bytes(a[1])?;
-                if bytes.is_empty() {
-                    return Ok(Slot::small(0));
-                }
-                let input = state
-                    .input
-                    .as_mut()
-                    .ok_or_else(|| fail(n, "broken_pipe", "Process input unavailable"))?;
-                input
-                    .write_all(&bytes)
-                    .and_then(|()| input.flush())
-                    .map_err(|e| ProviderError::Native(host(n, e)))?;
-                Ok(Slot::small(bytes.len() as i64))
-            }
-            ProcessProcessStateOutputRead | ProcessProcessStateErrorsRead => {
-                let limit = self.bigint(a[1])?.into_owned();
-                if limit <= 0.into() {
-                    return Err(fail(n, "invalid_input", "Read limit must be positive"));
-                }
-                use num_traits::ToPrimitive;
-                let limit = limit.to_i64().unwrap_or(i64::MAX).min(65536) as usize;
-                // A stream read asynchronously once is read so afterwards
-                // (`Process.streams`): it has moved to the async side, and a
-                // blocking read here would take it for the end (#1010).
-                let output = n == ProcessProcessStateOutputRead;
-                if state.read_asynchronously(if output { 1 } else { 2 }) {
-                    return Err(fail(
-                        n,
-                        "invalid_input",
-                        "This stream is read asynchronously; read it through streams()",
-                    ));
-                }
-                let pipe = if output { &mut state.output } else { &mut state.errors };
-                let Some(pipe) = pipe else {
-                    return Ok(self.native_byte_array(vec![])?);
-                };
-                let mut bytes = vec![0; limit];
-                let size = loop {
-                    match pipe.read(&mut bytes) {
-                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                        result => break result.map_err(|e| ProviderError::Native(host(n, e)))?,
-                    }
-                };
-                bytes.truncate(size);
-                Ok(self.native_byte_array(bytes)?)
-            }
-            ProcessProcessStateOutputReadAsync | ProcessProcessStateErrorsReadAsync => {
-                let limit = self.bigint(a[1])?.into_owned();
-                if limit <= 0.into() {
-                    return Err(fail(n, "invalid_input", "Read limit must be positive"));
-                }
-                use num_traits::ToPrimitive;
-                let limit = limit.to_i64().unwrap_or(i64::MAX).min(65536) as usize;
-                let output = n == ProcessProcessStateOutputReadAsync;
-                let slot = if output { 1 } else { 2 };
-                if state.busy[slot] {
-                    return Err(fail(n, "invalid_input", "A read of this stream is already waiting"));
-                }
-                use tokio::io::AsyncReadExt;
-                if output {
-                    let stream = match (state.output_async.take(), state.output.take()) {
-                        (Some(stream), _) => Some(stream),
-                        (None, Some(file)) => {
-                            Some(process_host::async_output(file).map_err(|e| ProviderError::Native(host(n, e)))?)
-                        }
-                        (None, None) => None,
-                    };
-                    let Some(stream) = stream else {
-                        drop(state);
-                        return Ok(self.native_io(async move { Ok::<Vec<u8>, NativeFailure>(vec![]) })?);
-                    };
-                    state.busy[slot] = true;
-                    drop(state);
-                    let mut away = Away {
-                        owner: shared.clone(),
-                        slot,
-                        stream: Some(stream),
-                        give_back: |state, stream| state.output_async = Some(stream),
-                    };
-                    return Ok(self.native_io(async move {
-                        let mut bytes = vec![0; limit];
-                        let result = away.stream().read(&mut bytes).await;
-                        drop(away);
-                        let size = result.map_err(|e| host(n, e))?;
-                        bytes.truncate(size);
-                        Ok(bytes)
-                    })?);
-                }
-                let stream = match (state.errors_async.take(), state.errors.take()) {
-                    (Some(stream), _) => Some(stream),
-                    (None, Some(file)) => {
-                        Some(process_host::async_errors(file).map_err(|e| ProviderError::Native(host(n, e)))?)
-                    }
-                    (None, None) => None,
-                };
-                let Some(stream) = stream else {
-                    drop(state);
-                    return Ok(self.native_io(async move { Ok::<Vec<u8>, NativeFailure>(vec![]) })?);
-                };
-                state.busy[slot] = true;
-                drop(state);
-                let mut away = Away {
-                    owner: shared.clone(),
-                    slot,
-                    stream: Some(stream),
-                    give_back: |state, stream| state.errors_async = Some(stream),
-                };
+            ProcessProcessId => Ok(Slot::small(i64::from(child.pid))),
+            ProcessProcessRunning => Ok(Slot::boolean(child.running().map_err(failed)?)),
+            ProcessProcessExit => {
+                let child = child.clone();
                 Ok(self.native_io(async move {
-                    let mut bytes = vec![0; limit];
-                    let result = away.stream().read(&mut bytes).await;
-                    drop(away);
-                    let size = result.map_err(|e| host(n, e))?;
-                    bytes.truncate(size);
-                    Ok(bytes)
+                    child.wait().await.map(process_host::ending).map_err(|e| host(n, e))
                 })?)
             }
-            ProcessProcessStateInputWriteAsync => {
-                if state.input_closed {
-                    return Err(fail(n, "already_closed", "Process input is closed"));
+            ProcessProcessSignal => {
+                let signal = self
+                    .int64(a[1])?
+                    .and_then(|number| i32::try_from(number).ok())
+                    .and_then(rustix::process::Signal::from_named_raw)
+                    .ok_or_else(|| fail(n, "invalid_input", "there is no such signal here"))?;
+                Ok(Slot::boolean(child.signal(signal).map_err(failed)?))
+            }
+            ProcessProcessClose => {
+                *state = State { closed: true, busy: state.busy, ..State::default() };
+                child.close().map_err(failed)?;
+                Ok(yes)
+            }
+            ProcessProcessClosed => Ok(Slot::boolean(state.closed)),
+            ProcessProcessFinish => {
+                state.finished = true;
+                state.input.take();
+                Ok(yes)
+            }
+            _ if state.closed => Err(fail(n, "already_closed", "the process is closed")),
+            ProcessProcessWrite => {
+                if state.finished {
+                    return Err(fail(n, "already_closed", "the input of the process is finished"));
                 }
-                if state.busy[0] {
-                    return Err(fail(n, "invalid_input", "A write of this stream is already waiting"));
+                if state.busy[INPUT] {
+                    return Err(fail(n, "busy", "one write at a time"));
                 }
                 let bytes = self.native_bytes(a[1])?;
-                if bytes.is_empty() {
-                    drop(state);
-                    return Ok(self.native_io(async move { Ok::<i64, NativeFailure>(0) })?);
-                }
-                let stream = match (state.input_async.take(), state.input.take()) {
-                    (Some(stream), _) => stream,
-                    (None, Some(file)) => {
-                        process_host::async_input(file).map_err(|e| ProviderError::Native(host(n, e)))?
+                let Some(stream) = state.input.take() else {
+                    return Err(fail(n, "broken_pipe", &process.program));
+                };
+                let mut away = Away::new(&process.state, &mut state, INPUT, stream, |state, stream| {
+                    if !state.finished {
+                        state.input = Some(stream);
                     }
-                    (None, None) => return Err(fail(n, "broken_pipe", "Process input unavailable")),
-                };
-                state.busy[0] = true;
-                drop(state);
-                let mut away = Away {
-                    owner: shared.clone(),
-                    slot: 0,
-                    stream: Some(stream),
-                    give_back: |state, stream| {
-                        if !state.input_closed {
-                            state.input_async = Some(stream);
-                        }
-                    },
-                };
+                });
+                let program = process.program.clone();
                 Ok(self.native_io(async move {
                     use tokio::io::AsyncWriteExt;
-                    let result = async {
-                        away.stream().write_all(&bytes).await?;
-                        away.stream().flush().await
+                    match away.stream().write_all(&bytes).await {
+                        Ok(()) => Ok(true),
+                        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Err(failure(n, "broken_pipe", &program)),
+                        Err(e) => Err(host(n, e)),
                     }
-                    .await;
-                    drop(away);
-                    result.map_err(|e| host(n, e))?;
-                    Ok(bytes.len() as i64)
                 })?)
             }
-            ProcessProcessStateCapture => {
-                let limit = self.bigint(a[2])?.into_owned();
-                if limit <= 0.into() {
-                    return Err(fail(n, "invalid_input", "Capture limit must be positive"));
+            ProcessProcessRead => {
+                let errors = a[1].bits != 0;
+                let limit = self.process_limit(n, a[2])?.min(65536) as usize;
+                if state.busy[if errors { ERRORS } else { OUTPUT }] {
+                    return Err(fail(n, "busy", "one read at a time"));
                 }
-                use num_traits::ToPrimitive;
-                let limit = limit.to_i64().unwrap_or(i64::MAX) as u64;
-                if state.capturing || state.input_closed {
-                    return Err(fail(
-                        n,
-                        "invalid_input",
-                        "Process input unavailable for capture",
-                    ));
+                if errors {
+                    let away = state.errors.take().map(|stream| {
+                        Away::new(&process.state, &mut state, ERRORS, stream, |state, stream| state.errors = Some(stream))
+                    });
+                    Ok(self.native_io(async move { piece(away, limit).await.map_err(|e| host(n, e)) })?)
+                } else {
+                    let away = state.output.take().map(|stream| {
+                        Away::new(&process.state, &mut state, OUTPUT, stream, |state, stream| state.output = Some(stream))
+                    });
+                    Ok(self.native_io(async move { piece(away, limit).await.map_err(|e| host(n, e)) })?)
                 }
-                let payload = self.native_bytes(a[1])?;
-                state.capturing = true;
-                state.input_closed = true;
-                let input = state.input.take();
-                let output = state.output.take();
-                let errors = vec![state.errors.take()];
-                drop(state);
-                let cancelled = shared.clone();
-                let cleanup_child = child.clone();
-                let body = async move {
-                    let result = process_host::capture(
-                        vec![child.clone()],
-                        input,
-                        output,
-                        errors,
-                        payload,
-                        limit,
-                    )
-                    .await;
-                    if result.is_err() {
-                        let _ = child.terminate().await;
-                    }
-                    shared.borrow_mut().cancel();
-                    result.map_err(|e| host(n, e))
-                };
-                let cleanup = Box::new(move || {
-                    cancelled.borrow_mut().cancel();
-                    let _ = cleanup_child.start_kill();
-                    Box::pin(async move { cleanup_child.terminate().await.map_err(|e| host(n, e)) })
-                        as std::pin::Pin<
-                            Box<dyn std::future::Future<Output = Result<(), NativeFailure>>>,
-                        >
-                });
-                Ok(self.native_io_with_cleanup(body, Some(cleanup))?)
             }
             _ => Err(Error("unsupported process native".into()).into()),
         }
     }
+}
+/// At most `limit` bytes of the stream away in `away`; none at the end, or of
+/// a stream that is not a pipe of ours.
+async fn piece<S: tokio::io::AsyncRead + Unpin>(away: Option<Away<S>>, limit: usize) -> std::io::Result<Vec<u8>> {
+    use tokio::io::AsyncReadExt;
+    let mut bytes = Vec::with_capacity(limit);
+    if let Some(mut away) = away {
+        away.stream().take(limit as u64).read_buf(&mut bytes).await?;
+    }
+    Ok(bytes)
 }
 #[cfg(test)]
 mod tests {
@@ -698,14 +388,8 @@ mod tests {
     use std::task::{Context, Poll, Waker};
 
     fn away(owner: &Rc<RefCell<State>>, slot: usize) -> Away<u8> {
-        owner.borrow_mut().busy[slot] = true;
-        Away {
-            owner: owner.clone(),
-            slot,
-            stream: Some(7),
-            // Marks the stream as given back.
-            give_back: |state, _| state.capturing = true,
-        }
+        // Marks the stream as given back.
+        Away::new(owner, &mut owner.borrow_mut(), slot, 7, |state, _| state.finished = true)
     }
 
     /// #1010: a request cancelled while its stream is away (a `Within`
@@ -714,34 +398,29 @@ mod tests {
     #[test]
     fn a_cancelled_operation_gives_the_stream_back() {
         let owner = Rc::new(RefCell::new(State::default()));
-        let mut guard = away(&owner, 1);
+        let mut guard = away(&owner, OUTPUT);
         let mut request = Box::pin(async move {
             let _stream = guard.stream();
             std::future::pending::<()>().await;
             drop(guard);
         });
         assert!(request.as_mut().poll(&mut Context::from_waker(Waker::noop())) == Poll::Pending);
-        assert!(owner.borrow().busy[1], "away while the request waits");
+        assert!(owner.borrow().busy[OUTPUT], "away while the request waits");
         drop(request);
         let state = owner.borrow();
-        assert!(!state.busy[1] && state.capturing, "back after the cancellation");
+        assert!(!state.busy[OUTPUT] && state.finished, "back after the cancellation");
     }
 
-    /// #1010: a blocking read after an asynchronous one would take the moved
-    /// stream for the end; the stream is known to be on the async side.
+    /// #1010: a stream that comes back to a closed process is dropped, and
+    /// `busy` still clears.
     #[test]
-    fn a_stream_read_asynchronously_stays_so() {
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_io().build().unwrap();
-        let _entered = runtime.enter();
-        let mut state = State::default();
-        assert!(!state.read_asynchronously(1) && !state.read_asynchronously(2));
-        let (reader, _writer) = std::io::pipe().unwrap();
-        let reader = File::from(std::os::fd::OwnedFd::from(reader));
-        state.output_async = Some(process_host::async_output(reader).unwrap());
-        assert!(state.read_asynchronously(1));
-        assert!(!state.read_asynchronously(2));
-        state.busy[2] = true;
-        assert!(state.read_asynchronously(2), "a read away in a request counts too");
+    fn a_closed_process_does_not_take_the_stream_back() {
+        let owner = Rc::new(RefCell::new(State::default()));
+        let guard = away(&owner, INPUT);
+        owner.borrow_mut().closed = true;
+        drop(guard);
+        let state = owner.borrow();
+        assert!(!state.busy[INPUT] && !state.finished);
     }
 
     /// #1006: every async process native refuses with a Future that has
@@ -766,33 +445,38 @@ mod tests {
             ..Program::default()
         };
         let mut runtime = Runtime::new(crate::program::Loaded::new(program)).unwrap();
-        crate::host::with_host(&mut runtime, false, |heap| {
-            let Outcome::Value(state) = heap.native_process(Native::ProcessProcessStateCreate, &[]).unwrap() else {
-                panic!("process state")
+        crate::host::with_host(&mut runtime, true, |heap| {
+            let program = heap.allocate_text("true".into()).unwrap();
+            let missing = heap.allocate_text("okkama-no-such-program-7f3a".into()).unwrap();
+            let directory = heap.allocate_text("/".into()).unwrap();
+            let none = heap.allocate_array(vec![]).unwrap();
+            let environment = heap.map_new([].into_iter()).unwrap();
+            let pipes = Slot::boolean(true);
+            let start = |program| vec![program, none, directory, environment, pipes, pipes];
+            let Outcome::Value(process) = heap.native_process(Native::ProcessProcessStart, &start(program)).unwrap() else {
+                panic!("a process")
             };
-            let Outcome::Value(pipeline) = heap.native_process(Native::ProcessPipelineStateCreate, &[]).unwrap() else {
-                panic!("pipeline state")
-            };
+            let refused = heap.native_process(Native::ProcessProcessStart, &start(missing)).unwrap();
+            assert!(matches!(refused, Outcome::Failure(_)), "a synchronous native: {refused:?}");
+            heap.native_process(Native::ProcessProcessClose, &[process]).unwrap();
             let bytes = heap.native_byte_array(b"x".to_vec()).unwrap();
             let one = Slot::small(1);
             let calls = [
-                (Native::ProcessProcessStateExit, vec![state]),
-                (Native::ProcessProcessStateOutputReadAsync, vec![state, one]),
-                (Native::ProcessProcessStateErrorsReadAsync, vec![state, one]),
-                (Native::ProcessProcessStateInputWriteAsync, vec![state, bytes]),
-                (Native::ProcessProcessStateCapture, vec![state, bytes, one]),
-                (Native::ProcessPipelineStateCapture, vec![pipeline, bytes, one]),
+                (Native::ProcessProcessRead, vec![process, pipes, one]),
+                (Native::ProcessProcessWrite, vec![process, bytes]),
+                (Native::ProcessProcessCapture, vec![none, none, none, none, none, bytes]),
                 (Native::ProcessPreforkSupervise, vec![one]),
             ];
+            // Waiting for a process never refuses.
             let asynchronous: std::collections::BTreeSet<&str> = Native::ALL
                 .iter()
-                .filter(|n| n.module() == "runtime/process" && n.signature().is_async)
+                .filter(|n| n.module() == "runtime/process" && n.signature().is_async && **n != Native::ProcessProcessExit)
                 .map(|n| n.symbol())
                 .collect();
             let tried = calls.iter().map(|(n, _)| n.symbol()).collect();
             assert_eq!(asynchronous, tried, "every async process native is tried");
             for (native, arguments) in calls {
-                // A process that has not started, a pipeline without commands, no program to start again.
+                // A closed process, a capture without commands, no program to start again.
                 let Outcome::Value(future) = heap.native_process(native, &arguments).unwrap() else {
                     panic!("{native:?} refused without a Future")
                 };
@@ -800,20 +484,6 @@ mod tests {
                 assert!(cell.io.is_none(), "{native:?} left a request");
                 assert!(matches!(cell.state, Settled::Ready(Err(_))), "{native:?}: {:?}", cell.state);
             }
-            let refused = heap.native_process(Native::ProcessProcessStateId, &[state]).unwrap();
-            assert!(matches!(refused, Outcome::Failure(_)), "a synchronous native: {refused:?}");
         });
-    }
-
-    /// #1010: a stream that comes back to a closed process is dropped, and
-    /// `busy` still clears.
-    #[test]
-    fn a_closed_process_does_not_take_the_stream_back() {
-        let owner = Rc::new(RefCell::new(State::default()));
-        let guard = away(&owner, 0);
-        owner.borrow_mut().closed = true;
-        drop(guard);
-        let state = owner.borrow();
-        assert!(!state.busy[0] && !state.capturing);
     }
 }

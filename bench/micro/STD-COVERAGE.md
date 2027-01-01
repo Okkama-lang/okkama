@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-277 of 340 non-runtime module files have an explicitly declared measured action.
+275 of 337 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -252,16 +252,13 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `net/unix` | unix-pair |
 | `operators` | operator-adding |
 | `os/account` | — |
-| `os/command` | command-string, os-environment-read |
-| `os/command_capture` | process-capture |
+| `os/command` | command-string, command-run, process-talk |
 | `os/directory` | host-facts |
 | `os/environment` | environment-values, fs-temporary-tree, os-environment-read, os-search-path |
-| `os/pipeline_capture` | process-capture |
 | `os/platform` | host-facts, os-environment-read, os-search-path |
 | `os/port` | — |
-| `os/process` | process-exit, os-process-pipe, os-process-readers, os-process-streams, os-process-misc |
-| `os/run` | process-capture, os-process-misc |
-| `os/signal` | — |
+| `os/process` | process-exit, process-talk |
+| `os/signal` | process-exit |
 | `os/storage` | — |
 | `parallel/map` | parallel-map, parallel-workers |
 | `plist/parse` | plist-parse, plist-xml-source, plist-xml-text |

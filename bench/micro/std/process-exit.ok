@@ -2,19 +2,15 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "os/process" take Exit, ExitKind;
+import "os/process" take Exit, ExitStatus;
+import "os/signal" take SignalNumber;
 
 object Bench {
-    has kinds is @ExitKind;
-    Bench() {
-        kinds = [ExitKind.exited, ExitKind.interrupted, ExitKind.terminated, ExitKind.killed, ExitKind.other];
-    }
+    Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let exit = Exit(kind: kinds[i % 5], code: i % 3);
-        let success = if exit.success() { 2; } else { 0; };
-        let code = if i % 5 == 0 { exit.code(); } else { 0; };
-        self.run(i + 1, n, acc + (code + success) % 7);
+        let exit = if i % 5 == 0: Exit.code(i % 3) else: Exit.signal(SignalNumber(i % 31 + 1).signal());
+        self.run(i + 1, n, acc + ExitStatus(exit).int() % 7);
     }
 }
 

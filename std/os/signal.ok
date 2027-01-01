@@ -1,6 +1,7 @@
 module os/signal v1.0.0;
 
-// Stopping cleanly on Ctrl-C (SIGINT), SIGTERM or SIGHUP.
+// The signals of the system, and stopping cleanly on Ctrl-C (SIGINT), SIGTERM or
+// SIGHUP.
 //
 // Without an Interruption a signal ends the process at once, by the system's
 // default action: nothing more of the program runs, so defer blocks and
@@ -39,19 +40,77 @@ import "async/atomic" take Atomic;
 import "error" take InvalidArgument;
 import "runtime/signal" take signal_watch, signal_arrived, signal_unwatch, signal_arrival;
 
-// A signal a program can take: interrupt (SIGINT, Ctrl-C), terminate (SIGTERM)
-// or hangup (SIGHUP).
-enum CaughtSignal = (interrupt, terminate, hangup);
+// A signal of the system. Interrupt is Ctrl-C, hangup the end of a terminal,
+// pipe a write that nobody reads, fault a bad access to memory; kill cannot be
+// taken. The rest are other, by their number.
+enum Signal = (
+    hangup,
+    interrupt,
+    quit,
+    abort,
+    kill,
+    fault,
+    pipe,
+    terminate,
+    other(number is int)
+);
+
+// A signal and its number.
+//
+//     SignalNumber(Signal.terminate).int();       // 15
+//     SignalNumber(9).signal();                   // Signal.kill
+object SignalNumber {
+    has number is int;
+
+    // The number of signal.
+    SignalNumber(signal is Signal) {
+        number = match signal {
+            case Signal.hangup: 1;
+            case Signal.interrupt: 2;
+            case Signal.quit: 3;
+            case Signal.abort: 6;
+            case Signal.kill: 9;
+            case Signal.fault: 11;
+            case Signal.pipe: 13;
+            case Signal.terminate: 15;
+            case Signal.other(number): number;
+        };
+    }
+
+    // The signal of number, 1 or more.
+    SignalNumber(number is int) {
+        confirm number > 0 else throw InvalidArgument.because("a signal has a positive number");
+        self.number = number;
+    }
+
+    // The number.
+    int() is int { number; }
+
+    // The signal, by its name if it has one here.
+    signal() is Signal {
+        match number {
+            case 1: Signal.hangup;
+            case 2: Signal.interrupt;
+            case 3: Signal.quit;
+            case 6: Signal.abort;
+            case 9: Signal.kill;
+            case 11: Signal.fault;
+            case 13: Signal.pipe;
+            case 15: Signal.terminate;
+            case _: Signal.other(number);
+        }
+    }
+}
 
 // A signal came, and the program stopped where it checked for it.
-enum Interrupted is Error = (signal(signal is CaughtSignal));
+enum Interrupted is Error = (signal(signal is Signal));
 
 // Where signals come from: the process, or a test.
 role Signaling {
     // The first signal that came, if one did.
-    arrived() is Maybe<CaughtSignal>;
+    arrived() is Maybe<Signal>;
     // Waits until a signal comes; the first one.
-    async arrival() is CaughtSignal;
+    async arrival() is Signal;
     // Stops taking signals.
     close() is void;
     // Whether it stopped.
@@ -64,8 +123,9 @@ object ProcessSignals does Signaling, Closing {
     has watch is int;
     has open is Atomic<bool>;
 
-    // Takes signals, interrupt and terminate unless told; at least one.
-    ProcessSignals(signals is @CaughtSignal = [CaughtSignal.interrupt, CaughtSignal.terminate]) {
+    // Takes signals, interrupt and terminate unless told: one or more of
+    // interrupt, terminate and hangup.
+    ProcessSignals(signals is @Signal = [Signal.interrupt, Signal.terminate]) {
         confirm signals.size() > 0 else throw InvalidArgument.because("no signal to take");
         let names is @string = signals.map() -> signal { SignalName(signal).string(); };
         watch = signal_watch(names);
@@ -77,12 +137,12 @@ object ProcessSignals does Signaling, Closing {
     }
 
     // The first signal that came, if one did.
-    arrived() is Maybe<CaughtSignal> { SignalFromName(signal_arrived(watch)).signal(); }
+    arrived() is Maybe<Signal> { SignalFromName(signal_arrived(watch)).signal(); }
 
     // Waits until a signal comes; the first one.
-    async arrival() is CaughtSignal {
+    async arrival() is Signal {
         let waiting = signal_arrival(watch);
-        SignalFromName(await waiting).signal() else CaughtSignal.interrupt;
+        SignalFromName(await waiting).signal() else Signal.interrupt;
     }
 
     // Gives the signals their earlier actions back; again does nothing.
@@ -101,7 +161,7 @@ object Interruption does Closing {
     has source is Signaling;
 
     // The process's signals, interrupt and terminate unless told.
-    Interruption(signals is @CaughtSignal = [CaughtSignal.interrupt, CaughtSignal.terminate]) {
+    Interruption(signals is @Signal = [Signal.interrupt, Signal.terminate]) {
         source = ProcessSignals(signals: signals);
     }
 
@@ -115,22 +175,22 @@ object Interruption does Closing {
     }
 
     // The signal that came, if one did.
-    signal() is Maybe<CaughtSignal> { source.arrived(); }
+    signal() is Maybe<Signal> { source.arrived(); }
 
     // Whether a signal came.
-    interrupted() is bool { source.arrived() != Maybe<CaughtSignal>.none; }
+    interrupted() is bool { source.arrived() != Maybe<Signal>.none; }
 
     // Throws Interrupted.signal(signal) once a signal came; call it where
     // stopping is safe.
     check() is void {
         let came = source.arrived();
-        if came != Maybe<CaughtSignal>.none {
-            throw Interrupted.signal(came else CaughtSignal.interrupt);
+        if came != Maybe<Signal>.none {
+            throw Interrupted.signal(came else Signal.interrupt);
         }
     }
 
     // Waits until a signal comes; that one.
-    async arrival() is CaughtSignal {
+    async arrival() is Signal {
         let waiting = source.arrival();
         await waiting;
     }
@@ -139,11 +199,11 @@ object Interruption does Closing {
     // terminate, 129 for hangup; 0 while none has.
     status() is int {
         let came = source.arrived();
-        if came == Maybe<CaughtSignal>.none {
+        if came == Maybe<Signal>.none {
             0;
         }
         else {
-            128 + SignalName(came else CaughtSignal.interrupt).number();
+            128 + SignalNumber(came else Signal.interrupt).int();
         }
     }
 
@@ -154,27 +214,22 @@ object Interruption does Closing {
     closed() is bool { source.closed(); }
 }
 
-// A signal's name in the runtime, and its number.
+// A signal that a program can take, under its name in the runtime.
 hidden object SignalName {
-    has signal is CaughtSignal;
+    has signal is Signal;
 
-    SignalName(signal is CaughtSignal) {
+    SignalName(signal is Signal) {
         self.signal = signal;
     }
 
     string() is string {
         match signal {
-            case CaughtSignal.interrupt { "INT"; }
-            case CaughtSignal.terminate { "TERM"; }
-            else { "HUP"; }
-        }
-    }
-
-    number() is int {
-        match signal {
-            case CaughtSignal.interrupt { 2; }
-            case CaughtSignal.terminate { 15; }
-            else { 1; }
+            case Signal.interrupt: "INT";
+            case Signal.terminate: "TERM";
+            case Signal.hangup: "HUP";
+            case _: throw InvalidArgument.because(
+                "only interrupt, terminate and hangup can be taken"
+            );
         }
     }
 }
@@ -186,20 +241,26 @@ hidden object SignalFromName {
         self.name = name;
     }
 
-    signal() is Maybe<CaughtSignal> {
-        if name == "INT" {
-            Maybe.some(CaughtSignal.interrupt);
-        }
-        else if name == "TERM" {
-            Maybe.some(CaughtSignal.terminate);
-        }
-        else if name == "HUP" {
-            Maybe.some(CaughtSignal.hangup);
-        }
-        else {
-            Maybe<CaughtSignal>.none;
+    signal() is Maybe<Signal> {
+        match name {
+            case "INT": Maybe.some(Signal.interrupt);
+            case "TERM": Maybe.some(Signal.terminate);
+            case "HUP": Maybe.some(Signal.hangup);
+            case _: Maybe<Signal>.none;
         }
     }
+}
+
+test "a signal and its number" {
+    for 1..32 -> number {
+        test.is(SignalNumber(SignalNumber(number).signal()).int(), number);
+    }
+    test.is(SignalNumber(9).signal(), Signal.kill);
+    test.is(SignalNumber(Signal.terminate).int(), 15);
+    test.is(SignalNumber(30).signal(), Signal.other(30));
+    test.throws(InvalidArgument) {
+        SignalNumber(0);
+    };
 }
 
 test "a process interruption sees no signal until one comes, and closes once" {
@@ -210,18 +271,21 @@ test "a process interruption sees no signal until one comes, and closes once" {
     interruption.close();
     interruption.close();
     test.ok(interruption.closed());
-    let hangup = ProcessSignals(signals: [CaughtSignal.hangup]);
-    test.is(hangup.arrived(), Maybe<CaughtSignal>.none);
+    let hangup = ProcessSignals(signals: [Signal.hangup]);
+    test.is(hangup.arrived(), Maybe<Signal>.none);
     hangup.close();
     test.throws(InvalidArgument) {
         let none_taken = ProcessSignals(signals: []);
     };
+    test.throws(InvalidArgument) {
+        let kill = ProcessSignals(signals: [Signal.kill]);
+    };
 }
 
 test "a Signaling source tells what arrived and closes once" {
-    let source is Signaling = ProcessSignals(signals: [CaughtSignal.hangup]);
+    let source is Signaling = ProcessSignals(signals: [Signal.hangup]);
     test.ok(!source.closed());
-    test.is(source.arrived(), Maybe<CaughtSignal>.none);
+    test.is(source.arrived(), Maybe<Signal>.none);
     source.close();
     source.close();
     test.ok(source.closed());

@@ -4006,26 +4006,10 @@
     },
     {
       "id": "STD.OS.COMMAND",
-      "title": "std os/command public contract (Command, Commanding, InheritedCommand)",
+      "title": "std os/command public contract (Command, Commanding, CompletedCommand, FixedCommand, Pipeline)",
       "family": "Standard library: os",
       "spec_refs": [
         "std/os/command.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.OS.COMMAND_CAPTURE",
-      "title": "std os/command_capture public contract (CaptureLimitExceeded, CapturedStream, CommandCapture, CompletedCommand, InvalidCaptureLimit)",
-      "family": "Standard library: os",
-      "spec_refs": [
-        "std/os/command_capture.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -4058,22 +4042,6 @@
       "family": "Standard library: os",
       "spec_refs": [
         "std/os/environment.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.OS.PIPELINE_CAPTURE",
-      "title": "std os/pipeline_capture public contract (CompletedPipeline, EmptyPipeline, InvalidPipelineCaptureLimit, PipelineCapture, PipelineCaptureLimitExceeded, PipelineStream)",
-      "family": "Standard library: os",
-      "spec_refs": [
-        "std/os/pipeline_capture.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -4118,7 +4086,7 @@
     },
     {
       "id": "STD.OS.PROCESS",
-      "title": "std os/process public contract (Exit, ExitKind, MissingExitCode, OutputLimitExceeded, Process, ProcessErrors, ProcessFailure, ProcessInput, ProcessLines, ProcessOutput, ProcessStreamInput, ProcessStreamOutput, ProcessStreams, Signal, UnsupportedSignal)",
+      "title": "std os/process public contract (Exit, ExitStatus, Process, ProcessError, ProcessFailure, ProcessLines, ProcessStream)",
       "family": "Standard library: os",
       "spec_refs": [
         "std/os/process.ok"
@@ -4133,24 +4101,8 @@
       }
     },
     {
-      "id": "STD.OS.RUN",
-      "title": "std os/run public contract (CommandFailed, Run)",
-      "family": "Standard library: os",
-      "spec_refs": [
-        "std/os/run.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.OS.SIGNAL",
-      "title": "std os/signal public contract (CaughtSignal, Interrupted, Interruption, ProcessSignals, Signaling)",
+      "title": "std os/signal public contract (Interrupted, Interruption, ProcessSignals, Signal, SignalNumber, Signaling)",
       "family": "Standard library: os",
       "spec_refs": [
         "std/os/signal.ok"

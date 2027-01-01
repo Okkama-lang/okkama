@@ -419,8 +419,7 @@ def contribution(name, i):
         counter=(i*65537).to_bytes(8,'big')
         return (counter[7]+counter[5]+12)%7
     if name=='process-exit':
-        exited=i%5==0
-        return ((2 if exited and i%3==0 else 0)+(i%3 if exited else 0))%7
+        return (i%3 if i%5==0 else 128+i%31+1)%7
     if name=='environment-values':return (i%50+len(('/bin:/usr/bin:/opt/'+str(i%7)).split(':'))+1)%7
     if name=='layered-settings':
         port=8000+i%100
@@ -543,10 +542,11 @@ def contribution(name, i):
         translations=gettext.GNUTranslations(io.BytesIO(GETTEXT_TEST_MO))
         return (len(translations.gettext('hello'))+len(translations.ngettext('file','files',i%3))+1)%7
     if name=='command-string':
-        quoted=lambda text:'"'+text.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n').replace('\r','\\r').replace('\t','\\t')+'"'
-        arguments=['--name','a "quoted" '+str(i),'tab\there']
-        text='Command(program: '+quoted('/usr/bin/tool')+', arguments: ['+', '.join(quoted(a) for a in arguments)+'], directory: '+quoted('/srv/work')+')'
-        return (len(text)+ord(text[20]))%7
+        import shlex
+        # shlex closes the quotes around an apostrophe in another way; the length and the place read are after POSIX sh.
+        quoted=lambda text:text if shlex.quote(text)==text else "'"+text.replace("'","'\\''")+"'"
+        text=' '.join(quoted(word) for word in ['/usr/bin/tool','--name',"it's "+str(i),'tab\there'])
+        return (len(text)+ord(text[23]))%7
     # #244, the remaining measurable std modules.
     if name=='sqlite-memory-aggregate':
         import sqlite3
@@ -563,7 +563,7 @@ def contribution(name, i):
         return (count+total+left+2*deleted)%7
     if name=='log-file':return (len('line '+str(i)+'\n')+len('second\n'))%7
     if name=='queued-logs':return (1+i%3)%7
-    if name=='process-capture':
+    if name=='command-run':
         return (len('hello '+str(i)+'\n')+len('in '+str(i))+len('p'+str(i)+'\n')+1)%7
     if name=='host-facts':return (1+2+1+i%3)%7
     if name=='cldr-tables':
@@ -2211,7 +2211,7 @@ def _w244_os_environment_read(i):
     # Booleans read true or false; "yes" is refused (InvalidEnvironmentValue).
     flag = {0: 100000000, 1: 0, 2: 300000000, 3: 0}[i % 4]
     return (len("/home/u" + x) + (100 if i % 2 == 0 else 0) + 1000 * len("n" + x) + (8000 + v) * 10000 + flag
-            + 1000000000 + 10)
+            + 10)
 
 
 def _w244_os_search_path(i):
@@ -2222,29 +2222,10 @@ def _w244_os_search_path(i):
     return count + 10 * count + 100 * len("/opt/p0/bin%d" % v) + 1000 * last + 10000 * last + 1000000 + 10000000
 
 
-def _w244_os_process_pipe(i):
-    """os-process-pipe"""
-    v = i % 9 + 1
-    return 1 + 2 + 4 + 10 * len("cat %d\n" % v) + 0 + 100
-
-
-def _w244_os_process_readers(i):
-    """os-process-readers"""
-    v = i % 9 + 1
-    return len("ab%d!\nA" % v) + 0 + 1000 + 10000
-
-
-def _w244_os_process_streams(i):
-    """os-process-streams"""
-    v = i % 9 + 1
-    x = str(v)
-    return 1 + 10 * (len("one" + x) + len("two")) + 100 + 1000 * len("xyz" + x) + 10000 * v + 1000000 * len("e" + x + "\n") + 10000000
-
-
-def _w244_os_process_misc(i):
-    """os-process-misc"""
-    v = i % 9 + 1
-    return 0 + 10 * len("r%d\n" % v) + 100
+def _process_talk(i):
+    """process-talk"""
+    x = str(i % 9 + 1)
+    return len("one" + x) + 2 * len("AB") + 3 * len("rest" + x) + 4 * 0 + 5 * 3
 
 
 WORK244 = {
@@ -2366,10 +2347,7 @@ WORK244 = {
     'logging-rotating-file': _w244_logging_rotating_file,
     'os-environment-read': _w244_os_environment_read,
     'os-search-path': _w244_os_search_path,
-    'os-process-pipe': _w244_os_process_pipe,
-    'os-process-readers': _w244_os_process_readers,
-    'os-process-streams': _w244_os_process_streams,
-    'os-process-misc': _w244_os_process_misc,
+    'process-talk': _process_talk,
 }
 WORK244_PROGRAMS = frozenset(WORK244)
 

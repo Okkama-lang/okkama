@@ -1,729 +1,442 @@
 module os/process v1.0.0;
 
-import "error" take InvalidArgument;
-import "io" take ByteBuffer, ByteInput, ReadUntilEnd;
-import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, IoError, Reading, Writing,
-    WritingText;
-import "encoding/utf" take Utf8Decoded, Utf8Encoded;
-import "fs/path" take Path;
+// A running command that a program talks to: it writes to its input and reads
+// what it writes.
+//
+//     let python = Command("python3", "-i", "-q").process();
+//     defer python.close();
+//     await python.writeln("print(6 * 7)");
+//     for await python.lines() -> line {
+//         out.writeln(line);
+//         last if line == "42";
+//     }
+//     await python.finish();                  // no more input: it ends by itself
+//     await python.exit();                    // Exit.code(0)
+//
+// To run a command and take all that it wrote, ask the Command itself:
+// `await Command("git", "status").text()`.
+//
+// A process is what reads bytes and what writes them, so it goes wherever an
+// AsyncReading or an AsyncWriting is asked for. What it writes to its errors is
+// a stream of its own, errors(). A pipe holds about 64 KiB: a process that
+// writes more than that waits until somebody reads it. When a process may write
+// much to both, read both at the same time.
+//
+// A process that nobody holds any more is closed, which kills it if it still
+// runs. Its lines and its errors hold it.
+
 import "async/atomic" take Atomic;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
-import "os/command" take Command, Commanding, InheritedCommand;
-import "os/directory" take WorkingDirectory;
-import "os/environment" take Environment;
-import "runtime/process" take ProcessState, process_state_create, process_state_start,
-    process_state_started, process_state_id, process_state_running, process_state_exit,
-    process_state_signal, process_state_close, process_state_input_write, process_state_input_flush,
-    process_state_input_closed, process_state_input_close, process_state_output_read,
-    process_state_errors_read, process_state_output_read_async, process_state_errors_read_async,
-    process_state_input_write_async;
+import "async/lock" take Lock;
+import "async/scope" take FutureGroup;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument, InvalidState;
+import "io" take ByteInput, ReadUntilEnd;
+import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, IoError;
+import "os/signal" take Signal, SignalNumber;
+import "runtime/process" as host;
 
-// Process owns one shared lazy runtime state. Constructing Process and its
-// stream views does not spawn. id(), running(), exit(), signal() and every
-// stream operation start the command exactly once. close() is the exception:
-// closing an unstarted Process never launches it.
+// How a command ended: with an exit code, or by a signal. Code 0 is success.
+enum Exit = (code(code is int), signal(signal is Signal));
+
+// What goes wrong with commands and processes.
+enum ProcessError is Error = (
+    // There is no such program, on PATH or at the path given.
+    not_found(program is string),
+    // There is no such directory to run the command in.
+    missing_directory(path is string),
+    // The system did not start it: which program and why.
+    refused(reason is string),
+    // It ended with another code than 0, or by a signal; what it wrote to its
+    // errors.
+    failed(program is string, exit is Exit, errors is string),
+    // It wrote more than limit bytes, or a line longer than that.
+    too_long(program is string, limit is int),
+    // It takes no more input: it has ended, or has closed it.
+    gone(program is string)
+);
+
+// The number that a program ends with to pass on how a command ended, as shells
+// do: the code, or 128 and the number of the signal.
 //
-// Close stdin to deliver EOF without terminating the child:
-//
-//     let process = Process(command: command);
-//     let input = ProcessInput(origin: process);
-//     input.write(payload);
-//     input.close();
-//     let exit = await process.exit();
-//
-// Direct users must drain stdout and stderr concurrently with waiting when a
-// child can produce substantial output. CommandCapture provides that higher-
-// level orchestration. Process.close() is idempotent; it forcefully stops and
-// reaps a running child and discards unread pipe data.
+//     return ExitStatus(await Command("make", "test").exit()).int();
+object ExitStatus {
+    has exit is Exit;
 
-// A signal to stop a process: interrupt (Ctrl-C), terminate, or kill, which
-// cannot be caught.
-enum Signal = (interrupt, terminate, kill);
-
-// How a process ended: with an exit code, or stopped by a signal.
-enum ExitKind = (exited, interrupted, terminated, killed, other);
-
-// How a process ended.
-object Exit {
-    has classification is ExitKind;
-    has exit_code is int;
-
-    // An end as given.
-    Exit(kind is ExitKind, code is int) {
-        classification = kind;
-        exit_code = code;
+    // The number for exit.
+    ExitStatus(exit is Exit) {
+        self.exit = exit;
     }
 
-    // How the process ended.
-    shows Status {
-        kind is ExitKind { classification; }
-    }
-
-    // The exit code; MissingExitCode when a signal stopped the process.
-    code() is int {
-        confirm classification == ExitKind.exited else throw MissingExitCode.missing;
-        exit_code;
-    }
-
-    // Whether it exited with code 0.
-    success() is bool { classification == ExitKind.exited && exit_code == 0; }
-}
-
-// A child process; it starts when first used, not when made.
-object Process {
-    has origin is Commanding;
-    has state is ProcessState;
-
-    // A process for command; nothing runs yet.
-    Process(command is Commanding) {
-        origin = command;
-        state = process_state_create();
-    }
-
-    // Its stdin, stdout and stderr: process.input().write("text\n").
-    input() is ProcessInput { ProcessInput(origin: self); }
-
-    // Its standard output, read blocking; streams() reads it without blocking
-    // other tasks.
-    output() is ProcessOutput { ProcessOutput(origin: self); }
-
-    // Its standard error, read blocking.
-    errors() is ProcessErrors { ProcessErrors(origin: self); }
-
-    // The child's standard streams, asynchronous (#196): reading its output or
-    // writing its input waits without holding up other tasks.
-    //
-    //     let child = Process(command);
-    //     await child.streams().input().write("query\n");
-    //     for await child.streams().output().lines() -> line {
-    //         …
-    //     }
-    //
-    // They sit next to input(), output() and errors(), which block. A stream
-    // read asynchronously once is read so afterwards. streams() starts the
-    // process.
-    streams() is ProcessStreams {
-        self.start();
-        ProcessStreams(state);
-    }
-
-    // Its process id, starting it if needed.
-    id() is int {
-        self.start();
-        try {
-            process_state_id(state);
-        }
-        catch failure is NativeFailure {
-            throw ProcessFailure.detailed(failure.code(), failure.message());
-        }
-    }
-
-    // Whether it is still running.
-    running() is bool {
-        self.start();
-        try {
-            process_state_running(state);
-        }
-        catch failure is NativeFailure {
-            throw ProcessFailure.detailed(failure.code(), failure.message());
-        }
-    }
-
-    // Waits for it to end and tells how.
-    async exit() is Exit {
-        self.start();
-        let status is %string:int = try {
-            await process_state_exit(state);
-        }
-        catch failure is NativeFailure {
-            throw ProcessFailure.detailed(failure.code(), failure.message());
-        };
-        let kind is ExitKind = if status["state"] == 1 {
-            ExitKind.exited;
-        }
-        else {
-            match status["code"] {
-                case 1 { ExitKind.terminated; }
-                case 2 { ExitKind.killed; }
-                case 3 { ExitKind.interrupted; }
-                else { ExitKind.other; }
-            }
-        };
-        Exit(kind: kind, code: status["code"]);
-    }
-
-    // Sends a signal; UnsupportedSignal where the platform has no such signal.
-    signal(value is Signal) is void {
-        self.start();
-        let code is int = if value == Signal.interrupt {
-            0;
-        }
-        else {
-            if value == Signal.terminate {
-                1;
-            }
-            else {
-                2;
-            }
-        };
-        try {
-            process_state_signal(state, code);
-        }
-        catch failure is NativeFailure {
-            if failure.code() == "unsupported" {
-                throw UnsupportedSignal.signal(value);
-            }
-            else {
-                throw ProcessFailure.detailed(failure.code(), failure.message());
-            }
-        }
-    }
-
-    // Stops and reaps a running child and drops unread output; closing an
-    // unstarted process never starts it.
-    close() is void {
-        try {
-            process_state_close(state);
-        }
-        catch failure is NativeFailure {
-            throw ProcessFailure.detailed(failure.code(), failure.message());
-        }
-    }
-
-    // Writes to its standard input; ProcessInput is the usual way.
-    input_write(content is @byte) is void {
-        self.start();
-        let written is int = try {
-            process_state_input_write(state, content);
-        }
-        catch failure is NativeFailure {
-            throw ProcessFailure.detailed(failure.code(), failure.message());
-        };
-        confirm written == content.size() else throw IoError.incomplete(written);
-    }
-
-    // Sends written input on.
-    input_flush() is void {
-        self.start();
-        try {
-            process_state_input_flush(state);
-        }
-        catch failure is NativeFailure {
-            throw ProcessFailure.detailed(failure.code(), failure.message());
-        }
-    }
-
-    // Whether its standard input is closed.
-    input_closed() is bool {
-        try {
-            process_state_input_closed(state);
-        }
-        catch failure is NativeFailure {
-            throw ProcessFailure.detailed(failure.code(), failure.message());
-        }
-    }
-
-    // Closes its standard input, so it sees the end.
-    input_close() is void {
-        if !self.input_closed() {
-            self.start();
-            try {
-                process_state_input_close(state);
-            }
-            catch failure is NativeFailure {
-                throw ProcessFailure.detailed(failure.code(), failure.message());
-            }
-        }
-    }
-
-    // At most limit bytes of its standard output; ProcessOutput is the usual
-    // way.
-    output_bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
-        self.start();
-        try {
-            process_state_output_read(state, limit);
-        }
-        catch failure is NativeFailure {
-            throw ProcessFailure.detailed(failure.code(), failure.message());
-        }
-    }
-
-    // At most limit bytes of its standard error; ProcessErrors is the usual
-    // way.
-    error_bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
-        self.start();
-        try {
-            process_state_errors_read(state, limit);
-        }
-        catch failure is NativeFailure {
-            throw ProcessFailure.detailed(failure.code(), failure.message());
-        }
-    }
-
-    hidden start() is void {
-        if !self.started() {
-            try {
-                process_state_start(
-                    state,
-                    origin.program().string(),
-                    origin.arguments(),
-                    origin.directory().path().string(),
-                    origin.environment().variables(),
-                );
-            }
-            catch failure is NativeFailure {
-                throw ProcessFailure.detailed(failure.code(), failure.message());
-            }
-        }
-    }
-
-    hidden started() is bool {
-        try {
-            process_state_started(state);
-        }
-        catch failure is NativeFailure {
-            throw ProcessFailure.detailed(failure.code(), failure.message());
+    // The number.
+    int() is int {
+        match exit {
+            case Exit.code(code): code;
+            case Exit.signal(signal): 128 + SignalNumber(signal).int();
         }
     }
 }
 
-// The standard input of a process, written blocking.
-object ProcessInput does Writing, WritingText, Closing {
-    has owner is Process;
+// A running command. Command.process() starts one.
+object Process does AsyncReading, AsyncWriting, Closing {
+    has program is string;
+    has state is host.ProcessState;
+    has output is ProcessPipe;
+    has turn is Lock;
 
-    // The input of origin.
-    ProcessInput(origin is Process) {
-        owner = origin;
-    }
-
-    // Writes the bytes of source.
-    write(source is ByteSource) is void { owner.input_write(source.bytes()); }
-
-    // Writes the bytes.
-    write(bytes is @byte) is void { owner.input_write(bytes); }
-
-    // Text, as UTF-8.
-    write(values is ...string) is void {
-        let text is @string = values...;
-        owner.input_write(Utf8Encoded(text.join("")).bytes());
-    }
-
-    // Writes the strings as UTF-8 and then one LF.
-    writeln(values is ...string) is void {
-        let text is @string = values...;
-        owner.input_write(Utf8Encoded(text.join("") + "\n").bytes());
-    }
-
-    // Sends written bytes on.
-    flush() is void { owner.input_flush(); }
-
-    // Whether it is closed.
-    closed() is bool { owner.input_closed(); }
-
-    // Closes it, so the process sees the end of its input; it keeps running.
-    close() is void { owner.input_close(); }
-}
-
-// The standard output of a process, read blocking.
-object ProcessOutput does Reading {
-    has owner is Process;
-
-    // The output of origin.
-    ProcessOutput(origin is Process) {
-        owner = origin;
-    }
-
-    // At most limit bytes; [] at the end.
-    bytes(limit is int) is @byte { owner.output_bytes(limit); }
-
-    // Everything up to the end of the stream as UTF-8 text, at most limit
-    // bytes; more throws OutputLimitExceeded.
-    text(limit is int) is string {
-        Utf8Decoded(ProcessStreamDrain(owner: owner, errors: false, limit: limit).bytes()).string();
-    }
-}
-
-// The standard error of a process, read blocking.
-object ProcessErrors does Reading {
-    has owner is Process;
-
-    // The error stream of origin.
-    ProcessErrors(origin is Process) {
-        owner = origin;
-    }
-
-    // At most limit bytes; [] at the end.
-    bytes(limit is int) is @byte { owner.error_bytes(limit); }
-
-    // Everything up to the end of the stream as UTF-8 text, at most limit bytes.
-    text(limit is int) is string {
-        Utf8Decoded(ProcessStreamDrain(owner: owner, errors: true, limit: limit).bytes()).string();
-    }
-}
-
-// The asynchronous standard streams of a started process (#196).
-object ProcessStreams {
-    has state is ProcessState;
-
-    // Made by Process.streams(); not constructed directly.
-    ProcessStreams(state is ProcessState) {
+    // Made by Command.process().
+    Process(program is string, state is host.ProcessState) {
+        self.program = program;
         self.state = state;
+        output = ProcessPipe(state: state, errors: false);
+        turn = Lock();
     }
 
-    // Its standard input, written asynchronously.
-    input() is ProcessStreamInput { ProcessStreamInput(state); }
+    // Its number in the system.
+    id() is int { host.process_id(state); }
 
-    // Its standard output, read asynchronously.
-    output() is ProcessStreamOutput { ProcessStreamOutput(state: state, errors: false); }
+    // At most limit bytes of its output once they come; [] when it has closed
+    // it. One read at a time.
+    async bytes(limit is int) is @byte { await output.bytes(limit); }
 
-    // Its standard error, read asynchronously.
-    errors() is ProcessStreamOutput { ProcessStreamOutput(state: state, errors: true); }
-}
-
-// Standard input of a process, written asynchronously.
-object ProcessStreamInput does AsyncWriting, Closing {
-    has state is ProcessState;
-
-    // Made by ProcessStreams.input(); not constructed directly.
-    ProcessStreamInput(state is ProcessState) {
-        self.state = state;
+    // All the output that is left, as UTF-8; more than limit bytes is
+    // ProcessError.too_long.
+    async text(limit is int = 1048576) is string {
+        await ProcessText(program: program, origin: self, limit: limit).text();
     }
 
-    // Writes the bytes of source once the process takes them.
-    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
+    // The lines of its output as they come.
+    lines() is ProcessLines { ProcessLines(program: program, input: ByteInput(self)); }
 
-    // Writes the bytes once the process takes them.
+    // What it writes to its errors, a stream like its output.
+    errors() is ProcessStream { ProcessStream(process: self, program: program, state: state); }
+
+    // Writes all the bytes to its input. Writes that are begun together go one
+    // after another. One that is cancelled may have written a part.
     async write(bytes is @byte) is AsyncWriting {
-        let written is int = try {
-            await process_state_input_write_async(state, bytes);
+        let mine = await turn.guard();
+        defer mine.close();
+        try {
+            await host.process_write(state, bytes);
         }
         catch failure is NativeFailure {
-            throw ProcessFailure.detailed(failure.code(), failure.message());
-        };
-        confirm written == bytes.size() else throw IoError.incomplete(written);
+            throw ProcessFailure(failure).error();
+        }
         self;
     }
 
-    // Text, as UTF-8.
+    // Writes all the bytes of source to its input.
+    async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); }
+
+    // Writes the texts one after another, in UTF-8.
     async write(values is ...string) is AsyncWriting {
-        let text is @string = values...;
-        await self.write(Utf8Encoded(text.join("")).bytes());
+        let texts is @string = values...;
+        await self.write(Utf8Encoded(texts.join("")).bytes());
     }
 
-    // Writes the strings as UTF-8 and then one LF.
+    // Writes the texts and an LF.
     async writeln(values is ...string) is AsyncWriting {
-        let text is @string = values...;
-        await self.write(Utf8Encoded(text.join("") + "\n").bytes());
+        let texts is @string = values...;
+        await self.write(Utf8Encoded(texts.join("") + "\n").bytes());
     }
 
-    // Whether it is closed.
-    closed() is bool {
+    // Closes its input once everything is written, so that it reads the end.
+    // What it writes can still be read. Again does nothing.
+    async finish() is void {
+        let mine = await turn.guard();
+        defer mine.close();
+        host.process_finish(state);
+    }
+
+    // Waits for it to end, and tells how. What it wrote can still be read.
+    async exit() is Exit {
+        let number = await host.process_exit(state);
+        if number >= 0: Exit.code(number) else: Exit.signal(SignalNumber(-number).signal());
+    }
+
+    // Whether it still runs.
+    running() is bool { host.process_running(state); }
+
+    // Sends it signal; does nothing when it has ended.
+    signal(signal is Signal) is void {
         try {
-            process_state_input_closed(state);
+            host.process_signal(state, SignalNumber(signal).int());
         }
         catch failure is NativeFailure {
-            throw ProcessFailure.detailed(failure.code(), failure.message());
+            throw ProcessFailure(failure).error();
         }
     }
 
-    // Closes standard input: the child sees the end of it.
-    close() is void {
-        try {
-            process_state_input_close(state);
-        }
-        catch failure is NativeFailure {
-            throw ProcessFailure.detailed(failure.code(), failure.message());
-        }
+    // Whether close() was called.
+    closed() is bool { host.process_closed(state); }
+
+    // Kills it if it still runs, and drops what it wrote and nobody read. Again
+    // does nothing. exit() still tells how it ended.
+    close() is void { host.process_close(state); }
+
+    destroy {
+        host.process_close(state);
     }
 }
 
-// Standard output or standard error of a process, read asynchronously; an
-// empty read is the end.
-object ProcessStreamOutput does AsyncReading {
-    has state is ProcessState;
-    has errors is bool;
+// What a process writes to its errors.
+object ProcessStream does AsyncReading {
+    has process is Process;
+    has program is string;
+    has pipe is ProcessPipe;
 
-    // Made by ProcessStreams.output() and errors(); not constructed directly.
-    ProcessStreamOutput(state is ProcessState, errors is bool) {
-        self.state = state;
-        self.errors = errors;
+    // Made by Process.
+    ProcessStream(process is Process, program is string, state is host.ProcessState) {
+        self.process = process;
+        self.program = program;
+        pipe = ProcessPipe(state: state, errors: true);
     }
 
-    // At most limit bytes once they come; [] at the end.
+    // At most limit bytes once they come; [] when the process has closed the
+    // stream. One read at a time.
+    async bytes(limit is int) is @byte { await pipe.bytes(limit); }
+
+    // All that is left, as UTF-8; more than limit bytes is
+    // ProcessError.too_long.
+    async text(limit is int = 1048576) is string {
+        await ProcessText(program: program, origin: self, limit: limit).text();
+    }
+
+    // The lines as they come.
+    lines() is ProcessLines { ProcessLines(program: program, input: ByteInput(self)); }
+}
+
+// The output or the errors of a process.
+hidden object ProcessPipe {
+    has state is host.ProcessState;
+    has errors is bool;
+
+    ProcessPipe(:state, :errors);
+
     async bytes(limit is int) is @byte {
-        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         try {
-            if errors {
-                await process_state_errors_read_async(state, limit);
-            }
-            else {
-                await process_state_output_read_async(state, limit);
-            }
+            await host.process_read(state, errors, limit);
         }
         catch failure is NativeFailure {
-            throw ProcessFailure.detailed(failure.code(), failure.message());
-        }
-    }
-
-    // The lines as they come, UTF-8, without their line ends; a line may be
-    // 1 MiB. for await child.streams().output().lines() -> line { … }
-    lines() is ProcessLines { ProcessLines(ByteInput(self)); }
-
-    // Everything up to the end as UTF-8 text, at most limit bytes; more is
-    // OutputLimitExceeded.
-    async text(limit is int) is string {
-        try {
-            await ReadUntilEnd(origin: self, limit: limit).text();
-        }
-        catch IoError.too_long(_limit) {
-            throw OutputLimitExceeded.limit(limit);
-        };
-    }
-}
-
-// Lines of a process stream for for await.
-object ProcessLines {
-    has input is ByteInput;
-
-    // Made by ProcessStreamOutput.lines(); not constructed directly.
-    ProcessLines(input is ByteInput) {
-        self.input = input;
-    }
-
-    // The next line, or none at the end; `for await` calls it.
-    async next() is Maybe<string> {
-        match await input.line([byte(10)], 1048576) {
-            case Maybe.some(line) {
-                let text = Utf8Decoded(line).string();
-                Maybe.some(if text.ends_with("\r") {
-                    text.slice(0, text.length() - 1);
-                }
-                else {
-                    text;
-                });
-            }
-            else { Maybe<string>.none; }
+            throw ProcessFailure(failure).error();
         }
     }
 }
 
-// One output stream of a process read to its end, within a limit.
-hidden object ProcessStreamDrain {
-    has owner is Process;
-    has errors is bool;
+// All that a stream of program still gives.
+hidden object ProcessText {
+    has program is string;
+    has origin is AsyncReading;
     has limit is int;
 
-    ProcessStreamDrain(owner is Process, errors is bool, limit is int) {
-        confirm limit >= 0 else throw InvalidArgument.because("a read asks for a byte or more");
-        self.owner = owner;
-        self.errors = errors;
-        self.limit = limit;
-    }
+    ProcessText(:program, :origin, :limit);
 
-    bytes() is @byte {
-        let joined = ByteBuffer();
-        defer joined.close();
-        let taken = Atomic(0);
-        loop {
-            let chunk = if errors {
-                owner.error_bytes(65536);
+    async text() is string {
+        try {
+            await ReadUntilEnd(origin: origin, limit: limit).text();
+        }
+        catch IoError.too_long(_limit) {
+            throw ProcessError.too_long(program, limit);
+        }
+    }
+}
+
+// The lines that a process writes, in UTF-8, without their LF or CRLF. One may
+// have 1 MiB; a longer one is ProcessError.too_long.
+//
+//     for await process.lines() -> line { … }
+object ProcessLines {
+    has program is string;
+    has input is ByteInput;
+
+    // Made by Process.
+    ProcessLines(:program, :input);
+
+    // The next line, or none at the end.
+    async next() is Maybe<string> {
+        let line = try {
+            await input.line([byte(10)], 1048576);
+        }
+        catch IoError.too_long(limit) {
+            throw ProcessError.too_long(program, limit);
+        };
+        match line {
+            case Maybe.some(bytes) {
+                let text = Utf8Decoded(bytes).string();
+                Maybe.some(if text.ends_with("\r"): text.slice(0, text.length() - 1) else: text);
             }
-            else {
-                owner.output_bytes(65536);
-            };
-            last if chunk.size() == 0;
-            taken.replace(taken.value() + chunk.size());
-            confirm taken.value() <= limit else throw OutputLimitExceeded.limit(limit);
-            joined.write(chunk);
+            case _: Maybe<string>.none;
         }
-        joined.content();
     }
 }
 
-// A process printed more than the limit asked for.
-enum OutputLimitExceeded is Error = (limit(limit is int));
+// The error that a failure of the runtime means, for the modules of std that
+// run commands.
+object ProcessFailure {
+    has failure is NativeFailure;
 
-// A signal stopped the process, so it has no exit code.
-enum MissingExitCode is Error = (missing);
+    // For failure.
+    ProcessFailure(failure is NativeFailure) {
+        self.failure = failure;
+    }
 
-// The platform has no such signal.
-enum UnsupportedSignal is Error = (signal(signal is Signal));
-
-// The process could not be started or talked to; code and message say why.
-enum ProcessFailure is Error = (detailed(code is string, message is string));
-
-test "an exit tells how the process ended; only an exited one has a code" {
-    let ok = Exit(kind: ExitKind.exited, code: 0);
-    test.ok(ok.success());
-    test.ok(ok::Status::kind == ExitKind.exited);
-    test.is(ok.code(), 0);
-    let failed = Exit(kind: ExitKind.exited, code: 2);
-    test.ok(!failed.success());
-    test.is(failed.code(), 2);
-    let killed = Exit(kind: ExitKind.killed, code: 9);
-    test.ok(!killed.success());
-    test.throws(MissingExitCode) {
-        killed.code();
-    };
+    // A ProcessError, InvalidArgument or InvalidState.
+    error() is Error {
+        match failure.code() {
+            case "not_found": ProcessError.not_found(failure.message());
+            case "missing_directory": ProcessError.missing_directory(failure.message());
+            case "broken_pipe": ProcessError.gone(failure.message());
+            case "invalid_input": InvalidArgument.because(failure.message());
+            case "already_closed", "busy": InvalidState.because(failure.message());
+            case _: ProcessError.refused(failure.message());
+        }
+    }
 }
 
-async test "a process is fed through its input and read through its output" {
-    let process = Process(command: Command(
-        program: Path("cat"),
-        arguments: [],
-        environment: Environment(),
-        directory: WorkingDirectory(),
-    ));
-    let input = ProcessInput(origin: process);
-    input.write([byte(111), byte(107)]);
-    input.flush();
-    test.ok(!input.closed());
-    input.close();
-    test.ok(input.closed());
+// Processes for the tests below; programs start them with Command.
+hidden object ShellForTests {
+    has script is string;
+
+    ShellForTests(script is string) {
+        self.script = script;
+    }
+
+    process() is Process {
+        let state = host.process_start(
+            "sh",
+            ["-c", script],
+            "/",
+            ["PATH": "/usr/bin:/bin"],
+            true,
+            true
+        );
+        Process("sh", state);
+    }
+}
+
+async test "a process takes texts, bytes and sources, and its output ends when it does" {
+    let process is Process = ShellForTests("cat").process();
     test.ok(process.id() > 0);
-    let output = ProcessOutput(origin: process);
-    let first is @byte = output.bytes(1);
-    let rest is @byte = output.bytes(16);
-    test.is(Utf8Decoded(origin: first + rest).string(), "ok");
-    test.is(output.bytes(16), []);
-    test.is(ProcessErrors(origin: process).bytes(16), []);
-    let exit = await process.exit();
-    test.ok(exit.success());
-    test.ok(!process.running());
-    process.close();
-    process.close();
-}
-
-async test "a process takes text and answers text" {
-    let process = Process(command: InheritedCommand(program: Path("cat")));
-    let input = process.input();
-    input.write("héllo", " ");
-    input.writeln("world");
-    input.close();
-    test.is(process.output().text(limit: 64), "héllo world\n");
-    test.is(process.errors().text(limit: 64), "");
-    test.ok((await process.exit()).success());
-    process.close();
-
-    let noisy = Process(
-        command: InheritedCommand(program: Path("printf"), arguments: ["0123456789"])
-    );
-    test.throws(OutputLimitExceeded) {
-        noisy.output().text(limit: 4);
-    };
-    await noisy.exit();
-    noisy.close();
-}
-
-async test "a signal ends a running process" {
-    let process = Process(command: Command(
-        program: Path("sleep"),
-        arguments: ["30"],
-        environment: Environment(),
-        directory: WorkingDirectory(),
-    ));
     test.ok(process.running());
-    process.signal(Signal.terminate);
-    let exit = await process.exit();
-    test.ok(exit::Status::kind == ExitKind.terminated);
-    test.ok(!exit.success());
-    process.close();
+    let writing is AsyncWriting = process;
+    await writing.write(Utf8Encoded("one\n"));
+    await process.write("twö", "\r\n");
+    await process.write([byte(51), byte(10)]);
+    await process.writeln("fo", "ur");
+    await process.write("five");
+    await process.finish();
+    await process.finish();
+    let lines is ProcessLines = process.lines();
+    test.is(await lines.next(), Maybe.some("one"));
+    let rest = Atomic("");
+    for await lines -> line {
+        rest.replace(rest.value() + "[" + line + "]");
+    }
+    test.is(rest.value(), "[twö][3][four][five]");
+    test.is(await process.bytes(16), []);
+    test.is(await process.exit(), Exit.code(0));
+    test.ok(!process.running());
 }
 
-test "closing a process that never started does not start it" {
-    let process = Process(command: Command(
-        program: Path("okkama-no-such-program-7f3a"),
-        arguments: [],
-        environment: Environment(),
-        directory: WorkingDirectory(),
-    ));
-    process.close();
+async test "output and errors are two streams, read within a limit" {
+    let process = ShellForTests("printf 0123456789; printf 'oops\\nagain' >&2; exit 3").process();
+    let errors is ProcessStream = process.errors();
+    test.is(await errors.lines().next(), Maybe.some("oops"));
+    test.is(await process.bytes(4), Utf8Encoded("0123").bytes());
+    let long = try {
+        await process.text(limit: 5);
+    }
+    catch ProcessError.too_long(program, limit) {
+        program + " " + limit.string();
+    };
+    test.is(long, "sh 5");
+    test.is(await process.exit(), Exit.code(3));
     test.throws(InvalidArgument) {
-        process.output_bytes(0);
+        await process.bytes(0);
     };
 }
 
-// Counts ticks of 10 ms until told to stop.
-hidden object ProcessTestTicker {
-    has ticks is Atomic<int>;
-    has stopped is Atomic<bool>;
-
-    ProcessTestTicker(ticks is Atomic<int>, stopped is Atomic<bool>) {
-        self.ticks = ticks;
-        self.stopped = stopped;
-    }
-
-    async run() is int {
-        loop {
-            last if stopped.value();
-            await SystemClock().wait(Duration(seconds: rat(10, 1000)));
-            ticks.replace(ticks.value() + 1);
-        }
-        ticks.value();
-    }
+async test "a signal ends a process, and one that has ended ignores it" {
+    let process = ShellForTests("exec sleep 30").process();
+    process.signal(Signal.terminate);
+    test.is(await process.exit(), Exit.signal(Signal.terminate));
+    process.signal(Signal.terminate);
+    test.is(ExitStatus(Exit.signal(Signal.terminate)).int(), 143);
+    test.is(ExitStatus(Exit.code(7)).int(), 7);
 }
 
-async test "streams are written and read asynchronously (#196)" {
-    let child = Process(command: InheritedCommand(program: Path("cat")));
-    let streams = child.streams();
-    await streams.input().write("one\n", "twö\r\n");
-    await streams.input().writeln("three");
-    await streams.input().write(Utf8Encoded("four").bytes());
-    streams.input().close();
-    test.ok(streams.input().closed());
-    let lines = Atomic("");
-    for await streams.output().lines() -> line {
-        lines.replace(lines.value() + "[" + line + "]");
-    }
-    test.is(lines.value(), "[one][twö][three][four]");
-    test.is(await streams.errors().text(1024), "");
-    test.ok((await child.exit()).success());
-    let errors = Process(
-        command: InheritedCommand(program: Path("sh"), arguments: ["-c", "printf oops >&2"])
-    );
-    test.is(await errors.streams().errors().text(1024), "oops");
-    test.is(await errors.streams().output().text(1024), "");
-    test.ok((await errors.exit()).success());
-}
-
-async test "a slow child does not hold up other tasks (#196)" {
-    let child = Process(
-        command: InheritedCommand(program: Path("sh"), arguments: ["-c", "sleep 0.3; echo done"])
-    );
-    let ticks = Atomic(0);
-    let stopped = Atomic(false);
-    let ticking = spawn ProcessTestTicker(ticks: ticks, stopped: stopped).run();
-    let said = await child.streams().output().text(1024);
-    let seen = ticks.value();
-    stopped.replace(true);
-    await ticking;
-    test.is(said, "done\n");
-    // The output came after 0.3 s, and the ticker ran meanwhile.
-    test.ok(seen >= 5);
-    test.ok((await child.exit()).success());
-}
-
-async test "streams() hands out the input, the output and the errors of one child" {
-    let process = Process(command: InheritedCommand(
-        program: Path("sh"),
-        arguments: ["-c", "cat; printf 'oops\\nagain\\n' >&2"],
-    ));
-    let streams is ProcessStreams = process.streams();
-    let input is ProcessStreamInput = streams.input();
-    await input.write("one\n", "two");
-    await input.writeln("!");
-    test.ok(!input.closed());
-    input.close();
-    test.ok(input.closed());
-    let output is ProcessStreamOutput = streams.output();
-    let lines is ProcessLines = output.lines();
-    test.is(await lines.next(), Maybe.some("one"));
-    test.is(await lines.next(), Maybe.some("two!"));
-    test.is(await lines.next(), Maybe<string>.none);
-    test.is(await streams.errors().text(limit: 64), "oops\nagain\n");
-    test.ok((await process.exit()).success());
+async test "closing a process kills it; it can only tell how it ended" {
+    let process = ShellForTests("exec sleep 30").process();
+    test.ok(!process.closed());
     process.close();
+    process.close();
+    test.ok(process.closed());
+    test.is(await process.exit(), Exit.signal(Signal.kill));
+    test.throws(InvalidState) {
+        await process.text();
+    };
+    test.throws(InvalidState) {
+        await process.write("x");
+    };
+}
+
+async test "a process that nobody holds is killed; its errors hold it" {
+    let errors = ShellForTests("printf held >&2").process().errors();
+    test.is(await errors.text(), "held");
+    let id = ShellForTests("exec sleep 30").process().id();
+    let left = ShellForTests("kill -0 " + id.string()).process();
+    test.ok(await left.exit() != Exit.code(0));
+}
+
+async test "a process that has closed its input is gone; one that is finished takes no more" {
+    let process = ShellForTests("exec 0<&-; printf ready; exec sleep 30").process();
+    test.is(await process.bytes(5), Utf8Encoded("ready").bytes());
+    let gone = try {
+        await process.write("x");
+        "taken";
+    }
+    catch ProcessError.gone(program) {
+        program;
+    };
+    test.is(gone, "sh");
+    process.close();
+    let finished = ShellForTests("cat").process();
+    await finished.finish();
+    test.throws(InvalidState) {
+        await finished.write("x");
+    };
+}
+
+async test "writes that are begun together go one after another" {
+    let process = ShellForTests("cat").process();
+    let writing is FutureGroup<AsyncWriting> = FutureGroup();
+    writing.start(process.write("a".repeat(100000)));
+    writing.start(process.writeln("b"));
+    let first = await process.bytes(4);
+    test.is(first, Utf8Encoded("aaaa").bytes());
+    let read = Atomic(4);
+    loop {
+        let part = await process.bytes(65536);
+        read.replace(read.value() + part.size());
+        last if read.value() == 100002;
+    }
+    await writing.wait();
+    await process.finish();
+    test.is(await process.text(), "");
+}
+
+test "a failure of the runtime becomes the error it means" {
+    let failure = try {
+        host.process_start("okkama-no-such-program", [], "/", [:], true, true);
+        panic "there is no such program";
+    }
+    catch caught is NativeFailure {
+        caught;
+    };
+    let program = try {
+        throw ProcessFailure(failure).error();
+    }
+    catch ProcessError.not_found(program) {
+        program;
+    };
+    test.is(program, "okkama-no-such-program");
 }

@@ -1,7 +1,6 @@
 module examples/port/text v1.0.0;
 
-import "fs/path" take Path;
-import "os/command" take InheritedCommand;
+import "os/command" take Command;
 import "os/environment" take Environment;
 import "os/port" take Port, PortFailure;
 import "json" take Json, JsonField;
@@ -23,7 +22,7 @@ async main() is int {
         out.writeln("set OKKAMA_TEXT_HELPER to the text_helper binary");
         return 2;
     }
-    let text = Port(command: InheritedCommand(program: Path(helper)), instances: 2);
+    let text = Port(command: Command(helper), instances: 2);
     defer text.close();
 
     let upper = await text.call("upper", Json(JsonField("text", "helpers in any language")));
@@ -58,9 +57,7 @@ async main() is int {
             case PortFailure.refused(method, code, _message) {
                 out.writeln("refused: ", method, " (", code, ")");
             }
-            else {
-                out.writeln("another failure");
-            }
+            else { out.writeln("another failure"); }
         }
     };
     0;

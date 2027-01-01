@@ -5375,17 +5375,17 @@ null. Объекты обходятся по именам, `for doc.names() -> n
 `FileEvent`, вид которого лежит в `event::Change::kind`. `examples/fs/`
 показывает каждую задачу программой.
 
-`os` запускает программы и читает систему без shell. `Command(program:,
-environment:, directory:, arguments: = [])` держит явный контекст, а
-`InheritedCommand(program:, arguments: = [])` берёт контекст процесса. Каждый
-аргумент доходит до программы одной точной строкой. `await
-CommandCapture(origin:, limit:).completion()` собирает вывод: текст
-`done::Captured::output` и `::errors` (UTF-8), точные байты
-`done::Bytes::output` и `::errors`, а `done.exit()` отвечает на `success()`,
-`code()` и `exit::Status::kind`. Стандартный вход задаёт `text:` или `input:`.
-`PipelineCapture(commands:, …)` соединяет команды. `Process(command:)`
-разговаривает с запущенной программой: `process.input().write("…")`,
-`process.output().text(limit:)`, `errors()` и `signal()`.
+`os` запускает программы и читает систему без shell: каждый аргумент доходит
+до программы одной точной строкой. `await Command("git", "log",
+"-1").text()` — то, что команда написала. `Command("make", ["test"],
+directory:, environment:, input:, limit:)` говорит о ней больше. `text()` и
+`bytes()` ждут от неё успеха, иначе `ProcessError.failed(program, exit,
+errors)`; `completion()` принимает любой конец, и его `exit()` — это
+`Exit.code(0)` или `Exit.signal(Signal.kill)`. `exit()` самой команды отдаёт
+ей терминал программы. `Pipeline(Command("sort"), Command("uniq"))` отвечает
+на те же вопросы. `process()` запускает `Process`, с которым разговаривают:
+`await process.write("…")`, `for await process.lines()`, `finish()`,
+`errors()`, `signal()` и `exit()`.
 `Environment()` — снимок, `Environment(values:)` — изолированный снимок.
 Оба отвечают на `variable(name)`, `home()`, `addition()` и `difference()`;
 `SearchPath(environment:)` обходит PATH. `Platform()`, `Host()`, `User()`,
@@ -6172,7 +6172,7 @@ catch failure is NativeFailure {
 |---|---|
 | `runtime/time` | `wall_clock()` (нс от эпохи Unix), `monotonic_clock()` (нс только для упорядочивания), `clock_domain`, асинхронный `sleep_nanoseconds(text)` |
 | `runtime/fs` | лексические помощники путей; пути `@byte` с fallible `path_encode`/`path_decode`; двоичные `open/write/flush/sync/close` над `FileHandle` и читаемое, позиционируемое `FileState` (`file_state_read`, `_seek`, `_truncate`) с advisory shared/exclusive locks (`FileLockState`); metadata-, directory- и watch-операции |
-| `runtime/process` | `ProcessState` и `PipelineState`: явный запуск, асинхронные exit и capture, потоковый ввод-вывод, сигналы и close; аргументы и id процесса |
+| `runtime/process` | `ProcessState`: запуск, асинхронные чтение, запись и exit, сигналы и close; захват одной команды или конвейера; аргументы и id процесса |
 | `runtime/network` | неблокирующие сокеты, асинхронный ввод-вывод TCP/UDP, listeners и асинхронный DNS; готовностью управляет рантайм |
 | `runtime/net` | `ip_parse`, `ip_format` |
 | `runtime/environment` | снимки окружения (`environment_snapshot`, `environment_add`, `environment_diff`), нормализация имён, домашний каталог и разделитель путей |
