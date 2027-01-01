@@ -5,7 +5,7 @@ import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/lock" take Lock;
 import "async/timeout" take Before, Within, TimedOut;
-import "io" take ByteInput;
+import "io" take ByteBuffer, ByteInput;
 import "time/clock" take Timing, SystemClock, Instant, MonotonicInstant;
 import "time/duration" take Duration;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
@@ -14,6 +14,7 @@ import "json" take Json, JsonField, ParsedJson, JsonError, JsonKind;
 import "cbor" take Cbor, CborEntry, ParsedCbor, CborError, CborKind;
 import "os/command" take Command;
 import "os/process" take Exit, Process, ProcessError;
+import "os/signal" take SignalNumber;
 import "fs" take TemporaryDirectory;
 import "testing/time" take ManualClock;
 
@@ -38,7 +39,7 @@ import "testing/time" take ManualClock;
 //
 // - A helper starts with the first call, not when the port is made. One that
 //   ends, crashes, breaks the protocol or does not answer in time is stopped,
-//   the calls waiting on it fail with a PortFailure, and the next call starts
+//   the calls waiting on it fail with a PortError, and the next call starts
 //   a fresh one. A helper's failure never takes the program down.
 // - Calls carry ids, so many may be in flight at once on one helper, and
 //   replies may come in any order.
@@ -75,7 +76,7 @@ enum PortCodec = (json, cbor);
 // - `refused`: The helper answered with a failure: its code and message.
 // - `wrong_codec`: The reply was asked for in one codec and came in another.
 // - `closed`: The port is closed.
-enum PortFailure is Error = (
+enum PortError is Error = (
     unavailable(command is string, reason is string),
     incompatible(protocol is int),
     unsupported(codec is PortCodec),
@@ -130,7 +131,7 @@ object Port {
     }
 
     // The helper's answer to method with a JSON payload and raw bytes;
-    // PortFailure when the helper refuses, crashes, hangs past timeout or
+    // PortError when the helper refuses, crashes, hangs past timeout or
     // breaks the protocol.
     async call(
         method is string,
@@ -138,39 +139,21 @@ object Port {
         bytes is @byte = [],
         timeout is Duration = Duration(seconds: 30.rat()),
     ) is PortReply {
-        await self.ask(
-            PortRequest(
-                name: method,
-                form: PortCodec.json,
-                json: payload,
-                cbor: Cbor(),
-                bytes: bytes
-            ),
-            timeout
-        );
+        await self.ask(PortRequest(method, PortJsonPayload(payload), bytes), timeout);
     }
 
     // The helper's answer to method with a CBOR payload and raw bytes; the
-    // helper must accept CBOR, or the call is PortFailure.unsupported.
+    // helper must accept CBOR, or the call is PortError.unsupported.
     async call(
         method is string,
         payload is Cbor,
         bytes is @byte = [],
         timeout is Duration = Duration(seconds: 30.rat()),
     ) is PortReply {
-        await self.ask(
-            PortRequest(
-                name: method,
-                form: PortCodec.cbor,
-                json: Json(),
-                cbor: payload,
-                bytes: bytes
-            ),
-            timeout
-        );
+        await self.ask(PortRequest(method, PortCborPayload(payload), bytes), timeout);
     }
 
-    // Stops every helper; calls in flight fail with PortFailure.closed, and so
+    // Stops every helper; calls in flight fail with PortError.closed, and so
     // does every later call. Closing again does nothing.
     close() is void {
         closed.replace(true);
@@ -180,7 +163,7 @@ object Port {
     }
 
     hidden async ask(request is PortRequest, timeout is Duration) is PortReply {
-        confirm !closed.value() else throw PortFailure.closed;
+        confirm !closed.value() else throw PortError.closed;
         confirm timeout::Span::seconds >= 0.rat()
             else throw InvalidArgument.because("a timeout must not be negative");
         let deadline = clock.monotonic_instant() + timeout;
@@ -215,98 +198,137 @@ object PortReply {
     has codec is PortCodec;
     has json_payload is Json;
     has cbor_payload is Cbor;
-    has attachments is @@byte;
+    has attached is @byte;
 
-    // Made by Port.call(); not constructed directly.
-    PortReply(codec is PortCodec, json is Json, cbor is Cbor, attachments is @@byte) {
-        self.codec = codec;
+    // A reply to a JSON call. Port.call() makes them; a program makes one for a test.
+    PortReply(json is Json, bytes is @byte = []) {
+        codec = PortCodec.json;
         json_payload = json;
+        cbor_payload = Cbor();
+        attached = bytes;
+    }
+
+    // A reply to a CBOR call.
+    PortReply(cbor is Cbor, bytes is @byte = []) {
+        codec = PortCodec.cbor;
+        json_payload = Json();
         cbor_payload = cbor;
-        self.attachments = attachments;
+        attached = bytes;
     }
 
     // The payload of a reply to a JSON call (null when the helper sent none);
-    // PortFailure.wrong_codec for a CBOR call.
+    // PortError.wrong_codec for a CBOR call.
     json() is Json {
-        confirm codec == PortCodec.json else throw PortFailure.wrong_codec(PortCodec.json, codec);
+        confirm codec == PortCodec.json else throw PortError.wrong_codec(PortCodec.json, codec);
         json_payload;
     }
 
     // The payload of a reply to a CBOR call (null when the helper sent none);
-    // PortFailure.wrong_codec for a JSON call.
+    // PortError.wrong_codec for a JSON call.
     cbor() is Cbor {
-        confirm codec == PortCodec.cbor else throw PortFailure.wrong_codec(PortCodec.cbor, codec);
+        confirm codec == PortCodec.cbor else throw PortError.wrong_codec(PortCodec.cbor, codec);
         cbor_payload;
     }
 
     // The raw bytes the helper attached, joined in order; [] when none.
-    bytes() is @byte { attachments.reduce([]) -> joined, piece { joined + piece; }; }
+    bytes() is @byte { attached; }
 }
 
-// One call on its way to a helper: its method, its payload in the codec
-// asked for, and the bytes it carries.
+// The payload of a request in its codec.
+hidden role PortPayload {
+    codec() is PortCodec;
+    // The body of the frame of a request: the letter of the codec and the message.
+    request(id is int, method is string, attachments is int) is @byte;
+}
+
+hidden object PortJsonPayload does PortPayload {
+    has payload is Json;
+
+    PortJsonPayload(payload is Json) {
+        self.payload = payload;
+    }
+
+    codec() is PortCodec { PortCodec.json; }
+
+    request(id is int, method is string, attachments is int) is @byte {
+        PortJsonMessage(
+            Json(
+                JsonField("kind", "request"),
+                JsonField("id", id),
+                JsonField("method", method),
+                JsonField("payload", payload),
+                JsonField("attachments", attachments)
+            )
+        )
+            .body();
+    }
+}
+
+hidden object PortCborPayload does PortPayload {
+    has payload is Cbor;
+
+    PortCborPayload(payload is Cbor) {
+        self.payload = payload;
+    }
+
+    codec() is PortCodec { PortCodec.cbor; }
+
+    request(id is int, method is string, attachments is int) is @byte {
+        [byte(67)] + Cbor(
+            CborEntry("kind", "request"),
+            CborEntry("id", id),
+            CborEntry("method", method),
+            CborEntry("payload", payload),
+            CborEntry("attachments", attachments)
+        )
+            .encoding();
+    }
+}
+
+// One call on its way to a helper: its method, its payload and the bytes it carries.
 hidden object PortRequest {
     has name is string;
-    has form is PortCodec;
-    has json is Json;
-    has cbor is Cbor;
+    has payload is PortPayload;
     has bytes is @byte;
 
-    PortRequest(:name, :form, :json, :cbor, :bytes);
+    PortRequest(method is string, payload is PortPayload, bytes is @byte = []) {
+        name = method;
+        self.payload = payload;
+        self.bytes = bytes;
+    }
 
     // What a failure names.
     shows Call {
         method is string { name; }
 
-        codec is PortCodec { form; }
+        codec is PortCodec { payload.codec(); }
     }
 
-    // The frames of the request numbered id: the message, then its
-    // attachment when it carries bytes.
+    // The frames of the request numbered id: the message, then its attachment when it carries bytes.
     frames(id is int) is @byte {
-        let count is int = if bytes.size() > 0 {
-            1;
+        if bytes.size() == 0 {
+            PortFrame(payload.request(id, name, 0)).bytes();
         }
         else {
-            0;
-        };
-        let body is @byte = if form == PortCodec.json {
-            [byte(74)] + Utf8Encoded(Json(
-                JsonField("kind", "request"),
-                JsonField("id", id),
-                JsonField("method", name),
-                JsonField("payload", json),
-                JsonField("attachments", count),
-            ).string()).bytes();
-        }
-        else {
-            [byte(67)] + Cbor(
-                CborEntry("kind", "request"),
-                CborEntry("id", id),
-                CborEntry("method", name),
-                CborEntry("payload", cbor),
-                CborEntry("attachments", count),
-            ).encoding();
-        };
-        let framed = PortFrame(body).bytes();
-        if count > 0 {
-            framed + PortFrame([byte(66)] + bytes).bytes();
-        }
-        else {
-            framed;
+            PortFrame(payload.request(id, name, 1)).bytes() +
+                IntegerBytes(bytes.size() + 1, 4).bytes() + [byte(66)] + bytes;
         }
     }
 }
 
-// A JSON message as one frame.
-hidden object PortJsonFrame {
+// A JSON message of the protocol.
+hidden object PortJsonMessage {
     has message is Json;
 
-    PortJsonFrame(message is Json) {
+    PortJsonMessage(message is Json) {
         self.message = message;
     }
 
-    bytes() is @byte { PortFrame([byte(74)] + Utf8Encoded(message.string()).bytes()).bytes(); }
+    // The letter of the codec and the text.
+    body() is @byte { [byte(74)] + Utf8Encoded(message.string()).bytes(); }
+
+    // The message as one frame.
+    frame() is @byte { PortFrame(self.body()).bytes(); }
 }
 
 // One frame: a 4-byte big-endian length, then the body.
@@ -346,10 +368,8 @@ hidden object PortWaiter {
     // which cannot be compared, so the claim is a flag of its own (#1351).
     has settled is Atomic<bool>;
     has outcome is Atomic<@PortOutcome>;
-    has clock is Timing;
 
-    PortWaiter(clock is Timing) {
-        self.clock = clock;
+    PortWaiter() {
         done = Event();
         settled = Atomic(false);
         outcome = Atomic([]);
@@ -363,14 +383,9 @@ hidden object PortWaiter {
         }
     }
 
-    // The outcome, once there is one, or TimedOut at the deadline.
-    async answer(deadline is MonotonicInstant) is PortOutcome {
-        let waiting is Before<Event> = Before(
-            origin: done.wait(),
-            deadline: deadline,
-            clock: clock
-        );
-        await waiting.outcome();
+    // The outcome, once there is one.
+    async answer() is PortOutcome {
+        await done.wait();
         outcome.value()[0];
     }
 }
@@ -405,30 +420,25 @@ hidden object PortHelper {
         let method = request::Call::method;
         let session = await self.session(method, deadline);
         if request::Call::codec == PortCodec.cbor && !session.accepts("cbor") {
-            throw PortFailure.unsupported(PortCodec.cbor);
+            throw PortError.unsupported(PortCodec.cbor);
         }
-        let id = session.number();
-        let waiter = PortWaiter(clock);
-        session.expect(id, waiter);
         // A helper that does not read its input would hold the write up: the deadline covers it too.
-        let sending is Before<int> = Before(
-            origin: session.send(request.frames(id)),
+        let exchange is Before<PortOutcome> = Before(
+            origin: session.exchange(request),
             deadline: deadline,
             clock: clock
         );
         let outcome = try {
-            await sending.outcome();
-            await waiter.answer(deadline);
+            await exchange.outcome();
         }
         catch error is TimedOut {
-            session.forget(id);
             session.stop(PortEnd.stopped("a call to " + method + " timed out"));
-            throw PortFailure.timed_out(method);
+            throw PortError.timed_out(method);
         };
         match outcome {
             case PortOutcome.answered(reply) { reply; }
             case PortOutcome.refused(code, message) {
-                throw PortFailure.refused(method, code, message);
+                throw PortError.refused(method, code, message);
             }
             case PortOutcome.ended(end) {
                 throw PortEndFailure(end: end, method: method).failure();
@@ -446,23 +456,19 @@ hidden object PortHelper {
 
     // The helper running here, started now if there is none or it ended.
     hidden async session(method is string, deadline is MonotonicInstant) is PortSession {
+        for current.value() -> session {
+            return session if session.ready();
+        }
         let guard = await starting.guard();
         defer guard.close();
-        confirm !shut.value() else throw PortFailure.closed;
-        let running is @PortSession = current.value().filter() -> session { session.running(); };
-        if running.size() > 0 {
-            running[0];
+        confirm !shut.value() else throw PortError.closed;
+        for current.value() -> session {
+            return session if session.running();
         }
-        else {
-            let fresh = PortSession(
-                process: self.process(),
-                frame_limit: frame_limit,
-                clock: clock
-            );
-            current.replace([fresh]);
-            await fresh.open(method, deadline);
-            fresh;
-        }
+        let fresh = PortSession(process: self.process(), frame_limit: frame_limit, clock: clock);
+        current.replace([fresh]);
+        await fresh.open(method, deadline);
+        fresh;
     }
 
     hidden process() is Process {
@@ -470,7 +476,7 @@ hidden object PortHelper {
             command.process();
         }
         catch failure is ProcessError {
-            throw PortFailure.unavailable(command.string(), match failure {
+            throw PortError.unavailable(command.string(), match failure {
                 case ProcessError.not_found(_program): "there is no such program";
                 case ProcessError.missing_directory(path): "there is no directory " + path;
                 case ProcessError.refused(reason): reason;
@@ -487,13 +493,13 @@ hidden object PortEndFailure {
 
     PortEndFailure(:end, :method);
 
-    failure() is PortFailure {
+    failure() is PortError {
         match end {
-            case PortEnd.crashed(detail) { PortFailure.crashed(method, detail); }
-            case PortEnd.malformed(reason) { PortFailure.malformed(method, reason); }
-            case PortEnd.incompatible(protocol) { PortFailure.incompatible(protocol); }
-            case PortEnd.stopped(reason) { PortFailure.crashed(method, "stopped: " + reason); }
-            case PortEnd.closed { PortFailure.closed; }
+            case PortEnd.crashed(detail) { PortError.crashed(method, detail); }
+            case PortEnd.malformed(reason) { PortError.malformed(method, reason); }
+            case PortEnd.incompatible(protocol) { PortError.incompatible(protocol); }
+            case PortEnd.stopped(reason) { PortError.crashed(method, "stopped: " + reason); }
+            case PortEnd.closed { PortError.closed; }
         }
     }
 }
@@ -532,16 +538,11 @@ hidden object PortSession {
     // Whether the helper is still serving.
     running() is bool { ended.value().size() == 0; }
 
-    // Whether the helper said it accepts codec.
-    accepts(codec is string) is bool {
-        codecs.value().filter() -> name { name == codec; }.size() > 0;
-    }
+    // Whether it has said hello as well.
+    ready() is bool { greeted.ready() && self.running(); }
 
-    // The next request id.
-    number() is int {
-        ids.replace(ids.value() + 1);
-        ids.value();
-    }
+    // Whether the helper said it accepts codec.
+    accepts(codec is string) is bool { codecs.value().any() -> name { name == codec; }; }
 
     // Greets the helper and waits for its hello.
     async open(method is string, deadline is MonotonicInstant) is void {
@@ -551,7 +552,7 @@ hidden object PortSession {
         let drainer = spawn draining();
         tasks.replace([reader, drainer]);
         await self.send(
-            PortJsonFrame(Json(JsonField("kind", "hello"), JsonField("protocol", 1))).bytes()
+            PortJsonMessage(Json(JsonField("kind", "hello"), JsonField("protocol", 1))).frame()
         );
         let waiting is Before<Event> = Before(
             origin: greeted.wait(),
@@ -563,41 +564,56 @@ hidden object PortSession {
         }
         catch error is TimedOut {
             self.stop(PortEnd.stopped("no hello in time"));
-            throw PortFailure.timed_out(method);
+            throw PortError.timed_out(method);
         };
         for ended.value() -> end {
             throw PortEndFailure(end: end, method: method).failure();
         }
     }
 
-    // Waits for the answer to id.
-    expect(id is int, waiter is PortWaiter) is void {
+    // Sends the request and waits for what it comes to.
+    async exchange(request is PortRequest) is PortOutcome {
+        ids.replace(ids.value() + 1);
+        let id = ids.value();
+        let waiter = PortWaiter();
         for ended.value() -> end {
             waiter.settle(PortOutcome.ended(end));
         }
         pending.replace(pending.value() + [id: waiter]);
+        defer self.forget(id);
+        await self.send(request.frames(id));
+        await waiter.answer();
     }
 
-    // Stops waiting for the answer to id.
-    forget(id is int) is void {
+    // Waits for the answer to id no more.
+    hidden forget(id is int) is void {
         let now = pending.value();
         if now.has(id) {
             pending.replace(now - [id: now[id]]);
         }
     }
 
-    // Writes frames whole, answering how many bytes; a helper that cannot
-    // take them has ended.
-    async send(frames is @byte) is int {
+    // Writes frames whole; a helper that cannot take them has ended. A write
+    // that is cancelled leaves a part of a frame behind, which the helper would
+    // take for the beginning of the next one, so it is stopped.
+    hidden async send(frames is @byte) is void {
         let guard = await writing.guard();
         defer guard.close();
+        let whole = Atomic(false);
+        defer self.cut(whole);
         try {
             await process.write(frames);
         }
         catch failure is ProcessError, InvalidState {
             self.stop(PortEnd.crashed("the helper takes no more input"));
         };
-        frames.size();
+        whole.replace(true);
+    }
+
+    hidden cut(whole is Atomic<bool>) is void {
+        if !whole.value() {
+            self.stop(PortEnd.stopped("a request to it was cut short"));
+        }
     }
 
     // Records why the helper ended and tells every waiting call; the first
@@ -648,7 +664,7 @@ hidden object PortSession {
     hidden async finish() is void {
         let detail = match await process.exit() {
             case Exit.code(code): "exited with code " + code.string();
-            case Exit.signal(_signal): "ended by a signal";
+            case Exit.signal(signal): "ended by signal " + SignalNumber(signal).int().string();
         };
         // Give the error stream a moment to reach its end.
         let draining is Before<Event> = Before(
@@ -698,7 +714,7 @@ hidden object PortSession {
     // Handles one message frame and reads its attachments.
     hidden async receive(frame is @byte, input is ByteInput) is void {
         let message = PortMessage(frame);
-        let attached is @@byte = await self.attachments(message.attachments(), input);
+        let attached is @byte = await self.attachments(message.attachments(), input);
         let kind = message.kind();
         if kind == "hello" {
             confirm !greeted.ready() else throw PortBreach.reason("a second hello");
@@ -714,31 +730,37 @@ hidden object PortSession {
         else {
             confirm greeted.ready() else throw PortBreach.reason("a " + kind + " before the hello");
             if kind == "reply" || kind == "failure" {
+                let waiting = pending.value();
                 let id = message.id();
-                let now = pending.value();
-                if now.has(id) {
-                    let waiter = now[id];
-                    pending.replace(now - [id: waiter]);
-                    waiter.settle(message.outcome(attached));
+                if waiting.has(id) {
+                    waiting[id].settle(message.outcome(attached));
                 }
             }
         }
     }
 
-    // The count attachment frames after a message.
-    hidden async attachments(count is int, input is ByteInput) is @@byte {
+    // The bytes of the count attachment frames after a message.
+    hidden async attachments(count is int, input is ByteInput) is @byte {
         confirm count >= 0 && count <= 1024
             else throw PortBreach.reason("a message with " + count.string() + " attachments");
-        let read is Atomic<@@byte> = Atomic([]);
-        for 0..count -> ignored {
-            let frame = await self.frame(input);
-            confirm frame.size() > 0
-                else throw PortBreach.reason("the output ended before an attachment");
-            confirm frame[0] == byte(66)
-                else throw PortBreach.reason("a message where an attachment was due");
-            read.replace(read.value() + [frame.slice(1, frame.size())]);
+        if count == 1 {
+            return await self.attachment(input);
         }
-        read.value();
+        let joined = ByteBuffer();
+        defer joined.close();
+        for 0..count -> ignored {
+            joined.write(await self.attachment(input));
+        }
+        joined.content();
+    }
+
+    hidden async attachment(input is ByteInput) is @byte {
+        let frame = await self.frame(input);
+        confirm frame.size() > 0
+            else throw PortBreach.reason("the output ended before an attachment");
+        confirm frame[0] == byte(66)
+            else throw PortBreach.reason("a message where an attachment was due");
+        frame.slice(1, frame.size());
     }
 
     // Keeps the last 2 KiB of the helper's standard error.
@@ -786,157 +808,151 @@ hidden object PortErrorTail {
     }
 }
 
-// A message frame from the helper, JSON or CBOR, read as the protocol says.
-hidden object PortMessage {
-    has frame is @byte;
+// The members of a message from the helper, whatever its codec.
+hidden role PortMembers {
+    has(key is string) is bool;
+    // A member; PortBreach when it is missing or something else.
+    text(key is string) is string;
+    int(key is string) is int;
+    names(key is string) is @string;
+    // The reply with the payload of the message and bytes.
+    reply(bytes is @byte) is PortReply;
+}
 
-    PortMessage(frame is @byte) {
-        self.frame = frame;
-    }
+hidden object PortJsonMembers does PortMembers {
+    has root is Json;
 
-    kind() is string { self.text("kind"); }
-
-    id() is int { self.int("id"); }
-
-    protocol() is int { self.int("protocol"); }
-
-    attachments() is int {
-        if self.has("attachments") {
-            self.int("attachments");
-        }
-        else {
-            0;
-        }
-    }
-
-    // The codecs a hello names; json when it names none.
-    codecs() is @string {
-        if !self.has("codecs") {
-            ["json"];
-        }
-        else if self.codec() == PortCodec.json {
-            try {
-                self.json().list("codecs").map() -> codec { codec.text(); };
-            }
-            catch error is JsonError {
-                throw PortBreach.reason("codecs is not a list of names");
-            };
-        }
-        else {
-            throw PortBreach.reason("a hello must be JSON");
-        }
-    }
-
-    // What a reply or a failure tells its call.
-    outcome(attached is @@byte) is PortOutcome {
-        if self.kind() == "failure" {
-            PortOutcome.refused(self.text("code"), if self.has("message") {
-                self.text("message");
-            }
-            else {
-                "";
-            });
-        }
-        else if self.codec() == PortCodec.json {
-            let payload = if self.has("payload") {
-                self.json().get("payload");
-            }
-            else {
-                Json();
-            };
-            PortOutcome.answered(
-                PortReply(codec: PortCodec.json, json: payload, cbor: Cbor(), attachments: attached)
-            );
-        }
-        else {
-            let payload = if self.has("payload") {
-                self.cbor().get("payload");
-            }
-            else {
-                Cbor();
-            };
-            PortOutcome.answered(
-                PortReply(codec: PortCodec.cbor, json: Json(), cbor: payload, attachments: attached)
-            );
-        }
-    }
-
-    hidden codec() is PortCodec {
-        match frame[0].int() {
-            case 74 { PortCodec.json; }
-            case 67 { PortCodec.cbor; }
-            case 66 { throw PortBreach.reason("an attachment without a message"); }
-            else { throw PortBreach.reason("a frame of unknown type " + frame[0].int().string()); }
-        }
-    }
-
-    hidden json() is Json {
-        once let root is Json = try {
-            let parsed = ParsedJson(frame.slice(1, frame.size())).root();
-            confirm parsed.kind() == JsonKind.object_value
-                else throw PortBreach.reason("a JSON message that is not an object");
-            parsed;
+    // Reads the text of a message.
+    PortJsonMembers(text is @byte) {
+        let parsed = try {
+            ParsedJson(text).root();
         }
         catch error is JsonError {
             throw PortBreach.reason("a JSON message that does not parse");
         };
-        root;
+        confirm parsed.kind() == JsonKind.object_value
+            else throw PortBreach.reason("a JSON message that is not an object");
+        root = parsed;
     }
 
-    hidden cbor() is Cbor {
-        once let root is Cbor = try {
-            let parsed = ParsedCbor(frame.slice(1, frame.size())).root();
-            confirm parsed.kind() == CborKind.map_value
-                else throw PortBreach.reason("a CBOR message that is not a map");
-            parsed;
+    has(key is string) is bool { root.has(key); }
+
+    text(key is string) is string {
+        try {
+            root.text(key);
+        }
+        catch error is JsonError {
+            throw PortBreach.reason("a message whose " + key + " is missing or not text");
+        }
+    }
+
+    int(key is string) is int {
+        try {
+            root.int(key);
+        }
+        catch error is JsonError {
+            throw PortBreach.reason("a message whose " + key + " is missing or not an integer");
+        }
+    }
+
+    names(key is string) is @string {
+        try {
+            root.list(key).map() -> name { name.text(); };
+        }
+        catch error is JsonError {
+            throw PortBreach.reason(key + " is not a list of names");
+        }
+    }
+
+    reply(bytes is @byte) is PortReply {
+        PortReply(if root.has("payload"): root.get("payload") else: Json(), bytes);
+    }
+}
+
+hidden object PortCborMembers does PortMembers {
+    has root is Cbor;
+
+    // Reads the bytes of a message.
+    PortCborMembers(bytes is @byte) {
+        let parsed = try {
+            ParsedCbor(bytes).root();
         }
         catch error is CborError {
             throw PortBreach.reason("a CBOR message that does not decode");
         };
-        root;
+        confirm parsed.kind() == CborKind.map_value
+            else throw PortBreach.reason("a CBOR message that is not a map");
+        root = parsed;
     }
 
-    hidden has(key is string) is bool {
-        if self.codec() == PortCodec.json {
-            self.json().has(key);
+    has(key is string) is bool { root.has(key); }
+
+    text(key is string) is string {
+        try {
+            root.text(key);
+        }
+        catch error is CborError {
+            throw PortBreach.reason("a message whose " + key + " is missing or not text");
+        }
+    }
+
+    int(key is string) is int {
+        try {
+            root.int(key);
+        }
+        catch error is CborError {
+            throw PortBreach.reason("a message whose " + key + " is missing or not an integer");
+        }
+    }
+
+    // Only a hello names anything.
+    names(key is string) is @string { throw PortBreach.reason("a hello must be JSON"); }
+
+    reply(bytes is @byte) is PortReply {
+        PortReply(if root.has("payload"): root.get("payload") else: Cbor(), bytes);
+    }
+}
+
+// A message frame from the helper, read as the protocol says.
+hidden object PortMessage {
+    has members is PortMembers;
+
+    PortMessage(frame is @byte) {
+        let body = frame.slice(1, frame.size());
+        members = match frame[0].int() {
+            case 74: PortJsonMembers(body);
+            case 67: PortCborMembers(body);
+            case 66 { throw PortBreach.reason("an attachment without a message"); }
+            else { throw PortBreach.reason("a frame of unknown type " + frame[0].int().string()); }
+        };
+    }
+
+    kind() is string { members.text("kind"); }
+
+    id() is int { members.int("id"); }
+
+    protocol() is int { members.int("protocol"); }
+
+    attachments() is int {
+        if members.has("attachments"): members.int("attachments") else: 0;
+    }
+
+    // The codecs a hello names; json when it names none.
+    codecs() is @string {
+        if members.has("codecs"): members.names("codecs") else: ["json"];
+    }
+
+    // What a reply or a failure tells its call.
+    outcome(attached is @byte) is PortOutcome {
+        if self.kind() == "failure" {
+            PortOutcome.refused(
+                members.text("code"),
+                if members.has("message"): members.text("message") else: ""
+            );
         }
         else {
-            self.cbor().has(key);
+            PortOutcome.answered(members.reply(attached));
         }
-    }
-
-    hidden text(key is string) is string {
-        try {
-            if self.codec() == PortCodec.json {
-                self.json().text(key);
-            }
-            else {
-                self.cbor().text(key);
-            }
-        }
-        catch error is JsonError {
-            throw PortBreach.reason("a message whose " + key + " is missing or not text");
-        }
-        catch error is CborError {
-            throw PortBreach.reason("a message whose " + key + " is missing or not text");
-        };
-    }
-
-    hidden int(key is string) is int {
-        try {
-            if self.codec() == PortCodec.json {
-                self.json().int(key);
-            }
-            else {
-                self.cbor().int(key);
-            }
-        }
-        catch error is JsonError {
-            throw PortBreach.reason("a message whose " + key + " is missing or not an integer");
-        }
-        catch error is CborError {
-            throw PortBreach.reason("a message whose " + key + " is missing or not an integer");
-        };
     }
 }
 
@@ -953,14 +969,14 @@ hidden object PortScript {
     hello(protocol is int, codecs is @string) is ^PortScript {
         ^steps = steps + [
             PortScriptBytes(
-                PortJsonFrame(
+                PortJsonMessage(
                     Json(
                         JsonField("kind", "hello"),
                         JsonField("protocol", protocol),
                         JsonField("codecs", codecs)
                     )
                 )
-                    .bytes()
+                    .frame()
             )
                 .line()
         ];
@@ -968,7 +984,7 @@ hidden object PortScript {
 
     // Writes a JSON message as a frame.
     says(message is Json) is ^PortScript {
-        ^steps = steps + [PortScriptBytes(PortJsonFrame(message).bytes()).line()];
+        ^steps = steps + [PortScriptBytes(PortJsonMessage(message).frame()).line()];
     }
 
     // Writes bytes as they are, frames or not.
@@ -1019,24 +1035,18 @@ hidden object PortScriptInput {
     size() is int {
         (0..methods.size())
             .reduce(
-                PortJsonFrame(Json(JsonField("kind", "hello"), JsonField("protocol", 1)))
-                    .bytes()
+                PortJsonMessage(Json(JsonField("kind", "hello"), JsonField("protocol", 1)))
+                    .frame()
                     .size()
             ) -> total, index {
-                total + PortRequest(
-                    name: methods[index],
-                    form: PortCodec.json,
-                    json: Json(),
-                    cbor: Cbor(),
-                    bytes: []
-                )
+                total + PortRequest(methods[index], PortJsonPayload(Json()))
                     .frames(index + 1)
                     .size();
             };
     }
 }
 
-// One call in a test: the reply's JSON payload as text, or the failure named.
+// One call in a test.
 hidden object PortTestCall {
     has port is Port;
     has method is string;
@@ -1048,59 +1058,18 @@ hidden object PortTestCall {
         self.timeout = timeout;
     }
 
-    async run() is string {
+    // The JSON payload of the reply as text.
+    async run() is string { (await port.call(method: method, timeout: timeout)).json().string(); }
+
+    // The error that it must end with.
+    async error() is PortError {
         try {
-            (await port.call(method: method, timeout: timeout)).json().string();
+            let answer = await self.run();
+            panic "the helper answered " + answer;
         }
-        catch failure is PortFailure {
-            PortTestFailure(failure).text();
+        catch e is PortError {
+            e;
         };
-    }
-}
-
-// A codec's name for the tests.
-hidden object PortTestCodec {
-    has codec is PortCodec;
-
-    PortTestCodec(codec is PortCodec) {
-        self.codec = codec;
-    }
-
-    name() is string {
-        if codec == PortCodec.json {
-            "json";
-        }
-        else {
-            "cbor";
-        }
-    }
-}
-
-// A failure as a short line for the tests.
-hidden object PortTestFailure {
-    has failure is PortFailure;
-
-    PortTestFailure(failure is PortFailure) {
-        self.failure = failure;
-    }
-
-    text() is string {
-        match failure {
-            case PortFailure.unavailable(_command, _reason) { "unavailable"; }
-            case PortFailure.incompatible(protocol) { "incompatible " + protocol.string(); }
-            case PortFailure.unsupported(codec) { "unsupported " + PortTestCodec(codec).name(); }
-            case PortFailure.timed_out(method) { "timed out: " + method; }
-            case PortFailure.crashed(method, detail) { "crashed: " + method + ": " + detail; }
-            case PortFailure.malformed(method, reason) { "malformed: " + method + ": " + reason; }
-            case PortFailure.refused(method, code, message) {
-                "refused: " + method + ": " + code + ": " + message;
-            }
-            case PortFailure.wrong_codec(asked, answered) {
-                "wrong codec: " + PortTestCodec(asked).name() + " from " +
-                    PortTestCodec(answered).name();
-            }
-            case PortFailure.closed { "closed"; }
-        }
     }
 }
 
@@ -1122,13 +1091,7 @@ async test "replies reach their own calls in any order; unknown ids are ignored"
 }
 
 async test "bytes travel in frames of their own and CBOR comes back as Cbor" {
-    let request = PortRequest(
-        name: "digest",
-        form: PortCodec.cbor,
-        json: Json(),
-        cbor: Cbor(7),
-        bytes: [byte(0), byte(255)]
-    );
+    let request = PortRequest("digest", PortCborPayload(Cbor(7)), [byte(0), byte(255)]);
     let script = PortScript().hello(1, ["json", "cbor"]).reads(
         PortScriptInput([]).size() + request.frames(1).size()
     ).writes(PortFrame([byte(67)] + Cbor(
@@ -1144,26 +1107,18 @@ async test "bytes travel in frames of their own and CBOR comes back as Cbor" {
     let reply = await port.call(method: "digest", payload: Cbor(7), bytes: [byte(0), byte(255)]);
     test.is(reply.cbor().get("big").int(), 1180591620717411303424);
     test.is(reply.bytes(), [byte(1), byte(2), byte(0), byte(10), byte(255)]);
+    test.throws(PortError) {
+        reply.json();
+    };
     test.is(
         try {
-            reply.json().string();
+            await Port(command: PortScript().hello(1, ["json"]).command()).call("x", Cbor(1));
+            PortError.closed;
         }
-        catch failure is PortFailure {
-            PortTestFailure(failure).text();
+        catch e is PortError {
+            e;
         },
-        "wrong codec: json from cbor"
-    );
-    test.is(
-        try {
-            (await Port(command: PortScript().hello(1, ["json"]).command()).call("x", Cbor(1)))
-                .bytes()
-                .size()
-                .string();
-        }
-        catch failure is PortFailure {
-            PortTestFailure(failure).text();
-        },
-        "unsupported cbor"
+        PortError.unsupported(PortCodec.cbor)
     );
 }
 
@@ -1184,8 +1139,8 @@ async test "a refusal is a typed failure and the helper keeps serving" {
     let port = Port(command: script.command());
     defer port.close();
     test.is(
-        await PortTestCall(port: port, method: "find").run(),
-        "refused: find: not_found: no such thing"
+        await PortTestCall(port: port, method: "find").error(),
+        PortError.refused("find", "not_found", "no such thing")
     );
     test.is(await PortTestCall(port: port, method: "find").run(), "null");
 }
@@ -1193,7 +1148,7 @@ async test "a refusal is a typed failure and the helper keeps serving" {
 async test "a helper of another protocol version is refused" {
     let port = Port(command: PortScript().hello(2, ["json"]).command());
     defer port.close();
-    test.is(await PortTestCall(port: port, method: "ping").run(), "incompatible 2");
+    test.is(await PortTestCall(port: port, method: "ping").error(), PortError.incompatible(2));
 }
 
 async test "a helper that breaks the protocol is stopped and the call is malformed" {
@@ -1222,33 +1177,33 @@ async test "a helper that breaks the protocol is stopped and the call is malform
         ],
         [
             "a message whose kind is missing or not text",
-            PortScriptBytes(PortJsonFrame(Json(JsonField("id", 1))).bytes()).line()
+            PortScriptBytes(PortJsonMessage(Json(JsonField("id", 1))).frame()).line()
         ],
         [
             "a message whose id is missing or not an integer",
             PortScriptBytes(
-                PortJsonFrame(Json(JsonField("kind", "reply"), JsonField("id", "one"))).bytes()
+                PortJsonMessage(Json(JsonField("kind", "reply"), JsonField("id", "one"))).frame()
             )
                 .line()
         ],
         [
             "a message where an attachment was due",
             PortScriptBytes(
-                PortJsonFrame(
+                PortJsonMessage(
                     Json(
                         JsonField("kind", "reply"),
                         JsonField("id", 1),
                         JsonField("attachments", 1)
                     )
                 )
-                    .bytes() +
-                    PortJsonFrame(Json(JsonField("kind", "reply"), JsonField("id", 1))).bytes()
+                    .frame() +
+                    PortJsonMessage(Json(JsonField("kind", "reply"), JsonField("id", 1))).frame()
             ).line()
         ],
         [
             "a second hello",
             PortScriptBytes(
-                PortJsonFrame(Json(JsonField("kind", "hello"), JsonField("protocol", 1))).bytes()
+                PortJsonMessage(Json(JsonField("kind", "hello"), JsonField("protocol", 1))).frame()
             )
                 .line()
         ],
@@ -1263,8 +1218,8 @@ async test "a helper that breaks the protocol is stopped and the call is malform
             frame_limit: 1024
         );
         test.is(
-            await PortTestCall(port: port, method: "ping").run(),
-            "malformed: ping: " + each[0]
+            await PortTestCall(port: port, method: "ping").error(),
+            PortError.malformed("ping", each[0])
         );
         port.close();
     }
@@ -1272,8 +1227,8 @@ async test "a helper that breaks the protocol is stopped and the call is malform
         command: PortScript().says(Json(JsonField("kind", "reply"), JsonField("id", 1))).command()
     );
     test.is(
-        await PortTestCall(port: early, method: "ping").run(),
-        "malformed: ping: a reply before the hello"
+        await PortTestCall(port: early, method: "ping").error(),
+        PortError.malformed("ping", "a reply before the hello")
     );
     early.close();
 }
@@ -1293,8 +1248,8 @@ async test "a crash fails the call with its exit and stderr; the next call start
     let port = Port(command: script.command());
     defer port.close();
     test.is(
-        await PortTestCall(port: port, method: "ping").run(),
-        "crashed: ping: exited with code 3; stderr: boom: out of luck"
+        await PortTestCall(port: port, method: "ping").error(),
+        PortError.crashed("ping", "exited with code 3; stderr: boom: out of luck")
     );
     test.is(await PortTestCall(port: port, method: "ping").run(), "\"fresh\"");
 }
@@ -1312,13 +1267,13 @@ async test "a hung helper times out, is stopped and replaced; calls in flight th
         .runs("fi");
     let port = Port(command: script.command());
     defer port.close();
-    let waiting = spawn PortTestCall(port: port, method: "slow").run();
+    let waiting = spawn PortTestCall(port: port, method: "slow").error();
     test.is(
         await PortTestCall(port: port, method: "hang", timeout: Duration(seconds: rat(200, 1000)))
-            .run(),
-        "timed out: hang"
+            .error(),
+        PortError.timed_out("hang")
     );
-    test.is(await waiting, "crashed: slow: stopped: a call to hang timed out");
+    test.is(await waiting, PortError.crashed("slow", "stopped: a call to hang timed out"));
     test.is(await PortTestCall(port: port, method: "ping").run(), "\"fresh\"");
 }
 
@@ -1340,18 +1295,18 @@ async test "a port's timeouts run on the clock it was given" {
         method: "hang",
         timeout: Duration(seconds: 3600.rat())
     )
-        .run();
+        .error();
     loop {
         last if clock.pending() > 0;
         await SystemClock().wait(Duration(seconds: rat(1, 1000)));
     }
     clock.advance(Duration(seconds: 3601.rat()));
-    let bounded is Within<string> = Within(
+    let bounded is Within<PortError> = Within(
         origin: waiting,
         limit: Duration(seconds: 10.rat()),
         clock: SystemClock()
     );
-    test.is(await bounded.outcome(), "timed out: hang");
+    test.is(await bounded.outcome(), PortError.timed_out("hang"));
 }
 
 async test "a helper that does not read its input times out on a large write" {
@@ -1360,19 +1315,42 @@ async test "a helper that does not read its input times out on a large write" {
     let upload is @byte = (0..262144).map() -> n { byte(n % 256); };
     test.is(
         try {
-            (await port.call(
+            await port.call(
                 method: "upload",
                 bytes: upload,
                 timeout: Duration(seconds: rat(300, 1000))
-            ))
-                .json()
-                .string();
+            );
+            PortError.closed;
         }
-        catch failure is PortFailure {
-            PortTestFailure(failure).text();
+        catch e is PortError {
+            e;
         },
-        "timed out: upload"
+        PortError.timed_out("upload")
     );
+}
+
+// The helper reads nothing until the first request, longer than a pipe holds, was cancelled half written.
+async test "a helper whose request was cut short is replaced" {
+    let scratch = TemporaryDirectory(prefix: "os-port-test-");
+    let marker = scratch.path().child("cut").string();
+    let script = PortScript()
+        .runs("if [ -e '" + marker + "' ]; then")
+        .hello(1, ["json"])
+        .reads(PortScriptInput(["ping"]).size())
+        .says(Json(JsonField("kind", "reply"), JsonField("id", 1), JsonField("payload", "fresh")))
+        .runs("else : > '" + marker + "'")
+        .hello(1, ["json"])
+        .runs("sleep 30; fi");
+    let port = Port(command: script.command());
+    defer port.close();
+    let upload is @byte = (0..262144).map() -> n { byte(n % 256); };
+    let call is async (string, Json, @byte, Duration) is PortReply = port.call;
+    let sending = spawn call("upload", Json(), upload, Duration(seconds: 20.rat()));
+    let waiting = spawn PortTestCall(port: port, method: "slow").error();
+    await SystemClock().wait(Duration(seconds: rat(200, 1000)));
+    sending.cancel();
+    test.is(await waiting, PortError.crashed("slow", "stopped: a request to it was cut short"));
+    test.is(await PortTestCall(port: port, method: "ping").run(), "\"fresh\"");
 }
 
 async test "a pool sends a call to the helper with the fewest calls in flight" {
@@ -1392,36 +1370,37 @@ async test "a pool sends a call to the helper with the fewest calls in flight" {
 
 async test "a missing helper is unavailable; a closed port refuses calls" {
     let missing = Port(command: Command("/nonexistent/okkama-port-helper"));
-    test.is(await PortTestCall(port: missing, method: "ping").run(), "unavailable");
+    test.is(
+        await PortTestCall(port: missing, method: "ping").error(),
+        PortError.unavailable("/nonexistent/okkama-port-helper", "there is no such program")
+    );
     let port = Port(command: PortScript().hello(1, ["json"]).command());
     port.close();
     port.close();
-    test.is(await PortTestCall(port: port, method: "ping").run(), "closed");
+    test.is(await PortTestCall(port: port, method: "ping").error(), PortError.closed);
     test.throws(InvalidArgument) {
         Port(command: PortScript().command(), instances: 0);
     };
 }
 
-test "a reply answers only in the codec it came in, and joins its attachments" {
-    let json is PortReply = PortReply(
-        codec: PortCodec.json,
-        json: Json(JsonField("ok", true)),
-        cbor: Cbor(),
-        attachments: [[byte(1)], [byte(2), byte(3)]],
+test "a reply answers only in the codec it came in" {
+    let json = PortReply(Json(JsonField("ok", true)), [byte(1), byte(2)]);
+    test.ok(json.json().boolean("ok"));
+    test.is(json.bytes(), [byte(1), byte(2)]);
+    test.is(
+        try {
+            json.cbor();
+            PortError.closed;
+        }
+        catch e is PortError {
+            e;
+        },
+        PortError.wrong_codec(PortCodec.cbor, PortCodec.json)
     );
-    test.is(json.json().string(), Json(JsonField("ok", true)).string());
-    test.is(json.bytes(), [byte(1), byte(2), byte(3)]);
-    test.throws(PortFailure) {
-        json.cbor();
-    };
-    let cbor is PortReply = PortReply(
-        codec: PortCodec.cbor,
-        json: Json(),
-        cbor: Cbor(),
-        attachments: []
-    );
+    let cbor = PortReply(Cbor(7));
+    test.is(cbor.cbor().int(), 7);
     test.is(cbor.bytes(), []);
-    test.throws(PortFailure) {
+    test.throws(PortError) {
         cbor.json();
     };
 }

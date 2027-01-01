@@ -1,11 +1,16 @@
 # State (update at the end of every task)
 
+## #1831 — std `os`, part 3: helpers (2027-01-01)
+
+- `os/port`: `PortError`, `PortReply(json, bytes)`; a helper whose request was cut short is stopped. `ByteInput.ensure` of `io` joins pieces once.
+- `os` is done; `parallel` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+
 ## #1830 — std `os`, part 2: environment, accounts, platform, storage (2027-01-01)
 
 - `Environment` has `in`, `+`, `-`, `paths` and `program`; `SearchPath`, `Host` and `StorageUsage` are gone. One `EnvironmentError`, one
   `AccountError`.
 - Natives: `environment_program/2` shares `program_file` of `sparrow-core/src/host/process_host.rs` with the start of a command. 578 natives.
-- Part 3 to come: `os/port`. The API, numbers and decisions are in `docs/std-revision-log.md`.
+- The API, numbers and decisions are in `docs/std-revision-log.md`.
 
 ## #1829 — std `os`, part 1: commands, processes, signals (2027-01-01)
 
@@ -13,8 +18,7 @@
   `os/signal` (one `Signal`, `SignalNumber`). `os/run`, `os/command_capture`, `os/pipeline_capture` are gone. `Port` takes a `Command`.
 - Natives: `runtime/process` has one start and one capture, asynchronous pipes only (`sparrow-core/src/host/native_process.rs`,
   `process_host.rs`). 580 natives.
-- Parts to come: 2 (environment, account, platform, directory, storage) and 3 (port). The API, numbers and decisions are in
-  `docs/std-revision-log.md`.
+- The API, numbers and decisions are in `docs/std-revision-log.md`.
 
 ## #1828 — std `numbers` becomes `math/integer` (2027-01-01)
 

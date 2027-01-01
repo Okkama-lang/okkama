@@ -2,7 +2,7 @@ module tests/port/suite v1.0.0;
 
 import "os/command" take Command;
 import "os/environment" take Environment;
-import "os/port" take Port, PortFailure, PortCodec;
+import "os/port" take Port, PortError, PortCodec;
 import "json" take Json, JsonField;
 import "cbor" take Cbor, CborEntry;
 import "async/atomic" take Atomic;
@@ -60,8 +60,8 @@ hidden object Outcome {
             await port.call(method: method, payload: payload, timeout: timeout);
             "answered";
         }
-        catch failure is PortFailure {
-            PortFailureName(failure).text();
+        catch failure is PortError {
+            PortErrorName(failure).text();
         };
     }
 }
@@ -87,42 +87,42 @@ hidden object CodecName {
 }
 
 // A failure as a short line.
-hidden object PortFailureName {
-    has failure is PortFailure;
+hidden object PortErrorName {
+    has failure is PortError;
 
-    PortFailureName(failure is PortFailure) {
+    PortErrorName(failure is PortError) {
         self.failure = failure;
     }
 
     text() is string {
         match failure {
-            case PortFailure.unavailable(_command, _reason) {
+            case PortError.unavailable(_command, _reason) {
                 "unavailable";
             }
-            case PortFailure.incompatible(protocol) {
+            case PortError.incompatible(protocol) {
                 "incompatible " + protocol.string();
             }
-            case PortFailure.unsupported(codec) {
+            case PortError.unsupported(codec) {
                 "unsupported " + CodecName(codec).text();
             }
-            case PortFailure.timed_out(method) {
+            case PortError.timed_out(method) {
                 "timed out: " + method;
             }
-            case PortFailure.crashed(method, detail) {
+            case PortError.crashed(method, detail) {
                 "crashed: " + method + ": " + detail;
             }
-            case PortFailure.malformed(method, reason) {
+            case PortError.malformed(method, reason) {
                 "malformed: " + method + ": " + reason;
             }
-            case PortFailure.refused(method, code, message) {
+            case PortError.refused(method, code, message) {
                 "refused: " + method + ": " + code + ": " + message;
             }
-            case PortFailure.wrong_codec(asked, answered) {
+            case PortError.wrong_codec(asked, answered) {
                 "wrong codec: asked " + CodecName(asked).text() + ", answered " + CodecName(
                     answered
                 ).text();
             }
-            case PortFailure.closed {
+            case PortError.closed {
                 "closed";
             }
         }
@@ -175,8 +175,8 @@ async main() is int {
     try {
         cbor.json();
     }
-    catch failure is PortFailure {
-        out.writeln(PortFailureName(failure).text());
+    catch failure is PortError {
+        out.writeln(PortErrorName(failure).text());
     };
 
     // A refusal leaves the helper serving.
@@ -221,8 +221,8 @@ async main() is int {
     try {
         await plain.call("echo", Cbor(1));
     }
-    catch failure is PortFailure {
-        out.writeln(PortFailureName(failure).text());
+    catch failure is PortError {
+        out.writeln(PortErrorName(failure).text());
     };
 
     // A missing helper, and a closed port.

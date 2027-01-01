@@ -55,7 +55,7 @@ A message is a JSON object or a CBOR map. Its `kind` member, a text, says what i
 2. The port's hello is `{"kind":"hello","protocol":1}`.
 3. The helper's hello is `{"kind":"hello","protocol":1,"codecs":["json","cbor"]}`. `codecs` lists the codecs the
    helper accepts. `json` must be accepted. When `codecs` is absent, it means `["json"]`.
-4. The port refuses a helper whose `protocol` is not 1. The program sees `PortFailure.incompatible(protocol)`, and
+4. The port refuses a helper whose `protocol` is not 1. The program sees `PortError.incompatible(protocol)`, and
    the helper is stopped.
 5. A helper that receives another `protocol` writes a line to standard error and exits with status 2.
 6. The port sends no request before the helper's hello. A helper that writes anything else first is broken (see
@@ -65,7 +65,7 @@ A message is a JSON object or a CBOR map. Its `kind` member, a text, says what i
 
 The port writes a request, then its attachments. A reply or a failure comes back in the codec of its request: a `J`
 request gets a `J` answer, and a `C` request gets a `C` answer. The port sends a `C` request only to a helper that
-named `cbor` in its hello. Otherwise the call fails with `PortFailure.unsupported("cbor")` before anything is sent.
+named `cbor` in its hello. Otherwise the call fails with `PortError.unsupported("cbor")` before anything is sent.
 
 A request with bytes, in JSON, as the bytes on the wire (lengths in hex):
 
@@ -85,7 +85,7 @@ The reply:
   between.
 - **Failures.** A failure answers its request with a short `code` the program can match (`unknown_method`,
   `invalid_payload`, `not_found`) and a `message` for people. The program sees
-  `PortFailure.refused(method, code, message)`, and the helper keeps serving.
+  `PortError.refused(method, code, message)`, and the helper keeps serving.
 - **Late answers.** The port ignores a reply or a failure whose `id` it is no longer waiting for: a call that its
   caller stopped waiting for.
 
@@ -102,17 +102,19 @@ The reply:
 - output that ends inside a frame.
 
 On a protocol error the port kills the helper. Every call in flight on it fails with
-`PortFailure.malformed(method, reason)`, and the next call starts a new helper.
+`PortError.malformed(method, reason)`, and the next call starts a new helper.
 
 **What the port does when the helper ends or hangs.**
 
 - **A helper that ends** (any exit status, a signal, or closed standard output) fails the calls in flight with
-  `PortFailure.crashed(method, detail)`. The detail gives the exit status and the tail of standard error. The next
+  `PortError.crashed(method, detail)`. The detail gives the exit status and the tail of standard error. The next
   call starts a new helper.
-- **A call that is not answered within its timeout** fails with `PortFailure.timed_out(method)`. The port treats the
+- **A call that is not answered within its timeout** fails with `PortError.timed_out(method)`. The port treats the
   helper as hung and kills it, because a stuck helper would hold up every call after it. The other calls in flight
   there fail with `crashed`, and the next call starts a new helper. The timeout covers starting the helper and its
   hello, when the call needs a new one.
+- **A call that is cancelled** while its request is being written leaves a part of a frame behind. The port kills the
+  helper, as after a timeout. A call that is cancelled later, while it waits for its answer, leaves the helper alone.
 
 **What a helper does when the port breaks the protocol** (the same list, seen from the helper's side): it writes a
 line to standard error and exits with status 2.

@@ -22763,12 +22763,12 @@ try {
     );
     Stdout().writeln("thumbnail: ", reply.bytes().size(), " bytes, ", reply.json().text("format"));
 }
-catch failure is PortFailure {
+catch failure is PortError {
     match failure {
-        case PortFailure.refused(method, code, _message) {
+        case PortError.refused(method, code, _message) {
             Stdout().writeln(method, " refused: ", code);
         }
-        case PortFailure.timed_out(method) {
+        case PortError.timed_out(method) {
             Stdout().writeln(method, " took too long");
         }
         else {
@@ -22791,7 +22791,7 @@ catch failure is PortFailure {
   `instances: 2` держит до двух помощников, и вызов уходит тому, у кого
   сейчас меньше работы.
 - **У отказов помощника есть тип.** Операционные отказы помощника — значения
-  `PortFailure`. Неверные аргументы могут вместо этого вызвать `InvalidArgument`,
+  `PortError`. Неверные аргументы могут вместо этого вызвать `InvalidArgument`,
   а отмена остаётся `Cancelled`. `refused` — ответ самого помощника, с его кодом и сообщением; помощник
   продолжает работать. `crashed` говорит, как завершился помощник и что он
   последним написал в стандартный поток ошибок. `malformed` — помощник нарушил протокол.

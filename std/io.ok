@@ -732,10 +732,21 @@ object ByteInput {
     // needed; false when it ended first.
     async ensure(count is int) is bool {
         confirm count >= 0 else throw InvalidArgument.because("byte count must not be negative");
-        loop {
-            last true if self.available() >= count;
-            last false if !(await self.fill(count - self.available()));
+        if self.available() >= count {
+            return true;
         }
+        // The pieces of a long stretch are joined once, when all of them are here or when the wait is cancelled.
+        let pieces is Atomic<@@byte> = Atomic([]);
+        defer self.keep(pieces);
+        let missing = Atomic(count - self.available());
+        loop {
+            let chunk = await self.chunk(missing.value());
+            last if chunk.size() == 0;
+            pieces.replace(pieces.value() + [chunk]);
+            missing.replace(missing.value() - chunk.size());
+            last if missing.value() <= 0;
+        }
+        missing.value() <= 0;
     }
 
     // Unconsumed buffered bytes.
@@ -793,7 +804,7 @@ object ByteInput {
             else {
                 0;
             });
-            if !(await self.fill(1)) {
+            if !(await self.fill()) {
                 last Maybe<@byte>.none if self.available() == 0;
                 confirm self.available() <= limit else throw IoError.too_long(limit);
                 let rest is @byte = self.take(self.available());
@@ -808,28 +819,40 @@ object ByteInput {
         position.replace(position.value() + count);
     }
 
-    // Read at least one more byte (asking for wanted, at least 64 KiB) after
-    // the unconsumed ones; false at the end of the source.
-    hidden async fill(wanted is int) is bool {
+    // Reads at least one more byte; false at the end of the source.
+    hidden async fill() is bool {
+        let chunk = await self.chunk(1);
+        self.keep(Atomic([chunk]));
+        chunk.size() > 0;
+    }
+
+    // The next bytes of the source, asking for wanted and for 64 KiB at least; [] at its end.
+    hidden async chunk(wanted is int) is @byte {
         if finished.value() {
-            false;
+            return [];
         }
-        else {
-            let chunk is @byte = await source.bytes(if wanted > 65536 {
-                wanted;
+        let chunk = await source.bytes(if wanted > 65536: wanted else: 65536);
+        if chunk.size() == 0 {
+            finished.replace(true);
+        }
+        chunk;
+    }
+
+    // Puts pieces after the unconsumed bytes.
+    hidden keep(pieces is Atomic<@@byte>) is void {
+        let parts = pieces.value();
+        if parts.size() == 1 {
+            buffer.replace(bytes_join(buffer.value(), position.value(), parts[0]));
+            position.replace(0);
+        }
+        else if parts.size() > 1 {
+            let whole = ByteBuffer(self.take(self.available()));
+            defer whole.close();
+            for parts -> part {
+                whole.write(part);
             }
-            else {
-                65536;
-            });
-            if chunk.size() == 0 {
-                finished.replace(true);
-                false;
-            }
-            else {
-                buffer.replace(bytes_join(buffer.value(), position.value(), chunk));
-                position.replace(0);
-                true;
-            }
+            buffer.replace(whole.content());
+            position.replace(0);
         }
     }
 }
@@ -1454,6 +1477,28 @@ hidden object ChunkReading does AsyncReading {
     }
 }
 
+// Gives the chunks, then says so and gives nothing more.
+hidden object HeldReading does AsyncReading {
+    has chunks is ChunkReading;
+    has left is Atomic<int>;
+    has done is Event;
+
+    HeldReading(chunks is @@byte, done is Event) {
+        self.chunks = ChunkReading(chunks);
+        left = Atomic(chunks.size());
+        self.done = done;
+    }
+
+    async bytes(limit is int) is @byte {
+        if left.value() == 0 {
+            done.set();
+            await Event().wait();
+        }
+        left.replace(left.value() - 1);
+        await chunks.bytes(limit);
+    }
+}
+
 async test "lines are found across reads" {
     let crlf is @byte = [byte(13), byte(10)];
     let input = ByteInput(
@@ -1481,6 +1526,28 @@ async test "buffered bytes are peeked, viewed and consumed" {
     test.is(input.take(2), [byte(4), byte(5)]);
     test.is(await input.ensure(0), true);
     test.is(await input.ensure(1), false);
+}
+
+async test "a long stretch comes in many pieces, and a wait that is cancelled loses none" {
+    let pieces is @@byte = (0..40).map() -> n { [byte(n), byte(n + 100)]; };
+    let input = ByteInput(ChunkReading(pieces));
+    test.is(await input.ensure(3), true);
+    input.skip(1);
+    test.is(await input.ensure(70), true);
+    test.is(input.take(3), [byte(100), byte(1), byte(101)]);
+    test.is(await input.ensure(100), false);
+    test.is(input.take(input.available()).size(), 76);
+
+    let two = Event();
+    let slow = ByteInput(HeldReading([[byte(1)], [byte(2)]], two));
+    let ensure is async (int) is bool = slow.ensure;
+    let waiting = spawn ensure(3);
+    await two.wait();
+    waiting.cancel();
+    test.throws(Cancelled) {
+        await waiting;
+    };
+    test.is(slow.take(slow.available()), [byte(1), byte(2)]);
 }
 
 async test "limits and bounds fail with typed errors" {

@@ -4937,18 +4937,18 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `os/port:Port.call` | work | `async Port.call(method is string, payload is Cbor, bytes is @byte, timeout is Duration) is PortReply`<br>`async Port.call(method is string, payload is Json, bytes is @byte, timeout is Duration) is PortReply` | — |
 | `os/port:Port.close` | work | `Port.close() is void` | — |
 | `os/port:Port.new` | work | `Port.new(command is Command, instances is int, frame_limit is int, clock is Timing) is Port` | — |
-| `os/port:PortFailure.crashed` | signature | `PortFailure.crashed(method is string, detail is string) is PortFailure` | via callers |
-| `os/port:PortFailure.incompatible` | signature | `PortFailure.incompatible(protocol is int) is PortFailure` | via callers |
-| `os/port:PortFailure.malformed` | signature | `PortFailure.malformed(method is string, reason is string) is PortFailure` | via callers |
-| `os/port:PortFailure.refused` | signature | `PortFailure.refused(method is string, code is string, message is string) is PortFailure` | via callers |
-| `os/port:PortFailure.timed_out` | signature | `PortFailure.timed_out(method is string) is PortFailure` | via callers |
-| `os/port:PortFailure.unavailable` | signature | `PortFailure.unavailable(command is string, reason is string) is PortFailure` | via callers |
-| `os/port:PortFailure.unsupported` | signature | `PortFailure.unsupported(codec is PortCodec) is PortFailure` | via callers |
-| `os/port:PortFailure.wrong_codec` | signature | `PortFailure.wrong_codec(asked is PortCodec, answered is PortCodec) is PortFailure` | via callers |
-| `os/port:PortReply.bytes` | work | `PortReply.bytes() is @byte` | — |
+| `os/port:PortError.crashed` | signature | `PortError.crashed(method is string, detail is string) is PortError` | via callers |
+| `os/port:PortError.incompatible` | signature | `PortError.incompatible(protocol is int) is PortError` | via callers |
+| `os/port:PortError.malformed` | signature | `PortError.malformed(method is string, reason is string) is PortError` | via callers |
+| `os/port:PortError.refused` | signature | `PortError.refused(method is string, code is string, message is string) is PortError` | via callers |
+| `os/port:PortError.timed_out` | signature | `PortError.timed_out(method is string) is PortError` | via callers |
+| `os/port:PortError.unavailable` | signature | `PortError.unavailable(command is string, reason is string) is PortError` | via callers |
+| `os/port:PortError.unsupported` | signature | `PortError.unsupported(codec is PortCodec) is PortError` | via callers |
+| `os/port:PortError.wrong_codec` | signature | `PortError.wrong_codec(asked is PortCodec, answered is PortCodec) is PortError` | via callers |
+| `os/port:PortReply.bytes` | accessor | `PortReply.bytes() is @byte` | via callers |
 | `os/port:PortReply.cbor` | work | `PortReply.cbor() is Cbor` | — |
 | `os/port:PortReply.json` | work | `PortReply.json() is Json` | — |
-| `os/port:PortReply.new` | accessor | `PortReply.new(codec is PortCodec, json is Json, cbor is Cbor, attachments is @@byte) is PortReply` | via callers |
+| `os/port:PortReply.new` | work | `PortReply.new(cbor is Cbor, bytes is @byte) is PortReply`<br>`PortReply.new(json is Json, bytes is @byte) is PortReply` | — |
 
 ## os/process — 16/32 measured, work 11/16
 

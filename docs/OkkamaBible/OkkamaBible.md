@@ -22546,12 +22546,12 @@ try {
     );
     Stdout().writeln("thumbnail: ", reply.bytes().size(), " bytes, ", reply.json().text("format"));
 }
-catch failure is PortFailure {
+catch failure is PortError {
     match failure {
-        case PortFailure.refused(method, code, _message) {
+        case PortError.refused(method, code, _message) {
             Stdout().writeln(method, " refused: ", code);
         }
-        case PortFailure.timed_out(method) {
+        case PortError.timed_out(method) {
             Stdout().writeln(method, " took too long");
         }
         else {
@@ -22573,7 +22573,7 @@ catch failure is PortFailure {
   replies may come back in any order. `instances: 2` keeps up to two
   helpers, and each call goes to the one with fewer calls in flight.
 - **Helper failures have a type.** Operational failures of the helper are
-  `PortFailure` values. Invalid arguments can instead raise `InvalidArgument`,
+  `PortError` values. Invalid arguments can instead raise `InvalidArgument`,
   and cancellation remains `Cancelled`. `refused` is the helper's own answer, with its code and
   message, and the helper keeps serving. `crashed` says how the helper ended
   and what it last wrote on its standard error. `malformed` is a helper that

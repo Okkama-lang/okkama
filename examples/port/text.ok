@@ -2,7 +2,7 @@ module examples/port/text v1.0.0;
 
 import "os/command" take Command;
 import "os/environment" take Environment;
-import "os/port" take Port, PortFailure;
+import "os/port" take Port, PortError;
 import "json" take Json, JsonField;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "io/stdout" take Stdout;
@@ -52,9 +52,9 @@ async main() is int {
     try {
         await text.call("translate", Json(JsonField("text", "hello")));
     }
-    catch failure is PortFailure {
+    catch failure is PortError {
         match failure {
-            case PortFailure.refused(method, code, _message) {
+            case PortError.refused(method, code, _message) {
                 out.writeln("refused: ", method, " (", code, ")");
             }
             else { out.writeln("another failure"); }

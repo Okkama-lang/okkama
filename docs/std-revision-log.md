@@ -8,6 +8,37 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `os`, part 3 (helpers): #1831. Done 2027-01-01
+
+`os/port`, and `ByteInput` of `io`. The model of the port and its protocol are as they were.
+
+**What was wrong.** A call cancelled while it was written left half a frame to the helper, which spoiled every call after it (in 0.12 too: a
+ticket of 0.12.8). `ByteInput` copied all it held for each piece that came, so a large frame took time by the square of its size. A call set two timers and
+took three locks. Requests, messages and replies carried a `Json` and a `Cbor` each and asked at every step which one counts.
+
+**API.** `PortFailure` is `PortError`. `PortReply(json, bytes)`, `PortReply(cbor, bytes)` instead of four named arguments.
+
+**Behaves differently.**
+- A helper whose request was cut short is stopped; the calls that wait on it end with `PortError.crashed(method, "stopped: a request to it was
+  cut short")`. A call cancelled while it waits for its answer leaves the helper alone.
+- The detail of a crash names the signal by its number.
+
+**Inside.** Roles `PortPayload` (what is sent) and `PortMembers` (what came), with a JSON and a CBOR object each. `ByteInput.ensure` gathers the
+pieces and joins them once, also when it is cancelled, so no byte is lost. `ByteInput.line` still joins at each piece: a line is short.
+
+**Speed.** ms, the same build without PGO before and after, best of 3, to the Rust helper `text_helper` and back:
+
+| | Before | Now |
+|---|---|---|
+| 1 MB | 1.6 | 1.2 |
+| 4 MB | 13.2 | 4.9 |
+| 15 MB | 137 | 15.3 |
+
+A small call takes 48 µs, 53 before; 19 in a blocking Python client of the same helper. The rest is spread over the tasks of the call, with
+nothing that stands out.
+
+**Left.** A pool that starts its helpers ahead of the first call.
+
 ## `os`, part 2 (environment, accounts, platform, storage): #1830. Done 2027-01-01
 
 `os/environment`, `os/account`, `os/platform` and `os/storage` are rewritten. `os/directory` needs no change.

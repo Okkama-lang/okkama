@@ -61,6 +61,18 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **A cancelled call no longer spoils its `Port`, and large frames are read once (#1831).** A helper whose request was cut short is stopped and the
+  next call starts another; before, it took the next request for the rest of the first. 15 MB to a helper and back take 16 ms instead of 140.
+  `ByteInput.ensure` of `io` joins the pieces of a long stretch once, which the mail and PostgreSQL clients use too.
+
+  | Before | Now |
+  |---|---|
+  | `PortFailure` | `PortError`, with the same variants |
+  | `PortReply(codec: PortCodec.json, json: j, cbor: Cbor(), attachments: [b])` | `PortReply(j, b)` |
+  | `PortReply(codec: PortCodec.cbor, json: Json(), cbor: c, attachments: [])` | `PortReply(c)` |
+
+  A helper that a signal ended says which: "ended by signal 9".
+
 - **`in`, `+` and `-` work with an `Environment`, it finds programs, and each of `os/environment` and `os/account` has one error (#1830).**
 
   ```okkama

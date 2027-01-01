@@ -29,7 +29,7 @@
 //! - A call's payload arrives as a [`Value`], whichever codec (JSON or CBOR) the caller chose, and the reply goes
 //!   back in that codec. [`Call::decode`] reads it into a serde type; [`Reply::json`] writes one.
 //! - Raw bytes travel beside the payload in frames of their own: [`Call::bytes`], [`Reply::bytes`].
-//! - A `Failure` becomes the caller's `PortFailure.refused(method, code, message)`; the helper keeps serving.
+//! - A `Failure` becomes the caller's `PortError.refused(method, code, message)`; the helper keeps serving.
 //! - [`serve`] answers one call at a time. [`Server::threads`] answers several at once, each on a thread of a
 //!   fixed pool, and writes each reply whole as it is ready.
 //! - The helper ends when its input ends (the port closed it or the program ended). It may write logs on its
@@ -166,7 +166,7 @@ impl Reply {
     }
 }
 
-/// A call the helper refuses: the caller's `PortFailure.refused(method, code, message)`.
+/// A call the helper refuses: the caller's `PortError.refused(method, code, message)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
     code: String,

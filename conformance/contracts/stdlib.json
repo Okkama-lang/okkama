@@ -4070,7 +4070,7 @@
     },
     {
       "id": "STD.OS.PORT",
-      "title": "std os/port public contract (Port, PortCodec, PortFailure, PortReply)",
+      "title": "std os/port public contract (Port, PortCodec, PortError, PortReply)",
       "family": "Standard library: os",
       "spec_refs": [
         "std/os/port.ok"

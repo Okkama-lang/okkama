@@ -22499,7 +22499,7 @@
     "std/os/port.ok"
    ],
    "status": "mandatory",
-   "title": "std os/port public contract (Port, PortCodec, PortFailure, PortReply)"
+   "title": "std os/port public contract (Port, PortCodec, PortError, PortReply)"
   },
   {
    "aspects": {
@@ -33125,5 +33125,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "ef2f74d0a7e1ca2f2af922709f133587ada59df764a330ad3c4875cc91aac50e"
+ "suite_tree_sha256": "b81a7e70e0aa147e77ba46466a741bded59fe1aedc76f9116295c7b13ffe2d61"
 }
