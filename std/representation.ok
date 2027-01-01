@@ -109,9 +109,9 @@ role ItemReceiver {
 // - `late_delivery`: A receiver was kept and called after its description had ended.
 // - `broken_delivery`: A receiver was called, or a value entered, in the middle of its own call or after one that failed.
 enum RepresentationError is Error = (
-    too_deep(maximum is int),
-    too_many_items(maximum is int),
-    too_large(maximum is int),
+    too_deep(limit is int),
+    too_many_items(limit is int),
+    too_large(limit is int),
     duplicate_field(name is string),
     bytes,
     missing_delivery,

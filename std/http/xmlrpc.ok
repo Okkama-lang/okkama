@@ -189,7 +189,7 @@ object XmlRpcValue {
     }
 
     // This date and time, in the zone that both sides agreed on.
-    datetime() is LocalDateTime {
+    local() is LocalDateTime {
         match content {
             case XmlRpcContent.datetime(value): value;
             case _: throw self.wrong(XmlRpcKind.datetime);
@@ -262,8 +262,8 @@ object XmlRpcValue {
     number(name is string) is Decimal { XmlRpcNamed(name: name, value: self.get(name)).number(); }
 
     // The member as a date and time.
-    datetime(name is string) is LocalDateTime {
-        XmlRpcNamed(name: name, value: self.get(name)).datetime();
+    local(name is string) is LocalDateTime {
+        XmlRpcNamed(name: name, value: self.get(name)).local();
     }
 
     // The member as bytes.
@@ -489,9 +489,9 @@ hidden object XmlRpcNamed {
         }
     }
 
-    datetime() is LocalDateTime {
+    local() is LocalDateTime {
         try {
-            value.datetime();
+            value.local();
         }
         catch XmlRpcError.wrong_kind(_, expected, actual) {
             throw XmlRpcError.wrong_kind(name, expected, actual);
@@ -564,9 +564,9 @@ object XmlRpcMaybeReader {
     }
 
     // The member as a date and time.
-    datetime() is Maybe<LocalDateTime> {
+    local() is Maybe<LocalDateTime> {
         match value {
-            case Maybe.some(found): Maybe.some(XmlRpcNamed(name: name, value: found).datetime());
+            case Maybe.some(found): Maybe.some(XmlRpcNamed(name: name, value: found).local());
             case _: Maybe<LocalDateTime>.none;
         }
     }
@@ -1275,7 +1275,7 @@ test "a value is made from what a program has and read as its kind" {
     test.ok(XmlRpcValue(true).boolean());
     test.is(XmlRpcValue(1.5).number(), Decimal("1.5"));
     test.is(XmlRpcValue(Decimal("2.25")).number(), Decimal("2.25"));
-    test.is(XmlRpcValue(moment).datetime().string(), "2026-11-22T01:02:03");
+    test.is(XmlRpcValue(moment).local().string(), "2026-11-22T01:02:03");
     test.is(XmlRpcValue(bytes: [1.byte(), 2.byte()]).bytes().size(), 2);
     test.is(XmlRpcValue().kind(), XmlRpcKind.nil_value);
     test.ok(try {

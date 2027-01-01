@@ -74,7 +74,7 @@ object MailDate does Comparing<MailDate> {
     instant() is Instant { Instant(unix_seconds: seconds); }
 
     // The instant and the sender's offset.
-    date_time() is ZonedDateTime {
+    zoned() is ZonedDateTime {
         ZonedDateTime(
             instant: self.instant(),
             zone: FixedZone(name: "mail", offset: Duration(seconds: (offset * 60).rat()))
@@ -242,8 +242,8 @@ test "a date is read as mail programs write it" {
     }
     let date = MailDate(good);
     test.is(date.instant().string(), "2026-11-12T15:26:19Z");
-    test.is(date.date_time().local().string(), "2026-11-12T20:26:19");
-    test.is(MailDate(date.date_time()), date);
+    test.is(date.zoned().local().string(), "2026-11-12T20:26:19");
+    test.is(MailDate(date.zoned()), date);
     test.is(date.order(MailDate("Thu, 12 Nov 2026 15:26:20 GMT")), Order.less);
 }
 

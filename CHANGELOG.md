@@ -69,6 +69,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   | `Truth(text).bool()` of `strings` | `Truth(text).boolean()` |
   | `entries()` of `Settings`, `SettingSource` and `IniSection` | `items()` |
   | `Settings.keys()` | `names()` |
+  | `MailDate.date_time()` of `mail/date` | `zoned()`, as in TOML |
+  | `datetime()` of an XML-RPC value, `datetime(name)` | `local()`, `local(name)`, as in TOML |
+  | `ProcessArguments(maximum_arguments:, maximum_bytes:)` | `maximum_items:`, `maximum_size:` |
+  | `JsonItems(maximum_item:)`, `MemoryCache(maximum:)` | `maximum_size:` |
+  | `ByteRanges(text:, maximum:)` | `maximum_items:` |
+  | `RootedEntry.names(maximum:)`, `maximum` in the cases of `RepresentationError` | `limit` |
   <!-- #1892 -->
 
 - **Mail with raw letters in its head is read (#1887).** A subject, a name or the name of a file in UTF-8 without encoding, or in the charset of an old program, no

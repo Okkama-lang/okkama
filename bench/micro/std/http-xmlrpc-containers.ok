@@ -13,7 +13,7 @@ object Bench {
         let structure = XmlRpcValue(XmlRpcField("n",array.at(0)));
         let double = XmlRpcValue(v.float());
         let date = XmlRpcValue(LocalDateTime(Date(2024,1,1),TimeOfDay(0,0,0,0)));
-        let contribution = structure.int("n")+double.number().rat().int()+date.datetime().date()::Calendar::year;
+        let contribution = structure.int("n")+double.number().rat().int()+date.local().date()::Calendar::year;
         self.run(i + 1, n, acc + contribution);
     }
 }

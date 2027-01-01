@@ -1,5 +1,5 @@
 // Deterministic composite iteration; see oracles.py for the independent checksum.
-// ContentDisposition.new(kind is string, parameters is MimeParameters) is ContentDisposition | ContentDisposition.new(origin is string) is ContentDisposition | ContentDisposition.new(origin is string, maximum_parameters is int, maximum_bytes is int) is ContentDisposition
+// ContentDisposition.new(kind is string, parameters is MimeParameters) is ContentDisposition | ContentDisposition.new(origin is string) is ContentDisposition | ContentDisposition.new(origin is string, maximum_parameters is int, maximum_size is int) is ContentDisposition
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;

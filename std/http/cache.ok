@@ -6,7 +6,7 @@ module http/cache v1.0.0;
 //     await client.get("https://example.com/logo.png");       // from the server
 //     await client.get("https://example.com/logo.png");       // from the cache, as long as max-age or Expires says
 //
-//     let store = MemoryCache(maximum: 8 * 1048576);
+//     let store = MemoryCache(maximum_size: 8 * 1048576);
 //     let caching = Caching(origin: HttpClient(), store: store);
 //     store.forget("https://example.com/logo.png");
 //
@@ -215,15 +215,15 @@ hidden object KeptBody does BodyOpening {
 // Responses in memory, up to a number of bytes. When there is no room, the responses that were not asked for the longest time go,
 // an eighth of the store at a time.
 object MemoryCache does CacheStoring, Closing {
-    has maximum is int;
+    has maximum_size is int;
     has shelves is Atomic<%string:@ShelvedResponse>;
     has bytes, bare, turns is Atomic<int>;
     has ended is Event;
 
-    // An empty store for at most maximum bytes, 64 MiB unless told.
-    MemoryCache(maximum is int = 67108864) {
-        confirm maximum >= 0 else throw InvalidArgument.because("a store holds 0 bytes or more");
-        self.maximum = maximum;
+    // An empty store for at most maximum_size bytes, 64 MiB unless told.
+    MemoryCache(maximum_size is int = 67108864) {
+        confirm maximum_size >= 0 else throw InvalidArgument.because("a store holds 0 bytes or more");
+        self.maximum_size = maximum_size;
         let empty is %string:@ShelvedResponse = [:];
         shelves = Atomic(empty);
         bytes = Atomic(0);
@@ -259,9 +259,9 @@ object MemoryCache does CacheStoring, Closing {
         let others is @ShelvedResponse = self.shelf(url)
             .filter() -> row { !row.response().suits(request); };
         let row = ShelvedResponse(response, turns.value());
-        self.place(url, if row.size() > maximum: others else: others + [row]);
-        if bytes.value() > maximum {
-            self.shrink(maximum - (maximum / 8).int());
+        self.place(url, if row.size() > maximum_size: others else: others + [row]);
+        if bytes.value() > maximum_size {
+            self.shrink(maximum_size - (maximum_size / 8).int());
         }
     }
 
@@ -1030,7 +1030,7 @@ async test "a fresh response is served from memory without reaching the origin" 
     let server = HttpServer(listener: listener, handling: origin, clock: clock).started();
     let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
-    let memory = MemoryCache(maximum: 1048576);
+    let memory = MemoryCache(maximum_size: 1048576);
     let cached = HttpClient(Caching(origin: client, store: memory));
     test.is(await (await cached.get(base + "/page")).text(), "copy 1");
     test.is(await (await cached.get(base + "/page")).text(), "copy 1");

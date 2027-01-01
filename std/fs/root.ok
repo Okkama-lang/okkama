@@ -127,10 +127,10 @@ object RootedEntry does Closing {
         }
     }
 
-    // The names in a directory, at most maximum of them.
-    names(maximum is int) is @string {
+    // The names in a directory, at most limit of them.
+    names(limit is int) is @string {
         try {
-            rooted.rooted_entry_names(state, maximum);
+            rooted.rooted_entry_names(state, limit);
         }
         catch failure is NativeFailure {
             throw FileFailure(failure, location).error();

@@ -29,13 +29,13 @@ object ProcessArguments does Sequencing<@byte>, Iterating<@byte> {
         origin = arguments;
     }
 
-    // These arguments when there are at most maximum_arguments of them with maximum_bytes in all, else
+    // These arguments when there are at most maximum_items of them with maximum_size in all, else
     // ArgumentFailure.limit.
-    ProcessArguments(arguments is @@byte, maximum_arguments is int, maximum_bytes is int) {
-        confirm maximum_arguments >= 0 && maximum_bytes >= 0
+    ProcessArguments(arguments is @@byte, maximum_items is int, maximum_size is int) {
+        confirm maximum_items >= 0 && maximum_size >= 0
             else throw InvalidArgument.because("a limit of arguments is not negative");
         let bytes = arguments.reduce(0) -> sum, argument { sum + argument.size(); };
-        confirm arguments.size() <= maximum_arguments && bytes <= maximum_bytes
+        confirm arguments.size() <= maximum_items && bytes <= maximum_size
             else throw ArgumentFailure.limit;
         origin = arguments;
     }
@@ -107,14 +107,14 @@ test "an argument that is not UTF-8 is refused with its place" {
 
 test "limits are checked when they are given" {
     let two is @@byte = [[97.byte()], [98.byte()]];
-    test.is(ProcessArguments(arguments: two, maximum_arguments: 2, maximum_bytes: 2).size(), 2);
+    test.is(ProcessArguments(arguments: two, maximum_items: 2, maximum_size: 2).size(), 2);
     test.throws(ArgumentFailure) {
-        ProcessArguments(arguments: two, maximum_arguments: 1, maximum_bytes: 10);
+        ProcessArguments(arguments: two, maximum_items: 1, maximum_size: 10);
     };
     test.throws(ArgumentFailure) {
-        ProcessArguments(arguments: two, maximum_arguments: 2, maximum_bytes: 1);
+        ProcessArguments(arguments: two, maximum_items: 2, maximum_size: 1);
     };
     test.throws(InvalidArgument) {
-        ProcessArguments(arguments: two, maximum_arguments: -1, maximum_bytes: 1);
+        ProcessArguments(arguments: two, maximum_items: -1, maximum_size: 1);
     };
 }

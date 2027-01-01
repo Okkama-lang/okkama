@@ -137,18 +137,18 @@ object MultipartForm {
 // A form to send, as the content of a request: `multipart/form-data`.
 object MultipartBody does Content {
     has parts is @FormPart;
-    has source is Randomizing;
+    has random is Randomizing;
 
     // The parts one by one, in their order.
     MultipartBody(parts is ...FormPart) {
         self.parts = parts...;
-        source = SecureRandom();
+        random = SecureRandom();
     }
 
-    // The parts in an array. What stands between them is drawn from source, 128 bits that no content has.
-    MultipartBody(parts is @FormPart, source is Randomizing = SecureRandom()) {
+    // The parts in an array. What stands between them is drawn from random, 128 bits that no content has.
+    MultipartBody(parts is @FormPart, random is Randomizing = SecureRandom()) {
         self.parts = parts;
-        self.source = source;
+        self.random = random;
     }
 
     // `multipart/form-data` with the boundary of this form.
@@ -168,7 +168,7 @@ object MultipartBody does Content {
     }
 
     hidden boundary() is string {
-        once let text = "okkama-" + HexEncoded(source.bytes(16)).string();
+        once let text = "okkama-" + HexEncoded(random.bytes(16)).string();
         text;
     }
 }

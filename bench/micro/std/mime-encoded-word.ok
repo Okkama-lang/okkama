@@ -1,5 +1,5 @@
 // Deterministic composite iteration; see oracles.py for the independent checksum.
-// EncodedWord.new(origin is string) is EncodedWord | EncodedWord.new(origin is string, charset is string) is EncodedWord | EncodedWord.new(origin is string, charset is string, maximum_bytes is int) is EncodedWord
+// EncodedWord.new(origin is string) is EncodedWord | EncodedWord.new(origin is string, charset is string) is EncodedWord | EncodedWord.new(origin is string, charset is string, maximum_size is int) is EncodedWord
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;

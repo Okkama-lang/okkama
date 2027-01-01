@@ -656,18 +656,18 @@ object JsonItems does Batching<Json> {
     has given is Atomic<int>;
     has ended is Atomic<bool>;
 
-    // Items of a reading, each at most maximum_item bytes and maximum_depth
+    // Items of a reading, each at most maximum_size bytes and maximum_depth
     // values deep.
     JsonItems(
         origin is Reading,
-        maximum_item is int = 16777216,
+        maximum_size is int = 16777216,
         maximum_depth is int = 128
     ) {
-        confirm maximum_item > 0 && maximum_depth > 0
+        confirm maximum_size > 0 && maximum_depth > 0
             else throw InvalidArgument.because("an item is a byte long and a value deep");
         near = Maybe.some(origin);
         far = Maybe<AsyncReading>.none;
-        state = json_split_state(maximum_item);
+        state = json_split_state(maximum_size);
         self.maximum_depth = maximum_depth;
         let none_read is @@byte = [];
         waiting = Atomic(none_read);
@@ -678,14 +678,14 @@ object JsonItems does Batching<Json> {
     // Items of a source that is waited for; it is walked with for await.
     JsonItems(
         origin is AsyncReading,
-        maximum_item is int = 16777216,
+        maximum_size is int = 16777216,
         maximum_depth is int = 128
     ) {
-        confirm maximum_item > 0 && maximum_depth > 0
+        confirm maximum_size > 0 && maximum_depth > 0
             else throw InvalidArgument.because("an item is a byte long and a value deep");
         near = Maybe<Reading>.none;
         far = Maybe.some(origin);
-        state = json_split_state(maximum_item);
+        state = json_split_state(maximum_size);
         self.maximum_depth = maximum_depth;
         let none_read is @@byte = [];
         waiting = Atomic(none_read);
@@ -2027,7 +2027,7 @@ async test "items stream from an array or from lines (#136)" {
     let long = try {
         for await JsonItems(
             origin: JsonTestUpload("[\"abcdefgh\"]"),
-            maximum_item: 4,
+            maximum_size: 4,
             maximum_depth: 8
         ) -> _item {}
         "read";
@@ -2168,7 +2168,7 @@ test "the items before a mistake are given, then the mistake each time (#1778)" 
     }
     test.is(JsonItems(ByteBuffer("")).batch().size(), 0);
     test.throws(InvalidArgument) {
-        JsonItems(origin: ByteBuffer("1"), maximum_item: 0);
+        JsonItems(origin: ByteBuffer("1"), maximum_size: 0);
     };
     test.throws(InvalidArgument) {
         ParsedJson("1", 0);
