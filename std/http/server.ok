@@ -57,7 +57,7 @@ import "crypto/x509/trust" take PemTrustStore;
 import "net/endpoint" take IpEndpoint, HostEndpoint, HostName;
 import "net/dns" take Resolving;
 import "collections/sequence" take Sequencing;
-import "net/failure" take NetworkClosed;
+import "net/failure" take NetworkClosed, NetworkFailure, NetworkFailureKind;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "io/decorators" take CountingAsyncReading, TimedAsyncReading;
 import "url/value" take UrlParts;
@@ -671,6 +671,14 @@ hidden object HttpServerPeer {
             [await waiting];
         }
         catch e is NetworkClosed {
+            [];
+        }
+        catch NetworkFailure.detailed(_, kind, _) {
+            if kind != NetworkFailureKind.resource_exhausted {
+                throw;
+            }
+            // No file is free for a connection: the server keeps those it has and tries again in a moment (#1941).
+            await clock.wait(Duration(seconds: rat(1, 20)));
             [];
         };
         if available.size() == 0 {

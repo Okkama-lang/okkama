@@ -88,8 +88,19 @@ pub(crate) struct Stream {
     output_closed: Cell<bool>,
     reading: Rc<Cell<bool>>,
     writing: Rc<Cell<bool>>,
+    /// The two ends of a TCP stream, this one and the other, read when it was made: the system does not tell them any
+    /// more once the other side has reset the connection (#1940).
+    ends: Option<[SocketAddr; 2]>,
 }
 impl Stream {
+    /// A TCP stream just connected or accepted, with its options set. The error of a connection that is gone already
+    /// is [`broke_off`].
+    fn tcp(stream: TcpStream, keep: bool, delay: bool) -> std::io::Result<Self> {
+        let ends = [stream.local_addr()?, stream.peer_addr()?];
+        SockRef::from(&stream).set_keepalive(keep)?;
+        stream.set_nodelay(delay)?;
+        Ok(Self { ends: Some(ends), ..Self::new(stream) })
+    }
     pub(crate) fn new(socket: impl Into<Transport>) -> Self {
         Self {
             socket: RefCell::new(Some(Rc::new(socket.into()))),
@@ -99,6 +110,7 @@ impl Stream {
             output_closed: Cell::new(false),
             reading: Rc::new(Cell::new(false)),
             writing: Rc::new(Cell::new(false)),
+            ends: None,
         }
     }
     pub(crate) fn closed(&self) -> bool {
@@ -120,7 +132,7 @@ impl Stream {
             return Err(failure(n, "already_closed", "TLS requires both open TCP halves"));
         }
         if tcp.peer_addr().is_err() {
-            return Err(failure(n, "invalid_input", "TLS requires a connected TCP stream"));
+            return Err(failure(n, "connection_reset", "TCP connection was reset before the TLS handshake"));
         }
         if self.reading.get() || self.writing.get() {
             return Err(failure(n, "resource_exhausted", "TLS requires drained TCP operations"));
@@ -375,21 +387,12 @@ fn bound_listener(endpoint: SocketAddr, reuse: bool, dual: bool) -> Result<Socke
 fn start_listening(socket: SockRef<'_>, backlog: i32) -> std::io::Result<()> {
     socket.listen(backlog)
 }
-/// Keep-alive and no-delay on a stream just connected or accepted. A reset by the peer in between is
-/// `connection_reset`, as on the read and write paths (#1465): see [`option_failure`].
-fn options(stream: &TcpStream, keep: bool, delay: bool, n: Native) -> Result<(), NativeFailure> {
-    SockRef::from(stream)
-        .set_keepalive(keep)
-        .and_then(|()| stream.set_nodelay(delay))
-        .map_err(|e| option_failure(n, e))
-}
-/// The failure of setting a stream's options (#1465). The values are always valid, so the call fails because the
-/// connection is gone: the peer reset it after the handshake and before the options. The system reports that in
-/// several ways, by platform and by timing: ECONNRESET or ECONNABORTED (the reset itself), EPIPE, ENOTCONN, and
-/// EINVAL (macOS and the BSDs: "the socket has been shut down"). Each of them is `connection_reset`, the code a
-/// reset gets from a read or a write; any other error is classified as [`host`] does.
-fn option_failure(n: Native, error: std::io::Error) -> NativeFailure {
-    let reset = matches!(
+/// Did the connection end before the program got to it? Its addresses and options are always there to be read and set, so
+/// these fail only because the other side reset it after the handshake. The system reports that in several ways, by
+/// platform and by timing: ECONNRESET or ECONNABORTED (the reset itself), EPIPE, ENOTCONN, and EINVAL (macOS and the BSDs:
+/// "the socket has been shut down").
+fn broke_off(error: &std::io::Error) -> bool {
+    matches!(
         error.raw_os_error(),
         Some(libc::ECONNRESET | libc::ECONNABORTED | libc::EPIPE | libc::ENOTCONN | libc::EINVAL)
     ) || matches!(
@@ -398,9 +401,34 @@ fn option_failure(n: Native, error: std::io::Error) -> NativeFailure {
             | std::io::ErrorKind::ConnectionAborted
             | std::io::ErrorKind::BrokenPipe
             | std::io::ErrorKind::NotConnected
-    );
-    if reset {
-        return failure(n, "connection_reset", "TCP connection was reset before its options were applied");
+    )
+}
+/// Does a failed `accept` speak of the connection it would have given, not of the listener (#1940)? EINVAL is the
+/// listener's here.
+pub(super) fn lost_in_the_queue(error: &std::io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(libc::ECONNRESET | libc::ECONNABORTED | libc::EPROTO))
+        || matches!(error.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted)
+}
+/// The next connection that is still there. One that broke off before its turn is left out: it says nothing of the
+/// listener, and a server must not end with it (#1940).
+async fn accepted(listener: &TcpListener, keep: bool, delay: bool, n: Native) -> Result<Stream, NativeFailure> {
+    loop {
+        let stream = match listener.accept().await {
+            Ok((stream, _)) => stream,
+            Err(e) if lost_in_the_queue(&e) => continue,
+            Err(e) => return Err(host(n, "Cannot accept TCP connection", e)),
+        };
+        match Stream::tcp(stream, keep, delay) {
+            Err(e) if broke_off(&e) => continue,
+            made => return made.map_err(|e| option_failure(n, e)),
+        }
+    }
+}
+/// The failure of a stream just made, before the program has it (#1465): `connection_reset`, the code a reset gets from a
+/// read or a write, when the connection is gone ([`broke_off`]); any other error is classified as [`host`] does.
+fn option_failure(n: Native, error: std::io::Error) -> NativeFailure {
+    if broke_off(&error) {
+        return failure(n, "connection_reset", "TCP connection was reset as soon as it was made");
     }
     host(n, "Cannot apply TCP connection option", error)
 }
@@ -501,8 +529,8 @@ impl Heap {
                             .connect(endpoint)
                             .await
                             .map_err(|e| host(n, "TCP connection failed", e))?;
-                        options(&stream, first, second, n)?;
-                        Ok(NetworkHandle::Stream(Rc::new(Stream::new(stream))))
+                        let stream = Stream::tcp(stream, first, second).map_err(|e| option_failure(n, e))?;
+                        Ok(NetworkHandle::Stream(Rc::new(stream)))
                     })?);
                 }
                 if endpoint.is_ipv4() && second {
@@ -580,12 +608,7 @@ impl Heap {
                             let _busy = busy;
                             let _state = state;
                             interruptible(changed, n, async move {
-                                let (stream, _) = socket
-                                    .accept()
-                                    .await
-                                    .map_err(|e| host(n, "Cannot accept TCP connection", e))?;
-                                options(&stream, keep, delay, n)?;
-                                Ok(NetworkHandle::Stream(Rc::new(Stream::new(stream))))
+                                Ok(NetworkHandle::Stream(Rc::new(accepted(&socket, keep, delay, n).await?)))
                             })
                             .await
                         })?)
@@ -634,6 +657,9 @@ impl Heap {
                                 "Operation requires a TCP stream",
                             ));
                         };
+                        if let Some(ends) = state.ends {
+                            return Ok(self.network_endpoint(ends[usize::from(output)])?);
+                        }
                         Ok(self.network_endpoint(
                             if output {
                                 socket.peer_addr()
@@ -816,6 +842,34 @@ mod tests {
                 assert_eq!((failed.code.as_str(), failed.message.as_str()), (code, "Cannot apply TCP connection option"));
             }
         }
+    }
+
+    /// #1940: a peer that resets its connection before its turn is left out, and the next one is given. A connection
+    /// reset after it was given still knows its two ends.
+    #[tokio::test]
+    async fn a_connection_that_broke_off_before_its_turn_is_left_out() {
+        let listener = TcpListener::bind(loopback()).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let reset = |peer: std::net::TcpStream| {
+            SockRef::from(&peer).set_linger(Some(Duration::ZERO)).unwrap();
+            drop(peer);
+        };
+        for _ in 0..50 {
+            reset(std::net::TcpStream::connect(address).unwrap());
+        }
+        let peer = std::net::TcpStream::connect(address).unwrap();
+        let own = peer.local_addr().unwrap();
+        // Linux gives a connection that was reset in the queue, and its addresses and options may still work: it is then
+        // the program that finds it ended.
+        let stream = loop {
+            let stream = accepted(&listener, true, true, Native::NetworkTcpAccept).await.expect("the listener is well");
+            if stream.ends.unwrap()[1] == own {
+                break stream;
+            }
+        };
+        reset(peer);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(stream.ends, Some([address, own]));
     }
 
     fn loopback() -> SocketAddr {

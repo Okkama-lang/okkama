@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A connection that broke off is no failure of the listener (#1940, #1941; 0.12.9)
+
+The runtime leaves such a connection out instead of reporting it: no caller of `accept` can do anything else, and one that forgets to
+ends with it. Running out of files is reported, because a program may want to close something; the HTTP server waits and tries again, as
+nginx and Go's server do.
+
 ## The root keeps a finished task only for what its close still does (#1939; 0.12.9)
 
 A task that outlived its scope belongs to the root (#817). Once it has ended, the root has two things left to do with it: report a failure

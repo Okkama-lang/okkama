@@ -8,6 +8,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- A client that resets its connection right after it has opened it no longer stops the web server, and every other connection with it:
+  about 130 such connections were enough. A connection that broke off before its turn is left out, by `TcpListener` and
+  `UnixListener` too (#1940).
+- A web server that has no file descriptor left for the next connection keeps those it has and goes on when one is free. It ended with an
+  error (#1941).
 - A spawned task that outlives the scope that started it leaves memory when it has finished. It stayed until the program ended, as soon
   as the program had one object with a `destroy`, so a server that starts a task per request, such as one that sends server-sent
   events, grew without a limit (#1939).

@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## 0.12.9 (in work): a client cannot stop the server (2027-01-01; #1940, #1941)
+
+- #1940: `accepted` (`sparrow-core/src/host/native_network.rs`) takes connections until one is still there: `lost_in_the_queue` names the
+  errors of `accept` that speak of a connection, `broke_off` those of its addresses and options. `Stream::tcp` reads both ends when the
+  stream is made, and `tcp_endpoint` gives these: the system does not know them after a reset. `native_unix.rs` has the same loop.
+- #1941: `HttpServerPeer.serve` (`std/http/server.ok`) waits 50 ms and lets the next peer try. `TcpListener.connection()` still throws.
+- Tests: `a_connection_reset_at_once_*`, `a_server_out_of_files_*` in `okkama-cli/tests/signals.rs`.
+
 ## 0.12.9 (in work): finished tasks leave the root (2027-01-01; #1939)
 
 - `Runtime::prune_root` (`sparrow-core/src/discarding.rs`) runs on every collection beside `prune_spawned`, and before the root closes. It
