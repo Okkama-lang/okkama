@@ -5282,12 +5282,12 @@ A line is `DiffLine.kept(text, before, after)`, `removed(text, before)` or
 `added(text, after)`, with its number in each text, from 1. `examples/diff/`
 shows each.
 
-`uuid` makes UUIDs, and each maker is a `Uuid` that answers `string()`,
-`bytes()`, `version()`, `variant()` and `order()`. `UuidText(origin:)`
-reads canonical text strictly, and `UuidBytes(origin:)` reads sixteen bytes.
-`Uuid3`/`Uuid5(namespace:, name:)` hash a name, `Uuid8(high:, middle:,
-low:)` packs custom bits, and `Uuid4s(random:).sample()` draws a random one.
-Compare two UUIDs by `bytes()` or `order()`. `examples/uuid/` shows each.
+`uuid` has one value, `Uuid`: `Uuid("550e8400-…")` reads canonical text
+strictly, `Uuid(bytes)` takes sixteen bytes, `Uuid(namespace:, name:)` hashes a
+name, and `Uuid(high:, middle:, low:)` packs custom bits. `RandomUuids()` and
+`OrderedUuids()` make new ones with `sample()`: random, and sorted by the time
+they were made. A UUID answers `string()`, `bytes()`, `version()`, `variant()`
+and `time()`, and UUIDs compare with `==` and `<`. `examples/uuid/` shows each.
 
 `calendar` has the years, months and weeks of the Gregorian calendar.
 `Month(2026, 8)`, or `Month(date)`, walks its dates and answers `size()`,

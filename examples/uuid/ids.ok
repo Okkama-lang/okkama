@@ -1,44 +1,38 @@
-module examples/uuid/ids v1.0.0;
+module examples/uuid/ids v2.0.0;
 
 import "io/stdout" take Stdout;
-import "strings" take Formatted;
-import "random" take SecureRandom;
-import "uuid/generation" take Uuid3, Uuid4s, Uuid5, Uuid8;
-import "uuid/value" take InvalidUuid, Uuid, UuidBytes, UuidText, UuidVariant;
+import "uuid" take OrderedUuids, RandomUuids, Uuid, UuidError, UuidHash, UuidNamespace, UuidVariant;
 
-// Read a UUID from text, rebuild it from bytes, derive stable names from a
-// namespace, pack custom bits, and draw random ones. Every maker is a Uuid
-// and answers the same questions.
-
+// Read a UUID from text and from bytes, derive stable ones from names, make
+// keys that sort by their time, pack bits of your own, and draw at random.
 main() is int {
     let out = Stdout();
-    let id is Uuid = UuidText("550E8400-E29B-41D4-A716-446655440000");
-    out.writeln(
-        Formatted(
-            "{} version {}, RFC variant: {}",
-            id,
-            id.version(),
-            id.variant() == UuidVariant.rfc
-        )
-    );
-    out.writeln("from bytes: ", UuidBytes(id.bytes()));
+    let id = Uuid("550E8400-E29B-41D4-A716-446655440000");
+    out.writeln(`{id} version {id.version()}, RFC variant: {id.variant() == UuidVariant.rfc}`);
+    out.writeln(`the same from its bytes: {Uuid(id.bytes()) == id}`);
 
-    let dns is Uuid = UuidText("6ba7b810-9dad-11d1-80b4-00c04fd430c8");
-    out.writeln("v3 ", Uuid3(namespace: dns, name: "www.example.com"));
-    out.writeln("v5 ", Uuid5(namespace: dns, name: "www.example.com"));
-    out.writeln("v8 ", Uuid8(high: 1, middle: 2, low: 3));
+    // The same name gives the same UUID on every computer.
+    let site = Uuid(namespace: UuidNamespace.dns, name: "www.example.com");
+    out.writeln(`v5 {site}`);
+    out.writeln(`v3 {Uuid(UuidNamespace.dns, "www.example.com", UuidHash.md5)}`);
+    out.writeln(`v5 in a namespace of our own: {Uuid(namespace: site, name: "orders")}`);
 
-    let random = Uuid4s(random: SecureRandom()).sample();
-    out.writeln(
-        Formatted("random is version {}, {} characters", random.version(), random.string().length())
-    );
+    // Keys for a table: each comes after the one before it.
+    let keys = OrderedUuids();
+    let first = keys.sample();
+    out.writeln(`v{first.version()} keys in order: {first < keys.sample()}`);
+    let old = Uuid("017f22e2-79b0-7cc3-98c4-dc0c0c07398f");
+    let made = old.time() else return 1;
+    out.writeln(`{old} was made {made}`);
 
-    let refused = try {
-        UuidText(origin: "550e8400e29b41d4a716446655440000").string();
+    out.writeln(`v8 {Uuid(high: 1, middle: 2, low: 3)}`);
+    out.writeln(`random is version {RandomUuids().sample().version()}`);
+
+    try {
+        out.writeln(`{Uuid("550e8400e29b41d4a716446655440000")}`);
     }
-    catch InvalidUuid.because(message) {
-        message;
+    catch UuidError.malformed(offset, reason) {
+        out.writeln(`character {offset}: {reason}`);
     };
-    out.writeln(refused);
     0;
 }

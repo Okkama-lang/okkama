@@ -1,14 +1,18 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "uuid/value" take UuidText, UuidVariant, InvalidUuid;
+import "time" take Instant;
+import "uuid" take Uuid, UuidError, UuidVariant;
 
 main() is int {
     let c = Checks();
-    c = c.same_int("version", UuidText(origin: "550e8400-e29b-41d4-a716-446655440000").version(), 4);
-    c = c.same_bool("variant", UuidText(origin: "550e8400-e29b-41d4-a716-446655440000").variant() == UuidVariant.rfc, true);
-    c = c.same_text("uppercase normalised", UuidText(origin: "550E8400-E29B-41D4-A716-446655440000").string(), "550e8400-e29b-41d4-a716-446655440000");
-    c = c.same_ints("bytes", UuidText(origin: "550e8400-e29b-41d4-a716-446655440000").bytes().map() -> b { b.int(); }, [85, 14, 132, 0, 226, 155, 65, 212, 167, 22, 68, 102, 85, 68, 0, 0]);
-    c = c.same_text("compact rejected", try { let probe = UuidText(origin: "550e8400e29b41d4a716446655440000").string(); "no error"; } catch e is InvalidUuid { "InvalidUuid"; }, "InvalidUuid");
+    c = c.same_int("version", Uuid("550e8400-e29b-41d4-a716-446655440000").version(), 4);
+    c = c.same_bool("variant", Uuid("550e8400-e29b-41d4-a716-446655440000").variant() == UuidVariant.rfc, true);
+    c = c.same_text("uppercase normalised", Uuid("550E8400-E29B-41D4-A716-446655440000").string(), "550e8400-e29b-41d4-a716-446655440000");
+    c = c.same_ints("bytes", Uuid("550e8400-e29b-41d4-a716-446655440000").bytes().map() -> b { b.int(); }, [85, 14, 132, 0, 226, 155, 65, 212, 167, 22, 68, 102, 85, 68, 0, 0]);
+    c = c.same_text("compact rejected", try { let probe = Uuid("550e8400e29b41d4a716446655440000").string(); "no error"; } catch UuidError.malformed(offset, _) { `at {offset}`; }, "at 8");
+    let named = Uuid("2ed6657d-e927-568b-95e1-2665a8aea6a2");
+    c = c.same_bool("equal however made", Uuid(namespace: Uuid("6ba7b810-9dad-11d1-80b4-00c04fd430c8"), name: "www.example.com") == named, true);
+    c = c.same_text("time of version 7", (Uuid("017f22e2-79b0-7cc3-98c4-dc0c0c07398f").time() else Instant(unix_seconds: 0)).string(), "2022-02-22T19:22:22Z");
     c.done();
 }

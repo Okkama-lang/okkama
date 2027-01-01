@@ -1,19 +1,18 @@
 // Deterministic composite iteration; see oracles.py for the independent checksum.
-// Uuid5.new(namespace is Uuid, name is string) is Uuid5
+// Uuid.new(namespace is Uuid, name is string, hash is UuidHash) is Uuid
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "uuid/generation" take Uuid5;
-import "uuid/value" take UuidText;
+import "uuid" take Uuid;
 
 
 object Bench {
-    has namespace is UuidText;
-    Bench() { namespace = UuidText("6ba7b810-9dad-11d1-80b4-00c04fd430c8"); }
+    has namespace is Uuid;
+    Bench() { namespace = Uuid("6ba7b810-9dad-11d1-80b4-00c04fd430c8"); }
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let contribution = Uuid5(namespace, "item" + i.string()).bytes()[0].int();
+        let contribution = Uuid(namespace, "item" + i.string()).bytes()[0].int();
         self.run(i + 1, n, acc + contribution % 7);
     }
 }

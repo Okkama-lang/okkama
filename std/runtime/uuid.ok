@@ -1,12 +1,36 @@
-module runtime/uuid v1.0.0;
+module runtime/uuid v2.0.0;
 
-// The native layer under uuid/generation: the calls that module makes into the
-// host runtime. Programs use that module instead; these declarations may
-// change with the runtime.
+// The native layer under uuid. Programs use that module instead; these
+// declarations may change with the runtime.
+//
+// A UUID is its canonical lowercase text here. A version of 0 leaves the bits
+// of the version and the variant as they are.
 
-// A name-based UUID (version 3 or 5) of name in namespace.
-native uuid_named(
-    namespace is @byte,
-    name is @byte,
-    version is int,
-) is @byte;
+// The first character of origin that a UUID does not have there, or the length
+// of a text that ends early; -1 when origin is a UUID, in either case.
+native uuid_fault(origin is string) is int;
+
+// The UUID of sixteen bytes, with version put in.
+native uuid_text(bytes is @byte, version is int) is string;
+
+// The UUID of 48, 12 and 62 bits around version and the variant.
+native uuid_fields(high is int, middle is int, low is int, version is int) is string;
+
+// The UUID of name in namespace, version 3 (MD5) or 5 (SHA-1).
+native uuid_named(namespace is string, name is string, version is int) is string;
+
+// The sixteen bytes of a UUID.
+native uuid_bytes(origin is string) is @byte;
+
+test "text, bytes, fields and names make the same layout" {
+    let text = "00112233-4455-6677-8899-aabbccddeeff";
+    test.is(uuid_fault(text), -1);
+    test.is(uuid_fault("00112233-4455-6677-8899-aabbccddeefg"), 35);
+    test.is(uuid_text(uuid_bytes(text), 0), text);
+    test.is(uuid_text(uuid_bytes(text), 4), "00112233-4455-4677-8899-aabbccddeeff");
+    test.is(uuid_fields(1, 2, 3, 8), "00000000-0001-8002-8000-000000000003");
+    test.is(
+        uuid_named("6ba7b810-9dad-11d1-80b4-00c04fd430c8", "www.example.com", 5),
+        "2ed6657d-e927-568b-95e1-2665a8aea6a2"
+    );
+}

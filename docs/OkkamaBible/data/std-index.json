@@ -161,6 +161,10 @@
    [
     "url",
     "URLs: read, taken apart, put together and changed (RFC 3986), their queries, and percent-encoding."
+   ],
+   [
+    "uuid",
+    "UUIDs of RFC 9562: names of 128 bits that anybody can make without asking whether they are taken."
    ]
   ],
   "archive": [
@@ -1098,7 +1102,7 @@
    ],
    [
     "runtime/uuid",
-    "The native layer under uuid/generation: the calls that module makes into the host runtime."
+    "The native layer under uuid."
    ],
    [
     "runtime/x509",
@@ -1161,16 +1165,6 @@
    [
     "time/zone",
     "Time zones: what the clocks of a place show at a moment, and at which moment they show a time."
-   ]
-  ],
-  "uuid": [
-   [
-    "uuid/generation",
-    "RFC-compatible UUID generation that does not depend on host UUID libraries."
-   ],
-   [
-    "uuid/value",
-    "A UUID is a role: whatever makes one, it answers the same questions."
    ]
   ],
   "web": [

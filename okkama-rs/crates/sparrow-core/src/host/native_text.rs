@@ -2,7 +2,7 @@
 use crate::host::*;
 use num_bigint::BigInt;
 use okkama_runtime_core::data;
-use okkama_runtime_core::native::{layout, percent, unicode};
+use okkama_runtime_core::native::{layout, percent, unicode, uuid};
 use okkama_runtime_abi::{Native, NativeFailure};
 
 pub(crate) fn handles(native: Native) -> bool {
@@ -29,6 +29,11 @@ pub(crate) fn handles(native: Native) -> bool {
             | PercentPercentText
             | PercentPercentBytes
             | PercentPercentFault
+            | UuidUuidFault
+            | UuidUuidText
+            | UuidUuidFields
+            | UuidUuidNamed
+            | UuidUuidBytes
     )
 }
 fn failed(native: Native) -> Error {
@@ -51,6 +56,10 @@ impl Heap {
             message: "not percent-encoded as it should be".into(),
         })?;
         self.failure_new(FailureKind::Native(payload)).map(Outcome::Failure)
+    }
+    /// A number of `runtime/uuid`; `uuid` has checked its range.
+    fn uuid_part(&self, native: Native, value: Slot) -> Result<u64, Error> {
+        self.int64(value)?.and_then(|part| part.try_into().ok()).ok_or_else(|| failed(native))
     }
     fn percent_component(&self, value: Slot) -> Result<Option<percent::Component>, Error> {
         Ok(percent::Component::new(self.int64(value)?.unwrap_or(-1)))
@@ -109,6 +118,30 @@ impl Heap {
                 let width = self.int64(args[1])?.unwrap_or(i64::MAX);
                 let text = layout::shortened(self.text(args[0])?, width, self.text(args[2])?);
                 self.allocate_text(text).map(Outcome::Value)
+            }
+            UuidUuidFault => {
+                let fault = uuid::fault(self.text(args[0])?).map_or(-1, |at| at as i64);
+                Ok(Outcome::Value(Slot::small(fault)))
+            }
+            UuidUuidText => {
+                let bytes = self.byte_slice(args[0])?.as_ref().try_into().map_err(|_| failed(native))?;
+                let text = uuid::text(bytes, self.uuid_part(native, args[1])? as u8);
+                self.allocate_text(text).map(Outcome::Value)
+            }
+            UuidUuidFields => {
+                let (high, middle) = (self.uuid_part(native, args[0])?, self.uuid_part(native, args[1])?);
+                let (low, version) = (self.uuid_part(native, args[2])?, self.uuid_part(native, args[3])?);
+                self.allocate_text(uuid::fields(high, middle, low, version as u8)).map(Outcome::Value)
+            }
+            UuidUuidNamed => {
+                let namespace = uuid::bytes(self.text(args[0])?).ok_or_else(|| failed(native))?;
+                let version = self.uuid_part(native, args[2])? as u8;
+                let text = uuid::named(namespace, self.text(args[1])?, version);
+                self.allocate_text(text).map(Outcome::Value)
+            }
+            UuidUuidBytes => {
+                let bytes = uuid::bytes(self.text(args[0])?).ok_or_else(|| failed(native))?;
+                self.allocate_bytes(&bytes).map(Outcome::Value)
             }
             PercentPercentEncoded => {
                 let component = self.percent_component(args[1])?.ok_or_else(|| failed(native))?;

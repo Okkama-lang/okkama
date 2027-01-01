@@ -24134,23 +24134,22 @@ raw, 44 characters
 ```typescript okkama
 module bible/ids v1.0.0;
 
-// Identifiers and media types: a UUID is read, made from a name, or drawn
-// from an explicit source of randomness; a media type is read into parts,
-// and a file name is mapped to one by a table the program chooses.
-import "uuid/value" take UuidText;
-import "uuid/generation" take Uuid5, Uuid4s;
-import "random" take SecureRandom;
+// Identifiers and media types: a UUID is read, made from a name, drawn at
+// random, or made to sort by its time; a media type is read into parts, and a
+// file name is mapped to one by a table the program chooses.
+import "uuid" take OrderedUuids, RandomUuids, Uuid, UuidNamespace;
 import "mime/media_type" take MediaType;
 import "mime/types" take MediaTypes;
 import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    let given = UuidText(origin: "550E8400-E29B-41D4-A716-446655440000");
+    let given = Uuid("550E8400-E29B-41D4-A716-446655440000");
     out.writeln(given.string() + ", version " + given.version().string());
-    let dns = UuidText(origin: "6ba7b810-9dad-11d1-80b4-00c04fd430c8");
-    out.writeln("stable: " + Uuid5(namespace: dns, name: "example.com").string());
-    out.writeln("drawn: version " + Uuid4s(random: SecureRandom()).sample().version().string());
+    out.writeln("stable: " + Uuid(namespace: UuidNamespace.dns, name: "example.com").string());
+    out.writeln("drawn: version " + RandomUuids().sample().version().string());
+    let keys = OrderedUuids();
+    out.writeln("in order: " + (keys.sample() < keys.sample()).string());
     let page = MediaType("text/html; charset=UTF-8");
     out.writeln(page::Type::type + " / " + page::Type::subtype + ", charset " +
         (page.parameter("charset") else "none"));
@@ -24169,17 +24168,20 @@ main() is int {
 550e8400-e29b-41d4-a716-446655440000, version 4
 stable: cfbff0d1-9375-5685-968c-48ce8b15ae17
 drawn: version 4
+in order: true
 text / html, charset utf-8
 report.pdf is application/pdf
 ```
 
 UUID, прочитанный из текста, отвечает в каноническом виде, строчными
-буквами, и сообщает свою версию и вариант. UUID от имени (`Uuid5`) — чистая
-функция пространства имён и имени, поэтому одно и то же имя даёт один и тот
-же идентификатор на любой машине; его и берут для ключей, выведенных из
-данных. Случайный UUID — распределение над источником случайности, который
-программа передаёт сама (`Uuid4s(random: SecureRandom())`): ничто в
-библиотеке не берёт случайные биты за спиной программы (раздел 22.6). Тип
+буквами, и сообщает свою версию и вариант. Два UUID равны, когда равны их
+биты, как бы их ни сделали. UUID от имени, `Uuid(namespace:, name:)`, один и
+тот же на любой машине; его и берут для ключей, выведенных из данных.
+`RandomUuids()` выбирает случайный, который ни о чём не говорит.
+`OrderedUuids()` делает ключи, которые сортируются по времени создания: каждый
+идёт после предыдущего, и таблица растёт с конца. `time()` читает это время
+обратно и отвечает `Maybe`, потому что в большинстве UUID времени нет. Обоим
+можно дать источник случайности, без него берётся системный (раздел 22.6). Тип
 данных (media type) разбирается на тип, подтип и параметры; значения
 параметров сохраняют регистр, в котором даны, кроме `charset`: регистр в
 имени кодировки ничего не значит, и оно отдаётся строчными. Сопоставление имени файла с
@@ -30506,7 +30508,7 @@ is a role`, раздел 4.7).
 | `runtime/unicode_character` | The native layer under locale/case, terminal/width, unicode: the calls those modules make into the host runtime. |
 | `runtime/unicode_normalization` | The native layer under unicode: the calls those modules make into the host runtime. |
 | `runtime/utf` | The native layer under encoding/utf, http/sse, io/stdin and json: the calls those modules make into the host runtime. |
-| `runtime/uuid` | The native layer under uuid/generation: the calls that module makes into the host runtime. |
+| `runtime/uuid` | The native layer under uuid. |
 | `runtime/x509` | The native layer under crypto/x509: the calls that module makes into the host runtime. |
 
 ### `template`
@@ -30545,13 +30547,6 @@ is a role`, раздел 4.7).
 | Модуль | Для чего |
 |---|---|
 | `time/zone` | Time zones: what the clocks of a place show at a moment, and at which moment they show a time. |
-
-### `uuid`
-
-| Модуль | Для чего |
-|---|---|
-| `uuid/generation` | RFC-compatible UUID generation that does not depend on host UUID libraries. |
-| `uuid/value` | A UUID is a role: whatever makes one, it answers the same questions. |
 
 ### `web`
 
@@ -30619,6 +30614,7 @@ is a role`, раздел 4.7).
 | `toml` | TOML 1.1, the language of settings files. |
 | `unicode` | What Unicode says about a character, and the normal forms of a text. |
 | `url` | URLs: read, taken apart, put together and changed (RFC 3986), their queries, and percent-encoding. |
+| `uuid` | UUIDs of RFC 9562: names of 128 bits that anybody can make without asking whether they are taken. |
 
 # Приложение D. Глоссарий
 

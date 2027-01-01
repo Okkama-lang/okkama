@@ -680,12 +680,14 @@ template (Section 22.18).
 {{example:22-ids}}
 
 A UUID read from text answers in canonical form, lower case, and tells its
-version and variant. A name-based UUID (`Uuid5`) is a pure function of its
-namespace and name, so the same name gives the same identifier on every
-machine; that is the one to use for keys derived from data. A random UUID is
-a distribution over a source of randomness that the program passes in
-(`Uuid4s(random: SecureRandom())`): nothing in the library draws random bits
-behind the program's back (Section 22.6). A media type is read into its type,
+version and variant. Two are equal when their bits are, however they were
+made. A UUID made from a name, `Uuid(namespace:, name:)`, is the same on every
+machine; that is the one to use for keys derived from data. `RandomUuids()`
+draws one that tells nothing. `OrderedUuids()` makes keys that sort by the time
+they were made, each after the one before it, so a table grows at its end;
+`time()` reads that time back, as a `Maybe`, for most UUIDs hold none. Both
+makers take a source of randomness, the system's unless told (Section 22.6). A
+media type is read into its type,
 subtype and parameters; the values keep their case, all but a charset, whose
 name has none and is given in lower case. Mapping a
 file name to a media type is a table the program chooses: `MediaTypes()` is

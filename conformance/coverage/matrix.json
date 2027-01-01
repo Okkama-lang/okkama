@@ -26031,42 +26031,6 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.UUID.GENERATION",
-   "discrepancies": [],
-   "family": "Standard library: uuid",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/uuid/generation.ok"
-   ],
-   "status": "mandatory",
-   "title": "std uuid/generation public contract (Uuid3, Uuid4s, Uuid5, Uuid8)"
-  },
-  {
-   "aspects": {
-    "boundary": {
      "cases": [
       "L09.uuid.values"
      ],
@@ -26099,15 +26063,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.UUID.VALUE",
+   "contract": "STD.UUID",
    "discrepancies": [],
    "family": "Standard library: uuid",
    "scope": "stdlib",
    "spec_refs": [
-    "std/uuid/value.ok"
+    "std/uuid.ok"
    ],
    "status": "mandatory",
-   "title": "std uuid/value public contract (InvalidUuid, Uuid, UuidBytes, UuidText, UuidVariant)"
+   "title": "std uuid public contract (OrderedUuids, RandomUuids, Uuid, UuidError, UuidHash, UuidNamespace, UuidVariant)"
   },
   {
    "aspects": {
@@ -31461,9 +31425,6 @@
    "STD.TOML.INTERNAL.TREE [boundary]",
    "STD.TOML.INTERNAL.TREE [invalid]",
    "STD.UNICODE [invalid]",
-   "STD.UUID.GENERATION [normal]",
-   "STD.UUID.GENERATION [boundary]",
-   "STD.UUID.GENERATION [invalid]",
    "STD.WEB.APP [normal]",
    "STD.WEB.APP [boundary]",
    "STD.WEB.APP [invalid]",
@@ -31729,7 +31690,6 @@
    "STD.TESTING.TIME",
    "STD.TEXT",
    "STD.TOML.INTERNAL.TREE",
-   "STD.UUID.GENERATION",
    "STD.WEB.APP",
    "STD.WEB.AROUND",
    "STD.WEB.EXCEPTION",
@@ -31750,5 +31710,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "bd9881fb1d6d98242c400713c688eeb6fbede7d7581e4f88bea565031b897aef"
+ "suite_tree_sha256": "da31cad5bfb6dc7dbbe522836f90294333025f7e7076692ebce2651d14f26594"
 }

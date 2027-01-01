@@ -645,6 +645,22 @@
       }
     },
     {
+      "id": "STD.UUID",
+      "title": "std uuid public contract (OrderedUuids, RandomUuids, Uuid, UuidError, UuidHash, UuidNamespace, UuidVariant)",
+      "family": "Standard library: uuid",
+      "spec_refs": [
+        "std/uuid.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.ARCHIVE.TAR",
       "title": "std archive/tar public contract (ParsedTar, TarArchive, TarFormat, TarReading, TarWriting)",
       "family": "Standard library: archive",
@@ -5642,38 +5658,6 @@
       "family": "Standard library: toml",
       "spec_refs": [
         "std/toml/internal/tree.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.UUID.GENERATION",
-      "title": "std uuid/generation public contract (Uuid3, Uuid4s, Uuid5, Uuid8)",
-      "family": "Standard library: uuid",
-      "spec_refs": [
-        "std/uuid/generation.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.UUID.VALUE",
-      "title": "std uuid/value public contract (InvalidUuid, Uuid, UuidBytes, UuidText, UuidVariant)",
-      "family": "Standard library: uuid",
-      "spec_refs": [
-        "std/uuid/value.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

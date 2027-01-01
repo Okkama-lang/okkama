@@ -5487,13 +5487,13 @@ LF или CRLF, метка порядка байтов из электронно
 after)`, `removed(text, before)` или `added(text, after)` с её номером в
 каждом тексте, считая от 1. `examples/diff/` показывает каждое.
 
-`uuid` делает UUID, и каждый способ сам является `Uuid`, отвечающим на
-`string()`, `bytes()`, `version()`, `variant()` и `order()`.
-`UuidText(origin:)` строго читает канонический текст, `UuidBytes(origin:)`
-— шестнадцать байт. `Uuid3`/`Uuid5(namespace:, name:)` хешируют имя,
-`Uuid8(high:, middle:, low:)` укладывает свои биты, а
-`Uuid4s(random:).sample()` выбирает случайный. Два UUID сравнивают по
-`bytes()` или `order()`. `examples/uuid/` показывает каждое.
+В `uuid` одно значение, `Uuid`: `Uuid("550e8400-…")` строго читает
+канонический текст, `Uuid(bytes)` берёт шестнадцать байт,
+`Uuid(namespace:, name:)` хеширует имя, `Uuid(high:, middle:, low:)` укладывает
+свои биты. Новые делают `RandomUuids()` и `OrderedUuids()` действием
+`sample()`: случайные и такие, что сортируются по времени создания. UUID
+отвечает на `string()`, `bytes()`, `version()`, `variant()` и `time()`, а между
+собой UUID сравниваются через `==` и `<`. `examples/uuid/` показывает каждое.
 
 `calendar` — годы, месяцы и недели григорианского календаря.
 `Month(2026, 8)` или `Month(date)` обходит свои даты и отвечает на `size()`,

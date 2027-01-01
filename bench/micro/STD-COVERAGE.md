@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-245 of 302 non-runtime module files have an explicitly declared measured action.
+244 of 301 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -291,8 +291,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `toml/internal/tree` | — |
 | `unicode` | normalize-nfc, unicode-category, unicode-numeric-value |
 | `url` | percent-encode, percent-decode, query-parse, form-parse, url-parts, http-exchange-string, http-robots-allowed, websocket-origin-allowed, http-endpoint-allowed, http-form-parameters, url-parts-read, url-parts-edit, url-query, url-form, url-parts-changed |
-| `uuid/generation` | uuid5-name, uuid-named, uuid-custom |
-| `uuid/value` | uuid-parse, uuid-custom, uuid-text |
+| `uuid` | uuid-parse, uuid5-name, uuid-named, uuid-custom, uuid-text, uuid-made |
 | `web/app` | — |
 | `web/around` | web-around-routes, web-around-auth, web-routing-dispatch |
 | `web/exception` | web-exception-response, web-routing-dispatch |

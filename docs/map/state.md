@@ -1,11 +1,17 @@
 # State (update at the end of every task)
 
+## #1857 — std `uuid` (2027-01-01)
+
+- `uuid` (`Uuid`, `RandomUuids`, `OrderedUuids`, `UuidNamespace`, `UuidHash`, `UuidVariant`, `UuidError`) instead of `uuid/value` and `uuid/generation`.
+- `runtime/uuid` v2 (`okkama-runtime-core/src/native/uuid.rs`, served by `host/native_text.rs`): 571 natives. `native/value.rs` and `Provider::Value` are
+  gone. `web` is next in the revision.
+
 ## #1854 — std `url` (2027-01-01)
 
 - `url` (`Url`, `UrlHost`, `UrlQuery`, `QueryParameter`, `PercentEncoded`, `PercentDecoded`, `PercentNormalized`, `UrlError`) instead of `url/value`,
   `url/query`, `url/form`, `url/percent`; `http/internal/url_origin` is `Url.origin()`. `Request(url:)` and the shortcuts of `HttpClient` take a `Url` too.
 - `runtime/percent` (`okkama-runtime-core/src/native/percent.rs`, served by `host/native_text.rs`): 567 natives. A host name in ASCII capitals needs no IDNA
-  tables. `uuid` is next in the revision.
+  tables.
 
 ## #1853 — std `unicode` (2027-01-01)
 

@@ -61,6 +61,34 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **A UUID is one value, `Uuid`, and version 7 is here (#1857).** The module `uuid` takes the place of `uuid/value` and `uuid/generation`. UUIDs are
+  equal when their bits are, however they were made.
+
+  ```okkama
+  import "uuid" take OrderedUuids, RandomUuids, Uuid, UuidNamespace;
+
+  let keys = OrderedUuids();                                  // version 7: each sorts after the one before it
+  let key = keys.sample();
+  key.time();                                                 // when it was made, a Maybe<Instant>
+  RandomUuids().sample();                                     // version 4
+  Uuid(namespace: UuidNamespace.dns, name: "example.com");    // version 5: the same for the same name
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `import "uuid/value"`, `"uuid/generation"` | `import "uuid"` |
+  | `UuidText(text)`, `UuidBytes(bytes)`, the role `Uuid` | `Uuid(text)`, `Uuid(bytes)`, the object `Uuid` |
+  | `Uuid5(namespace: id, name: "a")` | `Uuid(namespace: id, name: "a")` |
+  | `Uuid3(namespace: id, name: "a")` | `Uuid(namespace: id, name: "a", hash: UuidHash.md5)` |
+  | `UuidText("6ba7b810-9dad-11d1-80b4-00c04fd430c8")` | `Uuid(UuidNamespace.dns)`; `url`, `oid` and `x500` too |
+  | `Uuid8(high: 1, middle: 2, low: 3)` | `Uuid(high: 1, middle: 2, low: 3)` |
+  | `Uuid4s(random: SecureRandom())` | `RandomUuids()` |
+  | – | `OrderedUuids()`, `id.time()` for versions 1, 6 and 7 |
+  | `a.string() == b.string()` | `a == b`, `a < b` |
+  | `InvalidUuid.because(message)` | `UuidError.malformed(offset, reason)`, `UuidError.wrong_size(size)` |
+
+  Text is read 1.7 times faster, two are ordered thirty times faster, and the text of a UUID costs nothing.
+
 - **A URL is one value, `Url`, with its query, its host and its port (#1854).** The module `url` takes the place of `url/value`, `url/query`,
   `url/form` and `url/percent` with their nine error enums. `Request(url:)` and `client.get(…)` take a `Url` as it is.
 

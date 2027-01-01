@@ -1,0 +1,396 @@
+module uuid v1.0.0;
+
+// UUIDs of RFC 9562: names of 128 bits that anybody can make without asking
+// whether they are taken.
+//
+//     OrderedUuids().sample();                                 // version 7, for the key of a table
+//     RandomUuids().sample();                                  // version 4, tells nothing
+//     Uuid("550E8400-E29B-41D4-A716-446655440000");            // from text
+//     Uuid(namespace: UuidNamespace.dns, name: "example.com"); // version 5, the same for the same name
+//
+//     id.string();                                // "550e8400-e29b-41d4-a716-446655440000"
+//     id.bytes();                                 // the sixteen bytes
+//     id.version();                               // 4
+//     id.time();                                  // when a UUID of version 1, 6 or 7 was made
+//
+// Two UUIDs are equal when their bits are, however they were made.
+//
+// Text is 32 hexadecimal digits in groups of 8-4-4-4-12, capital or small.
+// Braces, `urn:uuid:`, spaces and text without hyphens are refused.
+//
+// There is nothing that makes versions 1 and 6: they give away the computer
+// that made them. Version 7 does what they are for.
+
+import "async/atomic" take Atomic;
+import "compare" take Comparing, Order;
+import "error" take InvalidArgument;
+import "random" take Distribution, PcgRandom, Randomizing, SecureRandom;
+import "runtime/uuid" take uuid_bytes, uuid_fault, uuid_fields, uuid_named, uuid_text;
+import "testing/time" take ManualClock;
+import "time" take Duration, Instant, SystemClock, Timing;
+
+// What is not a UUID.
+//
+// - `malformed`: the text is not one; offset is the character where it stops
+//   being one.
+// - `wrong_size`: there are size bytes, not sixteen.
+enum UuidError is Error = (malformed(offset is int, reason is string), wrong_size(size is int));
+
+// Whose layout a UUID has. Only an rfc one has a version that means anything.
+//
+// - `rfc`: that of RFC 9562, as all that are made today.
+// - `microsoft`: of old Microsoft software.
+// - `reserved`: of Apollo NCS, before there was a standard.
+// - `future`: kept for a standard to come.
+enum UuidVariant = (rfc, microsoft, reserved, future);
+
+// The namespaces of RFC 9562.
+//
+// - `dns`: names of hosts.
+// - `url`: URLs.
+// - `oid`: object identifiers.
+// - `x500`: X.500 distinguished names.
+enum UuidNamespace = (dns, url, oid, x500);
+
+// What a name is hashed with.
+//
+// - `sha1`: makes version 5.
+// - `md5`: makes version 3, for what has such UUIDs already.
+enum UuidHash = (sha1, md5);
+
+// A UUID.
+object Uuid does Comparing<Uuid> {
+    has text is string;
+
+    // The UUID that origin spells.
+    Uuid(origin is string) {
+        let fault = uuid_fault(origin);
+        confirm fault < 0
+            else throw UuidError.malformed(fault, "a UUID is 8-4-4-4-12 hexadecimal digits");
+        text = origin.lower();
+    }
+
+    // The UUID of sixteen bytes, as a database or a message holds it.
+    Uuid(bytes is @byte) {
+        confirm bytes.size() == 16 else throw UuidError.wrong_size(bytes.size());
+        text = uuid_text(bytes, 0);
+    }
+
+    // The UUID that namespace itself has.
+    Uuid(namespace is UuidNamespace) {
+        text = match namespace {
+            case UuidNamespace.dns: "6ba7b810-9dad-11d1-80b4-00c04fd430c8";
+            case UuidNamespace.url: "6ba7b811-9dad-11d1-80b4-00c04fd430c8";
+            case UuidNamespace.oid: "6ba7b812-9dad-11d1-80b4-00c04fd430c8";
+            case UuidNamespace.x500: "6ba7b814-9dad-11d1-80b4-00c04fd430c8";
+        };
+    }
+
+    // The UUID of name in a standard namespace, always the same.
+    Uuid(namespace is UuidNamespace, name is string, hash is UuidHash = UuidHash.sha1) {
+        text = NamedText(Uuid(namespace).string(), name, hash).string();
+    }
+
+    // The UUID of name in a namespace of your own, always the same.
+    Uuid(namespace is Uuid, name is string, hash is UuidHash = UuidHash.sha1) {
+        text = NamedText(namespace.string(), name, hash).string();
+    }
+
+    // Version 8, for bits of your own: 48 in high, 12 in middle and 62 in low.
+    Uuid(high is int, middle is int, low is int) {
+        confirm high >= 0 && high < 281474976710656
+            else throw InvalidArgument.because("high of a UUID has 48 bits");
+        confirm middle >= 0 && middle < 4096
+            else throw InvalidArgument.because("middle of a UUID has 12 bits");
+        confirm low >= 0 && low < 4611686018427387904
+            else throw InvalidArgument.because("low of a UUID has 62 bits");
+        text = uuid_fields(high, middle, low, 8);
+    }
+
+    // In small letters: `550e8400-e29b-41d4-a716-446655440000`.
+    string() is string { text; }
+
+    // The sixteen bytes.
+    bytes() is @byte { uuid_bytes(text); }
+
+    // Its version, 0 to 15.
+    version() is int { self.bytes()[6].int() >> 4; }
+
+    // Whose layout it has.
+    variant() is UuidVariant {
+        let prefix = self.bytes()[8].int();
+        return UuidVariant.reserved if prefix < 128;
+        return UuidVariant.rfc if prefix < 192;
+        if prefix < 224: UuidVariant.microsoft else: UuidVariant.future;
+    }
+
+    // When it was made, if it says so: versions 1 and 6 to 100 nanoseconds,
+    // version 7 to the millisecond.
+    time() is Maybe<Instant> {
+        return Maybe<Instant>.none if self.variant() != UuidVariant.rfc;
+        WrittenMoment(self.bytes()).instant();
+    }
+
+    // Earlier bits first: UUIDs of version 7 in the order of their time.
+    order(other is Uuid) is Order { text.order(other.string()); }
+}
+
+// Random UUIDs, version 4.
+object RandomUuids does Distribution<Uuid> {
+    has random is Randomizing;
+
+    // Random bits from random; a generator with a seed is for tests only.
+    RandomUuids(random is Randomizing = SecureRandom()) {
+        self.random = random;
+    }
+
+    // One more UUID.
+    sample() is Uuid { Uuid(uuid_text(random.bytes(16), 4)); }
+}
+
+// UUIDs that sort by the time they were made, version 7. A table grows at its
+// end with such keys.
+//
+// Each comes after the ones before it from the same object, within one
+// millisecond too, and when the clock is set back. Share one object between
+// the tasks of a program.
+object OrderedUuids does Distribution<Uuid> {
+    has clock is Timing;
+    has random is Randomizing;
+    // The time in the latest one, in steps of 1/4096 of a millisecond.
+    has latest is Atomic<int>;
+
+    // The time from clock and 62 random bits from random.
+    OrderedUuids(clock is Timing = SystemClock(), random is Randomizing = SecureRandom()) {
+        self.clock = clock;
+        self.random = random;
+        latest = Atomic(-1);
+    }
+
+    // One more UUID.
+    sample() is Uuid {
+        let step = self.step();
+        let low = random.int(0, 4611686018427387904);
+        Uuid(uuid_fields(step >> 12, step & 4095, low, 7));
+    }
+
+    // The step now, or the one after the latest when that is not behind.
+    hidden step() is int {
+        let time = clock.instant().unix_duration().nanoseconds();
+        let now = (time / 1000000).int() * 4096 + (time % 1000000 * 4096 / 1000000).int();
+        let before = latest.value();
+        let step = if now > before: now else: before + 1;
+        confirm step < 1152921504606846976
+            else throw InvalidArgument.because("the clock is beyond what a UUID can hold");
+        if latest.compare_and_replace(before, step): step else: self.step();
+    }
+}
+
+// The text of the UUID of a name.
+hidden object NamedText {
+    has namespace is string;
+    has name is string;
+    has hash is UuidHash;
+
+    NamedText(namespace is string, name is string, hash is UuidHash) {
+        self.namespace = namespace;
+        self.name = name;
+        self.hash = hash;
+    }
+
+    string() is string {
+        uuid_named(namespace, name, if hash == UuidHash.sha1: 5 else: 3);
+    }
+}
+
+// The time within the bytes of a UUID.
+hidden object WrittenMoment {
+    has bytes is @byte;
+
+    WrittenMoment(bytes is @byte) {
+        self.bytes = bytes;
+    }
+
+    instant() is Maybe<Instant> {
+        let low = self.number(6, 8) & 4095;
+        match bytes[6].int() >> 4 {
+            case 1: self.since_1582((low << 48) + (self.number(4, 6) << 32) + self.number(0, 4));
+            case 6: self.since_1582((self.number(0, 6) << 12) + low);
+            case 7: self.since_1970(self.number(0, 6) * 1000000);
+            else { Maybe<Instant>.none; }
+        };
+    }
+
+    // The bytes from start to stop as one number.
+    hidden number(start is int, stop is int) is int {
+        bytes.slice(start, stop).reduce(0) -> sum, part { sum * 256 + part.int(); };
+    }
+
+    // Versions 1 and 6 count steps of 100 nanoseconds from 15 October 1582.
+    hidden since_1582(steps is int) is Maybe<Instant> {
+        self.since_1970((steps - 122192928000000000) * 100);
+    }
+
+    hidden since_1970(nanoseconds is int) is Maybe<Instant> {
+        Maybe.some(Instant(unix_duration: Duration(rat(nanoseconds, 1000000000))));
+    }
+}
+
+test "text in either case is one UUID, and only text of that form" {
+    let id = Uuid("550E8400-E29B-41D4-A716-446655440000");
+    test.is(id.string(), "550e8400-e29b-41d4-a716-446655440000");
+    test.ok(id == Uuid("550e8400-e29b-41d4-a716-446655440000"));
+    test.is(id.version(), 4);
+    test.ok(id.variant() == UuidVariant.rfc);
+    let valid = id.string();
+    let refused = [
+        "": 0,
+        "550e8400": 8,
+        valid + "0": 36,
+        valid.slice(0, 35): 35,
+        valid.slice(0, 35) + "g": 35,
+        valid.slice(0, 35) + "é": 35,
+        valid.slice(0, 35) + "０": 35,
+        valid.slice(0, 8) + "‐" + valid.slice(9, 36): 8,
+        valid.slice(0, 10) + "-" + valid.slice(11, 36): 10,
+        "550e8400e29b41d4a716446655440000": 8,
+        "{" + valid + "}": 0,
+        " " + valid: 0,
+        "urn:uuid:" + valid: 0,
+        "------------------------------------": 0
+    ];
+    for refused.keys() -> text {
+        let offset = try {
+            let _read = Uuid(text);
+            -1;
+        }
+        catch UuidError.malformed(offset, _) {
+            offset;
+        };
+        test.is(offset, refused[text]);
+    }
+}
+
+test "bytes make the same UUID as text, and there are sixteen" {
+    let expected is @byte = (0..16).map() -> index { (17 * index).byte(); };
+    let id = Uuid("00112233-4455-6677-8899-AaBbCcDdEeFf");
+    test.is(id.bytes(), expected);
+    test.ok(Uuid(expected) == id);
+    for [0, 1, 15, 17] -> size {
+        test.throws(UuidError) {
+            Uuid((0..size).map() -> index { byte(0); });
+        };
+    }
+}
+
+test "the version is the high half of byte 6 and the variant the beginning of byte 8" {
+    for 0..16 -> version {
+        test.is(
+            Uuid(uuid_text(Uuid(UuidNamespace.dns).bytes(), version)).version(),
+            if version == 0: 1 else: version
+        );
+    }
+    let variants = [
+        "0": UuidVariant.reserved,
+        "7": UuidVariant.reserved,
+        "8": UuidVariant.rfc,
+        "b": UuidVariant.rfc,
+        "c": UuidVariant.microsoft,
+        "d": UuidVariant.microsoft,
+        "e": UuidVariant.future,
+        "f": UuidVariant.future
+    ];
+    for variants.keys() -> digit {
+        let id = Uuid("00000000-0000-1000-" + digit + "000-000000000000");
+        test.ok(id.variant() == variants[digit]);
+        test.ok((id.time() == Maybe<Instant>.none) != (variants[digit] == UuidVariant.rfc));
+    }
+}
+
+test "a name makes the same UUID each time: the vectors of RFC 9562" {
+    let dns = Uuid(UuidNamespace.dns);
+    test.is(
+        Uuid(UuidNamespace.dns, "www.example.com").string(),
+        "2ed6657d-e927-568b-95e1-2665a8aea6a2"
+    );
+    test.is(
+        Uuid(UuidNamespace.dns, "www.example.com", UuidHash.md5).string(),
+        "5df41881-3aed-3515-88a7-2f4a814cf09e"
+    );
+    test.ok(Uuid(dns, "www.example.com") == Uuid(UuidNamespace.dns, "www.example.com"));
+    test.ok(Uuid(dns, "é") != Uuid(dns, "e"));
+    test.is(Uuid(UuidNamespace.url, "http://www.example.com/", UuidHash.sha1).version(), 5);
+    let spaces = [UuidNamespace.dns, UuidNamespace.url, UuidNamespace.oid, UuidNamespace.x500]
+        .map() -> space { Uuid(space).string().slice(0, 8); };
+    test.is(spaces, ["6ba7b810", "6ba7b811", "6ba7b812", "6ba7b814"]);
+}
+
+test "version 8 puts bits of your own in place and refuses what does not fit" {
+    test.is(Uuid(0, 0, 0).string(), "00000000-0000-8000-8000-000000000000");
+    test.is(
+        Uuid(high: 0x0123456789ab, middle: 0xcde, low: 0x3fedcba987654321).string(),
+        "01234567-89ab-8cde-bfed-cba987654321"
+    );
+    test.is(
+        Uuid(281474976710655, 4095, 4611686018427387903).string(),
+        "ffffffff-ffff-8fff-bfff-ffffffffffff"
+    );
+    for [
+        [281474976710656, 0, 0],
+        [0, 4096, 0],
+        [0, 0, 4611686018427387904],
+        [-1, 0, 0],
+        [0, -1, 0],
+        [0, 0, -1]
+    ] -> part {
+        test.throws(InvalidArgument) {
+            Uuid(part[0], part[1], part[2]);
+        };
+    }
+}
+
+test "versions 1, 6 and 7 tell their time: the vectors of RFC 9562" {
+    let made = Instant("2022-02-22T19:22:22Z");
+    for [
+        "C232AB00-9414-11EC-B3C8-9F6BDECED846",
+        "1EC9414C-232A-6B00-B3C8-9F6BDECED846",
+        "017F22E2-79B0-7CC3-98C4-DC0C0C07398F"
+    ] -> text {
+        test.ok(Uuid(text).time() == Maybe.some(made));
+    }
+    let first = Uuid("00000000-0000-1000-8000-000000000000").time();
+    test.ok(first == Maybe.some(Instant("1582-10-15T00:00:00Z")));
+    test.ok(Uuid("919108f7-52d1-4320-9bac-f847db4148a8").time() == Maybe<Instant>.none);
+}
+
+test "random UUIDs have version 4 and differ" {
+    let ids = RandomUuids();
+    test.ok(ids.sample() != ids.sample());
+    for 0..64 -> round {
+        let id = ids.sample();
+        test.is(id.version(), 4);
+        test.ok(id.variant() == UuidVariant.rfc);
+    }
+    test.ok(RandomUuids(PcgRandom(7)).sample() == RandomUuids(PcgRandom(7)).sample());
+}
+
+test "ordered UUIDs never go back: in one millisecond, and when the clock does" {
+    let made = Instant("2022-02-22T19:22:22.5Z");
+    let clock = ManualClock(made);
+    let ids = OrderedUuids(clock, PcgRandom(1));
+    let first = ids.sample();
+    test.is(first.version(), 7);
+    test.ok(first.variant() == UuidVariant.rfc);
+    test.ok(first.time() == Maybe.some(made));
+    let second = ids.sample();
+    clock.set_wall(Instant("2021-01-01T00:00:00Z"));
+    let third = ids.sample();
+    clock.set_wall(Instant("2022-02-22T19:22:23Z"));
+    let fourth = ids.sample();
+    test.ok(first < second && second < third && third < fourth);
+    test.ok(fourth.time() == Maybe.some(Instant("2022-02-22T19:22:23Z")));
+    let system = OrderedUuids();
+    test.ok(system.sample() < system.sample());
+    clock.set_wall(Instant("9999-01-01T00:00:00Z"));
+    test.ok(ids.sample().time() == Maybe.some(Instant("9999-01-01T00:00:00Z")));
+}

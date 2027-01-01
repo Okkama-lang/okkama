@@ -47,7 +47,8 @@ pub(crate) mod text;
 /// Time zones; Sparrow's calendar provider calls it.
 pub mod time;
 pub mod unicode;
-pub(crate) mod value;
+/// The bits and the text of a UUID; the same provider calls it.
+pub mod uuid;
 #[cfg(feature = "host")]
 pub(crate) mod x509;
 
@@ -87,7 +88,6 @@ pub fn execute(
         Some(Provider::Math) => math::execute(native, args),
         #[cfg(feature = "host")]
         Some(Provider::Host) => host::execute(native, args),
-        Some(Provider::Value) => value::execute(native, args),
         #[cfg(feature = "host")]
         Some(Provider::X509) => x509::execute(native, args),
         #[cfg(feature = "host")]
@@ -136,7 +136,6 @@ enum Provider {
     Math,
     #[cfg(feature = "host")]
     Host,
-    Value,
     #[cfg(feature = "host")]
     X509,
     #[cfg(feature = "host")]
@@ -192,7 +191,6 @@ fn route(native: Native) -> Option<Provider> {
         {
             Provider::Host
         }
-        "runtime/uuid" => Provider::Value,
         #[cfg(feature = "host")]
         "runtime/x509" => Provider::X509,
         #[cfg(feature = "host")]

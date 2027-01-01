@@ -1,5 +1,12 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A UUID is one value that holds its text (#1857, 2027-01-01)
+
+- `Uuid` has a constructor for text, bytes, a namespace, a name in a namespace, and bits of one's own. Equality is of the bits. No role and no object for each
+  version: two equal UUIDs of different types did not compare.
+- `RandomUuids` (version 4) and `OrderedUuids` (version 7) are `Distribution<Uuid>`. An `OrderedUuids` never goes back; its state is one `Atomic<int>`.
+- Nothing makes versions 1 and 6.
+
 ## A URL is one value, `Url(text)` (#1854, 2027-01-01)
 
 It is checked when it is made; every change gives another `Url`. The transformations keep the semantics of #133, in a shorter form: `url + parameter`,

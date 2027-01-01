@@ -8,6 +8,48 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `uuid`: #1857. Done 2027-01-01
+
+**What was wrong.** Five objects and a role were a UUID, so two equal ones of different makers did not compare with `==`, or compared false. No version 7,
+though the comment only waited for a clock. No way to read the time of a UUID. The namespaces of the standard were typed by hand. The random ones wanted a
+`SecureRandom()` each time. An error did not say where.
+
+**API.** The table is in the changelog. `uuid`: `Uuid`, `RandomUuids`, `OrderedUuids`, `UuidNamespace`, `UuidHash`, `UuidVariant`, `UuidError`.
+
+**Behaves differently.**
+- A UUID from a name is hashed when it is made, not at the first question.
+- `RandomUuids` takes any `Randomizing`, so a test can give `PcgRandom(seed)`.
+- `bytes()` makes the array each time.
+
+**Speed**, ns; Python is `uuid`.
+
+| | Before | Now | Python |
+|---|---|---|---|
+| text read, the version asked | 407 | 236 | 714 |
+| text read and written | 629 | 122 | 900 |
+| from bytes and written | 234 | 69 | 813 |
+| `bytes()` | 3 | 114 | 73 |
+| a random one, written | 618 | 489 | 1797 |
+| from a name, written | 479 | 180 | 1332 |
+| of bits of one's own, written | 316 | 81 | |
+| `order` | 475 | 15 | 74 |
+| version 7, written | | 587 | 1973 |
+| `time()` of version 7 | | 422 | |
+
+**How.** The object holds its canonical text: to write it, to compare and to order it is then the work of a string. Five natives of `runtime/uuid` go between
+the text, the bytes and the fields. Whole division must be written `(a / b).int()` in one expression: the quotient kept in a `let` is a rational, and cost
+500 ns here.
+
+**Decided.**
+- One constructor for each thing a UUID is made from; names are told from text by the namespace. SHA-1 is the hash unless told, as RFC 9562 advises.
+- Makers are `Distribution<Uuid>` with `sample()`: a program takes that role and a test gives its own.
+- Version 7 has 12 bits of time within the millisecond, then 62 random ones (RFC 9562, 6.2, method 3). One object never goes back: after a tie or a clock
+  set back it takes the next step. Two objects do not know of one another.
+- `time()` of version 7 is the millisecond only: the 12 bits mean nothing in a UUID that somebody else made.
+- Nothing makes versions 1 and 6: they give away the computer. Braces, `urn:uuid:` and text without hyphens stay refused.
+
+**Left.** `SecureRandom.bytes(16)` is more than half of a random UUID: the call to the system.
+
 ## `url`: #1854. Done 2027-01-01
 
 **What was wrong.** Four modules. A URL was `ParsedUrl(text).parts()`, its query a text to hand to another parser, its host four actions with four errors.

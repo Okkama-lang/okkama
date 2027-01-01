@@ -1,7 +1,10 @@
 550e8400-e29b-41d4-a716-446655440000 version 4, RFC variant: true
-from bytes: 550e8400-e29b-41d4-a716-446655440000
-v3 5df41881-3aed-3515-88a7-2f4a814cf09e
+the same from its bytes: true
 v5 2ed6657d-e927-568b-95e1-2665a8aea6a2
+v3 5df41881-3aed-3515-88a7-2f4a814cf09e
+v5 in a namespace of our own: 029d7ab4-4f24-531d-ac81-38080d15d566
+v7 keys in order: true
+017f22e2-79b0-7cc3-98c4-dc0c0c07398f was made 2022-02-22T19:22:22Z
 v8 00000000-0001-8002-8000-000000000003
-random is version 4, 36 characters
-invalid canonical UUID text
+random is version 4
+character 8: a UUID is 8-4-4-4-12 hexadecimal digits

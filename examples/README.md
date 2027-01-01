@@ -104,7 +104,7 @@ The language itself rather than a module.
 
 | Program | Task |
 |---|---|
-| `uuid/ids.ok` | read a UUID from text and bytes, derive v3/v5 from a namespace, pack v8, draw v4 |
+| `uuid/ids.ok` | read a UUID from text and bytes, derive v5 and v3 from a namespace, make ordered keys (v7) and read their time, pack v8, draw v4 |
 
 ## calendar
 

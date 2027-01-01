@@ -928,13 +928,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "uuid/value"
+      "uuid"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "uuid/value:UuidText.new",
-      "uuid/value:UuidText.string",
-      "uuid/value:UuidText.version"
+      "uuid:Uuid.new",
+      "uuid:Uuid.string",
+      "uuid:Uuid.version"
     ]
   },
   "xml-attribute": {
@@ -2128,12 +2128,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "uuid/generation"
+      "uuid"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "uuid/generation:Uuid5.new",
-      "uuid/generation:Uuid5.bytes"
+      "uuid:Uuid.new",
+      "uuid:Uuid.bytes"
     ]
   },
   "xml-name": {
@@ -7280,15 +7280,14 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "uuid/generation"
+      "uuid"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "uuid/generation:Uuid3.bytes",
-      "uuid/generation:Uuid3.order",
-      "uuid/generation:Uuid3.string",
-      "uuid/generation:Uuid5.order",
-      "uuid/generation:Uuid5.string"
+      "uuid:Uuid.new",
+      "uuid:Uuid.bytes",
+      "uuid:Uuid.order",
+      "uuid:Uuid.string"
     ]
   },
   "uuid-custom": {
@@ -7297,18 +7296,14 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "uuid/generation",
-      "uuid/value"
+      "uuid"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "uuid/generation:Uuid8.bytes",
-      "uuid/generation:Uuid8.new",
-      "uuid/generation:Uuid8.order",
-      "uuid/generation:Uuid8.string",
-      "uuid/value:UuidBytes.new",
-      "uuid/value:UuidBytes.order",
-      "uuid/value:UuidBytes.string"
+      "uuid:Uuid.new",
+      "uuid:Uuid.bytes",
+      "uuid:Uuid.order",
+      "uuid:Uuid.string"
     ]
   },
   "uuid-text": {
@@ -7317,14 +7312,30 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "uuid/value"
+      "uuid"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "uuid/value:UuidBytes.variant",
-      "uuid/value:UuidBytes.version",
-      "uuid/value:UuidText.order",
-      "uuid/value:UuidText.variant"
+      "uuid:Uuid.new",
+      "uuid:Uuid.order",
+      "uuid:Uuid.variant",
+      "uuid:Uuid.version"
+    ]
+  },
+  "uuid-made": {
+    "path": "std/uuid-made.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "uuid"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "uuid:OrderedUuids.new",
+      "uuid:OrderedUuids.sample",
+      "uuid:RandomUuids.sample",
+      "uuid:Uuid.time"
     ]
   },
   "url-parts-read": {
