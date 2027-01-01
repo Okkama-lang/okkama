@@ -269,7 +269,7 @@ main() is int {
         n * 2;
     };
     let s is @Shape = [Square(side: 3), Rect(a: 2, b: 5), Square(side: 4), Rect(a: 1, b: 7)];
-    let clock = std.time.clock.SystemClock();
+    let clock = std.time.SystemClock();
     let out = std.io.stdout.Stdout();
     for only -> name {
         for 0..5 -> r {

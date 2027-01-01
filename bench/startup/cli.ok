@@ -16,7 +16,7 @@ main() is int {
     let interface = call.text("interface") else "cli";
     let file = File(Path("config-" + mode + ".json")).opened();
     defer file.close();
-    let config = ParsedJson(origin: file.content()).root();
+    let config = ParsedJson(origin: file.text()).root();
     Stdout().writeln(interface + " app v" + config.get("application").text("version") + " is running");
     0;
 }
