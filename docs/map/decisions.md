@@ -1,5 +1,11 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## An XML element keeps the prefixes that its own values use (#1931, 2027-01-01)
+
+Names carry their namespace, values do not, so a prefix in a value is found by its word before a colon among the prefixes in scope. Keeping every
+declaration would make elements that say the same unequal. A word that is no declared prefix means nothing, and a declaration that is kept for a value
+which only looks like a name does no harm.
+
 ## One name for one thing (#1892, 2027-01-01)
 
 - `malformed` is a text that is not of its format, `wrong_value` a value that is not what was asked for, `wrong_kind` a value of another kind of the format.

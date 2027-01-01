@@ -149,6 +149,8 @@ hidden const XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace";
 
 hidden const XMLNS_NAMESPACE = "http://www.w3.org/2000/xmlns/";
 
+hidden const XSI_TYPE = "{http://www.w3.org/2001/XMLSchema-instance}type";
+
 hidden object XmlNameParts {
     has namespace, local, prefix, written, expanded is string;
 
@@ -348,6 +350,7 @@ object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttrib
     has name is XmlName;
     has attributes is @XmlAttribute;
     has nodes is @XmlNode;
+    has prefixes is %string:string;
 
     // An element with a text. The name is one that XmlName(text) takes.
     XmlElement(name is string, text is string) {
@@ -355,6 +358,7 @@ object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttrib
         self.name = XmlName(name);
         attributes = [];
         nodes = XmlOnlyText(text).nodes();
+        prefixes = [:];
     }
 
     // An element with an integer.
@@ -362,6 +366,7 @@ object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttrib
         self.name = XmlName(name);
         attributes = [];
         nodes = XmlOnlyText(value.string()).nodes();
+        prefixes = [:];
     }
 
     // An element with a float.
@@ -369,6 +374,7 @@ object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttrib
         self.name = XmlName(name);
         attributes = [];
         nodes = XmlOnlyText(value.string()).nodes();
+        prefixes = [:];
     }
 
     // An element with `true` or `false`.
@@ -376,6 +382,7 @@ object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttrib
         self.name = XmlName(name);
         attributes = [];
         nodes = XmlOnlyText(value.string()).nodes();
+        prefixes = [:];
     }
 
     // An element with these elements inside, as an array: XmlElement("list", rows).
@@ -383,6 +390,7 @@ object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttrib
         self.name = XmlName(name);
         attributes = [];
         nodes = items.map() -> item { XmlNode.element(item); };
+        prefixes = [:];
     }
 
     // An element of these parts. XmlError.duplicate_attribute when two attributes have one name.
@@ -391,6 +399,7 @@ object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttrib
         self.name = given::Parts::name;
         attributes = given::Parts::attributes;
         nodes = given::Parts::nodes;
+        prefixes = [:];
     }
 
     // An element of these parts whose name has a prefix of its own.
@@ -399,10 +408,17 @@ object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttrib
         self.name = name;
         attributes = given::Parts::attributes;
         nodes = given::Parts::nodes;
+        prefixes = [:];
     }
 
-    // An element made anew of what attributes() and nodes() gave.
-    XmlElement(name is XmlName, attributes is @XmlAttribute, nodes is @XmlNode) {
+    // An element made anew of what attributes(), nodes() and prefixes() gave. XmlError.unrepresentable when a prefix means one thing in the
+    // names and another in prefixes.
+    XmlElement(
+        name is XmlName,
+        attributes is @XmlAttribute,
+        nodes is @XmlNode,
+        prefixes is %string:string = [:]
+    ) {
         self.name = name;
         self.attributes = if attributes.size() == 0
             || (attributes.size() == 1 && name.prefix() == ""): attributes else: XmlOwn(
@@ -411,6 +427,12 @@ object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttrib
             )
             .attributes();
         self.nodes = nodes;
+        self.prefixes = if prefixes.size() == 0: prefixes else: XmlDeclared(
+            name,
+            attributes,
+            prefixes
+        )
+            .prefixes();
     }
 
     // Its name.
@@ -421,6 +443,10 @@ object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttrib
 
     // All that stands inside, in order, white space between elements too.
     nodes() is @XmlNode { nodes; }
+
+    // The namespace prefixes that stand in its values, with their namespaces: `xs` where xsi:type is `xs:string`. Names have their own. "" is
+    // there when xsi:type is a name without a prefix, which the default namespace completes.
+    prefixes() is %string:string { prefixes; }
 
     // The elements inside, in order.
     items() is @XmlElement {
@@ -567,10 +593,9 @@ object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttrib
         let place = (0..attributes.size()).reduce(-1) -> found, index {
             if attributes[index].name().expanded() == wanted: index else: found;
         };
-        XmlElement(
-            :name,
-            attributes: if place < 0: attributes + [other] else: attributes.replaced(place, other),
-            :nodes
+        self.changed(
+            if place < 0: attributes + [other] else: attributes.replaced(place, other),
+            nodes
         );
     }
 
@@ -579,22 +604,20 @@ object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttrib
         if name.starts_with("@") {
             let wanted = name.slice(1, name.length());
             let by_namespace = wanted.starts_with("{");
-            return XmlElement(
-                name: self.name,
-                attributes: attributes.filter() -> attribute {
-                    (if by_namespace: attribute.name()
-                        .expanded() else: attribute.name().string()) != wanted;
-                },
-                :nodes
-            );
+            let others = attributes.filter() -> attribute {
+                (if by_namespace: attribute.name().expanded() else: attribute.name().string()) !=
+                    wanted;
+            };
+            return self.changed(others, nodes);
         }
         let by_namespace = name.starts_with("{");
-        XmlElement(name: self.name, :attributes, nodes: nodes.filter() -> node {
+        let others = nodes.filter() -> node {
             match node {
                 case XmlNode.element(element): !element.named(name, by_namespace);
                 else { true; }
             }
-        });
+        };
+        self.changed(attributes, others);
     }
 
     // The element as a part of another.
@@ -617,8 +640,16 @@ object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttrib
         }
     }
 
-    hidden holding(node is XmlNode) is XmlElement {
-        XmlElement(:name, :attributes, nodes: nodes + [node]);
+    hidden holding(node is XmlNode) is XmlElement { self.changed(attributes, nodes + [node]); }
+
+    // This element with other contents, and with those of its prefixes that their values still use.
+    hidden changed(attributes is @XmlAttribute, nodes is @XmlNode) is XmlElement {
+        if prefixes.size() == 0: XmlElement(:name, :attributes, :nodes) else: XmlElement(
+            :name,
+            :attributes,
+            :nodes,
+            prefixes: XmlValuePrefixes(scope: prefixes, :attributes, :nodes).meanings()
+        );
     }
 
     hidden child(name is string) is Maybe<XmlElement> {
@@ -647,6 +678,67 @@ object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttrib
             }
         }
         Maybe<string>.none;
+    }
+}
+
+// The prefixes that stand in the values of an element. A name has its namespace, a value does not: `xs:string` in xsi:type and `p:item` in an
+// XPath mean something only where the prefix is declared.
+hidden object XmlValuePrefixes {
+    has scope is %string:string;
+    has attributes is @XmlAttribute;
+    has nodes is @XmlNode;
+
+    // scope says what each prefix means at the element, "" for the default namespace.
+    XmlValuePrefixes(:scope, :attributes, :nodes);
+
+    // The prefixes of scope that the values use, with their namespaces; "" where `xsi:type="Price"` names a type of the default namespace.
+    meanings() is %string:string {
+        let nothing is %string:string = [:];
+        let kept = Cell(nothing);
+        for attributes -> attribute {
+            let value = attribute.value();
+            if value.contains(":") {
+                self.noted(value, kept);
+            }
+            else if (scope[""] else "") != "" && attribute.name().expanded() == XSI_TYPE {
+                kept.replace(kept.value() + ["": scope[""] else ""]);
+            }
+        }
+        for nodes -> node {
+            match node {
+                case XmlNode.text(text) {
+                    if text.contains(":") {
+                        self.noted(text, kept);
+                    }
+                }
+                else {}
+            }
+        }
+        kept.value();
+    }
+
+    hidden noted(value is string, kept is Cell<%string:string>) is void {
+        for scope.keys() -> prefix {
+            if prefix != ""
+                && prefix != "xml"
+                && !kept.value().has(prefix)
+                && self.stands(prefix, value) {
+                kept.replace(kept.value() + [prefix: scope[prefix] else ""]);
+            }
+        }
+    }
+
+    // Whether prefix is a whole word before a colon somewhere in value.
+    hidden stands(prefix is string, value is string) is bool {
+        let parts = value.split(prefix + ":");
+        for (0..parts.size() - 1) -> index {
+            let before = parts[index];
+            if before == ""
+                || !XmlWord("a" + before.slice(before.length() - 1, before.length())).good() {
+                return true;
+            }
+        }
+        false;
     }
 }
 
@@ -726,6 +818,32 @@ hidden object XmlOwn {
     }
 
     attributes() is @XmlAttribute { given; }
+}
+
+// Prefixes of values that the names of the element agree with.
+hidden object XmlDeclared {
+    has prefixes is %string:string;
+
+    XmlDeclared(name is XmlName, attributes is @XmlAttribute, prefixes is %string:string) {
+        for prefixes.keys() -> prefix {
+            let namespace = prefixes[prefix] else "";
+            XmlNameCheck(:namespace, local: "x", :prefix);
+            let named = name.prefix() != prefix || name.namespace() == namespace;
+            let agreed = prefix == ""
+                || attributes.reduce(true) -> so, attribute {
+                    so
+                        && (attribute.name().prefix() != prefix
+                        || attribute.name().namespace() == namespace);
+                };
+            confirm named && agreed
+                else throw XmlError.unrepresentable(
+                    "the prefix " + prefix + " has two namespaces in one element"
+                );
+        }
+        self.prefixes = prefixes;
+    }
+
+    prefixes() is %string:string { prefixes; }
 }
 
 // Where a name stands that an earlier one is equal to.
@@ -930,6 +1048,12 @@ hidden object XmlWriter {
                 bare.replace(bare.value() + [name.namespace()]);
             }
         }
+        let kept = element.prefixes();
+        for kept.keys() -> prefix {
+            if prefix != "" && !used.value().has(prefix) {
+                used.replace(used.value() + [prefix: kept[prefix] else ""]);
+            }
+        }
         for element.nodes() -> node {
             match node {
                 case XmlNode.element(inner) { self.gather(inner, used, bare); }
@@ -967,11 +1091,10 @@ hidden object XmlWriter {
         let written = name.string();
         let attributes = element.attributes();
         let plain = scope.size() == 0 && declared.size() == 0 && name.namespace() == "";
-        let here = if plain: scope else: (if declared.size() == 0: self.meaning(
-            scope,
-            name,
-            attributes
-        ) else: declared + [name.prefix(): name.namespace()]);
+        let here = if plain: scope else: self.meaning(
+            if declared.size() == 0: scope else: declared,
+            element
+        );
         let opening = if attributes.size() == 0 && plain: "<" + written else: "<" + written +
             (if plain: "" else: self.declarations(scope, here)) + self.attributes(attributes);
         let nodes = element.nodes();
@@ -1011,16 +1134,20 @@ hidden object XmlWriter {
     }
 
     // What the prefixes mean inside a tag.
-    hidden meaning(
-        scope is %string:string,
-        name is XmlName,
-        attributes is @XmlAttribute
-    ) is %string:string {
+    hidden meaning(scope is %string:string, element is XmlElement) is %string:string {
+        let name = element.name();
         let now = Cell(scope);
-        if (scope[name.prefix()] else "") != name.namespace() && name.prefix() != "xml" {
-            now.replace(scope + [name.prefix(): name.namespace()]);
+        let kept = element.prefixes();
+        for kept.keys() -> prefix {
+            let namespace = kept[prefix] else "";
+            if (now.value()[prefix] else "") != namespace {
+                now.replace(now.value() + [prefix: namespace]);
+            }
         }
-        for attributes -> attribute {
+        if (now.value()[name.prefix()] else "") != name.namespace() && name.prefix() != "xml" {
+            now.replace(now.value() + [name.prefix(): name.namespace()]);
+        }
+        for element.attributes() -> attribute {
             let own = attribute.name();
             let prefix = self.prefix(own);
             if prefix != "" && prefix != "xml" && (now.value()[prefix] else "") != own.namespace() {
@@ -1175,13 +1302,19 @@ hidden enum XmlStop is Error = (at(offset is int, reason is string));
 hidden object XmlScope {
     has meanings is %string:string;
     has elements, attributes is Atomic<%string:XmlName>;
+    has plain is bool;
 
     XmlScope(meanings is %string:string) {
         self.meanings = meanings;
         let nothing is %string:XmlName = [:];
         elements = Atomic(nothing);
         attributes = Atomic(nothing);
+        plain = meanings.size() == 0
+            || meanings.keys().filter() -> prefix { prefix != "" && prefix != "xml"; }.size() == 0;
     }
+
+    // Whether no prefix is declared here but `xml`, which always is.
+    plain() is bool { plain; }
 
     meanings() is %string:string { meanings; }
 
@@ -1484,7 +1617,7 @@ hidden object XmlReader {
             position.replace(end + 1);
             let name = self.resolved(outer, written, true, start + 1);
             let nodes = self.content(outer, start, end - start - 1, depth);
-            return XmlElement(:name, attributes: nothing, :nodes);
+            return self.made(outer, name, nothing, nodes);
         }
         let given = self.given();
         let special = self.special(given);
@@ -1496,13 +1629,28 @@ hidden object XmlReader {
             confirm self.code(close + 1) == 62 else throw XmlStop.at(close, "expected />");
             position.replace(close + 2);
             let empty is @XmlNode = [];
-            return XmlElement(:name, :attributes, nodes: empty);
+            return self.made(scope, name, attributes, empty);
         }
         confirm self.code(close) == 62
             else throw XmlStop.at(start, "the tag <" + written + " does not end");
         position.replace(close + 1);
         let nodes = self.content(scope, start, end - start - 1, depth);
-        XmlElement(:name, :attributes, :nodes);
+        self.made(scope, name, attributes, nodes);
+    }
+
+    // An element of scope. Where no prefix is declared there is nothing for its values to use.
+    hidden made(
+        scope is XmlScope,
+        name is XmlName,
+        attributes is @XmlAttribute,
+        nodes is @XmlNode
+    ) is XmlElement {
+        if scope.plain(): XmlElement(:name, :attributes, :nodes) else: XmlElement(
+            :name,
+            :attributes,
+            :nodes,
+            prefixes: XmlValuePrefixes(scope: scope.meanings(), :attributes, :nodes).meanings()
+        );
     }
 
     // The attributes of a tag as they are written.
@@ -2015,6 +2163,80 @@ test "namespaces are declared once, and what is written reads back" {
             .string(),
         "<a xmlns:ns1=\"u\" xmlns:ns2=\"v\" ns1:x=\"1\" ns2:x=\"2\"/>"
     );
+}
+
+test "a prefix that stands only in a value keeps its declaration (#1931)" {
+    let xsi = " xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"";
+    let xs = " xmlns:xs=\"http://www.w3.org/2001/XMLSchema\"";
+    let root = (text is string) is XmlElement {
+        ParsedXml(text).root();
+    };
+    let item = root("<item" + xsi + xs + " xsi:type=\"xs:string\">abc</item>");
+    test.is(item.string(), "<item" + xs + xsi + " xsi:type=\"xs:string\">abc</item>");
+    test.is(root(item.string()), item);
+    // Declared further out and used further in: by an attribute, by a text, and nowhere.
+    let inner = root(
+        "<r xmlns:p=\"urn:p\" xmlns:q=\"urn:q\"><a ref=\"p:x\">1</a><b>//q:y</b><c>12:30 top:x</c></r>"
+    );
+    test.is(
+        inner.string(),
+        "<r xmlns:p=\"urn:p\" xmlns:q=\"urn:q\"><a ref=\"p:x\">1</a><b>//q:y</b><c>12:30 top:x</c></r>"
+    );
+    test.is(inner.get("a").string(), "<a xmlns:p=\"urn:p\" ref=\"p:x\">1</a>");
+    test.is(inner.get("b").string(), "<b xmlns:q=\"urn:q\">//q:y</b>");
+    test.is(inner.get("c"), XmlElement("c", "12:30 top:x"));
+    // The nearest declaration counts, and the prefix of a name is declared once.
+    let near = "<r xmlns:p=\"urn:1\">p:x<a xmlns:p=\"urn:2\">p:x</a><p:b p:c=\"p:x\"/></r>";
+    test.is(root(near).string(), near);
+    test.is(root(near).get("a").string(), "<a xmlns:p=\"urn:2\">p:x</a>");
+    // A type without a prefix is one of the default namespace.
+    let typed = root(
+        "<p:a xmlns=\"urn:d\" xmlns:p=\"urn:p\"" + xsi + " xsi:type=\"Price\"><b xmlns=\"\"/></p:a>"
+    );
+    test.is(root(typed.string()), typed);
+    test.ok(typed.string().contains(" xmlns=\"urn:d\""));
+    // A changed element keeps the prefixes that it still uses.
+    test.is(
+        (inner.get("a") + XmlAttribute("id", 1)).string(),
+        "<a xmlns:p=\"urn:p\" ref=\"p:x\" id=\"1\">1</a>"
+    );
+    test.is(inner.get("a") - "@ref", XmlElement("a", "1"));
+    // One that is made says what the prefixes of its values mean.
+    let type = XmlAttribute(
+        XmlName(
+            namespace: "http://www.w3.org/2001/XMLSchema-instance",
+            local: "type",
+            prefix: "xsi"
+        ),
+        "xs:int"
+    );
+    let made = XmlElement(
+        name: XmlName("price"),
+        attributes: [type],
+        nodes: [XmlNode.text("7")],
+        prefixes: ["xs": "http://www.w3.org/2001/XMLSchema"]
+    );
+    test.is(made.string(), "<price" + xs + xsi + " xsi:type=\"xs:int\">7</price>");
+    test.is(root(made.string()), made);
+    test.is(
+        XmlElement(
+            name: item.name(),
+            attributes: item.attributes(),
+            nodes: item.nodes(),
+            prefixes: item.prefixes()
+        ),
+        item
+    );
+    for ["xsi", "a b", "xml", "xmlns"] -> wrong {
+        test.throws(XmlError) {
+            XmlElement(
+                name: XmlName("price"),
+                attributes: [type],
+                nodes: [],
+                prefixes: [wrong: "urn:x"]
+            );
+        };
+    }
 }
 
 test "pretty puts an element on a line, and leaves mixed text alone" {

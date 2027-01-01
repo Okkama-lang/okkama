@@ -61,6 +61,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- XML that is read keeps the declaration of a prefix that stands only in a value: `xmlns:xs` of `xsi:type="xs:string"` was left out when the element was
+  written. `XmlElement.prefixes()` has those prefixes, and `XmlElement(name:, attributes:, nodes:, prefixes:)` takes them, so that an element that is
+  made can have such values too (#1931).
 - **One thing has one name in the whole library (#1892).** Breaking, and only names change:
 
   | Before | Now |
