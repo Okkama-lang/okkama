@@ -3418,7 +3418,7 @@ module bible/text v1.0.0;
 
 import "io/stdout" take Stdout;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "unicode/normalization" take Normalized, NormalizationForm;
+import "unicode" take Normalized;
 
 main() is int {
     let out = Stdout();
@@ -3445,7 +3445,7 @@ main() is int {
     let composed = "\u{e9}";
     let decomposed = "e\u{301}";
     out.writeln("equal as written: " + (composed == decomposed).string());
-    let nfc = Normalized(origin: decomposed, form: NormalizationForm.nfc).string();
+    let nfc = Normalized(decomposed).string();
     out.writeln("equal after NFC: " + (composed == nfc).string());
     out.writeln("round trip: " + Utf8Decoded(Utf8Encoded(word).bytes()).string());
     0;
@@ -3681,7 +3681,7 @@ Unicode defines four normalisation forms [[UAX #15](#ref-uax15)]. NFC composes s
 into precomposed characters where possible; NFD decomposes them; NFKC and
 NFKD additionally replace *compatibility* characters — ligatures such as "ﬃ",
 full-width letters, superscripts — by their plain equivalents. The standard
-library's `unicode/normalization` implements all four for Unicode 18.0.0.
+library's `unicode` implements all four for Unicode 18.0.0.
 
 Okkama does not normalise implicitly, and the reason is the razor once more.
 Implicit normalisation would make equality depend on tables that change with
@@ -3838,8 +3838,7 @@ step is a decision that the program states.
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "unicode/normalization" take Normalized, NormalizationForm;
-import "unicode/character" take UnicodeCharacter, UnicodeCategory;
+import "unicode" take NormalizationForm, Normalized, UnicodeCategory, UnicodeCharacter;
 
 // A URL slug: lower-case ASCII letters and digits, words joined by "-".
 object Slug {
@@ -3850,7 +3849,7 @@ object Slug {
         // The sharp s has no decomposition; spelling it "ss" is a decision, so it is written down.
         let spelled = title.lower().replace("ß", "ss");
         // NFKD splits "è" into "e" and a combining accent, and the ligature "ﬁ" into "f" and "i".
-        let decomposed = Normalized(origin: spelled, form: NormalizationForm.nfkd).string();
+        let decomposed = Normalized(spelled, NormalizationForm.nfkd).string();
         let kept = decomposed.characters().map() -> c {
             if self.word_character(c) {
                 c.string();
@@ -3901,7 +3900,7 @@ Output:
 - **Decompose, then drop the marks.** NFKD splits `è` into `e` and a
   combining grave accent, and it folds the ligature `ﬁ` into `f` and `i`
   (Section 6.5). The combining marks are recognised by their Unicode general
-  category, *nonspacing mark*, through `unicode/character`, and removed.
+  category, *nonspacing mark*, through `unicode`, and removed.
   Nothing here guesses: the tables are Unicode's own, 18.0.0 for the
   decomposition and 17.0.0 for the categories.
 - **Everything else separates words.** ASCII letters and digits are kept,
@@ -30220,8 +30219,8 @@ documented.
 | `runtime/time` | The native layer under testing/time, time: the calls those modules make into the host runtime. |
 | `runtime/time_zone` | The native layer under time/zone: the calls that module makes into the host runtime. |
 | `runtime/tls_transport` | The native layer under net/tls: the calls those modules make into the host runtime. |
-| `runtime/unicode_character` | The native layer under locale/case, terminal/width, unicode/character: the calls those modules make into the host runtime. |
-| `runtime/unicode_normalization` | The native layer under unicode/normalization: the calls those modules make into the host runtime. |
+| `runtime/unicode_character` | The native layer under locale/case, terminal/width, unicode: the calls those modules make into the host runtime. |
+| `runtime/unicode_normalization` | The native layer under unicode: the calls those modules make into the host runtime. |
 | `runtime/utf` | The native layer under encoding/utf, http/sse, io/stdin and json: the calls those modules make into the host runtime. |
 | `runtime/uuid` | The native layer under uuid/generation: the calls that module makes into the host runtime. |
 | `runtime/x509` | The native layer under crypto/x509: the calls that module makes into the host runtime. |
@@ -30262,13 +30261,6 @@ documented.
 | Module | What it is for |
 |---|---|
 | `time/zone` | Time zones: what the clocks of a place show at a moment, and at which moment they show a time. |
-
-### `unicode`
-
-| Module | What it is for |
-|---|---|
-| `unicode/character` | Unicode Character Database properties for one Unicode scalar value. |
-| `unicode/normalization` | Immutable Unicode 18.0.0 normalization. |
 
 ### `url`
 
@@ -30350,6 +30342,7 @@ documented.
 | `text` | Plain text laid out: lines filled, indented, or cut short. |
 | `time` | Dates, times, lengths of time, and the clocks. |
 | `toml` | TOML 1.1, the language of settings files. |
+| `unicode` | What Unicode says about a character, and the normal forms of a text. |
 
 # Appendix D. Glossary
 

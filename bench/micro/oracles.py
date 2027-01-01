@@ -2293,7 +2293,8 @@ TAIL244_ORACLES = {
     'encoding-byte-text': lambda i, v, x: v+2*len(x)+233+sum(map(ord,x)),
     'encoding-utf-work': lambda i, v, x: sum(map(ord,"é😀"+x))+2*len("é😀"+x)+sum(("é😀"+x).encode("utf-32-be")),
     'encoding-pem-cursor': lambda i, v, x: v+256,
-    'unicode-numeric-value': lambda i, v, x: v+(3 if v%2==0 else 4),
+    # VULGAR FRACTION ONE HALF and TWO THIRDS: six times the number and the length of the name.
+    'unicode-numeric-value': lambda i, v, x: v+(3+len('VULGAR FRACTION ONE HALF') if v%2==0 else 4+len('VULGAR FRACTION TWO THIRDS')),
     'text-layout-new': lambda i, v, x: 16+len(x),
     'config-settings-scalars': lambda i, v, x: 2*v+len(x)+2,
     'config-settings-layers': lambda i, v, x: 2*v+len(x)+8,

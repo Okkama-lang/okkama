@@ -1,9 +1,8 @@
-//! `runtime/uuid` и `runtime/unicode_normalization` — перенос части
+//! `runtime/uuid` — перенос части
 //! `runtime/decimal` — в `numbers`.
 use super::Error;
-use super::support::{byte_array, bytes, failed, failure, int, string, text};
+use super::support::{byte_array, bytes, failure, int};
 use crate::{Value, abi::Native};
-use unicode_normalization::UnicodeNormalization;
 
 fn invalid(native: Native, message: &str) -> Error {
     failure("core.uuid", "invalid_input", native, message)
@@ -18,16 +17,6 @@ fn versioned(mut octets: Vec<u8>, version: u8) -> Value {
 pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
     let name = native.name();
     match name {
-        "normalized_text" => {
-            let origin = string(&args[0])?;
-            Ok(text(match string(&args[1])? {
-                "NFC" => origin.nfc().collect::<String>(),
-                "NFD" => origin.nfd().collect(),
-                "NFKC" => origin.nfkc().collect(),
-                "NFKD" => origin.nfkd().collect(),
-                _ => return Err(failed(native)),
-            }))
-        }
         "uuid_named" => {
             let namespace = bytes(&args[0])?;
             if namespace.len() != 16 {

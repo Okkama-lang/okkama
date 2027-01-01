@@ -613,6 +613,22 @@
       }
     },
     {
+      "id": "STD.UNICODE",
+      "title": "std unicode public contract (NormalizationForm, Normalized, UnicodeCategory, UnicodeCharacter)",
+      "family": "Standard library: unicode",
+      "spec_refs": [
+        "std/unicode.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.ARCHIVE.TAR",
       "title": "std archive/tar public contract (ParsedTar, TarArchive, TarFormat, TarReading, TarWriting)",
       "family": "Standard library: archive",
@@ -5609,38 +5625,6 @@
       "family": "Standard library: toml",
       "spec_refs": [
         "std/toml/internal/tree.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.UNICODE.CHARACTER",
-      "title": "std unicode/character public contract (NonNumericCharacter, UnicodeCategory, UnicodeCharacter)",
-      "family": "Standard library: unicode",
-      "spec_refs": [
-        "std/unicode/character.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.UNICODE.NORMALIZATION",
-      "title": "std unicode/normalization public contract (NormalizationForm, Normalized)",
-      "family": "Standard library: unicode",
-      "spec_refs": [
-        "std/unicode/normalization.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

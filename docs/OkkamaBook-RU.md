@@ -5876,8 +5876,9 @@ quoted-printable, ASCII и Latin-1 устроены так же: `…Encoded`/`�
 `io`, `text` и `unicode`: `Stdout().writeln(…)`, `Stdin().line()` и
 `for Stdin() -> line` (#221);
 `Indented`, `Dedented`, `Wrapped` и `Shortened` раскладывают текст;
-`Normalized(origin:, form:)`, `lower()` и `upper()` следуют Unicode 18.0.0, а
-`UnicodeCharacter(c).name()` — Unicode 17.0.0.
+`Normalized(text).string()` — текст в NFC или в заданной форме; он, `lower()` и
+`upper()` следуют Unicode 18.0.0, а `UnicodeCharacter(c)` с его `name()`,
+`category()` и `number()` — Unicode 17.0.0.
 
 `url/value` разбирает и строит URL. `ParsedUrl(source).parts()` разбирает URL
 или относительную ссылку в один `UrlParts`, чьё представление `Parts` держит `scheme`,

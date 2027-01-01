@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1853 — std `unicode` (2027-01-01)
+
+- `unicode` (`UnicodeCharacter`, `UnicodeCategory`, `Normalized`) instead of `unicode/character` and `unicode/normalization`. Its natives answer from
+  `host/native_text.rs` by `okkama-runtime-core/src/native/unicode.rs`; `Provider::Unicode` is gone. 562 natives. `url` is next in the revision.
+
 ## #1851 — std `toml` (2027-01-01)
 
 - `toml` (`Toml`, `TomlMember`, `ParsedToml`, `TomlError`) and `toml/internal/tree` instead of `toml/parse` and `toml/value`; reads TOML 1.1 and writes it.

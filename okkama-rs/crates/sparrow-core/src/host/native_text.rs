@@ -1,7 +1,8 @@
 //! Exact numeric parsing and small text work at the native boundary.
 use crate::host::*;
 use num_bigint::BigInt;
-use okkama_runtime_core::native::layout;
+use okkama_runtime_core::data;
+use okkama_runtime_core::native::{layout, unicode};
 use okkama_runtime_abi::Native;
 
 pub(crate) fn handles(native: Native) -> bool {
@@ -10,9 +11,14 @@ pub(crate) fn handles(native: Native) -> bool {
         native,
         NumberTextIntParse
             | NumberTextIntParseValid
+            | UnicodeCharacterCharacterName
+            | UnicodeCharacterCharacterCategory
+            | UnicodeCharacterCharacterCombiningClass
+            | UnicodeCharacterCharacterNumber
             | UnicodeCharacterDisplayColumns
             | UnicodeCharacterDisplayStart
             | UnicodeCharacterDisplayPieces
+            | UnicodeNormalizationNormalizedText
             | HtmlHtmlEscaped
             | LayoutIndented
             | LayoutDedented
@@ -34,6 +40,20 @@ impl Heap {
     pub(crate) fn native_text(&mut self, native: Native, args: &[Slot]) -> Result<Outcome, Error> {
         use Native::*;
         match native {
+            // A char is its code point.
+            UnicodeCharacterCharacterName => self.allocate_text(unicode::name(args[0].bits as u32)).map(Outcome::Value),
+            UnicodeCharacterCharacterCategory => Ok(Outcome::Value(Slot::small(unicode::category(args[0].bits as u32)))),
+            UnicodeCharacterCharacterCombiningClass => {
+                Ok(Outcome::Value(Slot::small(data::combining_class(args[0].bits as u32).into())))
+            }
+            UnicodeCharacterCharacterNumber => {
+                let parts = unicode::number(args[0].bits as u32).map_or(Vec::new(), |(over, under)| vec![Slot::small(over), Slot::small(under)]);
+                self.allocate_array(parts).map(Outcome::Value)
+            }
+            UnicodeNormalizationNormalizedText => match unicode::normalized(self.text(args[0])?, args[1].bits != 0, args[2].bits != 0) {
+                Some(text) => self.allocate_text(text).map(Outcome::Value),
+                None => Ok(Outcome::Value(args[0])),
+            },
             UnicodeCharacterDisplayColumns => {
                 let columns = okkama_runtime_core::native::display_columns(self.text(args[0])?);
                 Ok(Outcome::Value(Slot::small(columns)))

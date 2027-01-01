@@ -25937,42 +25937,6 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.UNICODE.CHARACTER",
-   "discrepancies": [],
-   "family": "Standard library: unicode",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/unicode/character.ok"
-   ],
-   "status": "mandatory",
-   "title": "std unicode/character public contract (NonNumericCharacter, UnicodeCategory, UnicodeCharacter)"
-  },
-  {
-   "aspects": {
-    "boundary": {
      "cases": [
       "L09.unicode.normalization"
      ],
@@ -26002,15 +25966,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.UNICODE.NORMALIZATION",
+   "contract": "STD.UNICODE",
    "discrepancies": [],
    "family": "Standard library: unicode",
    "scope": "stdlib",
    "spec_refs": [
-    "std/unicode/normalization.ok"
+    "std/unicode.ok"
    ],
    "status": "mandatory",
-   "title": "std unicode/normalization public contract (NormalizationForm, Normalized)"
+   "title": "std unicode public contract (NormalizationForm, Normalized, UnicodeCategory, UnicodeCharacter)"
   },
   {
    "aspects": {
@@ -31615,10 +31579,7 @@
    "STD.TOML.INTERNAL.TREE [normal]",
    "STD.TOML.INTERNAL.TREE [boundary]",
    "STD.TOML.INTERNAL.TREE [invalid]",
-   "STD.UNICODE.CHARACTER [normal]",
-   "STD.UNICODE.CHARACTER [boundary]",
-   "STD.UNICODE.CHARACTER [invalid]",
-   "STD.UNICODE.NORMALIZATION [invalid]",
+   "STD.UNICODE [invalid]",
    "STD.URL.FORM [normal]",
    "STD.URL.FORM [boundary]",
    "STD.URL.FORM [invalid]",
@@ -31892,7 +31853,6 @@
    "STD.TESTING.TIME",
    "STD.TEXT",
    "STD.TOML.INTERNAL.TREE",
-   "STD.UNICODE.CHARACTER",
    "STD.URL.FORM",
    "STD.UUID.GENERATION",
    "STD.WEB.APP",
@@ -31915,5 +31875,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "d2359b4afe9ef9c33b3e677579f92b2dcee4fd969d4ce2bbeccd1ecb9965d377"
+ "suite_tree_sha256": "9c840ee734701bc1aec85480325d5e420fdd60e90e5b128d4e940159a3986c79"
 }

@@ -204,7 +204,7 @@ Unicode defines four normalisation forms [@uax15]. NFC composes sequences
 into precomposed characters where possible; NFD decomposes them; NFKC and
 NFKD additionally replace *compatibility* characters — ligatures such as "ﬃ",
 full-width letters, superscripts — by their plain equivalents. The standard
-library's `unicode/normalization` implements all four for Unicode 18.0.0.
+library's `unicode` implements all four for Unicode 18.0.0.
 
 Okkama does not normalise implicitly, and the reason is the razor once more.
 Implicit normalisation would make equality depend on tables that change with
@@ -334,7 +334,7 @@ step is a decision that the program states.
 - **Decompose, then drop the marks.** NFKD splits `è` into `e` and a
   combining grave accent, and it folds the ligature `ﬁ` into `f` and `i`
   (Section 6.5). The combining marks are recognised by their Unicode general
-  category, *nonspacing mark*, through `unicode/character`, and removed.
+  category, *nonspacing mark*, through `unicode`, and removed.
   Nothing here guesses: the tables are Unicode's own, 18.0.0 for the
   decomposition and 17.0.0 for the categories.
 - **Everything else separates words.** ASCII letters and digits are kept,

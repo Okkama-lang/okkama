@@ -8,6 +8,34 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `unicode`: #1853. Done 2027-01-01
+
+**What was wrong.** Two modules for three objects, and the form named at every normalization. An error where absence is an answer, and a float for 1/3. Categories
+crossed the host as two letters and were compared with thirty texts. A text in its form already was built anew.
+
+**API.** The table is in the changelog. `unicode`: `UnicodeCharacter`, `UnicodeCategory`, `Normalized`, `NormalizationForm`.
+
+**Behaves differently.** `number()` is `Maybe<rat>`. Nothing else.
+
+**Speed**, ns; Python is `unicodedata`.
+
+| | Before | Now | Python |
+|---|---|---|---|
+| category of a Latin letter | 192 | 45 | 39 |
+| category of `€` | 404 | 52 | |
+| name | 175 | 77 | 204 |
+| number of `½` | 153 | 115 | 33 |
+| NFC of 57 ASCII characters | 757 | 33 | 38 |
+| NFC of a text that is in NFC | 528 | 100 | 61 |
+| NFC that composes | 521 | 477 | 602 |
+| NFD that divides | 427 | 327 | 188 |
+
+**How.** The natives of `runtime/unicode_character` and `runtime/unicode_normalization` are in `host/native_text.rs`. `character_category` gives the place of a
+category in `UnicodeCategory`; a Rust test holds the order to the table, and an inline test the order of the enum. A text in its form, by the quick check
+of UAX #15, comes back as the same string. `locale/case` asks categories by place too.
+
+**Decided.** No object for groups of categories (a letter, a mark): a regex says that, `\p{L}`. The data stay at 17.0 for characters and 18.0 for forms, as before.
+
 ## `toml`: #1851. Done 2027-01-01
 
 **What was wrong.** To read a file of settings a program imported two modules, and to walk it wrote a visitor of twelve actions. Four date types beside

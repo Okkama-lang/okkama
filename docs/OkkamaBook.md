@@ -5663,8 +5663,9 @@ Offsets count Unicode scalars.
 `io`, `text` and `unicode`: `Stdout().writeln(…)`, `Stdin().line()` and
 `for Stdin() -> line` (#221);
 `Indented`, `Dedented`, `Wrapped` and `Shortened` lay out text;
-`Normalized(origin:, form:)`, `lower()` and `upper()` follow Unicode 18.0.0 and
-`UnicodeCharacter(c).name()` Unicode 17.0.0.
+`Normalized(text).string()` is a text in NFC, or in the form given; it, `lower()` and
+`upper()` follow Unicode 18.0.0, and `UnicodeCharacter(c)`, with its `name()`,
+`category()` and `number()`, Unicode 17.0.0.
 
 `url/value` parses and builds URLs. `ParsedUrl(source).parts()` parses a URL
 or a relative reference into one `UrlParts`, whose view `Parts` holds `scheme`,

@@ -1,0 +1,277 @@
+module unicode v2.0.0;
+
+import "runtime/unicode_character" take character_category, character_combining_class,
+    character_name, character_number;
+import "runtime/unicode_normalization" take normalized_text;
+
+// What Unicode says about a character, and the normal forms of a text.
+//
+// ```okkama,run
+// import "io/stdout" take Stdout;
+// let letter = UnicodeCharacter('Ж');
+// Stdout().writeln(letter.name());
+// Stdout().writeln(letter.category() == UnicodeCategory.uppercase_letter);
+// Stdout().writeln(UnicodeCharacter('¾').number() else 0.rat());
+// // `é` is one character or two; normal texts that look the same are the same.
+// Stdout().writeln(Normalized("e\u{301}").string() == "é");
+// Stdout().writeln(Normalized("ﬃ", NormalizationForm.nfkc).string());
+// ```
+// ```output
+// CYRILLIC CAPITAL LETTER ZHE
+// true
+// 3/4
+// true
+// ffi
+// ```
+//
+// Names, categories, classes and numbers are those of Unicode 17.0.0, as the clusters and widths of terminal/width. Normal forms are those of
+// Unicode 18.0.0, so a character added since has its form here and is still unassigned.
+
+// The general category of a character.
+//
+// - `uppercase_letter`: Lu, such as `A`.
+// - `lowercase_letter`: Ll, such as `a`.
+// - `titlecase_letter`: Lt, a pair with its first letter large, such as `ǅ`.
+// - `modifier_letter`: Lm, such as `ʰ`.
+// - `other_letter`: Lo, a letter without cases, such as `א`.
+// - `nonspacing_mark`: Mn, a mark over, under or through a letter.
+// - `spacing_mark`: Mc, a mark with room of its own.
+// - `enclosing_mark`: Me, a mark around a character.
+// - `decimal_number`: Nd, a digit, such as `7`.
+// - `letter_number`: Nl, such as `Ⅷ`.
+// - `other_number`: No, such as `½`.
+// - `connector_punctuation`: Pc, such as `_`.
+// - `dash_punctuation`: Pd, such as `-`.
+// - `open_punctuation`: Ps, such as `(`.
+// - `close_punctuation`: Pe, such as `)`.
+// - `initial_punctuation`: Pi, such as `«`.
+// - `final_punctuation`: Pf, such as `»`.
+// - `other_punctuation`: Po, such as `!`.
+// - `math_symbol`: Sm, such as `+`.
+// - `currency_symbol`: Sc, such as `€`.
+// - `modifier_symbol`: Sk, such as `^`.
+// - `other_symbol`: So, such as `©`.
+// - `space_separator`: Zs, such as the space.
+// - `line_separator`: Zl, U+2028.
+// - `paragraph_separator`: Zp, U+2029.
+// - `control`: Cc, such as the tab.
+// - `format`: Cf, such as the soft hyphen.
+// - `surrogate`: Cs, half of a pair of UTF-16; no char is one.
+// - `private_use`: Co, left to programs.
+// - `unassigned`: Cn, no character yet.
+enum UnicodeCategory = (
+    uppercase_letter,
+    lowercase_letter,
+    titlecase_letter,
+    modifier_letter,
+    other_letter,
+    nonspacing_mark,
+    spacing_mark,
+    enclosing_mark,
+    decimal_number,
+    letter_number,
+    other_number,
+    connector_punctuation,
+    dash_punctuation,
+    open_punctuation,
+    close_punctuation,
+    initial_punctuation,
+    final_punctuation,
+    other_punctuation,
+    math_symbol,
+    currency_symbol,
+    modifier_symbol,
+    other_symbol,
+    space_separator,
+    line_separator,
+    paragraph_separator,
+    control,
+    format,
+    surrogate,
+    private_use,
+    unassigned
+);
+
+// The categories in the order that character_category counts them.
+hidden const CATEGORIES = [
+    UnicodeCategory.uppercase_letter,
+    UnicodeCategory.lowercase_letter,
+    UnicodeCategory.titlecase_letter,
+    UnicodeCategory.modifier_letter,
+    UnicodeCategory.other_letter,
+    UnicodeCategory.nonspacing_mark,
+    UnicodeCategory.spacing_mark,
+    UnicodeCategory.enclosing_mark,
+    UnicodeCategory.decimal_number,
+    UnicodeCategory.letter_number,
+    UnicodeCategory.other_number,
+    UnicodeCategory.connector_punctuation,
+    UnicodeCategory.dash_punctuation,
+    UnicodeCategory.open_punctuation,
+    UnicodeCategory.close_punctuation,
+    UnicodeCategory.initial_punctuation,
+    UnicodeCategory.final_punctuation,
+    UnicodeCategory.other_punctuation,
+    UnicodeCategory.math_symbol,
+    UnicodeCategory.currency_symbol,
+    UnicodeCategory.modifier_symbol,
+    UnicodeCategory.other_symbol,
+    UnicodeCategory.space_separator,
+    UnicodeCategory.line_separator,
+    UnicodeCategory.paragraph_separator,
+    UnicodeCategory.control,
+    UnicodeCategory.format,
+    UnicodeCategory.surrogate,
+    UnicodeCategory.private_use,
+    UnicodeCategory.unassigned
+];
+
+// What the Unicode Character Database says about one character.
+object UnicodeCharacter {
+    has character is char;
+
+    // The character asked about.
+    UnicodeCharacter(character is char) {
+        self.character = character;
+    }
+
+    // Its name, such as LATIN SMALL LETTER E WITH ACUTE; empty for a control, private or unassigned character.
+    name() is string { character_name(character); }
+
+    // Its general category.
+    category() is UnicodeCategory { CATEGORIES[character_category(character)]; }
+
+    // Its canonical combining class: 0 for a character that stands alone, 230 for a mark above.
+    combining_class() is int { character_combining_class(character); }
+
+    // The number it stands for, or none: 7 for `7`, 1/2 for `½`, 8 for `Ⅷ`, 1000 for `千`.
+    number() is Maybe<rat> {
+        let parts = character_number(character);
+        if parts.size() == 0: Maybe<rat>.none else: Maybe.some(rat(parts[0], parts[1]));
+    }
+}
+
+// The normal form of a text.
+//
+// - `nfc`: Composed: `é` is one character wherever there is one. The form of the web and of most files.
+// - `nfd`: Decomposed: `é` is `e` and its accent.
+// - `nfkc`: Composed, and what only looks another way is plain: `ﬁ` is `fi`, `²` is `2`. For search, not for keeping.
+// - `nfkd`: Decomposed, and plain in the same way.
+enum NormalizationForm = (nfc, nfd, nfkc, nfkd);
+
+// A text in a normal form, in which texts that mean the same characters are the same. It is never trimmed, and its case stays.
+object Normalized {
+    has text is string;
+    has form is NormalizationForm;
+
+    // text in form.
+    Normalized(text is string, form is NormalizationForm = NormalizationForm.nfc) {
+        self.text = text;
+        self.form = form;
+    }
+
+    // The text in its form.
+    string() is string {
+        match form {
+            case NormalizationForm.nfc: normalized_text(text, true, false);
+            case NormalizationForm.nfd: normalized_text(text, false, false);
+            case NormalizationForm.nfkc: normalized_text(text, true, true);
+            case NormalizationForm.nfkd: normalized_text(text, false, true);
+        }
+    }
+}
+
+test "what Unicode says about a character" {
+    let letter = UnicodeCharacter('Ж');
+    test.is(letter.name(), "CYRILLIC CAPITAL LETTER ZHE");
+    test.is(letter.category(), UnicodeCategory.uppercase_letter);
+    test.is(letter.combining_class(), 0);
+    test.is(UnicodeCharacter('\u{0301}').combining_class(), 230);
+    test.is(UnicodeCharacter('한').name(), "HANGUL SYLLABLE HAN");
+    test.is(UnicodeCharacter('一').name(), "CJK UNIFIED IDEOGRAPH-4E00");
+    test.is(UnicodeCharacter('\u{0007}').name(), "");
+}
+
+test "every category has its character" {
+    let examples = "Aaǅʰא\u{301}\u{903}\u{20DD}7Ⅷ½_-()«»!+€^©\u{20}\u{2028}\u{2029}\u{9}\u{AD}\u{E000}"
+        .characters();
+    let categories is @UnicodeCategory = [
+        UnicodeCategory.uppercase_letter,
+        UnicodeCategory.lowercase_letter,
+        UnicodeCategory.titlecase_letter,
+        UnicodeCategory.modifier_letter,
+        UnicodeCategory.other_letter,
+        UnicodeCategory.nonspacing_mark,
+        UnicodeCategory.spacing_mark,
+        UnicodeCategory.enclosing_mark,
+        UnicodeCategory.decimal_number,
+        UnicodeCategory.letter_number,
+        UnicodeCategory.other_number,
+        UnicodeCategory.connector_punctuation,
+        UnicodeCategory.dash_punctuation,
+        UnicodeCategory.open_punctuation,
+        UnicodeCategory.close_punctuation,
+        UnicodeCategory.initial_punctuation,
+        UnicodeCategory.final_punctuation,
+        UnicodeCategory.other_punctuation,
+        UnicodeCategory.math_symbol,
+        UnicodeCategory.currency_symbol,
+        UnicodeCategory.modifier_symbol,
+        UnicodeCategory.other_symbol,
+        UnicodeCategory.space_separator,
+        UnicodeCategory.line_separator,
+        UnicodeCategory.paragraph_separator,
+        UnicodeCategory.control,
+        UnicodeCategory.format,
+        UnicodeCategory.private_use
+    ];
+    test.is(examples.map() -> character { UnicodeCharacter(character).category(); }, categories);
+}
+
+test "the number of a character" {
+    for ["7", "½", "Ⅷ", "千", "٣"] -> text {
+        test.ok(match UnicodeCharacter(text.characters()[0]).number() {
+            case Maybe.some(_): true;
+            case Maybe.none: false;
+        });
+    }
+    test.is(UnicodeCharacter('½').number() else 0.rat(), rat(1, 2));
+    test.is(UnicodeCharacter('⅓').number() else 0.rat(), rat(1, 3));
+    test.is(UnicodeCharacter('\u{F33}').number() else 0.rat(), rat(-1, 2));
+    test.is(UnicodeCharacter('千').number() else 0.rat(), 1000.rat());
+    test.is(UnicodeCharacter('x').number() else 9.rat(), 9.rat());
+}
+
+test "characters are those of Unicode 17.0" {
+    // U+20C1, the mark U+1ADD and the emoji U+1FACD came with Unicode 17.0.
+    test.is(UnicodeCharacter('\u{20C1}').name(), "SAUDI RIYAL SIGN");
+    test.is(UnicodeCharacter('\u{20C1}').category(), UnicodeCategory.currency_symbol);
+    test.is(UnicodeCharacter('\u{1ADD}').name(), "COMBINING DOT-AND-RING BELOW");
+    test.is(UnicodeCharacter('\u{1ADD}').combining_class(), 220);
+    test.is(UnicodeCharacter('\u{1FACD}').name(), "ORCA");
+    // 17.0 gave the cuneiform sign U+12226 the value 1/2.
+    test.is(UnicodeCharacter('\u{12226}').number() else 0.rat(), rat(1, 2));
+    // U+209D LATIN SUBSCRIPT SMALL LETTER W came with Unicode 18.0.
+    test.is(UnicodeCharacter('\u{209D}').name(), "");
+    test.is(UnicodeCharacter('\u{209D}').category(), UnicodeCategory.unassigned);
+}
+
+test "the four forms" {
+    test.is(Normalized("e\u{0301}").string(), "\u{E9}");
+    test.is(Normalized("\u{E9}").string(), "\u{E9}");
+    test.is(Normalized("\u{E9}", NormalizationForm.nfd).string(), "e\u{0301}");
+    test.is(Normalized("ﬃ", NormalizationForm.nfkc).string(), "ffi");
+    test.is(Normalized("ﬃ").string(), "ﬃ");
+    test.is(Normalized("\u{1E9B}\u{0323}", NormalizationForm.nfkd).string(), "s\u{0323}\u{0307}");
+    test.is(Normalized(" a ", NormalizationForm.nfkc).string(), " a ");
+    test.is(Normalized("").string(), "");
+}
+
+test "the forms are those of Unicode 18.0" {
+    // U+1ADD (Unicode 17.0) has combining class 220: NFD puts it before an acute (230), and NFC composes e and acute across it.
+    test.is(Normalized("a\u{0301}\u{1ADD}", NormalizationForm.nfd).string(), "a\u{1ADD}\u{0301}");
+    test.is(Normalized("e\u{1ADD}\u{0301}").string(), "\u{E9}\u{1ADD}");
+    // U+209D LATIN SUBSCRIPT SMALL LETTER W (Unicode 18.0) is a small w.
+    test.is(Normalized("x\u{209D}", NormalizationForm.nfkc).string(), "xw");
+    test.is(Normalized("x\u{209D}").string(), "x\u{209D}");
+}

@@ -44,7 +44,7 @@ pub(crate) mod signal;
 pub(crate) mod text;
 /// Time zones; Sparrow's calendar provider calls it.
 pub mod time;
-pub(crate) mod unicode;
+pub mod unicode;
 pub(crate) mod value;
 #[cfg(feature = "host")]
 pub(crate) mod x509;
@@ -86,7 +86,6 @@ pub fn execute(
         #[cfg(feature = "host")]
         Some(Provider::Host) => host::execute(native, args),
         Some(Provider::Value) => value::execute(native, args),
-        Some(Provider::Unicode) => unicode::execute(native, args),
         #[cfg(feature = "host")]
         Some(Provider::X509) => x509::execute(native, args),
         #[cfg(feature = "host")]
@@ -136,7 +135,6 @@ enum Provider {
     #[cfg(feature = "host")]
     Host,
     Value,
-    Unicode,
     #[cfg(feature = "host")]
     X509,
     #[cfg(feature = "host")]
@@ -174,9 +172,6 @@ fn provider(native: Native) -> Option<Provider> {
 /// the natives Sparrow's host routes to `ORIGIN` (`sparrow-core/src/host/mod.rs`,
 /// `classify`). The rest are `None`.
 fn route(native: Native) -> Option<Provider> {
-    if matches!(native, Native::UnicodeCharacterDisplayColumns | Native::UnicodeCharacterDisplayStart | Native::UnicodeCharacterDisplayPieces) {
-        return None;
-    }
     let name = native.name();
     Some(match native.module() {
         "runtime/json" if name.starts_with("json_split_") => Provider::Json,
@@ -195,8 +190,7 @@ fn route(native: Native) -> Option<Provider> {
         {
             Provider::Host
         }
-        "runtime/uuid" | "runtime/unicode_normalization" => Provider::Value,
-        "runtime/unicode_character" => Provider::Unicode,
+        "runtime/uuid" => Provider::Value,
         #[cfg(feature = "host")]
         "runtime/x509" => Provider::X509,
         #[cfg(feature = "host")]

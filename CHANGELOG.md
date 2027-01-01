@@ -61,6 +61,26 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **Unicode is one module, and a text that is normal already costs nothing to normalize (#1853).** NFC is the form unless another is named, and the
+  number of a character is exact.
+
+  ```okkama
+  import "unicode" take NormalizationForm, Normalized, UnicodeCharacter;
+
+  Normalized(text).string();
+  Normalized("ﬃ", NormalizationForm.nfkc).string();        // "ffi"
+  UnicodeCharacter('⅓').number() else 0.rat();             // 1/3
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `import "unicode/character"`, `"unicode/normalization"` | `import "unicode"` |
+  | `Normalized(origin: text, form: NormalizationForm.nfc)` | `Normalized(text)`, `Normalized(text, form)` |
+  | `UnicodeCharacter(origin: c)` | `UnicodeCharacter(c)` |
+  | `UnicodeCharacter(c).numeric_value()`, a float, or `NonNumericCharacter.invalid` | `UnicodeCharacter(c).number()` is `Maybe<rat>` |
+
+  A category is told four to seven times faster, a text of ASCII is normalized twenty times faster.
+
 - **TOML is one value, `Toml`, read, built and written, by TOML 1.1 (#1851).** The module `toml` takes the place of `toml/parse` and `toml/value`
   with their eleven types and ten error enums, and has the words of `json`. Writing is new. Dates and times are those of `time`. Both the reader
   and the writer pass the official suite toml-test 2.2.0.

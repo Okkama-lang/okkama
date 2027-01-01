@@ -1,8 +1,7 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "unicode/normalization" take Normalized, NormalizationForm;
-import "unicode/character" take UnicodeCharacter, UnicodeCategory;
+import "unicode" take NormalizationForm, Normalized, UnicodeCategory, UnicodeCharacter;
 
 // A URL slug: lower-case ASCII letters and digits, words joined by "-".
 object Slug {
@@ -13,7 +12,7 @@ object Slug {
         // The sharp s has no decomposition; spelling it "ss" is a decision, so it is written down.
         let spelled = title.lower().replace("ß", "ss");
         // NFKD splits "è" into "e" and a combining accent, and the ligature "ﬁ" into "f" and "i".
-        let decomposed = Normalized(origin: spelled, form: NormalizationForm.nfkd).string();
+        let decomposed = Normalized(spelled, NormalizationForm.nfkd).string();
         let kept = decomposed.characters().map() -> c {
             if self.word_character(c) {
                 c.string();

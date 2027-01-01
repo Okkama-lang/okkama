@@ -13,7 +13,7 @@ import "http" take BodyOpening, BodyReading, ByteBodyInput, Header, Headers, One
     StreamBodyReading;
 import "http/auth" take AuthenticationChallenge, AuthenticationChallenges;
 import "http/exchange" take ClientError;
-import "unicode/normalization" take NormalizationForm, Normalized;
+import "unicode" take Normalized;
 import "url/percent" take PercentEncoded, UrlComponent;
 
 // A challenge that can be answered, with a count of the answers.
@@ -244,12 +244,7 @@ hidden object DigestName {
             else throw ClientError.authentication(
                 "the server takes a user name and a password in ASCII only"
             );
-        text = if utf8 {
-            Normalized(origin: origin, form: NormalizationForm.nfc).string();
-        }
-        else {
-            origin;
-        };
+        text = if utf8: Normalized(origin).string() else: origin;
     }
 
     bytes() is @byte { Utf8Encoded(text).bytes(); }

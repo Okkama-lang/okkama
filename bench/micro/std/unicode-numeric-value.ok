@@ -2,7 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "unicode/character" take UnicodeCharacter;
+import "unicode" take UnicodeCharacter;
 
 object Bench {
     Bench();
@@ -18,7 +18,7 @@ object Bench {
         else {
             "⅔";
         }).characters()[0];
-        let result = (UnicodeCharacter(c).numeric_value() * 6.0).int() + v;
+        let result = ((UnicodeCharacter(c).number() else 0.rat()) * 6.rat()).int() + UnicodeCharacter(c).name().length() + UnicodeCharacter(c).combining_class() + v;
         self.run(i + 1, n, acc + result);
     }
 }

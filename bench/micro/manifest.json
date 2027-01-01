@@ -813,12 +813,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "unicode/normalization"
+      "unicode"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "unicode/normalization:Normalized.new",
-      "unicode/normalization:Normalized.string"
+      "unicode:Normalized.new",
+      "unicode:Normalized.string"
     ]
   },
   "json-render": {
@@ -1329,12 +1329,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "unicode/character"
+      "unicode"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "unicode/character:UnicodeCharacter.category",
-      "unicode/character:UnicodeCharacter.new"
+      "unicode:UnicodeCharacter.category",
+      "unicode:UnicodeCharacter.new"
     ]
   },
   "xml-escape": {
@@ -8665,10 +8665,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "unicode/character"
+      "unicode"
     ],
     "actions": [
-      "unicode/character:UnicodeCharacter.numeric_value"
+      "unicode:UnicodeCharacter.combining_class",
+      "unicode:UnicodeCharacter.name",
+      "unicode:UnicodeCharacter.number"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

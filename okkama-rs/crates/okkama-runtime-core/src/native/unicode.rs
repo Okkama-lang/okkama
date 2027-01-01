@@ -2,11 +2,9 @@
 //! 17.0.0 из ICU4C 78, `tools/runtime-data/gen-unicode.c`) и ширина графем
 //! для терминала. Кластеры даёт unicode-segmentation, тоже Unicode 17.0.0:
 //! у кластеров и ширины одна версия (#1019), её закрепляет тест ниже.
-use super::Error;
-use super::support::{int_value, text};
 use crate::data;
-use crate::{Value, abi::Native};
 use std::collections::HashMap;
+use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick, is_nfd_quick, is_nfkc_quick, is_nfkd_quick};
 use unicode_segmentation::UnicodeSegmentation;
 
 struct Tables {
@@ -77,7 +75,8 @@ const JAMO_T: [&str; 28] = [
     "B", "BS", "S", "SS", "NG", "J", "C", "K", "T", "P", "H",
 ];
 
-fn name(point: u32) -> String {
+/// The name of a character, empty when it has none.
+pub fn name(point: u32) -> String {
     let tables = tables();
     if let Some(name) = tables.names.get(&point) {
         return name.to_string();
@@ -97,13 +96,60 @@ fn name(point: u32) -> String {
     String::new()
 }
 
-fn numeric(point: u32) -> Option<f64> {
+/// The numeric value of a character: numerator and denominator.
+pub fn number(point: u32) -> Option<(i64, i64)> {
     let value = tables().numeric.get(&point)?;
-    if let Some((numerator, denominator)) = value.split_once('/')
-        && let (Ok(numerator), Ok(denominator)) = (numerator.parse::<f64>(), denominator.parse::<f64>()) {
-            return Some(numerator / denominator);
-        }
-    value.parse().ok()
+    let (numerator, denominator) = value.split_once('/').unwrap_or((value, "1"));
+    Some((numerator.parse().ok()?, denominator.parse().ok()?))
+}
+
+/// The codes of the general categories in the order of `UnicodeCategory` of std/unicode.ok.
+const CATEGORIES: [&str; 30] = [
+    "Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Nl", "No", "Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po", "Sm", "Sc",
+    "Sk", "So", "Zs", "Zl", "Zp", "Cc", "Cf", "Cs", "Co", "Cn",
+];
+
+/// The general category of a character, as its place in [`CATEGORIES`].
+pub fn category(point: u32) -> i64 {
+    /// Ranges in order, each with the place of its category.
+    static RANGES: std::sync::OnceLock<Vec<(u32, u32, u8)>> = std::sync::OnceLock::new();
+    /// The same for the first 256 characters, which are asked for most.
+    static LATIN: std::sync::OnceLock<[u8; 256]> = std::sync::OnceLock::new();
+    let place = |point| {
+        let ranges = RANGES.get_or_init(|| {
+            let place = |code: &str| CATEGORIES.iter().position(|known| *known == code).expect("a category") as u8;
+            data::ranges(data::unicode(), "G").into_iter().map(|(from, to, code)| (from, to, place(code))).collect()
+        });
+        let next = ranges.partition_point(|(from, _, _)| *from <= point);
+        ranges[..next].last().filter(|(_, to, _)| point <= *to).map_or(CATEGORIES.len() as u8 - 1, |(_, _, place)| *place)
+    };
+    match usize::try_from(point) {
+        Ok(at) if at < 256 => LATIN.get_or_init(|| std::array::from_fn(|at| place(at as u32)))[at].into(),
+        _ => place(point).into(),
+    }
+}
+
+/// `text` in a normalization form (Unicode 18.0.0): composed or not, with the compatibility mappings or without. `None` when it
+/// is in that form already.
+pub fn normalized(text: &str, composed: bool, compatible: bool) -> Option<String> {
+    if text.is_ascii() {
+        return None;
+    }
+    let same = match (composed, compatible) {
+        (true, false) => is_nfc_quick(text.chars()),
+        (false, false) => is_nfd_quick(text.chars()),
+        (true, true) => is_nfkc_quick(text.chars()),
+        (false, true) => is_nfkd_quick(text.chars()),
+    };
+    if same == IsNormalized::Yes {
+        return None;
+    }
+    Some(match (composed, compatible) {
+        (true, false) => text.nfc().collect(),
+        (false, false) => text.nfd().collect(),
+        (true, true) => text.nfkc().collect(),
+        (false, true) => text.nfkd().collect(),
+    })
 }
 
 /// The ranges that say how wide a character is when it stands alone.
@@ -247,10 +293,6 @@ pub fn display_pieces(text: &str, columns: i64) -> Vec<&str> {
     pieces
 }
 
-fn character(value: &Value) -> Result<u32, Error> {
-    Ok(u32::from(value.as_char()?))
-}
-
 /// The index in characters of the first character of category Cc, Zl or Zp (C0, DEL, C1, U+2028,
 /// U+2029), or -1. Bytes are scanned, not characters, and not through the category table, which
 /// cost 16 ns a character on every log line (#1180): C0 and DEL are single bytes, C1 is
@@ -273,27 +315,41 @@ pub fn display_invalid_index(text: &str) -> i64 {
     -1
 }
 
-pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
-    let operation = native.name();
-    match operation {
-        "character_name" => Ok(text(name(character(&args[0])?))),
-        "category_code" => Ok(text(data::category(character(&args[0])?))),
-        "character_combining_class" => Ok(int_value(i64::from(data::combining_class(character(&args[0])?)))),
-        "character_is_numeric" => Ok(Value::Bool(numeric(character(&args[0])?).is_some())),
-        "character_numeric_value" => Ok(Value::Float(numeric(character(&args[0])?).unwrap_or(0.0))),
-        _ => Err(Error::Unsupported(format!(
-            "native provider is not implemented: {}",
-            native.symbol()
-        ))),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn widths(text: &str) -> Vec<usize> {
         text.graphemes(true).map(width).collect()
+    }
+
+    #[test]
+    fn a_category_is_the_place_of_its_code() {
+        for point in 0..=0x10ffff_u32 {
+            assert_eq!(CATEGORIES[category(point) as usize], data::category(point), "U+{point:04X}");
+        }
+    }
+
+    #[test]
+    fn a_text_in_its_form_is_left_as_it_is() {
+        for text in ["plain", "é ж 漢 한", "e\u{301}", "ﬁ²", "\u{1e9b}\u{323}", "\u{958}\u{301}", "a\u{301}\u{1add}"] {
+            for (composed, compatible) in [(true, false), (false, false), (true, true), (false, true)] {
+                let whole: String = match (composed, compatible) {
+                    (true, false) => text.nfc().collect(),
+                    (false, false) => text.nfd().collect(),
+                    (true, true) => text.nfkc().collect(),
+                    (false, true) => text.nfkd().collect(),
+                };
+                assert_eq!(normalized(text, composed, compatible).as_deref().unwrap_or(text), whole, "{text:?}");
+                assert_eq!(normalized(&whole, composed, compatible).unwrap_or(whole.clone()), whole);
+            }
+        }
+    }
+
+    #[test]
+    fn a_number_is_a_fraction() {
+        let numbers = ['7', '½', '千', '\u{f33}', 'x'].map(|c| number(u32::from(c)));
+        assert_eq!(numbers, [Some((7, 1)), Some((1, 2)), Some((1000, 1)), Some((-1, 2)), None]);
     }
 
     #[test]

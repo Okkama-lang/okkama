@@ -2,7 +2,7 @@ module bible/text v1.0.0;
 
 import "io/stdout" take Stdout;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "unicode/normalization" take Normalized, NormalizationForm;
+import "unicode" take Normalized;
 
 main() is int {
     let out = Stdout();
@@ -29,7 +29,7 @@ main() is int {
     let composed = "\u{e9}";
     let decomposed = "e\u{301}";
     out.writeln("equal as written: " + (composed == decomposed).string());
-    let nfc = Normalized(origin: decomposed, form: NormalizationForm.nfc).string();
+    let nfc = Normalized(decomposed).string();
     out.writeln("equal after NFC: " + (composed == nfc).string());
     out.writeln("round trip: " + Utf8Decoded(Utf8Encoded(word).bytes()).string());
     0;

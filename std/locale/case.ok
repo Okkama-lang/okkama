@@ -16,7 +16,7 @@ module locale/case v1.0.0;
 // dot between two of them: `don't` is one word, and `3rd` begins with its digit.
 
 import "locale" take Locale;
-import "runtime/unicode_character" take category_code, character_combining_class;
+import "runtime/unicode_character" take character_category, character_combining_class;
 
 // The case of a language.
 object LocaleCase {
@@ -66,7 +66,7 @@ object LocaleCase {
     hidden titled(word is string) is string {
         let first = word.slice(0, 1);
         let letter = first.characters()[0];
-        if letter.code() >= 0x300 && category_code(letter).starts_with("M") {
+        if letter.code() >= 0x300 && CharacterGroup(letter).mark() {
             return CaseRules(language, word.characters()).titled();
         }
         let capital = if letter.code() < 0x80: self.capital(first) else: TitleCase(letter).string();
@@ -286,11 +286,7 @@ hidden object CaseRules {
     // Whether characters[index] belongs to a word.
     hidden word(index is int) is bool { self.word_character(index) || self.joiner(index); }
 
-    hidden word_character(index is int) is bool {
-        let category = category_code(characters[index]);
-        let group = category.slice(0, 1);
-        group == "L" || group == "M" || category == "Nd" || category == "Nl" || category == "Pc";
-    }
+    hidden word_character(index is int) is bool { CharacterGroup(characters[index]).word(); }
 
     // An apostrophe, full stop, colon or middle dot between two word characters.
     hidden joiner(index is int) is bool {
@@ -331,7 +327,7 @@ hidden object CaseRules {
     // The first character of start..end that is not a mark, or end.
     hidden first_base(start is int, end is int) is int {
         for (start..end) -> index {
-            if !category_code(characters[index]).starts_with("M") {
+            if !CharacterGroup(characters[index]).mark() {
                 return index;
             }
         }
@@ -516,6 +512,21 @@ hidden object SoftDottedMath {
         let offset = (code - 0x1D422) % 52;
         offset == 0 || offset == 1;
     }
+}
+
+// What a character is in a word, by the place of its category in UnicodeCategory of unicode.
+hidden object CharacterGroup {
+    has category is int;
+
+    CharacterGroup(character is char) {
+        category = character_category(character);
+    }
+
+    // Mn, Mc or Me.
+    mark() is bool { category >= 5 && category <= 7; }
+
+    // A letter, a mark, a digit, a letter that is a number, or a connector such as `_`.
+    word() is bool { category <= 9 || category == 11; }
 }
 
 test "Turkish and Azeri: dotted and dotless i both ways" {

@@ -1,5 +1,9 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## `Normalized(text)` is NFC (#1853, 2027-01-01)
+
+Another form is named. A character without a number has none (`Maybe<rat>`), which is no error. Details in docs/std-revision-log.md.
+
 ## TOML has the words of `json` and the dates of `time` (#1851, 2027-01-01)
 
 One value, one error, `kind()` in place of a visitor. What `time` does not have (year 0000, second 60, an unknown offset) is not read. TOML 1.1, all in Okkama.

@@ -153,6 +153,10 @@
    [
     "toml",
     "TOML 1.1, the language of settings files."
+   ],
+   [
+    "unicode",
+    "What Unicode says about a character, and the normal forms of a text."
    ]
   ],
   "archive": [
@@ -1074,11 +1078,11 @@
    ],
    [
     "runtime/unicode_character",
-    "The native layer under locale/case, terminal/width, unicode/character: the calls those modules make into the host runtime."
+    "The native layer under locale/case, terminal/width, unicode: the calls those modules make into the host runtime."
    ],
    [
     "runtime/unicode_normalization",
-    "The native layer under unicode/normalization: the calls those modules make into the host runtime."
+    "The native layer under unicode: the calls those modules make into the host runtime."
    ],
    [
     "runtime/utf",
@@ -1149,16 +1153,6 @@
    [
     "time/zone",
     "Time zones: what the clocks of a place show at a moment, and at which moment they show a time."
-   ]
-  ],
-  "unicode": [
-   [
-    "unicode/character",
-    "Unicode Character Database properties for one Unicode scalar value."
-   ],
-   [
-    "unicode/normalization",
-    "Immutable Unicode 18.0.0 normalization."
    ]
   ],
   "url": [
