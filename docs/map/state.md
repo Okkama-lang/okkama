@@ -1,5 +1,9 @@
 # State (update at the end of every task)
 
+## #1890 — a request without needless tasks (2027-01-01)
+
+- `http/internal/client_pool`: `PoolOperation.immediate()` is the way with a free kept connection, `acquisition()` the one that waits. No `FutureGroup` for a request.
+
 ## #1889 — passwords beside the other tasks (2027-01-01)
 
 - `crypto/password` awaits `runtime/password` (`native_crypto.rs`, `password_operation`): Argon2 on the blocking pool behind as many slots as processors.

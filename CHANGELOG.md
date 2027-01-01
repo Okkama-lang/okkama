@@ -61,6 +61,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **An HTTP request costs less (#1890).** On a kept connection a GET takes 82 µs instead of 93 over HTTP/1.1 and 95 instead of 102 over HTTP/2, client and
+  server together, with fewer async frames and less memory.
+
 - **A password is hashed and checked beside the other tasks (#1889).** `await PasswordHash("…").stored()` and `await PasswordCheck(stored, "…").matches()` run
   on threads of their own. A server with four users signing in at once answers other requests in 0.2 ms instead of 53, and signs in 256 users a second instead
   of 72. Breaking: `PasswordHash.string()` is `stored()`, and both actions are async.

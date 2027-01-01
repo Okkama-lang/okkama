@@ -48,7 +48,7 @@ object Http1Input does AsyncReading {
 
     // Reads once more; false at the end of the connection.
     async more() is bool {
-        let chunk = await self.read(step);
+        let chunk = self.taken(await origin.bytes(step), step);
         if chunk.size() == 0 {
             return false;
         }
@@ -62,7 +62,8 @@ object Http1Input does AsyncReading {
         confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
         let here = kept.value();
         if here.size() == 0 {
-            return await self.read(if limit < 65536: limit else: 65536);
+            let asked = if limit < 65536: limit else: 65536;
+            return self.taken(await origin.bytes(asked), asked);
         }
         let size = if here.size() < limit: here.size() else: limit;
         kept.replace(here.slice(size, here.size()));
@@ -87,7 +88,7 @@ object Http1Input does AsyncReading {
         let tail = Atomic(Http1Tail(text).string());
         loop {
             confirm used.value() < limit else throw HttpError.too_many("bytes of a head");
-            let chunk = await self.read(step);
+            let chunk = self.taken(await origin.bytes(step), step);
             confirm chunk.size() > 0
                 else throw HttpError.message("the connection ended inside a head");
             let before = tail.value();
@@ -137,8 +138,8 @@ object Http1Input does AsyncReading {
         bytes.size();
     }
 
-    hidden async read(limit is int) is @byte {
-        let chunk = await origin.bytes(limit);
+    // What a read for at most limit bytes gave.
+    hidden taken(chunk is @byte, limit is int) is @byte {
         confirm chunk.size() <= limit
             else throw IoError.excess(limit, chunk.size());
         if chunk.size() > 0 {

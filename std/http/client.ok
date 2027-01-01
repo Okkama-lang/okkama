@@ -43,7 +43,7 @@ module http/client v1.0.0;
 
 import "async/atomic" take Atomic;
 import "async/event" take Event;
-import "async/timeout" take Within;
+import "async/timeout" take TimedOut, Within;
 import "compression" take CompressionError;
 import "compression/brotli" take BrotliDecompressor;
 import "crypto/x509" take SystemTrustStore, TrustStore, TrustedCertificates;
@@ -58,8 +58,7 @@ import "http/cookie_jar" take CookieExchanging, CookieStoring, MemoryCookieJar;
 import "http/endpoint" take EndpointAllowing, HttpEndpointSelection, LoopbackEndpoints,
     PublicEndpoints;
 import "http/exchange" take ClientError, ClientResponse, Exchanging;
-import "http/internal/client_pool" take ClientDeadline, ClientPool, ClientRouting, PoolStart,
-    PooledBody;
+import "http/internal/client_pool" take ClientPool, ClientRouting, PoolStart, PooledBody;
 import "http/internal/client_protocols" take HttpClientProtocols;
 import "http/internal/conversation" take HttpConversationExchange, HttpPeerGoneBeforeResponse;
 import "http/proxy" take EnvironmentProxy, NoProxy, Proxy, Proxying;
@@ -416,29 +415,43 @@ object HttpTransport does Exchanging, Closing {
         let published = Event();
         let start = PoolStart(operation: operation, published: published);
         defer await start.close();
-        let reserving = operation.acquisition(
-            url.origin(),
-            url,
-            policy::Policy::timeouts::Timeouts::connection,
-            clock
-        );
-        operation.reserved(reserving);
-        let lease = await reserving;
+        let origin = url.origin();
+        let lease = match operation.immediate(origin, url) {
+            case Maybe.some(free) { free; }
+            case _ {
+                let reserving = operation.acquisition(
+                    origin,
+                    url,
+                    policy::Policy::timeouts::Timeouts::connection,
+                    clock
+                );
+                operation.reserved(reserving);
+                await reserving;
+            }
+        };
         let acquired = lease.acquired();
         if lease.reused() {
             confirm routing.allowed(url, acquired.details())
                 else throw ClientError.denied(url::Parts::host else "");
         }
         let waiting = acquired.session().exchange(request);
-        operation.exchanges().start(waiting);
-        let bounded is ClientDeadline<HttpConversationExchange> = ClientDeadline(
-            origin: waiting,
-            limit: policy::Policy::timeouts::Timeouts::headers,
-            clock: clock,
-            phase: "headers"
-        );
+        operation.answered(waiting);
+        let limit = policy::Policy::timeouts::Timeouts::headers;
         let exchange = try {
-            await bounded.outcome();
+            if limit.seconds() == 0.rat() {
+                await waiting;
+            }
+            else {
+                let bounded is Within<HttpConversationExchange> = Within(
+                    origin: waiting,
+                    limit: limit,
+                    clock: clock
+                );
+                await bounded.outcome();
+            }
+        }
+        catch _late is TimedOut {
+            throw ClientError.timeout("headers");
         }
         catch HttpPeerGoneBeforeResponse.unprocessed(_) {
             throw;

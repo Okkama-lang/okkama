@@ -8,6 +8,37 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## Second pass, `http/client`, the way of a request: #1890. Done 2027-01-01
+
+**What was wrong.** A request went through 55 async frames, most of which awaited one other thing and did nothing else. For each request the pool made two
+groups of tasks and a third for each attempt, although the request awaited one task at a time.
+
+**API.** No change.
+
+**Inside.**
+- `PoolOperation.immediate()` takes a kept connection that is free without waiting; only when there is none does `acquisition()` wait. Nearly every request goes the first way.
+- `PoolOperation` has no `FutureGroup`. The request awaits the reservation and the answer itself, so what cancels the request cancels them; `cancel()` reaches them by name.
+- `PoolStart.close()` waits for a conversation only when one that was released is ending.
+- The deadline for the head is `Within`; `Http1Input.taken()` and the end of an incoming body without more bytes need no `await`.
+
+**Speed.** Microseconds for a GET of a small page, client and server in one program, medians of 6 alternating runs.
+
+| | Before | Now |
+|---|---|---|
+| HTTP/1.1, kept connection | 92.8 | 82.4 |
+| HTTP/1.1, a new client each time | 279 | 264 |
+| HTTP/2, kept connection | 101.8 | 94.6 |
+| HTTP/2, a new client each time | 368 | 358 |
+
+Python's `http.client` against `http.server` takes 81 to 83 on a kept connection. Async frames for a request: 55 → 36 in HTTP/1.1, 56 → 41 in HTTP/2;
+allocated bytes 37.8 K → 31.0 K and 37.8 K → 34.4 K.
+
+**Decided.**
+- A URL was parsed once already, 1.5 µs. The server parses the Host field as an address of its own, about 1 µs, and that stays: it is a check.
+- One awaited child needs no group: a cancelled task cancels what it awaits and waits for it.
+
+**Left.** About a quarter of the time of a request goes to closing memory regions, which is work on the runtime and not on `std`.
+
 ## Second pass, `crypto/password`: #1889. Done 2027-01-01
 
 **What was wrong.** Argon2id ran on the thread of the program, some 14 ms for each hash and each check. While one user signed in, a server worker

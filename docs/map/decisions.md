@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A request awaits its own work (#1890, 2027-01-01)
+
+- The pool keeps no group of tasks for a request. The request awaits the reservation and the answer itself; `cancel()` names them. A group is for work that
+  runs beside the one who started it.
+
 ## A password is hashed only with `await` (#1889, 2027-01-01)
 
 - There is no sync form beside it: in a server it would stop every other request for 15 ms.

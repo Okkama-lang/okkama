@@ -136,17 +136,25 @@ object Http1Conversation does HttpConversation, Closing {
         let none_yet is @Response = [];
         let information = Atomic(none_yet);
         loop {
-            let head = if waiting.value() {
-                let bounded is Before<ResponseHead> = Before(
-                    origin: self.head(),
-                    deadline: deadline,
-                    clock: clock
-                );
-                await bounded.outcome();
+            let reading = input.head(limits::Limits::header_bytes);
+            let text = try {
+                if waiting.value() {
+                    let bounded is Before<string> = Before(
+                        origin: reading,
+                        deadline: deadline,
+                        clock: clock
+                    );
+                    await bounded.outcome();
+                }
+                else {
+                    await reading;
+                }
             }
-            else {
-                await self.head();
+            catch failure is HttpError {
+                confirm input.begun() else throw HttpPeerGoneBeforeResponse.truncated(failure);
+                throw;
             };
+            let head = Http1HeadText(text, limits).response();
             let framing = Http1Framing(head, request::Head::method);
             confirm framing.ending() != Http1Ending.handed_over
                 else throw HttpError.message(
@@ -186,17 +194,6 @@ object Http1Conversation does HttpConversation, Closing {
         confirm message.framing().length() != Maybe.some(0)
             else throw HttpError.message("100-continue is for a request with a body");
         true;
-    }
-
-    hidden async head() is ResponseHead {
-        let text = try {
-            await input.head(limits::Limits::header_bytes);
-        }
-        catch failure is HttpError {
-            confirm input.begun() else throw HttpPeerGoneBeforeResponse.truncated(failure);
-            throw;
-        };
-        Http1HeadText(text, limits).response();
     }
 
     // The body after head. One that is here already is a value, and the connection is free at once.

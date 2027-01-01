@@ -174,14 +174,15 @@ object PoolOperation does Closing {
     has position is int;
     has stopped, finished, entered is Event;
     has transports is Atomic<@PoolTransport>;
-    // The conversations it released; settle() waits for those that closed.
+    // The conversations it released.
     has left is Atomic<@PoolTransport>;
     has held is Atomic<@HttpConversationExchange>;
-    // The reservation its request awaits, named for cancel(); not in a group
-    // of this operation, which would own its own receiver (#1309).
+    // The conversation it was given and could not use at once.
+    has chosen is Atomic<@PoolChoice>;
+    // What its request awaits, named for cancel(). The request owns both, so what
+    // stops it stops them too, and nothing of this operation runs beside it.
     has reserving is Atomic<@Future<PoolLease>>;
-    has acquisitions is FutureGroup<HttpConversationAcquisition>;
-    has exchanges is FutureGroup<HttpConversationExchange>;
+    has answering is Atomic<@Future<HttpConversationExchange>>;
 
     PoolOperation(owner is ClientPool, position is int) {
         self.owner = owner;
@@ -194,70 +195,80 @@ object PoolOperation does Closing {
         left = Atomic(empty_transports);
         let empty_exchanges is @HttpConversationExchange = [];
         held = Atomic(empty_exchanges);
+        let no_choice is @PoolChoice = [];
+        chosen = Atomic(no_choice);
         let no_reservation is @Future<PoolLease> = [];
         reserving = Atomic(no_reservation);
-        acquisitions = FutureGroup();
-        exchanges = FutureGroup();
+        let no_answer is @Future<HttpConversationExchange> = [];
+        answering = Atomic(no_answer);
     }
 
     position() is int { position; }
 
     closed() is bool { stopped.ready(); }
 
-    exchanges() is FutureGroup<HttpConversationExchange> { exchanges; }
-
     // The reservation its request awaits.
     reserved(pending is Future<PoolLease>) is void { reserving.replace([pending]); }
 
+    // The response its request awaits.
+    answered(pending is Future<HttpConversationExchange>) is void { answering.replace([pending]); }
+
     published(exchange is HttpConversationExchange) is void { held.replace([exchange]); }
+
+    // A conversation at once, when a kept one is free: the way of nearly every request. Otherwise acquisition() waits for
+    // the one that was chosen.
+    immediate(key is string, url is Url) is Maybe<PoolLease> {
+        let selected = self.selected(key, url);
+        if selected.transport().entered(entered) {
+            return Maybe.some(selected.lease());
+        }
+        chosen.replace([selected]);
+        Maybe<PoolLease>.none;
+    }
 
     async acquisition(key is string, url is Url, limit is Duration, clock is Timing) is PoolLease {
         loop {
-            confirm !self.closed() && !owner.closed()
-                else throw InvalidState.because("the client is closed");
-            let selected = owner.take(key, url);
+            let waiting = chosen.value();
+            let none_left is @PoolChoice = [];
+            chosen.replace(none_left);
+            let selected = if waiting.size() > 0: waiting[0] else: self.selected(key, url);
             let transport = selected.transport();
-            transports.replace([transport]);
-            let attempt is FutureGroup<bool> = FutureGroup();
-            let cleanup = GroupEnd(attempt);
-            defer await cleanup.close();
-            let admission = transport.admitted();
-            attempt.start(admission);
-            await admission;
-            let opening = transport.acquisition();
-            acquisitions.start(opening);
+            await transport.admitted();
             let bounded is ClientDeadline<HttpConversationAcquisition> = ClientDeadline(
-                origin: opening,
+                origin: transport.acquisition(),
                 limit: limit,
                 clock: clock,
                 phase: "connection"
             );
-            let connection = await bounded.outcome();
-            confirm !self.closed() && !owner.closed()
-                else throw InvalidState.because("the client is closed");
-            let entering = transport.enter(entered);
-            attempt.start(entering);
+            await bounded.outcome();
+            self.confirm_open();
             let accepted = try {
-                await entering;
-                true;
+                await transport.enter(entered);
             }
             catch e is ConversationGone {
                 false;
             };
             if accepted {
-                return PoolLease(
-                    acquired: connection,
-                    transport: transport,
-                    reused: selected.reused()
-                );
+                return selected.lease();
             }
             // No exchange or request write was started. Release this obsolete
             // reservation and acquire a new conversation for the unsent request.
-            confirm !self.closed() && !owner.closed()
-                else throw InvalidState.because("the client is closed");
+            self.confirm_open();
             transports.replace([]);
             transport.release();
         }
+    }
+
+    hidden selected(key is string, url is Url) is PoolChoice {
+        self.confirm_open();
+        let selected = owner.take(key, url);
+        transports.replace([selected.transport()]);
+        selected;
+    }
+
+    hidden confirm_open() is void {
+        confirm !self.closed() && !owner.closed()
+            else throw InvalidState.because("the client is closed");
     }
 
     release() is void {
@@ -286,8 +297,9 @@ object PoolOperation does Closing {
         for reserving.value() -> pending {
             pending.cancel();
         }
-        acquisitions.cancel();
-        exchanges.cancel();
+        for answering.value() -> pending {
+            pending.cancel();
+        }
     }
 
     close() is void {
@@ -302,13 +314,8 @@ object PoolOperation does Closing {
         }
     }
 
-    async settle() is void {
-        let retention = PoolSettlement(left.value());
-        let opened = GroupEnd(acquisitions);
-        defer await opened.close();
-        let answered = GroupEnd(exchanges);
-        defer await answered.close();
-    }
+    // The conversations it released that were closed and have not ended.
+    leaving() is @PoolTransport { left.value().filter() -> transport { transport.leaving(); }; }
 }
 
 object PoolLease {
@@ -395,9 +402,12 @@ object PoolStart {
     }
 
     async close() is void {
-        defer await operation.settle();
         if !published.ready() {
             operation.close();
+        }
+        let ending = operation.leaving();
+        if ending.size() > 0 {
+            let _retention = PoolSettlement(ending);
         }
     }
 }
@@ -511,7 +521,10 @@ object PoolChoice {
 
     transport() is PoolTransport { transport; }
 
-    reused() is bool { reused; }
+    // The lease of a request that has entered it.
+    lease() is PoolLease {
+        PoolLease(acquired: transport.held(), transport: transport, reused: reused);
+    }
 }
 
 // A conversation of the shared pool, owned by its task in the client's
@@ -547,24 +560,33 @@ object PoolTransport {
         failed = Atomic(no_failure);
     }
 
-    async enter(marker is Event) is bool {
+    // Takes it for a request when that needs no waiting, and sets marker.
+    entered(marker is Event) is bool {
         let values = acquired.value();
-        confirm values.size() == 1 && self.usable()
-            else throw ConversationGone.unavailable;
-        if values[0].session().multiplexed() {
+        if values.size() == 0 || !self.usable() {
+            return false;
+        }
+        if values[0].session().multiplexed() || busy.compare_and_replace(false, true) {
             marker.set();
             return true;
         }
+        false;
+    }
+
+    async enter(marker is Event) is bool {
         loop {
-            confirm self.usable() else throw ConversationGone.unavailable;
+            confirm acquired.value().size() == 1 && self.usable()
+                else throw ConversationGone.unavailable;
             let signal = changed.value();
-            if busy.compare_and_replace(false, true) {
-                marker.set();
+            if self.entered(marker) {
                 return true;
             }
             await signal.wait();
         }
     }
+
+    // The conversation that a request has entered.
+    held() is HttpConversationAcquisition { acquired.value()[0]; }
 
     leave() is void {
         let values = acquired.value();
@@ -765,8 +787,11 @@ object PoolTransport {
         OpeningHalt(openings: openings, opened: opened, inbox: inbox.receiving()).close();
     }
 
+    // Whether it was closed and its task still runs.
+    leaving() is bool { stopped.ready() && !ended.ready(); }
+
     async settle() is void {
-        if stopped.ready() && !ended.ready() {
+        if self.leaving() {
             await ended.wait();
         }
     }

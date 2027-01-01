@@ -882,7 +882,7 @@ hidden object HttpServerPeer {
         if !keep || !message.framing().persistent() || server.stopping_acceptance() {
             return false;
         }
-        let clean = await incoming.drained();
+        let clean = incoming.over() || await incoming.drained();
         source.head();
         clean;
     }
