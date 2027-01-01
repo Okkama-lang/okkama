@@ -235,15 +235,24 @@ async test "a terminal gets the lines of a stream, in the styles of their levels
 }
 
 async test "stderr ignores a record that is no line, a stream reports it" {
-    let zone = FixedZone(name: "seconds", offset: Duration(seconds: 1.rat()));
-    let record = StreamLogRecords().records()[0];
+    // A line has no year after 9999.
+    let late = Instant(unix_seconds: 253402300800);
+    let record = LogRecord(
+        late,
+        LogLevel.info,
+        "app",
+        "",
+        Json(JsonField("n", 1)),
+        42,
+        Maybe<Error>.none
+    );
     let bytes = ByteBuffer();
     test.throws(InvalidArgument) {
-        StreamLogs(origin: bytes, zone: zone).write(record);
+        StreamLogs(bytes).write(record);
     };
     await StreamLogs(bytes).drain();
     test.is(bytes.size(), 0);
-    let logs = StderrLogs(zone: zone);
+    let logs = StderrLogs();
     let before = logs.dropped();
     logs.write(record);
     await logs.drain();
