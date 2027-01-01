@@ -224,8 +224,15 @@ fn dedent(origin: &str) -> String {
         .collect()
 }
 
+/// The words of `source`. A line breaks at white space, but not at a no-break space, which holds its words together
+/// (#1848).
+fn words(source: &str) -> impl Iterator<Item = &str> {
+    let breaks = |c: char| c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}');
+    source.split(breaks).filter(|word| !word.is_empty())
+}
+
 fn normalized(source: &str) -> String {
-    source.split_whitespace().collect::<Vec<_>>().join(" ")
+    words(source).collect::<Vec<_>>().join(" ")
 }
 
 /// Whole words of `source` packed into lines of at most `width` characters; a
@@ -233,7 +240,7 @@ fn normalized(source: &str) -> String {
 fn wrap_text(source: &str, width: i64) -> String {
     let mut out = String::with_capacity(source.len());
     let mut line = 0i64;
-    for word in source.split_whitespace() {
+    for word in words(source) {
         let size = length(word) as i64;
         if out.is_empty() {
             line = size;
@@ -419,6 +426,9 @@ mod tests {
         assert_eq!(wrap_text("unbreakable word", 4), "unbreakable\nword");
         assert_eq!(wrap_text("éé éé éé", 5), "éé éé\néé");
         assert_eq!(wrap_text(" \t ", 3), "");
+        // #1848
+        assert_eq!(wrap_text("it costs 10\u{a0}000 now", 11), "it costs\n10\u{a0}000 now");
+        assert_eq!(wrap_text("1\u{202f}000 2\u{2007}000", 5), "1\u{202f}000\n2\u{2007}000");
         assert_eq!(wrap_text("a b", i64::MAX), "a b");
     }
 
