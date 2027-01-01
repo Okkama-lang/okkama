@@ -2,6 +2,7 @@ module collections/set v1.0.0;
 
 import "collections/combining" take Chained;
 import "collections/iteration" take Cursor, Iterating;
+import "collections/ordering" take Sorted;
 import "collections/views" take Filtered;
 import "operators" take Adding, Membership, Subtracting;
 import "size" take Sizing;
@@ -182,20 +183,15 @@ hidden object FirstAppearances<T> {
 
     values() is OrderedValues<T> {
         let items = source.map() -> item { item; };
-        let first is %T:int = (0..items.size()).reduce([:]) -> found, index {
-            if found.has(items[index]) {
-                found;
-            }
-            else {
-                found + [items[index]: index];
-            }
-        };
-        let order = if first.size() == items.size() {
+        let count = items.size();
+        // From the last item to the first, so that the place left for a value is its first one.
+        let first is %T:int = (0..count)
+            .reduce([:]) -> found, back { found + [items[count - 1 - back]: count - 1 - back]; };
+        let order = if first.size() == count {
             items;
         }
         else {
-            let places = (0..items.size()).filter() -> index { first[items[index]] == index; };
-            places.map() -> index { items[index]; };
+            Sorted(first.values()).map() -> index { items[index]; };
         };
         OrderedValues(order: order, known: first);
     }

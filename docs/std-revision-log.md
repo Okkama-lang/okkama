@@ -8,6 +8,26 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `collections/set`, an `OrderedSet` asks its map once for a value: #1901. Done 2027-01-01
+
+**What was wrong.** A new `OrderedSet` asked its map for each value, put it in when it was not there, and then asked for each value again when some were
+there twice. No API changes.
+
+**Speed**, release build, ns an item, the best of five. The map is `xs.reduce([:]) -> found, x { found + [x: true]; }`.
+
+| | Before | After | The map |
+|---|---|---|---|
+| `OrderedSet` of 100 different | 82 | 62 | 41 |
+| `OrderedSet` of 10,000 different | 157 | 103 | 99 |
+| `OrderedSet`, 100 items of 97 different | 117 | 80 | 42 |
+| `OrderedSet`, 10,000 items of 97 different | 63 | 43 | 31 |
+| `KeyedSet` of 10,000 different | 107 | the same | 100 |
+
+**Decided.**
+- What is left is the map. It is a tree in the order of its keys, because a map is walked in that order; alone, in Rust, it takes 57 to 64 ns to find a key
+  among 16,000, and here 68 among 10,000. Python's hash table takes 10 to 30 ns and has no such order. A second kind of map for sets is not worth it.
+- `KeyedSet` is 5 to 10 ns over the map, `membership` 3 to 5.
+
 ## `time`, a duration is a number times a unit: #1930. Done 2027-01-01
 
 **What was wrong.** 30 seconds were `Duration(seconds: 30.rat())`, and what anybody writes first, `Duration(seconds: 30)`, did not compile. It was the owner's
