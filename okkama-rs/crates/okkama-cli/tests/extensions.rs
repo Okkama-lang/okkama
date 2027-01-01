@@ -471,6 +471,22 @@ async main() is int {
     }
 }
 
+/// #1936: a map the callback builds of `NONE` alone has the type its declared result gives it, whatever other `Maybe`
+/// the program passed to an extension before.
+#[test]
+fn a_collection_of_nothing_has_the_type_of_the_result() {
+    let maybe = "confirm maybe(value: Maybe.some(\"bird\")) == Maybe.some(\"bird\");";
+    let nested = "confirm nested(value: [[\"k\": Maybe.some(42)], [\"n\": Maybe<int>.none]]) == [[\"k\": Maybe.some(42)], [\"n\": Maybe<int>.none]];";
+    for (name, first, second) in [("nothing-after", maybe, nested), ("nothing-before", nested, maybe)] {
+        let path = rust_program(name, &format!("main() is int {{\n{first}\n{second}\n0;\n}}\n"));
+        for checked in ["0", "1"] {
+            let output = tree::okkama().args(["run", "--ext"]).arg(rust_library()).arg(&path)
+                .env("OKKAMA_EXT_CHECK", checked).output().unwrap();
+            assert!(output.status.success(), "{name}: {}", String::from_utf8_lossy(&output.stderr));
+        }
+    }
+}
+
 /// #1321: an extension built with the SDK sees this host's extras (revision 2) in a sync call
 /// and in a blocking job, on both engines, plain and checked.
 #[test]

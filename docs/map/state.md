@@ -1,5 +1,14 @@
 # State (update at the end of every task)
 
+## own modules with std's paths, unused code of the main file, `Maybe` of extensions (2027-01-01; #1933, #1935, #1936)
+
+- #1935: `SourceModule::replaces_std`, set by `lowering/modules.rs` from `ModuleLoader::resolve_std` and `identity`, and
+  `ModuleInfo::is_std(name)`. Every rule that knows an object of std by its name asks `is_std`. Test: `okkama-cli/tests/imports.rs`.
+- #1933: `lower_analyzed` takes an `Extent`. `Program` lowers what `main` reaches, makes the module of it, then lowers the rest of the root
+  for its errors only. `Whole` is for test builds, `lower_program` and the REPL (`commands::lower_whole`). Test: `okkama-cli/tests/unused.rs`.
+- #1936: `collection_slots` (`sparrow-core/src/host/native_ext/values.rs`) looks for the `Maybe` of the declared result first. The bug is
+  older; the new order of types only showed it.
+
 ## #1860 — the debugger: researched, no code yet (2027-01-01)
 
 - `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. First tickets: #1862, #1863, #1865.
@@ -28,7 +37,7 @@
 - `okkama-compiler/src/lowering/sort_keys.rs` finds the fields an `order` compares; `ir::Object::order` and `okkama_sparrow::ObjectDecl::order`
   (SPB 25) carry them; `key_parts` in `sparrow-core/src/intrinsics.rs` follows them. `okkama ir` shows `order by FIELD [descending]`.
 - Tests: `okkama-cli/tests/sort_keys.rs`, `t/op/sort-keys.ok`, `keys_follow_the_fields_objects_are_ordered_by`.
-- Still known by name: the runtime's own objects (`OBJECTS` in `lowering/intrinsics.rs`, `group_decl`, `channel_decl`), also when they are a project's (#1935).
+- Still known by name: the runtime's own objects (`OBJECTS` in `lowering/intrinsics.rs`, `group_decl`, `channel_decl`), of std's modules only (#1935).
 
 ## #1930 — a duration is a number times a unit (2027-01-01)
 

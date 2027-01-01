@@ -68,7 +68,8 @@ fn a_missing_intrinsic_error_enum_is_a_diagnostic() {
     let error = analyze(data).unwrap_err();
     assert!(matches!(error, LoweringError::Invalid { .. }), "{error:?}");
     assert!(error.message().contains("BrokenBarrier.broken"), "{}", error.message());
-    assert!(!exec(data), "the exec target refuses it the same way");
+    // The exec target has std beside it, so there the same text is the program's own `async/barrier` and runs as it is written (#1935).
+    assert!(exec(data));
     let text = std::str::from_utf8(data).unwrap();
     let at = &text[error.span().start as usize..];
     assert!(at.starts_with("async wait()"), "{at:?}");

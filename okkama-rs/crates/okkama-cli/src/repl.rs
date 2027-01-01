@@ -331,7 +331,7 @@ impl Session {
             loader.files = Some(std::rc::Rc::clone(&files));
             loader
         };
-        let (module, _) = commands::lower(&sources, false, &mut kin).map_err(|report| shift_input_lines(&crate::report_failure(report).stderr))?;
+        let (module, _) = commands::lower_whole(&sources, &mut kin).map_err(|report| shift_input_lines(&crate::report_failure(report).stderr))?;
         let fresh = codegen::sparrow::generate(&module).map_err(|error| format!("okkama: {error}\n"))?;
         let mut origins = type_origins(&module);
         // A module is imported by its file, which need not be where its name says: `app/shop/item` of a project is

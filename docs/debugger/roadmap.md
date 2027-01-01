@@ -2,8 +2,8 @@
 
 ## Accepted plan (the owner, 2027-01-01)
 
-The research is accepted with the amendments below; where a later section of these five documents differs, this section holds. The code starts only when
-the owner says so, and not before the freeze of 0.14.0 (2027-01-31).
+The research is accepted with the amendments below; where a later section of these five documents differs, this section holds. The owner started the
+work on the same day: the tickets move to the milestone v0.13 one at a time. Until P0 is done no release announces the debugger.
 
 **Order.** A debugger that stops on a line and shows variables comes first, then the editor, then the rest of P0:
 

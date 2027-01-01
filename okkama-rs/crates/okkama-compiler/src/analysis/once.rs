@@ -137,7 +137,7 @@ impl<'b> Walk<'_, '_, 'b> {
 /// The reason an object of a stateful std module is an effect.
 fn stateful(reg: &Registry<'_>, object: ObjectId) -> Option<String> {
     let info = &reg.objects[object.0];
-    let module = &reg.modules[info.module].name;
-    (STATEFUL.contains(&module.as_str()) || module.starts_with("async/"))
+    let module = &reg.modules[info.module];
+    (!module.replaces_std && (STATEFUL.contains(&module.name.as_str()) || module.name.starts_with("async/")))
         .then(|| format!("uses {}, which holds changing state", info.name))
 }

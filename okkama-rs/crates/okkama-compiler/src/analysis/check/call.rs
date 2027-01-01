@@ -306,7 +306,7 @@ impl Checker<'_, '_> {
     /// void futures cannot be written.
     fn void_children(&self, module: usize, owner: &str, action: &str, call: &CallArgs) -> &'static str {
         let void = call.values.iter().any(|arg| Self::ty_of(&arg.value).taken() == Ty::Future(None));
-        let group = matches!(owner, "FutureGroup" | "Supervising") && self.reg.modules[module].name == "async/scope";
+        let group = matches!(owner, "FutureGroup" | "Supervising") && self.reg.modules[module].is_std("async/scope");
         if void && group && action == "start" {
             "\nFutureGroup and FutureScope do not supervise void futures: their children share one value type (#1295); give the action a result, or bound it alone with Within or Before"
         } else {

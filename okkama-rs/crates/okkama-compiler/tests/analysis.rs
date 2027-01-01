@@ -16,6 +16,7 @@ fn errors(text: &str) -> Vec<SemanticError> {
         program: &program,
         imports: Vec::new(),
         source: Some(&source),
+        replaces_std: false,
     };
     match analysis::analyze(vec![module]) {
         Ok(_) => Vec::new(),
@@ -211,6 +212,7 @@ fn warnings(text: &str) -> Vec<String> {
         program: &program,
         imports: Vec::new(),
         source: None,
+        replaces_std: false,
     };
     analysis::analyze(vec![module])
         .expect("valid program")
@@ -300,6 +302,7 @@ fn boundaries_are_explicit_coercions_in_thir() {
         program: &program,
         imports: Vec::new(),
         source: None,
+        replaces_std: false,
     }])
     .expect("valid program");
     let main = analysis
@@ -1406,6 +1409,7 @@ fn test_mode_located(text: &str) -> Vec<(String, String)> {
         program: &program,
         imports: Vec::new(),
         source: None,
+        replaces_std: false,
     };
     analysis::analyze(vec![module])
         .err()
@@ -1462,7 +1466,7 @@ fn a_refused_constructor_is_reported_once() {
         test \"fake reads\" { test.ok(Reader.fake().read() == 0); }\nmain() is int { 0; }";
     let source = SourceFile::new("test.ok", format!("module app v1.0.0; {fake}")).expect("small source");
     let program = prune::desugar_test_items(syntax::parse(&source, &ParseOptions::default()).expect("valid syntax"));
-    let module = SourceModule { path: "app".to_string(), program: &program, imports: Vec::new(), source: Some(&source) };
+    let module = SourceModule { path: "app".to_string(), program: &program, imports: Vec::new(), source: Some(&source), replaces_std: false };
     let found: Vec<String> =
         analysis::analyze_mode(vec![module], 1, true).err().unwrap_or_default().into_iter().map(|error| error.message).collect();
     assert_eq!(found, ["Fake field \"value\" of role \"Reader\" needs a default: a fake takes no constructor arguments"]);
@@ -1996,6 +2000,7 @@ fn defaults_name_the_declaring_objects_type_parameters() {
         program: &program,
         imports: Vec::new(),
         source: None,
+        replaces_std: false,
     }])
     .expect("valid program");
     let unresolved = |ty: &okkama_compiler::analysis::ty::Ty| ty.is_error() || format!("{ty:?}").contains("Param(");
@@ -2777,7 +2782,7 @@ fn a_repeated_constant_key_in_a_map_literal_is_rejected() {
 fn field_type(text: &str, object: &str, field: &str) -> String {
     let source = SourceFile::new("test.ok", format!("module app v1.0.0; {text}")).expect("small source");
     let program = prune::strip_test_items(syntax::parse(&source, &ParseOptions::default()).expect("valid syntax"));
-    let module = SourceModule { path: "app".to_string(), program: &program, imports: Vec::new(), source: None };
+    let module = SourceModule { path: "app".to_string(), program: &program, imports: Vec::new(), source: None, replaces_std: false };
     let analysis = analysis::analyze(vec![module]).unwrap_or_else(|errors| panic!("{text}: {errors:?}"));
     let registry = &analysis.registry;
     let info = registry.objects.iter().find(|info| info.name == object).expect("object");
@@ -3543,7 +3548,7 @@ fn void_is_refused_where_the_parameter_stands_for_a_value() {
 fn stub_sites(text: &str) -> (Vec<(String, u32)>, Vec<String>) {
     let source = SourceFile::new("lib/shop.ok", text).expect("small source");
     let program = prune::strip_test_items(syntax::parse(&source, &ParseOptions::default()).expect("valid syntax"));
-    let module = SourceModule { path: "app".to_string(), program: &program, imports: Vec::new(), source: Some(&source) };
+    let module = SourceModule { path: "app".to_string(), program: &program, imports: Vec::new(), source: Some(&source), replaces_std: false };
     let analysis = analysis::analyze(vec![module]).expect("valid program");
     let mut panics = Vec::new();
     for body in &analysis.bodies {
@@ -4069,7 +4074,7 @@ fn element_shorthand_thir_equivalence() {
         let text = format!("module app v1.0.0; main() is int {{ {body} }}");
         let source = SourceFile::new("test.ok", text).unwrap();
         let program = syntax::parse(&source, &Default::default()).unwrap();
-        let module = SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source) };
+        let module = SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source), replaces_std: false };
         let mut analysis = analysis::analyze(vec![module]).unwrap();
         for body in &mut analysis.bodies {
             for local in &mut body.locals { local.name.clear(); }

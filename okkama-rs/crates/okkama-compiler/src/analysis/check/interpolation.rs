@@ -63,7 +63,7 @@ impl Checker<'_, '_> {
             Ty::Float => (Kind::Float, 'f'),
             Ty::Rat => (Kind::Rat, 'r'),
             Ty::Object(id, _) if self.reg.objects[id.0].name == "Decimal"
-                && self.reg.modules[self.reg.objects[id.0].module].name == "math/decimal" => (Kind::Decimal, 'd'),
+                && self.reg.modules[self.reg.objects[id.0].module].is_std("math/decimal") => (Kind::Decimal, 'd'),
             _ => (Kind::Text, 's'),
         };
         match parse(spec) {

@@ -268,7 +268,7 @@ impl Checker<'_, '_> {
     pub(super) fn check_atomic_comparison(&mut self, object: crate::analysis::ty::ObjectId, args: &[Ty], name: &str, span: Span) {
         let info = &self.reg.objects[object.0];
         if name == "compare_and_replace" && info.name == "Atomic"
-            && self.reg.modules[info.module].name == "async/atomic"
+            && self.reg.modules[info.module].is_std("async/atomic")
             && let Some(ty) = args.first()
             && let Err(refusal) = self.comparable_at(ty, span)
         {
@@ -314,7 +314,7 @@ mod tests {
     fn growing_comparability_summary_is_finite_without_registry_guard() {
         let source = SourceFile::new("grow.ok", "module app v1.0.0; enum Grow<T> = (end, more(child is Grow<T>), value(item is T)); main() is int { 0; }").unwrap();
         let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
-        let mut reg = Registry::build(vec![SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source) }]);
+        let mut reg = Registry::build(vec![SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source), replaces_std: false }]);
         assert!(reg.errors.is_empty(), "{:?}", reg.errors);
         let id = reg.enums.iter().position(|decl| decl.name == "Grow").unwrap();
         let param = reg.enums[id].params[0];

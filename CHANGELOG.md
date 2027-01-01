@@ -2466,6 +2466,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - Blade runs `[[generate]]` code generators before build, run, test and check, and with `blade generate`: each input file becomes an Okkama module under `target/generated/`, regenerated only when its input, generator or toolchain changes. New `blade test` and `blade check` (#1621).
 
 ### Fixed
+- A project's own `Lock`, `Event` or `Atomic`, or any other object of a module with the path of a std module such as `async/lock`, runs its
+  own code. The runtime's implementation took its place, and the program failed with an internal message or did not compile (#1935).
+- `build` leaves out of the `.spb` what `main` of the main file does not reach, such as the helpers of its tests, as it always did for
+  imported modules. `check`, `run` and `build` still report the errors in such code (#1933).
+- A native extension that returns an array or a map of `Maybe` gets the type its declaration gives. It stopped the program with an
+  internal error when all the values were empty and the program had used another `Maybe` with an extension before (#1936).
 - `run` and `build` no longer look for a module that only the tests of a file import, so a program runs where the modules of its tests are absent
   (#1934). `check` and `run -t` still load it, and an import that nothing uses is loaded as before.
 

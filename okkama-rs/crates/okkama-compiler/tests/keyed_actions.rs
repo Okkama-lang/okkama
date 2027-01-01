@@ -4,7 +4,7 @@ use okkama_compiler::{SourceFile, analysis::{self, SourceModule}, syntax::{self,
 fn errors(text: &str) -> Vec<analysis::SemanticError> {
     let file = SourceFile::new("keyed.ok", format!("module keyed; {text}")).unwrap();
     let program = syntax::prune::strip_test_items(syntax::parse(&file, &ParseOptions::default()).unwrap());
-    analysis::analyze(vec![SourceModule { path: "keyed".into(), program: &program, imports: vec![], source: Some(&file) }]).err().unwrap_or_default()
+    analysis::analyze(vec![SourceModule { path: "keyed".into(), program: &program, imports: vec![], source: Some(&file), replaces_std: false }]).err().unwrap_or_default()
 }
 const FAMILY: &str = r#"
 object Messages {
@@ -313,8 +313,8 @@ fn imported_enum_and_const_canonicalize_across_modules_and_respect_visibility() 
         let source = SourceFile::new("app.ok", format!("module app; import \"lib\" take Format, MD, Pages; import \"lib\"; {tail}")).unwrap();
         let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
         let modules = vec![
-            SourceModule { path: "lib".into(), program: &lib_program, imports: vec![], source: Some(&lib) },
-            SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|import| (0, import)).collect(), source: Some(&source) },
+            SourceModule { path: "lib".into(), program: &lib_program, imports: vec![], source: Some(&lib), replaces_std: false },
+            SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|import| (0, import)).collect(), source: Some(&source), replaces_std: false },
         ];
         let result = analysis::analyze(modules);
         if tail.starts_with("main") { assert!(result.is_ok(), "{:?}", result.err()); }
@@ -422,7 +422,7 @@ fn deeply_qualified_key_respects_local_shadowing() {
     let program = syntax::parse(&lib, &ParseOptions::default()).unwrap();
     let app = SourceFile::new("app.ok", "module app; import \"lib\" as c; object A { A(); f(=> c.Order.less) is int { 1; } } main() is int { let c = 1; A().f(=> c.Order.less); }").unwrap();
     let client = syntax::parse(&app, &ParseOptions::default()).unwrap();
-    let found = analysis::analyze(vec![SourceModule { path: "lib".into(), program: &program, imports: vec![], source: Some(&lib) }, SourceModule { path: "app".into(), program: &client, imports: client.imports.iter().map(|import| (0, import)).collect(), source: Some(&app) }]).err().unwrap();
+    let found = analysis::analyze(vec![SourceModule { path: "lib".into(), program: &program, imports: vec![], source: Some(&lib), replaces_std: false }, SourceModule { path: "app".into(), program: &client, imports: client.imports.iter().map(|import| (0, import)).collect(), source: Some(&app), replaces_std: false }]).err().unwrap();
     assert!(found.iter().any(|e| e.message.contains("const reference") && app.slice(e.span) == "c.Order.less"), "{found:?}");
 }
 
@@ -526,8 +526,8 @@ fn ordinary_call_forms_allow_a_positional_prefix_only_where_names_are_supported(
         let file = SourceFile::new("app.ok", format!("module app; import \"lib\" as c; main() is int {{ {call}; 0; }}")).unwrap();
         let program = syntax::parse(&file, &ParseOptions::default()).unwrap();
         let found = analysis::analyze(vec![
-            SourceModule { path: "lib".into(), program: &library, imports: vec![], source: Some(&lib) },
-            SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|import| (0, import)).collect(), source: Some(&file) },
+            SourceModule { path: "lib".into(), program: &library, imports: vec![], source: Some(&lib), replaces_std: false },
+            SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|import| (0, import)).collect(), source: Some(&file), replaces_std: false },
         ]).err().unwrap_or_default();
         if call.starts_with("c.T(") {
             assert!(found.iter().any(|error| error.message.contains("takes named arguments only")), "{found:?}");
@@ -561,8 +561,8 @@ fn constant_binding_shadows_the_entire_qualified_enum_path() {
     let file = SourceFile::new("app.ok", "module app; import \"lib\" as c; object A { A(); f(=> 1 as c) is int { self.g(=> c.Order.less); } g(=> c.Order.less) is int { 1; } }").unwrap();
     let program = syntax::parse(&file, &ParseOptions::default()).unwrap();
     let found = analysis::analyze(vec![
-        SourceModule { path: "lib".into(), program: &library, imports: vec![], source: Some(&lib) },
-        SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|import| (0, import)).collect(), source: Some(&file) },
+        SourceModule { path: "lib".into(), program: &library, imports: vec![], source: Some(&lib), replaces_std: false },
+        SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|import| (0, import)).collect(), source: Some(&file), replaces_std: false },
     ]).err().unwrap();
     assert!(found.iter().any(|error| error.message.contains("static action key")), "{found:?}");
 }
@@ -618,5 +618,5 @@ fn missing_arrow_fix_uses_the_call_parenthesis_token() {
     source.replace_range(fix.span.start as usize..fix.span.end as usize, &fix.text);
     let file = SourceFile::new("keyed.ok", source).unwrap();
     let program = syntax::parse(&file, &ParseOptions::default()).unwrap();
-    analysis::analyze(vec![SourceModule { path: "keyed".into(), program: &program, imports: vec![], source: Some(&file) }]).unwrap();
+    analysis::analyze(vec![SourceModule { path: "keyed".into(), program: &program, imports: vec![], source: Some(&file), replaces_std: false }]).unwrap();
 }

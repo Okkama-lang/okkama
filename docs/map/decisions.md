@@ -1,9 +1,19 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## The runtime's objects are std's files, not std's names (#1935, 2027-01-01)
+
+A project may have a module with the path of a std module, and then the module's own code runs, always. A loader that finds no std file of
+that name leaves the name to std. The roles of the language (`compare`, `collections/iteration`, `size`) are still found by name.
+
+## The main file is built as any other module is: what `main` reaches (#1933, 2027-01-01)
+
+Errors that only lowering finds (a field without a value, endless recursion, a resource in `once let`) are reported for the whole file by
+every command, so the rest is lowered too and then dropped. A file without `main`, a test build and the REPL keep everything.
+
 ## The plan of the debugger (#1859, #1860, the owner, 2027-01-01)
 
-- The accepted plan stands at the top of `docs/debugger/roadmap.md`: lines and variables, then VS Code, then async, errors and the gate. The code starts on the
-  owner's word, not before the freeze of 0.14.0.
+- The accepted plan stands at the top of `docs/debugger/roadmap.md`: lines and variables, then VS Code, then async, errors and the gate. The owner started it on
+  the same day: a ticket moves to the milestone v0.13 when the one before it is done.
 - A debug build turns off the passes and the sharing of registers, and runs on the interpreter without tiers. A normal run has no check for the debugger.
 - P0 keeps the metadata in memory. Attach, several processes, JIT and recording are in the Backlog.
 

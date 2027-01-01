@@ -374,6 +374,7 @@ impl<'r, 'a> Ctx<'r, 'a> {
     /// Корни достижимости: все объявления корневого модуля (natives, затем
     /// роли, объекты со всеми конструкторами и actions и точка входа в
     /// порядке исходника). Импортированные модули — только по достижимости.
+    /// Asked again after [`Self::collect_entry`], it adds what the entry point does not reach.
     pub fn collect(&mut self) -> Result<()> {
         // Все файлы корня — в порядке, в котором их дали.
         let reg = self.reg;
@@ -428,7 +429,7 @@ impl<'r, 'a> Ctx<'r, 'a> {
                         self.method_func(id, method, decl.span)?;
                     }
                 }
-                ast::Item::Action(action) => {
+                ast::Item::Action(action) if self.entry.is_none() => {
                     let func = self.allocate(Task::Entry, action.name.text.clone());
                     self.entry = Some(func);
                 }
@@ -436,6 +437,18 @@ impl<'r, 'a> Ctx<'r, 'a> {
             }
         }
         Ok(())
+    }
+
+    /// The entry point as the only root: a program has what `main` reaches (#1933). `false` when there is none.
+    pub fn collect_entry(&mut self) -> bool {
+        let reg = self.reg;
+        let found = reg.modules[reg.root_start..].iter().flat_map(|module| &module.program.items).find_map(|item| match item {
+            ast::Item::Action(action) => Some(action),
+            _ => None,
+        });
+        let Some(action) = found else { return false };
+        self.entry = Some(self.allocate(Task::Entry, action.name.text.clone()));
+        true
     }
 
     /// Тесты корня — корни достижимости тестового режима.
@@ -1887,17 +1900,19 @@ fn decl_plain_ty(ty: &Ty, objects: &[bool], roles: &[bool]) -> bool {
 /// internal DiscardingFutureGroup (#1291).
 fn group_decl(reg: &Registry<'_>, object: usize) -> bool {
     reg.objects.get(object).is_some_and(|info| {
-        matches!(
-            (reg.modules[info.module].name.as_str(), info.name.as_str()),
-            ("async/scope", "FutureGroup") | ("async/internal/discarding", "DiscardingFutureGroup")
-        )
+        let module = &reg.modules[info.module];
+        match info.name.as_str() {
+            "FutureGroup" => module.is_std("async/scope"),
+            "DiscardingFutureGroup" => module.is_std("async/internal/discarding"),
+            _ => false,
+        }
     })
 }
 
 /// The channel capabilities of `async/channel`, which own their unread messages (#587).
 fn channel_decl(reg: &Registry<'_>, object: usize) -> bool {
     reg.objects.get(object).is_some_and(|info|
-        matches!(info.name.as_str(), "Channel" | "Sending" | "Receiving") && reg.modules[info.module].name == "async/channel")
+        matches!(info.name.as_str(), "Channel" | "Sending" | "Receiving") && reg.modules[info.module].is_std("async/channel"))
 }
 
 /// Объявления объектов без `destroy`, чьи поля plain (при данных ролях).

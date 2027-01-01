@@ -18,14 +18,14 @@
 use super::{Attr, Block, BlockId, FuncId, Function, Inst, InstKind, IntBinaryOp, IntUnaryOp, Module, Target, TermKind, Terminator, ValueId};
 use std::collections::BTreeSet;
 
-/// Функции, которые не могут завершиться без рекурсивного вызова.
-pub fn infinite(module: &Module) -> Vec<FuncId> {
-    let mut group: BTreeSet<usize> = recursive(module);
+/// Функции, которые не могут завершиться без рекурсивного вызова; `functions` — по их `FuncId`.
+pub fn infinite(functions: &[&Function]) -> Vec<FuncId> {
+    let mut group: BTreeSet<usize> = recursive(functions);
     loop {
         let finishing: Vec<usize> = group
             .iter()
             .copied()
-            .filter(|&index| can_finish(&module.functions[index], &group))
+            .filter(|&index| can_finish(functions[index], &group))
             .collect();
         if finishing.is_empty() {
             break;
@@ -38,13 +38,13 @@ pub fn infinite(module: &Module) -> Vec<FuncId> {
 }
 
 /// Синхронные прямые вызовы функции.
-fn callees(module: &Module, function: &Function) -> Vec<usize> {
+fn callees(functions: &[&Function], function: &Function) -> Vec<usize> {
     let mut out: Vec<usize> = function
         .blocks
         .iter()
         .flat_map(|block| &block.insts)
         .filter_map(|inst| match &inst.kind {
-            InstKind::Call { func, .. } if !module.functions[func.0].is_async() => Some(func.0),
+            InstKind::Call { func, .. } if !functions[func.0].is_async() => Some(func.0),
             _ => None,
         })
         .collect();
@@ -54,11 +54,10 @@ fn callees(module: &Module, function: &Function) -> Vec<usize> {
 }
 
 /// Функции на циклах графа прямых вызовов (Тарьян, без рекурсии Rust).
-fn recursive(module: &Module) -> BTreeSet<usize> {
-    let edges: Vec<Vec<usize>> = module
-        .functions
+fn recursive(functions: &[&Function]) -> BTreeSet<usize> {
+    let edges: Vec<Vec<usize>> = functions
         .iter()
-        .map(|function| if function.is_async() { Vec::new() } else { callees(module, function) })
+        .map(|function| if function.is_async() { Vec::new() } else { callees(functions, function) })
         .collect();
     super::cfg::on_cycles(&edges).into_iter().enumerate().filter_map(|(function, cyclic)| cyclic.then_some(function)).collect()
 }

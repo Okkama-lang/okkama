@@ -89,6 +89,8 @@ pub trait ModuleLoader {
 pub(super) struct Graph {
     pub loaded: Vec<LoadedModule>,
     pub imports: Vec<Vec<(usize, usize)>>,
+    /// By the index of `imports`: [`SourceModule::replaces_std`].
+    replaces_std: Vec<bool>,
 }
 
 /// Файл корня: программа, имя файла (от него ищутся импорты) и исходник
@@ -139,10 +141,26 @@ pub(super) fn load_graph(
         }
         seen.insert(name, loaded);
     }
+    let files = walk.loaded.iter().map(|loaded| (&loaded.program, loaded.id.as_str()));
+    let replaces_std = files.chain(roots.iter().map(|(program, name, _)| (*program, *name)))
+        .map(|(program, file)| replaces_std(&module_path(program), file, walk.loader))
+        .collect();
     Ok(Graph {
         loaded: walk.loaded,
         imports: walk.imports,
+        replaces_std,
     })
+}
+
+/// Whether `file` declares a std module whose objects the compiler knows by name, and is not the file std has for it
+/// (#1935). A loader that knows no std file of that name leaves the name to std.
+fn replaces_std(module: &str, file: &str, loader: &mut dyn ModuleLoader) -> bool {
+    let known = module.starts_with("async/") || matches!(module, "cell" | "parallel/map" | "regex/pattern");
+    known
+        && match loader.resolve_std(module, file) {
+            Ok(Some(found)) => found != file && loader.identity(&found) != loader.identity(file),
+            _ => false,
+        }
 }
 
 /// Наибольшая глубина вложенных импортов (корень → … → модуль).
@@ -388,13 +406,14 @@ impl Walk<'_> {
 pub(super) fn source_modules<'a>(graph: &'a Graph, roots: &[Root<'a>]) -> Vec<SourceModule<'a>> {
     let mut modules = Vec::new();
     for (index, loaded) in graph.loaded.iter().enumerate() {
-        modules.push(source_module(&loaded.program, &graph.imports[index], Some(&loaded.source)));
+        modules.push(source_module(&loaded.program, &graph.imports[index], Some(&loaded.source), graph.replaces_std[index]));
     }
     for (position, (program, _, source)) in roots.iter().enumerate() {
         modules.push(source_module(
             program,
             &graph.imports[graph.loaded.len() + position],
             *source,
+            graph.replaces_std[graph.loaded.len() + position],
         ));
     }
     modules
@@ -404,9 +423,11 @@ fn source_module<'a>(
     program: &'a ast::Program,
     imports: &[(usize, usize)],
     source: Option<&'a crate::source::SourceFile>,
+    replaces_std: bool,
 ) -> SourceModule<'a> {
     SourceModule {
         source,
+        replaces_std,
         path: module_path(program),
         program,
         imports: imports
