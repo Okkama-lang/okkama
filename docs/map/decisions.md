@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A TLS policy is what connections share (#1888, 2027-01-01)
+
+- Sessions, ticket keys and the authorities live in a `TlsClientPolicy` or `TlsServerPolicy` and not in the process: two policies never mix theirs.
+- A resumed session is no proof of the certificate: authority, name and time are checked at every connection. No early data.
+
 ## The suite belongs to the project (#1676, 2027-01-01)
 
 - `blade test` needs no app and no list: modules are found as the build finds them. A file that cannot be parsed is run, so it fails instead of vanishing.

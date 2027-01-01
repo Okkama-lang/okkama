@@ -30273,6 +30273,7 @@ documented.
 | `runtime/testing` | The native layer under testing/context: the call that module makes into the host runtime. |
 | `runtime/time` | The native layer under testing/time, time: the calls those modules make into the host runtime. |
 | `runtime/time_zone` | The native layer under time/zone: the calls that module makes into the host runtime. |
+| `runtime/tls_settings` | The native layer under net/tls: what the connections of one policy share, with the sessions a client can take up again and the keys a server gives them under. |
 | `runtime/tls_transport` | The native layer under net/tls: the calls those modules make into the host runtime. |
 | `runtime/unicode_character` | The native layer under locale/case, terminal/width, unicode: the calls those modules make into the host runtime. |
 | `runtime/unicode_normalization` | The native layer under unicode: the calls those modules make into the host runtime. |

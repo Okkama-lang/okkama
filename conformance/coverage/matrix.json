@@ -24844,6 +24844,39 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.RUNTIME.TLS_SETTINGS",
+   "discrepancies": [],
+   "family": "Standard library: runtime",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/runtime/tls_settings.ok"
+   ],
+   "status": "informative",
+   "title": "std runtime/tls_settings public contract (no public declarations)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "normal": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.RUNTIME.TLS_TRANSPORT",
    "discrepancies": [],
    "family": "Standard library: runtime",
@@ -31423,5 +31456,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "b54df47e3e54a6d4683b1b3568bb68d1da736916a761319ade1025c5abbf73c5"
+ "suite_tree_sha256": "237c2cb3b3c87789bee70e23f234e45fdb84eff4a3d41d289de4e7fde966d9d9"
 }

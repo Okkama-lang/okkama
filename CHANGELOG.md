@@ -61,6 +61,19 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **TLS connections of one policy share their configuration and take up earlier sessions (#1888).** A second connection to a host is cheaper: with TLS 1.2
+  on one machine 0.3 ms instead of 0.5, and the system's authorities are read once for a policy and not for each connection. The certificate is still checked
+  each time. `connection.details().resumed()` tells whether it happened. Writes of 16 KB take 14 µs instead of 20, of 100 bytes 3.8 instead of 6.1.
+
+  ```okkama
+  let policy = TlsClientPolicy();                  // keep it: the sessions live in it
+  let secure = await TlsConnecting(host: "example.org", port: 443, policy: policy).connection();
+  secure.details().resumed();
+  ```
+
+  `TlsIdentity` refuses a key that does not belong to its first certificate when it is made, not at the first connection. Breaking: `TlsIdentity.chain()` and
+  `secret()`, `TlsClientPolicy.versions()` and `TlsServerPolicy.versions()` are gone.
+
 - **`Charset` knows the older charsets of one byte (#1886)**: windows-874 and windows-1250 to windows-1258, ISO-8859-2 to ISO-8859-16, KOI8-R, KOI8-U,
   IBM866, macintosh and x-mac-cyrillic, with their usual second names (`cp1251`, `latin2`, `koi8`). Everything that reads a text by the name of its
   charset reads them as well: parts and encoded words of a mail, replies of an HTTP client, forms, XML-RPC, `.po` and `.mo` files, `File.opened`.

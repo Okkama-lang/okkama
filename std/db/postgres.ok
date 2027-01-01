@@ -294,6 +294,7 @@ hidden object PgHostTransport does PostgresTransporting {
     has port is int;
     has secure is bool;
     has clock is Timing;
+    has policy is TlsClientPolicy;
 
     PgHostTransport(
         host is string,
@@ -305,6 +306,7 @@ hidden object PgHostTransport does PostgresTransporting {
         self.port = port;
         self.secure = secure;
         self.clock = clock;
+        policy = TlsClientPolicy(SystemTrustStore());
     }
 
     async transport() is PostgresTransport {
@@ -315,7 +317,7 @@ hidden object PgHostTransport does PostgresTransporting {
             return await PgTlsStart(
                 tcp: tcp,
                 server: CertificateIdentity(host),
-                policy: TlsClientPolicy(SystemTrustStore()),
+                policy: policy,
                 cancel: remote,
                 clock: clock
             )

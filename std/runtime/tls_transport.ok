@@ -5,28 +5,25 @@ module runtime/tls_transport v1.0.0;
 // change with the runtime.
 
 import "runtime/network" take SocketState;
+import "runtime/tls_settings" take TlsClientSettings, TlsServerSettings;
 
 // A TLS client connection over a socket.
 native object TlsState;
 
-// A TLS client on origin, with allowed versions, ALPN protocols and the server
-// name for SNI.
+// A TLS client on origin for the server of this name or address. Only a name
+// is told to the server (SNI).
 native client(
     origin is SocketState,
-    versions is int,
-    protocols is @string,
+    settings is TlsClientSettings,
     server is string
 ) is TlsState;
 
-// A TLS server over an accepted connection (#209): the certificate chain (DER,
-// the server's own first) and its PKCS #8 private key (DER); no client
-// certificate is asked for.
+// A TLS server over an accepted connection (#209) that speaks these protocols
+// (ALPN).
 native server(
     origin is SocketState,
-    versions is int,
-    protocols is @string,
-    certificates is @@byte,
-    key is @byte
+    settings is TlsServerSettings,
+    protocols is @string
 ) is TlsState;
 
 // Closes the connection.
@@ -65,6 +62,9 @@ native version(origin is TlsState) is string;
 
 // The negotiated cipher suite.
 native cipher(origin is TlsState) is string;
+
+// Whether the two took up an earlier session again.
+native resumed(origin is TlsState) is bool;
 
 // The ALPN protocol selected, or "".
 native protocol(origin is TlsState) is string;

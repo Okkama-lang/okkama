@@ -95,6 +95,13 @@ impl Transport {
             Self::Unix(s) => s.try_write(bytes),
         }
     }
+    pub(crate) fn try_write_vectored(&self, parts: &[std::io::IoSlice<'_>]) -> std::io::Result<usize> {
+        match self {
+            Self::Tcp(s) => s.try_write_vectored(parts),
+            #[cfg(unix)]
+            Self::Unix(s) => s.try_write_vectored(parts),
+        }
+    }
     fn shutdown(&self, how: std::net::Shutdown) -> std::io::Result<()> {
         match self {
             Self::Tcp(s) => SockRef::from(&s.stream).shutdown(how),

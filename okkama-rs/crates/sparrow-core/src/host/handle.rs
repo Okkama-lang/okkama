@@ -39,6 +39,8 @@ pub(crate) enum Handle {
     PgPage(Box<crate::host::native_postgres::PgPage>),
     #[cfg(feature = "host")]
     Tls(std::rc::Rc<crate::host::native_tls::Tls>),
+    #[cfg(feature = "host")]
+    TlsSettings(crate::host::native_tls::Settings),
 }
 impl Handle {
     /// Exhaustive on purpose: adding a provider requires an explicit decision
@@ -66,7 +68,8 @@ impl Handle {
             | Self::Network(_)
             | Self::Sqlite(_)
             | Self::SqliteReply(_)
-            | Self::Tls(_) => {}
+            | Self::Tls(_)
+            | Self::TlsSettings(_) => {}
             #[cfg(all(unix, feature = "host"))]
             Self::Process(_) | Self::Rooted(_) | Self::Watch(_) => {}
         }

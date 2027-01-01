@@ -5426,7 +5426,10 @@ and `finish()` to say that nothing more comes. So it goes wherever an
 `AsyncReading` is asked for: `ByteInput(connection)` reads lines. What goes wrong
 is a `NetworkError`, such as `NetworkError.refused(message)`; its message names
 the address. After a TLS handshake `connection.details()` has the `version()`,
-the `cipher()` and the `protocol()` that both sides agreed on.
+the `cipher()` and the `protocol()` that both sides agreed on. Connections of
+one `TlsClientPolicy` to one host take up their earlier session again
+(`details().resumed()`), which makes them cheaper, so a program that connects
+often keeps its policy; the certificate is checked each time.
 `examples/net/` has an address tour and a loopback echo.
 
 `logging` writes records to a destination. `Logger("shop")` writes text lines to standard error, info and above:
@@ -6029,7 +6032,8 @@ exceptional exit.
 | `runtime/debug` | `data_dump(any) is string` (a literal of a scalar, an enum, arrays and maps), `data_text`, `data_kind`, `data_type`, `data_size` and `data_names`, backing `debug.Dump` |
 | `runtime/regex` | retained pattern, query, match, replacement and substitution states |
 | `runtime/format` | `sprintf_values(pattern, values is @any)` |
-| `runtime/tls_transport` | TLS client and server state: async handshake, read, write and shutdown, peer authorization, negotiated version/cipher/protocol |
+| `runtime/tls_settings` | what the connections of one TLS policy share: identity, versions, protocols, sessions |
+| `runtime/tls_transport` | TLS client and server state: async handshake, read, write and shutdown, peer authorization, negotiated version/cipher/protocol, whether a session was resumed |
 | `runtime/stdio` | stdin bytes and lines; stdout/stderr writes and flush |
 | `runtime/buffer` | opaque byte and text buffers |
 | `runtime/utf` | strict UTF-8/16/32 encode/decode and the valid-prefix length |

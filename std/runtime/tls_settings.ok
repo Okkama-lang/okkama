@@ -1,0 +1,27 @@
+module runtime/tls_settings v1.0.0;
+
+// The native layer under net/tls: what the connections of one policy share,
+// with the sessions a client can take up again and the keys a server gives
+// them under. Programs use net/tls instead; these declarations may change with
+// the runtime.
+
+// A server's certificates and its private key.
+native object TlsKey;
+
+// What the connections of a client share.
+native object TlsClientSettings;
+
+// What the connections of a server share.
+native object TlsServerSettings;
+
+// The certificate chain (DER, the server's own first) and its PKCS #8 private
+// key (DER), checked to belong together.
+native identity(certificates is @@byte, key is @byte) is TlsKey;
+
+// For a client: 1 for TLS 1.2, 2 for TLS 1.3, 3 for both, and the protocols it
+// offers (ALPN).
+native client_settings(versions is int, protocols is @string) is TlsClientSettings;
+
+// For a server: the versions as above, and its identity; no client certificate
+// is asked for.
+native server_settings(versions is int, identity is TlsKey) is TlsServerSettings;

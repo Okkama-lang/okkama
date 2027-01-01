@@ -12,6 +12,13 @@ module net/tls v1.0.0;
 // crypto/x509. TlsClientPolicy names other authorities, versions and the
 // protocols to offer (ALPN).
 //
+// Connections with one and the same TlsClientPolicy share what is costly: the
+// authorities are read once, and a second connection to a host takes up the
+// session of the first. So a program that connects often keeps its policy:
+//
+//     let policy = TlsClientPolicy();
+//     let first = await TlsConnecting(host: "example.org", port: 443, policy: policy).connection();
+//
 // Over a connection that is open already, as after STARTTLS:
 //
 //     let secure = await TlsClientHandshake(origin: plain, server: "mail.example.org").connection();
@@ -28,7 +35,6 @@ module net/tls v1.0.0;
 // A network that fails under TLS is a NetworkError, as without it.
 
 import "async/lock" take Lock;
-import "crypto" take SecretBytes;
 import "crypto/x509" take Certificate, CertificateChain, CertificateError, CertificateIdentity,
     CertificateIdentityKind, CertificateRefusal, SystemTrustStore, TrustStore, TrustedCertificates;
 import "encoding/charset" take Latin1Encoded;
@@ -43,6 +49,7 @@ import "net/failure" take NetworkError;
 import "net/internal/failure" take SocketFailure;
 import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening;
 import "operators" take Membership;
+import "runtime/tls_settings" as shared;
 import "runtime/tls_transport" as tls;
 import "testing/time" take ManualClock;
 import "time" take Duration, Instant, SystemClock, Timing;
@@ -92,8 +99,19 @@ object TlsClientPolicy does Membership<TlsVersion> {
     // Whether it speaks version.
     membership(version is TlsVersion) is bool by versions;
 
-    // The versions as the runtime takes them.
-    versions() is int { versions.mask(); }
+    // The certificates of those it trusts, in DER, as the trust store has them
+    // when the first connection asks.
+    roots() is @@byte {
+        once let found = trust.certificates().map($.bytes());
+        found;
+    }
+
+    // What the runtime keeps for all connections of this policy, with the
+    // sessions that a later one takes up again.
+    settings() is shared.TlsClientSettings {
+        once let made = shared.client_settings(versions.mask(), protocols);
+        made;
+    }
 }
 
 // How a server speaks TLS: who it is and which versions it takes. It asks for
@@ -118,8 +136,12 @@ object TlsServerPolicy does Membership<TlsVersion> {
     // Whether it speaks version.
     membership(version is TlsVersion) is bool by versions;
 
-    // The versions as the runtime takes them.
-    versions() is int { versions.mask(); }
+    // What the runtime keeps for all connections of this policy, with the keys
+    // of the sessions it lets a client take up again.
+    settings() is shared.TlsServerSettings {
+        once let made = shared.server_settings(versions.mask(), identity.key());
+        made;
+    }
 }
 
 hidden object TlsVersions does Membership<TlsVersion> {
@@ -170,22 +192,23 @@ hidden object TlsProtocols {
 
 // The certificate of a server and its private key.
 object TlsIdentity {
-    has chain is @@byte;
-    has secret is SecretBytes;
+    has key is shared.TlsKey;
 
     // From PEM texts: the certificates with that of the server itself first,
     // and the key as PKCS #8 (BEGIN PRIVATE KEY). openssl pkcs8 -topk8 -nocrypt
-    // makes one of an EC PRIVATE KEY or an RSA PRIVATE KEY.
+    // makes one of an EC PRIVATE KEY or an RSA PRIVATE KEY. A key that is not
+    // the one of the first certificate is TlsError.identity.
     TlsIdentity(certificates is string, key is string) {
-        chain = TlsPem(certificates).certificates();
-        secret = SecretBytes(TlsPem(key).key());
+        self.key = try {
+            shared.identity(TlsPem(certificates).certificates(), TlsPem(key).key());
+        }
+        catch failure is NativeFailure {
+            throw TlsError.identity(failure.message());
+        };
     }
 
-    // The certificates in DER, that of the server first.
-    chain() is @@byte { chain; }
-
-    // The private key as PKCS #8 in DER.
-    secret() is SecretBytes { secret; }
+    // The two as the runtime keeps them.
+    key() is shared.TlsKey { key; }
 }
 
 hidden object TlsPem {
@@ -232,18 +255,21 @@ object TlsDetails {
     has version is TlsVersion;
     has cipher, protocol is string;
     has peer is Maybe<CertificateChain>;
+    has resumed is bool;
 
     // As given.
     TlsDetails(
         version is TlsVersion,
         cipher is string,
         protocol is string = "",
-        peer is Maybe<CertificateChain> = Maybe<CertificateChain>.none
+        peer is Maybe<CertificateChain> = Maybe<CertificateChain>.none,
+        resumed is bool = false
     ) {
         self.version = version;
         self.cipher = cipher;
         self.protocol = protocol;
         self.peer = peer;
+        self.resumed = resumed;
     }
 
     // The version they speak.
@@ -258,6 +284,10 @@ object TlsDetails {
 
     // The certificates of the other side. A client shows none to a server.
     peer() is Maybe<CertificateChain> { peer; }
+
+    // Whether the two took up an earlier session again, which costs them less.
+    // The certificate is then that of the earlier one, and it is checked again.
+    resumed() is bool { resumed; }
 }
 
 // An open TLS connection. It is closed when nobody holds it any more.
@@ -279,7 +309,8 @@ object TlsConnection does AsyncReading, AsyncWriting, Closing {
             }
             else {
                 Maybe<CertificateChain>.none;
-            }
+            },
+            resumed: tls.resumed(state)
         );
         self.state = state;
         self.local = local;
@@ -435,9 +466,8 @@ object TlsClientHandshake {
         let state = try {
             tls.client(
                 origin.socket(),
-                policy.versions(),
-                policy.protocols(),
-                if named: server.string() =~ s/\.$// else: ""
+                policy.settings(),
+                if named: server.string() =~ s/\.$// else: server.string()
             );
         }
         catch failure is NativeFailure {
@@ -447,7 +477,7 @@ object TlsClientHandshake {
             await tls.handshake(state);
             tls.authorize(
                 state,
-                policy.trust().certificates().map($.bytes()),
+                policy.roots(),
                 if named: "DNS" else: "IP",
                 server.string(),
                 clock.instant().unix_duration().seconds().string()
@@ -480,19 +510,10 @@ object TlsServerHandshake {
 
     // Agrees with the client.
     async connection() is TlsConnection {
-        let identity = policy.identity();
         let state = try {
-            tls.server(
-                origin.socket(),
-                policy.versions(),
-                protocols,
-                identity.chain(),
-                identity.secret().bytes()
-            );
+            tls.server(origin.socket(), policy.settings(), protocols);
         }
         catch failure is NativeFailure {
-            confirm failure.code() != "invalid_input"
-                else throw TlsError.identity(failure.message());
             throw TlsProblem(failure, origin.remote()).handshake();
         };
         try {
@@ -650,6 +671,75 @@ hidden object TlsTestRefusal {
     }
 }
 
+// A server and a client that connect again and again under the same policies.
+hidden object TlsTestPair {
+    has client is TlsClientPolicy;
+    has server is TlsServerPolicy;
+
+    TlsTestPair(client is TlsClientPolicy, server is TlsServerPolicy) {
+        self.client = client;
+        self.server = server;
+    }
+
+    client() is TlsClientPolicy { client; }
+
+    server() is TlsServerPolicy { server; }
+
+    // Whether the next connection to name took up an earlier session.
+    async resumed(name is string, at is rat = 1900000000.rat()) is bool {
+        let listener = await TcpListening(port: 0).listener();
+        defer listener.close();
+        let serving = spawn TlsTestServer(listener, server).serve();
+        let secure = await TlsClientHandshake(
+            origin: await TcpConnecting(listener.local()).connection(),
+            server: name,
+            policy: client,
+            clock: ManualClock(Instant(Duration(seconds: at)))
+        )
+            .connection();
+        defer secure.close();
+        await secure.write("ping");
+        await secure.bytes(1024);
+        await secure.bytes(1024);
+        secure.close();
+        await serving;
+        secure.details().resumed() && secure.details().peer() != Maybe<CertificateChain>.none;
+    }
+}
+
+async test "connections of one policy take up the session of the earlier one" {
+    let trust = TrustedCertificates(TLS_TEST_CA);
+    let identity = TlsIdentity(certificates: TLS_TEST_CERTIFICATE, key: TLS_TEST_KEY);
+    for [TlsVersion.tls1_2, TlsVersion.tls1_3] -> version {
+        let pair = TlsTestPair(
+            TlsClientPolicy(trust: trust, maximum: version),
+            TlsServerPolicy(identity)
+        );
+        test.is(await pair.resumed("localhost"), false);
+        test.is(await pair.resumed("localhost"), true);
+        // Sessions are kept for a name and for an address on their own.
+        test.is(await pair.resumed("127.0.0.1"), false);
+        test.is(await pair.resumed("127.0.0.1"), true);
+        // Another client has none, and another server does not know them.
+        let other = TlsClientPolicy(trust: trust, maximum: version);
+        test.is(await TlsTestPair(other, pair.server()).resumed("localhost"), false);
+        let stranger = TlsServerPolicy(identity);
+        test.is(await TlsTestPair(pair.client(), stranger).resumed("localhost"), false);
+    }
+}
+
+async test "the certificate of a session is checked again" {
+    let pair = TlsTestPair(
+        TlsClientPolicy(trust: TrustedCertificates(TLS_TEST_CA)),
+        TlsServerPolicy(TlsIdentity(certificates: TLS_TEST_CERTIFICATE, key: TLS_TEST_KEY))
+    );
+    test.is(await pair.resumed("localhost"), false);
+    test.is(await pair.resumed("localhost"), true);
+    test.throws(CertificateError) {
+        await pair.resumed("localhost", 4102444800.rat());
+    };
+}
+
 // The certificate of the tests is valid until 2048.
 async test "a certificate is refused after its time and without its authority" {
     let trust = TrustedCertificates(TLS_TEST_CA);
@@ -738,7 +828,6 @@ test "a policy says which versions it speaks" {
 
 test "an identity takes PEM certificates and a PKCS #8 key" {
     let identity = TlsIdentity(certificates: TLS_TEST_CERTIFICATE + TLS_TEST_CA, key: TLS_TEST_KEY);
-    test.is(identity.chain().size(), 2);
     test.ok(TlsVersion.tls1_2 in TlsServerPolicy(identity));
     test.throws(TlsError) {
         TlsIdentity(certificates: TLS_TEST_KEY, key: TLS_TEST_KEY);
@@ -749,4 +838,8 @@ test "an identity takes PEM certificates and a PKCS #8 key" {
     test.throws(TlsError) {
         TlsIdentity(certificates: "", key: TLS_TEST_KEY);
     };
+    let wrong = test.throws(TlsError) {
+        TlsIdentity(certificates: TLS_TEST_CA, key: TLS_TEST_KEY);
+    };
+    test.is(wrong, TlsError.identity("the key is not that of the first certificate"));
 }

@@ -5633,6 +5633,9 @@ summary:, options: [Option(name: "name", short: "n", value: "NAME", help:
 пошло не так, говорит `NetworkError`, например `NetworkError.refused(message)`;
 в сообщении назван адрес. После рукопожатия TLS `connection.details()` отдаёт
 `version()`, `cipher()` и `protocol()`, о которых договорились стороны.
+Подключения одной `TlsClientPolicy` к одному хосту продолжают прежнюю сессию
+(`details().resumed()`) и обходятся дешевле, поэтому программа, которая
+подключается часто, хранит свою политику; сертификат проверяется каждый раз.
 В `examples/net/` есть обзор адресов и эхо через loopback.
 
 `logging` пишет записи в назначение. `Logger("shop")` пишет строки текста в стандартный поток ошибок, начиная с info:
@@ -6243,7 +6246,8 @@ catch failure is NativeFailure {
 | `runtime/debug` | `data_dump(any) is string` (литерал скаляра, перечисления, массивов и отображений), `data_text`, `data_kind`, `data_type`, `data_size` и `data_names`, стоящие за `debug.Dump` |
 | `runtime/regex` | хранимые состояния шаблона, запроса, совпадения, замены и подстановки |
 | `runtime/format` | `sprintf_values(pattern, values is @any)` |
-| `runtime/tls_transport` | состояние TLS-клиента и сервера: асинхронные handshake, read, write и shutdown, авторизация пира, согласованные version/cipher/protocol |
+| `runtime/tls_settings` | общее у подключений одной политики TLS: сертификат с ключом, версии, протоколы, сессии |
+| `runtime/tls_transport` | состояние TLS-клиента и сервера: асинхронные handshake, read, write и shutdown, авторизация пира, согласованные version/cipher/protocol, продолжена ли сессия |
 | `runtime/stdio` | байты и строки stdin; запись и flush stdout/stderr |
 | `runtime/buffer` | непрозрачные байтовые и текстовые буферы |
 | `runtime/utf` | строгие encode/decode UTF-8/16/32 и длина валидного префикса |

@@ -3,12 +3,12 @@
 //! itself. This is the only TLS provider (runtime-core's twin went in #1016): the
 //! engine checks handshake signatures but not the peer chain, which
 //! `authorize` verifies explicitly (`runtime/x509.verify_chain`) before any
-//! application I/O; ciphertext is fed one record at a time, so one read
-//! returns the plaintext of at most one record.
+//! application I/O; ciphertext is fed one record at a time, and one read
+//! returns what the records that have arrived hold, up to its limit.
 //!
 //! All state lives on the VM thread. Received ciphertext and plaintext go to
 //! the shared buffers in the same poll that reads them, and outgoing records
-//! queue in wire order, so a cancelled operation loses no bytes. A read that
+//! wait in the engine in wire order, so a cancelled operation loses no bytes. A read that
 //! completed but is cancelled before its result reaches the program puts
 //! its plaintext back (`Received`).
 use crate::host::native_network::{Busy, Transport, host, interrupted_by};
@@ -18,14 +18,14 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
 use rustls::{ClientConnection, Connection, DigitallySignedStruct, ServerConnection, SignatureScheme};
 use std::cell::{Cell, RefCell};
-use std::io::Read;
+use std::io::{BufRead, Read};
 use std::rc::Rc;
 use std::sync::Arc;
 
 const CHUNK: usize = 65536;
 
 pub(crate) fn handles(native: Native) -> bool {
-    native.module() == "runtime/tls_transport"
+    matches!(native.module(), "runtime/tls_transport" | "runtime/tls_settings")
 }
 
 fn fail(n: Native, code: &str, message: &str) -> NativeFailure {
@@ -35,6 +35,20 @@ fn fail(n: Native, code: &str, message: &str) -> NativeFailure {
         operation: n.symbol().into(),
         message: message.into(),
     }
+}
+
+fn unavailable(n: Native) -> ProviderError {
+    fail(n, "unsupported", "required TLS engine policy unavailable").into()
+}
+
+/// What the connections of one policy share (`runtime/tls_settings`). A client keeps the sessions of its servers
+/// here, by name or address, and a server the keys of its tickets; `authorize` checks the certificate that a resumed
+/// session had as it does a new one.
+#[derive(Clone, Debug)]
+pub(crate) enum Settings {
+    Identity(Arc<rustls::sign::CertifiedKey>),
+    Client(Arc<rustls::ClientConfig>),
+    Server(Arc<rustls::ServerConfig>),
 }
 
 /// Peer verification is deferred to `authorize`.
@@ -139,11 +153,11 @@ pub(crate) struct Tls {
     server: bool,
     socket: RefCell<Option<Rc<Transport>>>,
     /// Ciphertext received but not yet fed to the engine.
-    incoming: RefCell<Vec<u8>>,
-    /// Plaintext read without a pending `read`.
+    incoming: RefCell<Incoming>,
+    /// Plaintext taken from the engine without a pending `read`; the engine may hold more after it.
     plain: RefCell<Vec<u8>>,
-    /// Records produced but not yet on the wire, in order.
-    outgoing: RefCell<Vec<u8>>,
+    /// Why the records after the plaintext that was read last are refused: the next read fails with it.
+    refused: RefCell<Option<Stop>>,
     /// Fires on `close`: pending operations fail.
     changed: tokio::sync::watch::Sender<()>,
     negotiated: Cell<bool>,
@@ -166,7 +180,7 @@ impl Tls {
             socket: RefCell::new(Some(socket)),
             incoming: RefCell::default(),
             plain: RefCell::default(),
-            outgoing: RefCell::default(),
+            refused: RefCell::default(),
             changed: tokio::sync::watch::channel(()).0,
             negotiated: Cell::new(false),
             authorized: Cell::new(false),
@@ -195,70 +209,46 @@ impl Tls {
         self.socket.borrow().clone().ok_or(Stop::Closed)
     }
 
-    /// Queue the engine's pending records and put the queue on the wire.
+    /// Put the engine's pending records on the wire.
     async fn flush(&self) -> Result<(), Stop> {
-        {
-            let mut connection = self.connection.borrow_mut();
-            let mut outgoing = self.outgoing.borrow_mut();
-            while connection.wants_write() {
-                connection.write_tls(&mut *outgoing).map_err(Stop::Socket)?;
+        while self.connection.borrow().wants_write() {
+            let socket = self.socket()?;
+            let written = self.connection.borrow_mut().write_tls(&mut Wire(&socket));
+            match written {
+                Ok(0) => return Err(Stop::Socket(std::io::ErrorKind::BrokenPipe.into())),
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => socket.writable().await.map_err(Stop::Socket)?,
+                Err(e) => return Err(Stop::Socket(e)),
             }
         }
-        while !self.outgoing.borrow().is_empty() {
-            let socket = self.socket()?;
-            socket.writable().await.map_err(Stop::Socket)?;
-            let written = match socket.try_write(&self.outgoing.borrow()) {
-                Ok(0) => return Err(Stop::Socket(std::io::ErrorKind::BrokenPipe.into())),
-                Ok(size) => size,
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
-                Err(e) => return Err(Stop::Socket(e)),
-            };
-            self.outgoing.borrow_mut().drain(..written);
-        }
         Ok(())
+    }
+
+    /// Feed the engine one record of those that have arrived; `None` when there is no whole one.
+    fn feed_arrived(&self) -> Option<Result<(), Stop>> {
+        let mut incoming = self.incoming.borrow_mut();
+        let mut connection = self.connection.borrow_mut();
+        let mut record = incoming.record()?;
+        while !record.is_empty() {
+            if let Err(e) = connection.read_tls(&mut record) {
+                return Some(Err(Stop::Protocol(e.to_string())));
+            }
+        }
+        Some(connection.process_new_packets().map(|_| ()).map_err(|refusal| Stop::Protocol(refusal.to_string())))
     }
 
     /// Feed the engine one record; false at the end of the stream.
     async fn feed_record(&self) -> Result<bool, Stop> {
         loop {
-            let record = {
-                let mut incoming = self.incoming.borrow_mut();
-                if incoming.len() >= 5 && !plausible_header(&incoming[..5]) {
-                    // Not TLS (#1024): the engine refuses the header at once
-                    // with an alert, instead of this read waiting for a body
-                    // the header only seems to announce ("GET /" reads as a
-                    // record of 8239 bytes).
-                    Some(incoming.drain(..).collect::<Vec<u8>>())
-                } else if incoming.len() >= 5 {
-                    let size = 5 + usize::from(u16::from_be_bytes([incoming[3], incoming[4]]));
-                    (incoming.len() >= size).then(|| incoming.drain(..size).collect::<Vec<u8>>())
-                } else {
-                    None
-                }
-            };
-            if let Some(record) = record {
-                let processed = {
-                    let mut connection = self.connection.borrow_mut();
-                    let mut slice = record.as_slice();
-                    while !slice.is_empty() {
-                        connection.read_tls(&mut slice).map_err(|e| Stop::Protocol(e.to_string()))?;
-                    }
-                    connection.process_new_packets().map(|_| ())
-                };
-                if let Err(refusal) = processed {
+            if let Some(fed) = self.feed_arrived() {
+                if fed.is_err() {
                     // Send the alert the engine queued, then fail.
                     let _ = self.flush().await;
-                    return Err(Stop::Protocol(refusal.to_string()));
                 }
-                return Ok(true);
+                return fed.map(|()| true);
             }
             let socket = self.socket()?;
-            socket.readable().await.map_err(Stop::Socket)?;
-            let taken = {
-                let mut incoming = self.incoming.borrow_mut();
-                incoming.reserve(CHUNK);
-                socket.try_read(&mut incoming)
-            };
+            let taken = socket.try_read(self.incoming.borrow_mut().space());
             match taken {
                 Ok(0) => {
                     let mut connection = self.connection.borrow_mut();
@@ -267,7 +257,7 @@ impl Tls {
                     return Ok(false);
                 }
                 Ok(_) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => socket.readable().await.map_err(Stop::Socket)?,
                 Err(e) => return Err(Stop::Socket(e)),
             }
         }
@@ -298,46 +288,71 @@ impl Tls {
         plain.extend(rest);
     }
 
+    /// Plaintext that is here already, at most `limit` bytes of it.
     fn take_plain(&self, limit: usize) -> Option<Vec<u8>> {
         let mut plain = self.plain.borrow_mut();
-        if plain.is_empty() {
-            return None;
+        if !plain.is_empty() {
+            let count = plain.len().min(limit);
+            return Some(plain.drain(..count).collect());
         }
-        let count = plain.len().min(limit);
-        Some(plain.drain(..count).collect())
+        let mut taken = Vec::new();
+        self.take_decrypted(&mut taken, limit);
+        (!taken.is_empty()).then_some(taken)
+    }
+
+    /// Move plaintext from the engine to `taken`, until that holds `limit` bytes.
+    fn take_decrypted(&self, taken: &mut Vec<u8>, limit: usize) {
+        let mut connection = self.connection.borrow_mut();
+        let mut reader = connection.reader();
+        while taken.len() < limit {
+            let count = match reader.fill_buf() {
+                Ok([]) | Err(_) => return,
+                Ok(chunk) => {
+                    let count = chunk.len().min(limit - taken.len());
+                    taken.extend_from_slice(&chunk[..count]);
+                    count
+                }
+            };
+            reader.consume(count);
+        }
     }
 
     /// The next plaintext; empty after the peer's `close_notify`.
     async fn receive(&self, limit: usize) -> Result<Vec<u8>, Stop> {
-        if let Some(ready) = self.take_plain(limit) {
-            return Ok(ready);
-        }
-        if self.eof.get() {
-            return Ok(Vec::new());
-        }
         let mut ended = false;
-        let mut buffer = vec![0u8; limit];
         loop {
-            {
-                let mut connection = self.connection.borrow_mut();
-                match connection.reader().read(&mut buffer) {
-                    Ok(0) => {
-                        self.eof.set(true);
-                        return Ok(Vec::new());
+            if let Some(mut ready) = self.take_plain(limit) {
+                // The records that came with it need no other read of the program. Nothing waits here: a cancelled
+                // wait would lose the plaintext, so an answer or an alert to the peer goes with the next operation.
+                while ready.len() < limit {
+                    match self.feed_arrived() {
+                        None => break,
+                        Some(Ok(())) => self.take_decrypted(&mut ready, limit),
+                        Some(Err(stop)) => {
+                            self.refused.replace(Some(stop));
+                            break;
+                        }
                     }
-                    Ok(count) => {
-                        buffer.truncate(count);
-                        // The rest of the record waits in the plaintext buffer.
-                        let mut rest = Vec::new();
-                        let _ = connection.reader().read_to_end(&mut rest);
-                        self.plain.borrow_mut().extend(rest);
-                        return Ok(buffer);
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && !ended => {}
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Err(Stop::Truncated),
-                    Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Err(Stop::Truncated),
-                    Err(e) => return Err(Stop::Protocol(e.to_string())),
                 }
+                return Ok(ready);
+            }
+            if self.eof.get() {
+                return Ok(Vec::new());
+            }
+            if self.refused.borrow().is_some() {
+                let _ = self.flush().await;
+                return Err(self.refused.take().unwrap_or(Stop::Closed));
+            }
+            let end = self.connection.borrow_mut().reader().fill_buf().map(<[u8]>::len);
+            match end {
+                Ok(_) => {
+                    self.eof.set(true);
+                    return Ok(Vec::new());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && !ended => {}
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Err(Stop::Truncated),
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Err(Stop::Truncated),
+                Err(e) => return Err(Stop::Protocol(e.to_string())),
             }
             ended = !self.feed_record().await?;
             self.flush().await?;
@@ -345,17 +360,16 @@ impl Tls {
     }
 
     async fn send(&self, payload: &[u8]) -> Result<(), Stop> {
-        for part in payload.chunks(16384) {
-            let mut offset = 0;
-            while offset < part.len() {
-                let written = std::io::Write::write(&mut self.connection.borrow_mut().writer(), &part[offset..])
-                    .map_err(|e| Stop::Protocol(e.to_string()))?;
-                if written == 0 {
-                    return Err(Stop::Socket(std::io::ErrorKind::BrokenPipe.into()));
-                }
-                offset += written;
-                self.flush().await?;
+        let mut offset = 0;
+        while offset < payload.len() {
+            // The engine takes as much as its buffer holds, some records at a time.
+            let written = std::io::Write::write(&mut self.connection.borrow_mut().writer(), &payload[offset..])
+                .map_err(|e| Stop::Protocol(e.to_string()))?;
+            if written == 0 {
+                return Err(Stop::Socket(std::io::ErrorKind::BrokenPipe.into()));
             }
+            offset += written;
+            self.flush().await?;
         }
         Ok(())
     }
@@ -379,6 +393,52 @@ impl Tls {
                 break;
             }
         }
+        Ok(())
+    }
+}
+
+/// Ciphertext that has arrived: the bytes from `start` on are not fed yet.
+#[derive(Debug, Default)]
+struct Incoming {
+    bytes: Vec<u8>,
+    start: usize,
+}
+
+impl Incoming {
+    /// The next whole record, which counts as fed.
+    fn record(&mut self) -> Option<&[u8]> {
+        let rest = &self.bytes[self.start..];
+        let header = rest.first_chunk::<5>()?;
+        // What is not TLS (#1024) is fed whole: the engine refuses the header at once with an alert, instead of this read
+        // waiting for a body the header only seems to announce ("GET /" reads as a record of 8239 bytes).
+        let size = if plausible_header(header) { 5 + usize::from(u16::from_be_bytes([header[3], header[4]])) } else { rest.len() };
+        let record = rest.get(..size)?;
+        self.start += size;
+        Some(record)
+    }
+
+    /// Where the next bytes go: after those that are not fed yet.
+    fn space(&mut self) -> &mut Vec<u8> {
+        self.bytes.drain(..self.start);
+        self.start = 0;
+        self.bytes.reserve(CHUNK);
+        &mut self.bytes
+    }
+}
+
+/// The socket as the engine writes to it: several records with one call.
+struct Wire<'a>(&'a Transport);
+
+impl std::io::Write for Wire<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.try_write(bytes)
+    }
+
+    fn write_vectored(&mut self, parts: &[std::io::IoSlice<'_>]) -> std::io::Result<usize> {
+        self.0.try_write_vectored(parts)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
 }
@@ -436,13 +496,11 @@ impl Drop for Abort {
     }
 }
 
-/// `SNIHostName` rules: only a host name is sent.
+/// The name or the address of the server. Only a name is sent to it; sessions are kept under either.
 fn server_name(server: &str) -> Option<ServerName<'static>> {
-    let sni = !server.is_empty() && !server.bytes().all(|b| b.is_ascii_digit() || b == b'.');
-    if sni {
-        ServerName::try_from(server.to_string()).ok()
-    } else {
-        Some(ServerName::IpAddress(std::net::Ipv4Addr::UNSPECIFIED.into()))
+    match server.parse::<std::net::IpAddr>() {
+        Ok(address) => Some(ServerName::IpAddress(address.into())),
+        Err(_) => ServerName::try_from(server.to_string()).ok(),
     }
 }
 
@@ -524,6 +582,7 @@ impl Heap {
     fn tls_execute(&mut self, n: Native, a: &[Slot]) -> Result<Slot, ProviderError> {
         use Native::*;
         match n {
+            TlsSettingsIdentity | TlsSettingsClientSettings | TlsSettingsServerSettings => self.tls_settings(n, a),
             TlsTransportClient => self.tls_client(n, a),
             TlsTransportServer => self.tls_server(n, a),
             TlsTransportClose => {
@@ -648,6 +707,11 @@ impl Heap {
                 };
                 Ok(self.allocate_text(version.into())?)
             }
+            TlsTransportResumed => {
+                let state = self.tls_verified(n, a[0])?;
+                let kind = state.connection.borrow().handshake_kind();
+                Ok(Slot::boolean(kind == Some(rustls::HandshakeKind::Resumed)))
+            }
             TlsTransportCipher => {
                 let state = self.tls_verified(n, a[0])?;
                 let suite = state
@@ -673,105 +737,122 @@ impl Heap {
         }
     }
 
+    /// The settings of `runtime/tls_settings`.
+    fn tls_settings(&mut self, n: Native, a: &[Slot]) -> Result<Slot, ProviderError> {
+        let made = match n {
+            Native::TlsSettingsIdentity => {
+                let mut chain: Vec<CertificateDer<'static>> = Vec::new();
+                for source in self.elements(a[0])? {
+                    chain.push(CertificateDer::from(self.byte_slice(source)?.into_owned()));
+                }
+                let key = self.byte_slice(a[1])?.into_owned();
+                if chain.is_empty() || chain.len() > 16 || key.is_empty() {
+                    return Err(fail(n, "invalid_input", "one to sixteen certificates and a key are needed").into());
+                }
+                let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key));
+                let pair = rustls::sign::CertifiedKey::from_der(chain, key, &provider()).map_err(|error| {
+                    use rustls::{Error::InconsistentKeys, InconsistentKeys::KeyMismatch};
+                    let message = match error {
+                        InconsistentKeys(KeyMismatch) => "the key is not that of the first certificate".to_string(),
+                        error => error.to_string(),
+                    };
+                    fail(n, "invalid_input", &message)
+                })?;
+                Settings::Identity(Arc::new(pair))
+            }
+            Native::TlsSettingsClientSettings => {
+                let versions = self.tls_versions(n, a[0])?;
+                let protocols = self.tls_protocols(n, a[1])?;
+                let provider = Arc::new(provider());
+                let mut config = rustls::ClientConfig::builder_with_provider(provider.clone())
+                    .with_protocol_versions(versions)
+                    .map_err(|_| unavailable(n))?
+                    .dangerous()
+                    .with_custom_certificate_verifier(Arc::new(Deferred(provider)))
+                    .with_no_client_auth();
+                config.alpn_protocols = protocols;
+                Settings::Client(Arc::new(config))
+            }
+            Native::TlsSettingsServerSettings => {
+                let versions = self.tls_versions(n, a[0])?;
+                let Settings::Identity(identity) = self.tls_settings_of(a[1])? else {
+                    return Err(Error("expected a TlsKey".into()).into());
+                };
+                let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(provider()))
+                    .with_protocol_versions(versions)
+                    .map_err(|_| unavailable(n))?
+                    .with_no_client_auth()
+                    .with_cert_resolver(Arc::new(rustls::sign::SingleCertAndKey::from(identity)));
+                // Tickets keep the sessions with the clients, so that their number costs no memory here. The keys are
+                // those of this process and change every six hours.
+                config.ticketer = rustls::crypto::ring::Ticketer::new().map_err(|_| unavailable(n))?;
+                Settings::Server(Arc::new(config))
+            }
+            _ => return Err(Error("unsupported TLS provider".into()).into()),
+        };
+        Ok(Slot { tag: HANDLE, bits: self.handles.allocate(Handle::TlsSettings(made))? })
+    }
+
+    fn tls_settings_of(&self, slot: Slot) -> Result<Settings, Error> {
+        if slot.kind() != HANDLE {
+            return Err(Error("expected TLS settings".into()));
+        }
+        match self.handles.get(slot.bits)? {
+            Handle::TlsSettings(settings) => Ok(settings.clone()),
+            _ => Err(Error("expected TLS settings".into())),
+        }
+    }
+
+    /// The versions of a mask: 1 is TLS 1.2, 2 is TLS 1.3.
+    fn tls_versions(&self, n: Native, mask: Slot) -> Result<&'static [&'static rustls::SupportedProtocolVersion], ProviderError> {
+        static OLD: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS12];
+        static NEW: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS13];
+        static BOTH: &[&rustls::SupportedProtocolVersion] = &[&rustls::version::TLS13, &rustls::version::TLS12];
+        match self.integer(mask)? {
+            Integer::Small(1) => Ok(OLD),
+            Integer::Small(2) => Ok(NEW),
+            Integer::Small(3) => Ok(BOTH),
+            _ => Err(fail(n, "invalid_input", "invalid TLS version selection").into()),
+        }
+    }
+
+    /// The names of protocols for ALPN, as bytes.
+    fn tls_protocols(&mut self, n: Native, protocols: Slot) -> Result<Vec<Vec<u8>>, ProviderError> {
+        let mut names: Vec<Vec<u8>> = Vec::new();
+        for protocol in self.elements(protocols)? {
+            let name = self.text(protocol)?.chars().map(|c| u8::try_from(u32::from(c)).ok()).collect::<Option<Vec<u8>>>();
+            match name {
+                Some(name) if (1..=255).contains(&name.len()) && !names.contains(&name) && names.len() < 16 => names.push(name),
+                _ => return Err(fail(n, "invalid_input", "invalid TLS protocols").into()),
+            }
+        }
+        Ok(names)
+    }
+
     fn tls_client(&mut self, n: Native, a: &[Slot]) -> Result<Slot, ProviderError> {
         let socket = self.network_stream(a[0])?.take_for_tls(n)?;
         // Every refusal below closes the taken socket (it is dropped).
-        let choice = match self.integer(a[1])? {
-            Integer::Small(v) => v,
-            Integer::Big(_) => 0,
+        let Settings::Client(config) = self.tls_settings_of(a[1])? else {
+            return Err(Error("expected TlsClientSettings".into()).into());
         };
-        if !(1..=3).contains(&choice) {
-            return Err(fail(n, "invalid_input", "invalid TLS version selection").into());
-        }
-        let server = self.text(a[3])?.to_string();
-        let mut valid = server.encode_utf16().count() <= 253
-            && server.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
-        let protocols = self.elements(a[2])?;
-        valid &= protocols.len() <= 16;
-        let mut names: Vec<String> = Vec::new();
-        for protocol in protocols {
-            let name = self.text(protocol)?.to_string();
-            if name.is_empty()
-                || name.encode_utf16().count() > 255
-                || name.chars().any(|c| u32::from(c) >= 256)
-                || names.contains(&name)
-            {
-                valid = false;
-            }
-            names.push(name);
-        }
-        if !valid {
-            return Err(fail(n, "invalid_input", "invalid TLS client configuration").into());
-        }
-        let unavailable = || ProviderError::from(fail(n, "unsupported", "required TLS engine policy unavailable"));
-        let provider = Arc::new(provider());
-        let versions: &[&'static rustls::SupportedProtocolVersion] = match choice {
-            1 => &[&rustls::version::TLS12],
-            2 => &[&rustls::version::TLS13],
-            _ => &[&rustls::version::TLS13, &rustls::version::TLS12],
-        };
-        let mut config = rustls::ClientConfig::builder_with_provider(provider.clone())
-            .with_protocol_versions(versions)
-            .map_err(|_| unavailable())?
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(Deferred(provider)))
-            .with_no_client_auth();
-        config.alpn_protocols = names.iter().map(|name| name.chars().map(|c| c as u8).collect()).collect();
-        let name = server_name(&server).ok_or_else(unavailable)?;
-        let connection = ClientConnection::new(Arc::new(config), name).map_err(|_| unavailable())?;
+        let name = server_name(self.text(a[2])?).ok_or_else(|| unavailable(n))?;
+        let connection = ClientConnection::new(config, name).map_err(|_| unavailable(n))?;
         let state = Tls::new(Connection::Client(connection), socket);
         Ok(Slot { tag: HANDLE, bits: self.handles.allocate(Handle::Tls(Rc::new(state)))? })
     }
 
-    /// A TLS server over an accepted stream (#209): the certificate chain (DER,
-    /// the server's own first) and a PKCS #8 key (DER); no client certificate
-    /// is asked for.
+    /// A TLS server over an accepted stream (#209); no client certificate is asked for.
     fn tls_server(&mut self, n: Native, a: &[Slot]) -> Result<Slot, ProviderError> {
         let socket = self.network_stream(a[0])?.take_for_tls(n)?;
-        let choice = match self.integer(a[1])? {
-            Integer::Small(v) => v,
-            Integer::Big(_) => 0,
+        let Settings::Server(mut config) = self.tls_settings_of(a[1])? else {
+            return Err(Error("expected TlsServerSettings".into()).into());
         };
-        if !(1..=3).contains(&choice) {
-            return Err(fail(n, "invalid_input", "invalid TLS version selection").into());
+        let protocols = self.tls_protocols(n, a[2])?;
+        if config.alpn_protocols != protocols {
+            // A copy shares the identity and the keys of the tickets.
+            Arc::make_mut(&mut config).alpn_protocols = protocols;
         }
-        let protocols = self.elements(a[2])?;
-        let mut valid = protocols.len() <= 16;
-        let mut names: Vec<String> = Vec::new();
-        for protocol in protocols {
-            let name = self.text(protocol)?.to_string();
-            if name.is_empty()
-                || name.encode_utf16().count() > 255
-                || name.chars().any(|c| u32::from(c) >= 256)
-                || names.contains(&name)
-            {
-                valid = false;
-            }
-            names.push(name);
-        }
-        let mut chain: Vec<CertificateDer<'static>> = Vec::new();
-        for source in self.elements(a[3])? {
-            chain.push(CertificateDer::from(self.byte_slice(source)?.into_owned()));
-        }
-        let key = self.byte_slice(a[4])?.into_owned();
-        if !valid || chain.is_empty() || chain.len() > 16 || key.is_empty() {
-            return Err(fail(n, "invalid_input", "invalid TLS server configuration").into());
-        }
-        let unavailable = || ProviderError::from(fail(n, "unsupported", "required TLS engine policy unavailable"));
-        let provider = Arc::new(provider());
-        let versions: &[&'static rustls::SupportedProtocolVersion] = match choice {
-            1 => &[&rustls::version::TLS12],
-            2 => &[&rustls::version::TLS13],
-            _ => &[&rustls::version::TLS13, &rustls::version::TLS12],
-        };
-        let mut config = rustls::ServerConfig::builder_with_provider(provider)
-            .with_protocol_versions(versions)
-            .map_err(|_| unavailable())?
-            .with_no_client_auth()
-            .with_single_cert(chain, PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key)))
-            .map_err(|e| ProviderError::from(fail(n, "invalid_input", &e.to_string())))?;
-        config.alpn_protocols = names.iter().map(|name| name.chars().map(|c| c as u8).collect()).collect();
-        let connection = ServerConnection::new(Arc::new(config)).map_err(|_| unavailable())?;
+        let connection = ServerConnection::new(config).map_err(|_| unavailable(n))?;
         let state = Tls::new(Connection::Server(connection), socket);
         Ok(Slot { tag: HANDLE, bits: self.handles.allocate(Handle::Tls(Rc::new(state)))? })
     }
@@ -955,6 +1036,98 @@ mod tests {
             peer.write_all(&[0x16, 0x03, 0x01, 0x02, 0x00, 0x01, 0x00, 0x01, 0xfc]).await.unwrap();
             let waited = tokio::time::timeout(Duration::from_millis(300), state.negotiate()).await;
             assert!(waited.is_err(), "a partial record must keep the handshake waiting");
+        });
+    }
+
+    /// Two states that have shaken hands over localhost, with the certificate of `std/net/tls.ok`.
+    async fn pair() -> (Rc<Tls>, Rc<Tls>) {
+        use rustls::pki_types::pem::PemObject;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (client, accepted) = tokio::join!(tokio::net::TcpStream::connect(address), listener.accept());
+        let provider = Arc::new(provider());
+        let source = include_str!("../../../../../std/net/tls.ok");
+        let pem = |name: &str| {
+            let text = source.split_once(&format!("hidden const {name} = \"")).unwrap().1.split_once('"').unwrap().0;
+            text.replace("\\n", "\n")
+        };
+        let chain = vec![CertificateDer::from_pem_slice(pem("TLS_TEST_CERTIFICATE").as_bytes()).unwrap()];
+        let key = PrivateKeyDer::from_pem_slice(pem("TLS_TEST_KEY").as_bytes()).unwrap();
+        let server = rustls::ServerConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions().unwrap().with_no_client_auth()
+            .with_single_cert(chain, key).unwrap();
+        let config = rustls::ClientConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions().unwrap().dangerous()
+            .with_custom_certificate_verifier(Arc::new(Deferred(provider))).with_no_client_auth();
+        let client_engine = ClientConnection::new(Arc::new(config), server_name("localhost").unwrap()).unwrap();
+        let server_engine = ServerConnection::new(Arc::new(server)).unwrap();
+        let client = Rc::new(Tls::new(Connection::Client(client_engine), Rc::new(Transport::from(client.unwrap()))));
+        let server = Rc::new(Tls::new(Connection::Server(server_engine), Rc::new(Transport::from(accepted.unwrap().0))));
+        let (one, other) = tokio::join!(client.negotiate(), server.negotiate());
+        one.unwrap();
+        other.unwrap();
+        (client, server)
+    }
+
+    /// A read takes the records that have arrived, up to its limit, and what it leaves is read next, in order.
+    #[test]
+    fn a_read_takes_the_records_that_have_arrived() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let (client, server) = pair().await;
+            for part in ["one ", "two ", "three"] {
+                client.send(part.as_bytes()).await.unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert_eq!(server.receive(6).await.unwrap(), b"one tw");
+            assert_eq!(server.receive(1).await.unwrap(), b"o");
+            // What a cancelled read had taken goes before the rest.
+            server.return_plain(b"two".to_vec());
+            assert_eq!(server.receive(2).await.unwrap(), b"tw");
+            assert_eq!(server.receive(1).await.unwrap(), b"o");
+            assert_eq!(server.receive(100).await.unwrap(), b" three");
+            let large: Vec<u8> = (0..1_000_000u32).map(|at| at.to_le_bytes()[0]).collect();
+            let (sent, got) = tokio::join!(client.send(&large), async {
+                let mut got = Vec::new();
+                while got.len() < large.len() {
+                    got.extend(server.receive(CHUNK).await.unwrap());
+                }
+                got
+            });
+            sent.unwrap();
+            assert!(got == large);
+        });
+    }
+
+    /// What came before a record that is refused is read first, and the refusal is not forgotten; the same with an end.
+    #[test]
+    fn plaintext_before_a_refused_record_is_delivered() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let (client, server) = pair().await;
+            client.send(b"good").await.unwrap();
+            client.socket().unwrap().try_write(&[23, 3, 3, 0, 20, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]).unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert_eq!(server.receive(100).await.unwrap(), b"good");
+            assert!(matches!(server.receive(100).await, Err(Stop::Protocol(_))));
+
+            let (client, server) = pair().await;
+            client.send(b"last").await.unwrap();
+            client.connection.borrow_mut().send_close_notify();
+            client.flush().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert_eq!(server.receive(100).await.unwrap(), b"last");
+            assert_eq!(server.receive(100).await.unwrap(), b"");
+
+            let (client, server) = pair().await;
+            client.send(b"half").await.unwrap();
+            // A socket closed with the server's tickets unread would be a reset and not an end.
+            assert!(tokio::time::timeout(Duration::from_millis(50), client.receive(1)).await.is_err());
+            client.abort();
+            drop(client);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert_eq!(server.receive(100).await.unwrap(), b"half");
+            assert!(matches!(server.receive(100).await, Err(Stop::Truncated)));
         });
     }
 

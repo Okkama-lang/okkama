@@ -120,7 +120,7 @@ The first pass ended on 2027-01-01. What it left that an ordinary program meets 
 |---|---|---|
 | `encoding`: the older charsets of one byte | #1886 | done 2027-01-01 |
 | `message`, `mail`: heads with raw UTF-8 and old charsets | #1887 | |
-| `net`: one TLS configuration, sessions resumed | #1888 | |
+| `net`: one TLS configuration, sessions resumed | #1888 | done 2027-01-01 |
 | `crypto`: a password is hashed beside the other tasks | #1889 | |
 | `http`: a URL is parsed once, fewer async frames | #1890 | |
 | `http`: a client sends a form with files | #1891 | |

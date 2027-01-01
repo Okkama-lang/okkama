@@ -8,6 +8,46 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## Second pass, `net/tls`: #1888. Done 2027-01-01
+
+**What was wrong.** Every connection, of a client and of a server, made its own configuration, read the key of the server again, and for a client the
+roots of the system too: 150 certificates, some 0.5 ms each time and more than the handshake itself. No session was resumed. Records were copied
+several times on their way, and each went to the socket with a call of its own.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| | `TlsDetails.resumed()`, `TlsDetails(…, resumed: true)` |
+| `TlsClientPolicy.versions()`, `TlsServerPolicy.versions()` | `settings()`, for the handshakes: what the runtime keeps for all connections of the policy |
+| | `TlsClientPolicy.roots()`, for the handshakes |
+| `TlsIdentity.chain()`, `secret()` | `key()`, for the handshakes; the program has the PEM texts |
+
+**Behaves differently.**
+- A policy is what connections share. The sessions of a client, the keys of a server's tickets and the roots live as long as it does; the roots are read
+  when its first connection asks. `HttpClient`, `HttpServer`, `WebSocketConnecting` and a `PostgresDatabase` keep one policy each.
+- `TlsIdentity` refuses a key that is not that of its first certificate. Before, the first connection failed.
+- One read returns what has arrived, up to its limit, and not one record at most.
+- The name for an address is the address itself, so sessions of two addresses are never mixed.
+
+**Natives.** `runtime/tls_settings`: `identity`, `client_settings`, `server_settings`. `client` and `server` of `runtime/tls_transport` take them; `resumed`.
+The certificate of a resumed session is checked like any other: authority, name and time.
+
+**Speed.** µs on the loopback, client and server in one process; Python is `ssl` with two threads for connections and asyncio for writes.
+
+| | Before | Now | Python |
+|---|---|---|---|
+| TLS 1.3, connect, 1 byte there and back | 518 to 620 | 410 to 487 | 850 to 915, resumed 593 to 745 |
+| TLS 1.2, the same | 513 to 520 | 300 to 311 | 690 to 720, resumed 314 to 325 |
+| 16 KB one way | 20.1 to 22.9 | 14.2 | 15.3 to 16.1 |
+| 1 MB one way | 1180 to 1210 | 749 | 724 to 759 |
+| 100 bytes one way | 6.1 to 6.3 | 3.8 to 3.9 | 3.8 to 3.9 |
+
+**Decided.**
+- No session is shared between policies, and a server's ticket keys are those of its process: a client that meets another worker of a Prefork server makes
+  a full handshake.
+- No early data (0-RTT): a request could be replayed.
+
 ## Second pass, `encoding/charset`: #1886. Done 2027-01-01
 
 **What was wrong.** `Charset` knew UTF, US-ASCII and ISO-8859-1. A mail in windows-1251 or KOI8-R was `MimeError.charset`, its subject stayed

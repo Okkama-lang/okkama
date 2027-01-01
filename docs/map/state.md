@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1888 — TLS settings shared by a policy (2027-01-01)
+
+- `runtime/tls_settings` (`host/native_tls.rs`, `Settings`) holds the rustls configuration of a policy; `net/tls` makes it with `once let` in `settings()`. Records
+  go from and to the engine without buffers between (`Incoming`, `Wire`). 579 natives, next id 901.
+
 ## #1676 — `blade test` for the whole project (2027-01-01)
 
 - `blade/src/suite.rs`: files of the project → modules (`units`) → one `okkama run -t` each (`run`), the total read from its lines. `project::test` generates,
