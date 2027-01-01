@@ -6,6 +6,30 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.12.8] — 2027-01-01
+
+A fix release of the stable line. A program that compiled with 0.12.7 compiles with 0.12.8. One kind of program needs a change: one
+that calls `TerminalSession.move` with rows and columns counted from 0 has to count them from 1, as the documentation says. A cancelled
+call no longer spoils a helper of `os/port`, caches keep the replies of `Cors` apart, and `ParsedXml` refuses what is not XML.
+
+### Fixed
+
+- A call to a `Port` that is cancelled while its request is being written stops the helper, and the next call starts another one. The
+  helper took the next request for the rest of the one cut short, and every later call to it failed or waited until its timeout (#1832).
+- `Cors` with one origin says `Vary: Origin` in every reply, also in those to other origins and without one. A shared cache could
+  keep a reply without `Access-Control-Allow-Origin` and hand it to the origin that is allowed (#1882).
+- `ParsedXml` refuses a malformed XML declaration, a malformed DOCTYPE and `xmlns:="u"`, which it took for the default namespace. An
+  unbound prefix is reported at its tag, not at offset 0 (#1883).
+- `Number(text).float()` of a whole number of 309 digits or more is the nearest float, as it is with a point. It stopped the program
+  with a `RuntimeError` (#1841).
+- `Sample.mean()` of equal values is that value. Fifty times `1.0` gave `0.9999999999999999` (#1839).
+- `TerminalSession.move(row: 1, column: 1)` goes to the first row and the first column, as its documentation says. It went to the
+  second ones, so a program that counted from 0 to make up for it has to add one. `0` is still the first (#1845).
+- `Wrapped` and `Shortened` keep a no-break space, and do not break a line at it: `10\u{a0}000` stays one word (#1848).
+- `normalized()` of a relative reference leaves its path alone. `../faq` became `faq`, which leads elsewhere (#1855).
+- `match` with a case of an enum that the file does not import says so and shows the import to add. It said that the pattern belongs to
+  another type of the same name (#1856).
+
 ## [0.12.7] — 2027-01-01
 
 A fix release of the stable line. A program that compiled with 0.12.6 compiles with 0.12.7 and needs no change. The mail clients
@@ -11788,7 +11812,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.7...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.8...HEAD
+[0.12.8]: https://github.com/Okkama-lang/okkama/compare/v0.12.7...v0.12.8
 [0.12.7]: https://github.com/Okkama-lang/okkama/compare/v0.12.6...v0.12.7
 [0.12.6]: https://github.com/Okkama-lang/okkama/compare/v0.12.5...v0.12.6
 [0.12.5]: https://github.com/Okkama-lang/okkama/compare/v0.12.4...v0.12.5
