@@ -180,12 +180,12 @@ object TerminalSession does Closing, TerminalModeApplying, TerminalScreenApplyin
         self.control(code);
     }
 
-    // Moves the cursor to row and column, from 1.
+    // Moves the cursor to row and column, counted from 1; 0 is the first one too.
     move(row is int, column is int) is void {
         self.interactive_screen();
-        confirm row >= 0 && column >= 0 && row < 65535 && column < 65535
-            else throw TerminalUnavailable.because("screen coordinates must be in 0..65534");
-        self.control((row + 1).string() + ";" + (column + 1).string() + "H");
+        confirm row >= 0 && column >= 0 && row <= 65535 && column <= 65535
+            else throw TerminalUnavailable.because("screen coordinates must be in 0..65535");
+        self.control(CursorPlace(row: row, column: column).code());
     }
 
     // Shows or hides the cursor.
@@ -593,6 +593,36 @@ object TerminalOutput does Writing, WritingText {
             throw TerminalProblem(e).error();
         }
     }
+}
+
+// A place on the screen as the code that moves the cursor there says it: rows
+// and columns are counted from 1, and 0 is the first one too (#1845).
+hidden object CursorPlace {
+    has row, column is int;
+
+    CursorPlace(:row, :column);
+
+    code() is string {
+        let down = if row > 1 {
+            row;
+        }
+        else {
+            1;
+        };
+        let across = if column > 1 {
+            column;
+        }
+        else {
+            1;
+        };
+        down.string() + ";" + across.string() + "H";
+    }
+}
+
+test "the cursor goes to the row and the column named, counted from 1" {
+    test.is(CursorPlace(row: 1, column: 1).code(), "1;1H");
+    test.is(CursorPlace(row: 2, column: 5).code(), "2;5H");
+    test.is(CursorPlace(row: 0, column: 0).code(), "1;1H");
 }
 
 // Console output converts whole Unicode scalar slices, never arbitrary byte
