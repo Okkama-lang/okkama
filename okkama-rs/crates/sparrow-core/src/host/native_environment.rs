@@ -43,11 +43,15 @@ fn name(n: Native, s: &str) -> Result<String, ProviderError> {
             "Environment name contains \"=\"",
         ));
     }
-    Ok(if cfg!(windows) {
+    Ok(spelled(s))
+}
+/// A name as the host tells names apart.
+fn spelled(s: &str) -> String {
+    if cfg!(windows) {
         s.to_uppercase()
     } else {
         s.into()
-    })
+    }
 }
 fn value(n: Native, s: &str) -> Result<String, ProviderError> {
     if s.contains('\0') {
@@ -58,6 +62,17 @@ fn value(n: Native, s: &str) -> Result<String, ProviderError> {
         ));
     }
     Ok(s.into())
+}
+/// The file that a command called `program` runs with `path` as its PATH, or "".
+#[cfg(all(unix, feature = "host"))]
+fn program_file(path: Option<&str>, program: &str) -> String {
+    crate::host::process_host::program_file(&host::cwd(), path, program)
+        .map(|found| found.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+#[cfg(not(all(unix, feature = "host")))]
+fn program_file(_path: Option<&str>, _program: &str) -> String {
+    String::new()
 }
 impl Heap {
     fn environment_map(
@@ -104,59 +119,31 @@ impl Heap {
         use Native::*;
         match n {
             EnvironmentEnvironmentSnapshot => {
-                let mut out = BTreeMap::new();
-                for (key, content) in host::environment().iter() {
-                    let key = name(n, key)?;
-                    let content = value(n, content)?;
-                    if out.insert(key, content).is_some() {
-                        return Err(failed(
-                            n,
-                            "invalid_data",
-                            "Process environment contains colliding variable names",
-                        ));
+                // What the process was started with is not the program's mistake: an entry that no variable can be
+                // is left out, as one that is not UTF-8 is (#1467).
+                let out = host::environment()
+                    .iter()
+                    .filter_map(|(key, content)| Some((name(n, key).ok()?, content.clone())))
+                    .collect();
+                Ok(self.environment_publish(out)?)
+            }
+            EnvironmentEnvironmentNormalize => {
+                let out = self.environment_map(n, a[0])?;
+                Ok(self.environment_publish(out)?)
+            }
+            EnvironmentEnvironmentName => Ok(self.allocate_text(spelled(self.text(a[0])?))?),
+            EnvironmentEnvironmentProgram => {
+                let found = {
+                    let program = self.text(a[1])?;
+                    let mut path = None;
+                    for (key, content) in self.map_entries(a[0])? {
+                        if self.text(key)? == "PATH" {
+                            path = Some(self.text(content)?);
+                        }
                     }
-                }
-                Ok(self.environment_publish(out)?)
-            }
-            EnvironmentEnvironmentNormalize
-            | EnvironmentEnvironmentAdd
-            | EnvironmentEnvironmentDiff => {
-                let mut out = self.environment_map(n, a[0])?;
-                if n == EnvironmentEnvironmentAdd {
-                    out.insert(
-                        name(n, self.text(a[1])?)?,
-                        value(n, self.text(a[2])?)?,
-                    );
-                }
-                if n == EnvironmentEnvironmentDiff {
-                    out.remove(&name(n, self.text(a[1])?)?);
-                }
-                Ok(self.environment_publish(out)?)
-            }
-            EnvironmentEnvironmentName => {
-                Ok(self.allocate_text(name(n, self.text(a[0])?)?)?)
-            }
-            EnvironmentEnvironmentHome => {
-                let values = self.environment_map(n, a[0])?;
-                let home = if cfg!(windows) {
-                    values
-                        .get("USERPROFILE")
-                        .filter(|s| !s.is_empty())
-                        .cloned()
-                        .or_else(|| {
-                            Some(format!(
-                                "{}{}",
-                                values.get("HOMEDRIVE")?,
-                                values.get("HOMEPATH")?
-                            ))
-                        })
-                } else {
-                    values.get("HOME").cloned()
+                    program_file(path, program)
                 };
-                Ok(self
-                    .allocate_text(home.filter(|s| !s.is_empty()).ok_or_else(|| {
-                        failed(n, "not_found", "Home directory is unavailable")
-                    })?)?)
+                Ok(self.allocate_text(found)?)
             }
             EnvironmentEnvironmentPathSeparator => {
                 Ok(self.allocate_text(if cfg!(windows) { ";" } else { ":" }.into())?)

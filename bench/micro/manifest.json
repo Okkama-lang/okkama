@@ -4038,12 +4038,12 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "os/environment:Environment.addition",
       "os/environment:Environment.boolean",
-      "os/environment:Environment.difference",
       "os/environment:Environment.int",
       "os/environment:Environment.list",
-      "os/environment:Environment.new"
+      "os/environment:Environment.minus",
+      "os/environment:Environment.new",
+      "os/environment:Environment.plus"
     ]
   },
   "layered-settings": {
@@ -4839,10 +4839,9 @@
     "actions": [
       "os/directory:WorkingDirectory.new",
       "os/directory:WorkingDirectory.path",
-      "os/platform:Host.cpu_count",
-      "os/platform:Host.new",
       "os/platform:Platform.byte_order",
-      "os/platform:Platform.new"
+      "os/platform:Platform.new",
+      "os/platform:Platform.processors"
     ]
   },
   "cldr-tables": {
@@ -8472,9 +8471,11 @@
       "os/environment:Environment.maybe",
       "os/environment:Environment.membership",
       "os/environment:Environment.text",
-      "os/environment:EnvironmentMaybeValue.boolean",
-      "os/environment:EnvironmentMaybeValue.int",
-      "os/platform:Platform.architecture"
+      "os/environment:EnvironmentMaybeReader.boolean",
+      "os/environment:EnvironmentMaybeReader.int",
+      "os/platform:Platform.architecture",
+      "os/platform:Platform.host_name",
+      "os/platform:Platform.operating_system"
     ]
   },
   "os-search-path": {
@@ -8483,18 +8484,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "os/environment",
-      "os/platform"
+      "os/environment"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "os/environment:SearchPath.cursor",
-      "os/environment:SearchPath.first",
-      "os/environment:SearchPath.item",
-      "os/environment:SearchPath.last",
-      "os/environment:SearchPath.size",
-      "os/platform:Host.name",
-      "os/platform:Platform.operating_system"
+      "os/environment:Environment.paths",
+      "os/environment:Environment.program"
     ]
   },
   "math-integer-work": {

@@ -2,9 +2,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "os/environment" take Environment;
-import "os/platform" take Platform, Host, OperatingSystem;
-import "os/environment" take InvalidEnvironmentValue;
+import "os/environment" take Environment, EnvironmentError;
+import "os/platform" take Platform, OperatingSystem;
 
 // A given environment read: home, membership, text and maybe values (int, boolean); platform facts (host-independent checks).
 object Bench {
@@ -15,9 +14,9 @@ object Bench {
         let x = v.string();
         let env = Environment(values: ["HOME": "/home/u" + x, "PORT": (8000 + v).string(), "DEBUG": ["true", "false", "yes", "false"][i % 4], "NAME": "n" + x]);
         let os = Platform().operating_system();
-        let total = env.home().path().string().length() + (if env.membership(["PORT", "NOPE"][i % 2]) { 100; } else { 0; }) + 1000 * env.text("NAME").length()
-            + (env.maybe("PORT").int() else 0) * 10000 + (try { if env.maybe("DEBUG").boolean() else false { 100000000; } else { 0; }; } catch e is InvalidEnvironmentValue { 300000000; })
-            + (if Platform().architecture().length() > 0 && os != OperatingSystem.windows && Host().name().length() >= 0 { 10; } else { 20; });
+        let total = env.home().path().string().length() + (if ["PORT", "NOPE"][i % 2] in env { 100; } else { 0; }) + 1000 * env.text("NAME").length()
+            + (env.maybe("PORT").int() else 0) * 10000 + (try { if env.maybe("DEBUG").boolean() else false { 100000000; } else { 0; }; } catch e is EnvironmentError { 300000000; })
+            + (if Platform().architecture().length() > 0 && os != OperatingSystem.windows && Platform().host_name().length() >= 0 { 10; } else { 20; });
         self.run(i + 1, n, acc + total % 7);
     }
 }

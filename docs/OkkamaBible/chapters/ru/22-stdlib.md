@@ -344,7 +344,7 @@ std.
 | настройки (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#141) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `MissingPlistMember` |
 | CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `CsvError.missing` для пустого поля; `CsvError.missing_column` для неизвестного имени |
-| окружение | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `MissingEnvironmentVariable` |
+| окружение | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `EnvironmentError.missing` |
 
 Читатели разделяют словарь: `text`, `int` и `boolean` спрашивают о
 типизированных значениях, а неверное чтение вызывает ошибку области.

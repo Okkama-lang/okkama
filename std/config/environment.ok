@@ -56,7 +56,7 @@ object EnvironmentSettings does SettingSource {
 
     hidden settings(keys is %string:string) is @Setting {
         keys.keys()
-            .filter() -> name { environment.membership(name); }
+            .filter() -> name { name in environment; }
             .map() -> name {
                 Setting(key: keys[name], value: environment.text(name), source: "$" + name);
             };

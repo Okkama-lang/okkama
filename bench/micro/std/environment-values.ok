@@ -9,7 +9,7 @@ object Bench {
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let environment = Environment(values: ["PATH": "/bin:/usr/bin:/opt/" + (i % 7).string(), "COUNT": (i % 50).string()]);
-        let changed = environment.addition("DEBUG", "true").difference("COUNT");
+        let changed = environment + ["DEBUG": "true"] - "COUNT";
         let debug = if changed.boolean("DEBUG") { 1; } else { 0; };
         self.run(i + 1, n, acc + (environment.int("COUNT") + environment.list("PATH").size() + debug) % 7);
     }

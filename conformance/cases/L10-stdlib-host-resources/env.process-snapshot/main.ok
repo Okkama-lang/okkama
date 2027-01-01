@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "os/environment" take Environment, MissingEnvironmentVariable;
+import "os/environment" take Environment, EnvironmentError;
 
 main() is int {
     let system = Environment();

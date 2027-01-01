@@ -1,139 +1,59 @@
 module os/platform v1.0.0;
 
 import "encoding/utf" take ByteOrder;
-import "runtime/system" take system_platform, system_architecture, system_byte_order,
-    system_host_name, system_cpu_count;
+import "runtime/system" take system_architecture, system_byte_order, system_cpu_count,
+    system_host_name, system_platform;
 
-// Platform answers the portable runtime identity when asked. Consumers
-// branch only on the deliberately small OperatingSystem enum; less common
-// systems remain usable through OperatingSystem.other and architecture().
+// The machine that the program runs on and its operating system.
 //
 //     let platform = Platform();
 //     match platform.operating_system() {
-//         case OperatingSystem.windows { configure_windows(); }
-//         case OperatingSystem.macos { configure_macos(); }
-//         case OperatingSystem.linux { configure_linux(); }
-//         else { configure_portable(); }
+//         case OperatingSystem.linux, OperatingSystem.freebsd: "/etc/app.toml";
+//         case OperatingSystem.macos: "/Library/Application Support/app.toml";
+//         else { "app.toml"; }
 //     }
-//
-// Byte order describes the running machine. Serialized formats must still
-// choose their byte order explicitly instead of inheriting this value:
-//
-//     output.writeln(platform.architecture());
-//     if platform.byte_order() == ByteOrder.little {
-//         output.writeln("little-endian host");
-//     }
+//     platform.processors();                       // how many the program may use
+//     platform.host_name();
 
-// The few operating systems code usually branches on; others are other.
+// The operating systems that programs tell apart; any other is other.
 enum OperatingSystem = (linux, macos, windows, freebsd, other);
 
-// The system and machine the program runs on.
+// What the program runs on.
 object Platform {
-    // The running platform.
+    // The machine of this process.
     Platform();
 
     // Which operating system.
     operating_system() is OperatingSystem {
-        let platform is string = try {
-            system_platform();
-        }
-        catch failure is NativeFailure {
-            panic "System provider could not identify the operating system";
-        };
-        match platform {
-            case "linux" { OperatingSystem.linux; }
-            case "macos" { OperatingSystem.macos; }
-            case "windows" { OperatingSystem.windows; }
-            case "freebsd" { OperatingSystem.freebsd; }
+        match system_platform() {
+            case "linux": OperatingSystem.linux;
+            case "macos": OperatingSystem.macos;
+            case "windows": OperatingSystem.windows;
+            case "freebsd": OperatingSystem.freebsd;
             else { OperatingSystem.other; }
         }
     }
 
-    // The machine architecture: `x86_64`, `x86`, `arm64`, `arm`, `ppc64`,
-    // `ppc`, `riscv64`, `s390x`, or `unknown`.
-    architecture() is string {
-        try {
-            system_architecture();
-        }
-        catch failure is NativeFailure {
-            panic "System provider could not identify the architecture";
-        }
-    }
+    // The kind of processor: `x86_64`, `x86`, `arm64`, `arm`, `ppc64`, `ppc`, `riscv64`, `s390x` or `unknown`.
+    architecture() is string { system_architecture(); }
 
-    // The machine's byte order; formats still name their own.
+    // The order of bytes in the numbers of the machine. A format has an order of its own, whatever the machine.
     byte_order() is ByteOrder {
-        let byte_order is string = try {
-            system_byte_order();
-        }
-        catch failure is NativeFailure {
-            panic "System provider could not identify native byte order";
-        };
-        match byte_order {
-            case "big" { ByteOrder.big; }
-            case "little" { ByteOrder.little; }
-            else { panic "System provider returned an invalid native byte order"; }
-        }
+        if system_byte_order() == "big": ByteOrder.big else: ByteOrder.little;
     }
+
+    // How many processors the program may use now, at least one.
+    processors() is int { system_cpu_count(); }
+
+    // The name of the machine; `localhost` when it has none.
+    host_name() is string { system_host_name(); }
 }
 
-// Host reads runtime-local machine capacity separately from Platform, at
-// the moment it is asked:
-//
-//     let host = Host();
-//     output.writeln(host.name());
-//     output.writeln("available CPUs: ", host.cpu_count().string());
-//
-// cpu_count() is always positive and means processors currently available to
-// the runtime, not a promise about physical sockets or permanently available
-// parallelism.
-
-// The computer the program runs on.
-object Host {
-    // This host.
-    Host();
-
-    // Its host name.
-    name() is string {
-        try {
-            system_host_name();
-        }
-        catch failure is NativeFailure {
-            throw UnavailableHostInformation.because("host name is unavailable");
-        }
-    }
-
-    // How many processors the program may use.
-    cpu_count() is int {
-        let processors is int = try {
-            system_cpu_count();
-        }
-        catch failure is NativeFailure {
-            throw UnavailableHostInformation.because("CPU count is unavailable");
-        };
-        confirm processors > 0 else panic "System provider returned no CPUs";
-        processors;
-    }
-}
-
-// The system could not answer; message says why.
-enum UnavailableHostInformation is Error = (because(message is string));
-
-test "the platform names a known system, an architecture and a byte order" {
+test "the machine and its operating system" {
     let platform = Platform();
-    let system = platform.operating_system();
-    test.ok(system == OperatingSystem.linux
-        || system == OperatingSystem.macos
-        || system == OperatingSystem.windows
-        || system == OperatingSystem.freebsd
-        || system == OperatingSystem.other);
-    test.ok(!platform.architecture().empty());
-    let order = platform.byte_order();
-    test.ok(order == ByteOrder.little || order == ByteOrder.big);
-    test.ok(Platform() == platform);
-}
-
-test "the host has a name and at least one processor" {
-    let host = Host();
-    test.ok(!host.name().empty());
-    test.ok(host.cpu_count() > 0);
+    test.ok(platform.operating_system() != OperatingSystem.windows);
+    test.ok(platform.architecture() != "");
+    test.ok([ByteOrder.little, ByteOrder.big].any() -> order { order == platform.byte_order(); });
+    test.ok(platform.processors() > 0);
+    test.ok(platform.host_name() != "");
 }

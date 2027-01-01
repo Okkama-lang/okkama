@@ -1,17 +1,17 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "os/environment" take Environment, MissingEnvironmentVariable;
+import "os/environment" take Environment, EnvironmentError;
 
 main() is int {
     let out = Stdout();
     let base = Environment(values: ["LANG": "C.UTF-8", "EMPTY": ""]);
-    let child = base.addition("MODE", "test").difference("LANG");
-    out.writeln(if base.membership("LANG") { "base has LANG"; } else { "?"; });
-    out.writeln(if child.membership("LANG") { "?"; } else { "child lacks LANG"; });
+    let child = base + ["MODE": "test"] - "LANG";
+    out.writeln(if "LANG" in base { "base has LANG"; } else { "?"; });
+    out.writeln(if "LANG" in child { "?"; } else { "child lacks LANG"; });
     out.writeln("[" + base.text("EMPTY") + "]");
     out.writeln(child.text("MODE"));
-    let missing = try { base.text("ABSENT"); } catch MissingEnvironmentVariable.name(name) { "missing " + name; };
+    let missing = try { base.text("ABSENT"); } catch EnvironmentError.missing(name) { "missing " + name; };
     out.writeln(missing);
     0;
 }

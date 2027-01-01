@@ -22303,7 +22303,7 @@
     "std/os/account.ok"
    ],
    "status": "mandatory",
-   "title": "std os/account public contract (Group, InvalidAccountName, MissingGroup, MissingUser, MissingUserHome, UnavailableAccountInformation, User)"
+   "title": "std os/account public contract (AccountError, Group, User)"
   },
   {
    "aspects": {
@@ -22427,7 +22427,7 @@
     "std/os/environment.ok"
    ],
    "status": "mandatory",
-   "title": "std os/environment public contract (Environment, EnvironmentMaybeValue, InvalidEnvironmentValue, InvalidEnvironmentVariable, MissingEnvironmentVariable, MissingHomeDirectory, SearchPath)"
+   "title": "std os/environment public contract (Environment, EnvironmentError, EnvironmentMaybeReader)"
   },
   {
    "aspects": {
@@ -22463,7 +22463,7 @@
     "std/os/platform.ok"
    ],
    "status": "mandatory",
-   "title": "std os/platform public contract (Host, OperatingSystem, Platform, UnavailableHostInformation)"
+   "title": "std os/platform public contract (OperatingSystem, Platform)"
   },
   {
    "aspects": {
@@ -22613,7 +22613,7 @@
     "std/os/storage.ok"
    ],
    "status": "mandatory",
-   "title": "std os/storage public contract (InvalidStorageUsage, Storage, StorageFailure, StorageUsage)"
+   "title": "std os/storage public contract (Storage)"
   },
   {
    "aspects": {
@@ -33125,5 +33125,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "5558ccf99d73790bed153babe973325f14edd4c8f20d1dbfd81ba048f13831f2"
+ "suite_tree_sha256": "ef2f74d0a7e1ca2f2af922709f133587ada59df764a330ad3c4875cc91aac50e"
 }

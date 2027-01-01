@@ -1758,7 +1758,7 @@ main() is int {
             common.replace(common.value().slice(0, common.value().size() - 1));
         }
     }
-    let prefix = if Environment().membership("OKKAMA_TEMPLATE2_ROOT") {
+    let prefix = if "OKKAMA_TEMPLATE2_ROOT" in Environment() {
         let configured = Environment().text("OKKAMA_TEMPLATE2_ROOT");
         if configured == "" {
             0;

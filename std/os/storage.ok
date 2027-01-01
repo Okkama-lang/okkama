@@ -1,117 +1,79 @@
 module os/storage v1.0.0;
 
-import "strings/parse" take Number;
+import "error" take InvalidArgument;
+import "fs" take FileError, FileFailure;
 import "fs/path" take Path;
-import "compare" take Order;
 import "runtime/system" take storage_usage;
 
-// Storage denotes the mounted filesystem or volume containing a path, not a
-// physical disk. Construction retains only the path. Every usage() call asks
-// the runtime provider for one fresh, coherent observation.
+// How much room there is where a path is.
 //
-//     let storage = Storage(path: Path("/srv/application"));
-//     let usage = storage.usage();
-//     output.writeln(usage.available().string());
+//     let disk = Storage(Path("/srv"));
+//     disk.available();                            // bytes that this program may still write
+//     disk.fits(upload.size());
+//     disk.used() * 100 / disk.capacity();         // how full, in percent
 //
-// All quantities are bytes. available() means capacity currently available to
-// this process after filesystem reservations and applicable quotas. used() is
-// capacity() minus available(), so the three values always form one identity.
+// A Storage is what the system said when it was made, so that its answers agree with one another; a new one asks again.
 
-// The mounted file system that holds a path.
+// The room in the file system that holds a path, at one moment. All the numbers are in bytes.
 object Storage {
-    has origin is Path;
+    has total is int;
+    has free is int;
 
-    // The storage of path; nothing is asked yet.
+    // The one that holds path, as it is now; FileError when nothing is there.
     Storage(path is Path) {
-        origin = path;
-    }
-
-    // The path it was made from.
-    path() is Path { origin; }
-
-    // How full it is now, asked fresh each time.
-    usage() is StorageUsage {
-        let snapshot is %string:string = try {
-            storage_usage(origin.string());
+        let numbers = try {
+            storage_usage(path.string());
         }
         catch failure is NativeFailure {
-            throw StorageFailure.detailed(failure.code(), failure.message());
+            throw FileFailure(failure, path.string()).error();
         };
-        StorageUsage(
-            capacity: Number(snapshot["capacity"]).int(),
-            available: Number(snapshot["available"]).int(),
-        );
+        total = numbers[0];
+        free = numbers[1];
     }
+
+    // One with these numbers, for a test.
+    Storage(capacity is int, available is int) {
+        confirm available >= 0 && available <= capacity
+            else throw InvalidArgument.because("the available bytes are not within the capacity");
+        total = capacity;
+        free = available;
+    }
+
+    // All of it.
+    capacity() is int { total; }
+
+    // What this program may still write: without what is reserved for the system, and within its quota.
+    available() is int { free; }
+
+    // The rest of the capacity.
+    used() is int { total - free; }
+
+    // Whether so many bytes can still be written.
+    fits(bytes is int) is bool { bytes <= free; }
 }
 
-// Capacity, used and available bytes of a storage, at one moment.
-object StorageUsage {
-    has total_capacity is int;
-    has available_capacity is int;
-
-    // Usage as given; available must not exceed capacity.
-    StorageUsage(capacity is int, available is int) {
-        total_capacity = capacity;
-        available_capacity = available;
-
-        confirm self.total_capacity.sign() >= 0
-            && self.available_capacity.sign() >= 0
-            && self.available_capacity.order(self.total_capacity) != Order.greater
-            else throw InvalidStorageUsage.invalid;
-    }
-
-    // All the bytes it holds.
-    capacity() is int { total_capacity; }
-
-    // capacity() minus available().
-    used() is int { (total_capacity - available_capacity); }
-
-    // The bytes this process may still write, after reservations and quotas.
-    available() is int { available_capacity; }
-
-    // Whether amount bytes would fit in what is available.
-    fits(amount is int) is bool {
-        confirm amount.sign() >= 0 else throw InvalidStorageUsage.invalid;
-        amount.order(available_capacity) != Order.greater;
-    }
-}
-
-// Available bytes above capacity, or a negative amount.
-enum InvalidStorageUsage is Error = (invalid);
-
-// The system could not answer; code and message say why.
-enum StorageFailure is Error = (detailed(code is string, message is string));
-
-test "usage counts what is used and what fits" {
-    let usage = StorageUsage(capacity: 100, available: 30);
-    test.is(usage.capacity(), 100);
-    test.is(usage.available(), 30);
-    test.is(usage.used(), 70);
-    test.ok(usage.fits(30));
-    test.ok(!usage.fits(31));
-    test.ok(usage.fits(0));
-    test.throws(InvalidStorageUsage) {
-        usage.fits(-1);
+test "what is used and what fits" {
+    let disk = Storage(capacity: 100, available: 30);
+    test.is(disk.capacity(), 100);
+    test.is(disk.available(), 30);
+    test.is(disk.used(), 70);
+    test.ok(disk.fits(30));
+    test.ok(!disk.fits(31));
+    test.is(Storage(capacity: 0, available: 0).used(), 0);
+    test.throws(InvalidArgument) {
+        Storage(capacity: 10, available: 11);
+    };
+    test.throws(InvalidArgument) {
+        Storage(capacity: 10, available: -1);
     };
 }
 
-test "impossible usage is refused" {
-    test.throws(InvalidStorageUsage) {
-        StorageUsage(capacity: 10, available: 11);
-    };
-    test.throws(InvalidStorageUsage) {
-        StorageUsage(capacity: -1, available: 0);
-    };
-    let empty = StorageUsage(capacity: 0, available: 0);
-    test.is(empty.used(), 0);
-}
-
-test "the volume of the working directory reports a consistent usage" {
-    let usage = Storage(path: Path(".")).usage();
-    test.ok(usage.capacity().sign() > 0);
-    test.ok(usage.available().order(usage.capacity()) != Order.greater);
-    test.is(Storage(path: Path(".")).path(), Path("."));
-    test.throws(StorageFailure) {
-        Storage(path: Path("./okkama-storage-test-absent/x")).usage();
+test "the file system of the working directory" {
+    let disk = Storage(Path("."));
+    test.ok(disk.capacity() > 0);
+    test.ok(disk.available() <= disk.capacity());
+    test.is(disk.used() + disk.available(), disk.capacity());
+    test.throws(FileError) {
+        Storage(Path("./okkama-storage-test-absent/x"));
     };
 }

@@ -39,7 +39,7 @@ object Pages {
 async main() is int {
     let arguments = ProcessArguments().strings();
     let environment = Environment();
-    let worker = if environment.membership("OKKAMA_WORKER") {
+    let worker = if "OKKAMA_WORKER" in environment {
         environment.text("OKKAMA_WORKER");
     }
     else {

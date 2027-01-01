@@ -245,7 +245,7 @@ configuration files, JSON, databases — absence arrives as data, and the
 standard library draws the same line everywhere: **absent is a value,
 malformed is an error.** `Environment.maybe("PORT").int()` is `Maybe.none` when
 the variable is not set and `Maybe.some(8080)` when it holds `8080`; when it
-holds `80a0`, the read throws `InvalidEnvironmentValue` naming the variable,
+holds `80a0`, the read throws `EnvironmentError.invalid` naming the variable,
 because a value that is there but wrong is not the same fact as a value that is
 not there. `Settings` reads by the same rule: `maybe("server.port").int()` is `Maybe.none`
 for a key that no source has, and `SettingError.malformed`, which names the key

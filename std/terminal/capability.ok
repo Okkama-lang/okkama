@@ -88,24 +88,19 @@ object DetectedTerminalCapabilities {
         environment is Environment,
         policy is ColorPolicy
     ) {
-        let term = if environment.membership("TERM") {
-            environment.text("TERM");
-        }
-        else {
-            "";
-        };
+        let term = environment.maybe("TERM").text() else "";
         let disabled = policy == ColorPolicy.never
             || (policy == ColorPolicy.automatic
             && (!output
             || native_depth == TerminalColorDepth.disabled
-            || (environment.membership("NO_COLOR") && environment.text("NO_COLOR") != "")
+            || (environment.maybe("NO_COLOR").text() else "") != ""
             || term == "dumb"));
         let depth = if disabled {
             TerminalColorDepth.disabled;
         }
         else {
             if native_depth == TerminalColorDepth.true_color
-                || (environment.membership("COLORTERM")
+                || ("COLORTERM" in environment
                 && (environment.text("COLORTERM") == "truecolor"
                 || environment.text("COLORTERM") == "24bit")) {
                 TerminalColorDepth.true_color;
@@ -154,7 +149,7 @@ hidden object TerminalFallback {
     }
 
     size() is int {
-        if environment.membership(name) {
+        if name in environment {
             let text = environment.text(name);
             let parsed = try {
                 Number(text).int();

@@ -329,7 +329,7 @@ the vocabulary of every structured source in std.
 | settings (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#141) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `MissingPlistMember` |
 | CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `CsvError.missing` for an empty field; `CsvError.missing_column` for an unknown name |
-| environment | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `MissingEnvironmentVariable` |
+| environment | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `EnvironmentError.missing` |
 
 The readers share a vocabulary: `text`, `int` and `boolean` ask for typed
 values, and invalid reads use domain errors. CSV's `text` returns `""` for

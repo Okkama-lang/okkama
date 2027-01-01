@@ -1,7 +1,7 @@
 //! Host natives Sparrow routes here (`host/native_origin.rs`): `runtime/system`
 //! (host name, CPU count, storage; the `secure_*` randomness is `secure`'s, #1125). Clocks, sleep, platform, architecture
 //! and byte order are Sparrow's own (`host/mod.rs`, `natives.rs`).
-use super::support::{failure, int_value, string, string_map, text};
+use super::support::{array, failure, int_value, string, text};
 use super::Error;
 use crate::{IntValue, Value, abi::Native};
 
@@ -21,10 +21,9 @@ fn system_host_name() -> Option<String> {
     Some(String::from_utf8_lossy(&buffer[..end]).trim().to_string())
 }
 
-fn host_name(native: Native) -> Result<String, Error> {
-    system_host_name()
-        .filter(|name| !name.is_empty())
-        .ok_or_else(|| failure("core.system", "unexpected", native, "Host name is unavailable"))
+/// The host's name, or `localhost`, which every host is to itself.
+fn host_name() -> String {
+    system_host_name().filter(|name| !name.is_empty()).unwrap_or_else(|| "localhost".to_string())
 }
 
 /// Processors available to the runtime, at least one. Only the system decides:
@@ -113,16 +112,12 @@ fn storage_usage(native: Native, path: &str) -> Result<Value, Error> {
             "Inconsistent storage usage result",
         ));
     }
-    Ok(string_map([
-        ("capacity".to_string(), capacity.to_string()),
-        ("used".to_string(), crate::integer::subtract(&capacity, &available).to_string()),
-        ("available".to_string(), available.to_string()),
-    ]))
+    Ok(array(vec![Value::Int(capacity), Value::Int(available)]))
 }
 
 pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
     match operation(native) {
-        "system_host_name" => Ok(text(host_name(native)?)),
+        "system_host_name" => Ok(text(host_name())),
         "system_cpu_count" => Ok(int_value(cpu_count())),
         "storage_usage" => storage_usage(native, string(&args[0])?),
         _ => Err(Error::Unsupported(format!(
@@ -136,16 +131,15 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
 mod tests {
     use super::*;
 
-    fn usage(path: &str) -> std::collections::HashMap<String, u128> {
+    /// The capacity of `path` and what is available in it.
+    fn usage(path: &str) -> (u128, u128) {
         let Ok(value) = storage_usage(Native::SystemStorageUsage, path) else { panic!("usage of {path}") };
-        let Ok(entries) = crate::heap::maps::entries(&value) else { panic!("a map") };
-        entries
-            .iter()
-            .map(|(key, value)| {
-                let (Value::Str(key), Ok(text)) = (key.to_value(), value.as_string()) else { panic!("text") };
-                (key.to_string(), text.parse().expect("number"))
-            })
-            .collect()
+        let Ok(numbers) = super::super::support::items(&value) else { panic!("an array") };
+        let number = |at: usize| match &numbers[at] {
+            Value::Int(number) => number.to_string().parse().expect("number"),
+            _ => panic!("an int"),
+        };
+        (number(0), number(1))
     }
 
     /// #1013: `NUMBER_OF_PROCESSORS` (a Windows variable) does not override the
@@ -173,7 +167,7 @@ mod tests {
     /// #950: the host name comes from gethostname and agrees with the `hostname` tool where it exists.
     #[test]
     fn host_name_reads_gethostname_like_the_hostname_tool() {
-        let Ok(name) = host_name(Native::SystemSystemHostName) else { panic!("a host name") };
+        let name = host_name();
         assert!(!name.is_empty());
         if let Ok(output) = std::process::Command::new("hostname").output()
             && output.status.success()
@@ -186,16 +180,15 @@ mod tests {
     /// (kilobyte blocks) where the tool exists, and fails for a missing path.
     #[test]
     fn storage_usage_reads_statvfs_like_df() {
-        let root = usage("/");
-        assert!(root["capacity"] > 0);
-        assert!(root["available"] <= root["capacity"]);
-        assert_eq!(root["used"], root["capacity"] - root["available"]);
+        let (capacity, available) = usage("/");
+        assert!(capacity > 0);
+        assert!(available <= capacity);
         if let Ok(output) = std::process::Command::new("df").args(["-Pk", "/"]).env("LC_ALL", "C").output() {
             let listing = String::from_utf8_lossy(&output.stdout);
             let fields: Vec<&str> = listing.lines().last().unwrap_or("").split_whitespace().collect();
             if let Some(blocks) = fields.get(1).and_then(|text| text.parse::<u128>().ok()) {
-                let difference = (root["capacity"] / 1024).abs_diff(blocks);
-                assert!(difference <= 1, "statvfs {} KiB, df {blocks} KiB", root["capacity"] / 1024);
+                let difference = (capacity / 1024).abs_diff(blocks);
+                assert!(difference <= 1, "statvfs {} KiB, df {blocks} KiB", capacity / 1024);
             }
         }
         assert!(storage_usage(Native::SystemStorageUsage, "/definitely/missing/okkama-944").is_err());

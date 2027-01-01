@@ -4581,7 +4581,7 @@ main() is int {
 стандартная библиотека везде проводит одну и ту же черту: **отсутствующее —
 значение, испорченное — ошибка.** `Environment.maybe("PORT").int()` — это
 `Maybe.none`, если переменная не задана, и `Maybe.some(8080)`, если в ней
-`8080`; если в ней `80a0`, чтение бросает `InvalidEnvironmentValue` с именем
+`8080`; если в ней `80a0`, чтение бросает `EnvironmentError.invalid` с именем
 переменной, потому что значение, которое есть, но неверно, — не тот же факт,
 что значение, которого нет. `Settings` читает по тому же правилу:
 `maybe("server.port").int()` — это `Maybe.none`, если ключа нет ни в одном
@@ -22491,15 +22491,16 @@ main() is int {
 ничто, что другая часть программы сделает с процессом, не изменит его
 ответов. Переменные — текст: той, чьё имя или значение не в UTF-8, в снимке
 нет (#1467). `Environment(values: …)` создаёт снимок, который на процесс вовсе не
-смотрел. `addition(name, value)` и `difference(name)` возвращают новые снимки
-и оставляют получателя как был — так дочерний процесс получает собственное
+смотрел. `env + ["CI": "true"]` и `env - "API_TOKEN"` — новые снимки, а `env`
+остаётся как был: так дочерний процесс получает собственное
 окружение (раздел 21.5), а окружение родителя не меняется. Переменная читается
 как значение json (#134): `text(name)` отдаёт её строкой и бросает
-`MissingEnvironmentVariable`, если её нет; `int`, `boolean` и `list` читают её
-с типом (`list` режет значения вроде `PATH` по разделителю платформы), а
-`maybe(name).text() else "stranger"` читает необязательную одной строкой.
+`EnvironmentError.missing`, если её нет; `int`, `boolean` и `list` читают её
+с типом, а `maybe(name).text() else "stranger"` читает необязательную одной
+строкой. `paths("PATH")` — список путей, разрезанный по разделителю платформы,
+а `program("git")` — файл, который запустила бы `Command("git")`, если он есть.
 Отсутствующая переменная и пустая — разные ответы: первый вопрос задаёт
-`membership`, второй — `text`. Имя с `=` или NUL отвергается раньше, чем его
+`"EDITOR" in env`, второй — `text`. Имя с `=` или NUL отвергается раньше, чем его
 сможет содержать хоть один снимок.
 
 Время приходит через роль. У `Timing` три действия — `instant()` по
@@ -23530,7 +23531,7 @@ std.
 | настройки (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#141) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `MissingPlistMember` |
 | CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `CsvError.missing` для пустого поля; `CsvError.missing_column` для неизвестного имени |
-| окружение | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `MissingEnvironmentVariable` |
+| окружение | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `EnvironmentError.missing` |
 
 Читатели разделяют словарь: `text`, `int` и `boolean` спрашивают о
 типизированных значениях, а неверное чтение вызывает ошибку области.
@@ -25726,7 +25727,7 @@ flag: 2
   `call.int("top") else (environment.maybe("TALLY_TOP").int() else 3)`.
   Каждый `else` — следующий слой вниз, и порядок читается прямо из строки.
 - Испорченное значение не пропускается молча. `--top many` — это
-  `CliFailure`, а `TALLY_TOP=many` — `InvalidEnvironmentValue` с именем
+  `CliFailure`, а `TALLY_TOP=many` — `EnvironmentError.invalid` с именем
   переменной. Слой, который есть, но неверен, — ошибка, а не повод перейти к
   следующему слою.
 
@@ -30432,15 +30433,15 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
-| `os/account` | User() denotes the effective security identity of the current process. |
+| `os/account` | The accounts of the system and their groups. |
 | `os/command` | Running other programs. |
 | `os/directory` | WorkingDirectory denotes the process working directory without changing it. |
-| `os/environment` | Environment is an immutable snapshot. |
-| `os/platform` | Platform answers the portable runtime identity when asked. |
+| `os/environment` | Environment variables. |
+| `os/platform` | The machine that the program runs on and its operating system. |
 | `os/port` | Code in any language, called from Okkama through a helper process (#1081): the Erlang "ports" model. |
 | `os/process` | A running command that a program talks to: it writes to its input and reads what it writes. |
 | `os/signal` | The signals of the system, and stopping cleanly on Ctrl-C (SIGINT), SIGTERM or SIGHUP. |
-| `os/storage` | Storage denotes the mounted filesystem or volume containing a path, not a physical disk. |
+| `os/storage` | How much room there is where a path is. |
 
 ### `parallel`
 

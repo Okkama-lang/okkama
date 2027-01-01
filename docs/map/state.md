@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1830 — std `os`, part 2: environment, accounts, platform, storage (2027-01-01)
+
+- `Environment` has `in`, `+`, `-`, `paths` and `program`; `SearchPath`, `Host` and `StorageUsage` are gone. One `EnvironmentError`, one
+  `AccountError`.
+- Natives: `environment_program/2` shares `program_file` of `sparrow-core/src/host/process_host.rs` with the start of a command. 578 natives.
+- Part 3 to come: `os/port`. The API, numbers and decisions are in `docs/std-revision-log.md`.
+
 ## #1829 — std `os`, part 1: commands, processes, signals (2027-01-01)
 
 - `os/command` (`Command`, `Pipeline`, `CompletedCommand`, `FixedCommand`, role `Commanding`), `os/process` (`Process`, `Exit`, `ProcessError`),

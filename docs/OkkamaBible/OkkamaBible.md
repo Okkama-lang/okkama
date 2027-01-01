@@ -4528,7 +4528,7 @@ configuration files, JSON, databases — absence arrives as data, and the
 standard library draws the same line everywhere: **absent is a value,
 malformed is an error.** `Environment.maybe("PORT").int()` is `Maybe.none` when
 the variable is not set and `Maybe.some(8080)` when it holds `8080`; when it
-holds `80a0`, the read throws `InvalidEnvironmentValue` naming the variable,
+holds `80a0`, the read throws `EnvironmentError.invalid` naming the variable,
 because a value that is there but wrong is not the same fact as a value that is
 not there. `Settings` reads by the same rule: `maybe("server.port").int()` is `Maybe.none`
 for a key that no source has, and `SettingError.malformed`, which names the key
@@ -22273,16 +22273,17 @@ host environment when it is constructed, and from then on
 the object answers from its own copy; nothing another part of the program
 does to the process can change what it says. Variables are text: one whose
 name or value is not UTF-8 is not in the snapshot (#1467). `Environment(values: …)` makes
-one that never looked at the process at all. `addition(name, value)` and
-`difference(name)` return new snapshots and leave the receiver as it was,
+one that never looked at the process at all. `env + ["CI": "true"]` and
+`env - "API_TOKEN"` are new snapshots and leave `env` as it was,
 which is how a child process gets an environment of its own (Section 21.5)
 without the parent's changing. A variable is read like a json value (#134):
-`text(name)` gives it as a string and throws `MissingEnvironmentVariable`
-when it is not set, `int`, `boolean` and `list` read it typed (`list`
-splits `PATH`-like values at the platform's separator), and
-`maybe(name).text() else "stranger"` reads an optional one in one line. A
-variable that is missing and one that is empty are different answers:
-`membership` asks the first question, `text` the second. A name with `=`
+`text(name)` gives it as a string and throws `EnvironmentError.missing`
+when it is not set, `int`, `boolean` and `list` read it typed, and
+`maybe(name).text() else "stranger"` reads an optional one in one line.
+`paths("PATH")` is a list of paths, split at the platform's separator, and
+`program("git")` is the file that `Command("git")` would run, if there is
+one. A variable that is missing and one that is empty are different answers:
+`"EDITOR" in env` asks the first question, `text` the second. A name with `=`
 or NUL in it is refused before any snapshot can hold it.
 
 Time comes through a role. `Timing` has three actions — the wall-clock
@@ -23296,7 +23297,7 @@ the vocabulary of every structured source in std.
 | settings (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#141) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `MissingPlistMember` |
 | CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `CsvError.missing` for an empty field; `CsvError.missing_column` for an unknown name |
-| environment | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `MissingEnvironmentVariable` |
+| environment | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `EnvironmentError.missing` |
 
 The readers share a vocabulary: `text`, `int` and `boolean` ask for typed
 values, and invalid reads use domain errors. CSV's `text` returns `""` for
@@ -25476,7 +25477,7 @@ flag: 2
   (environment.maybe("TALLY_TOP").int() else 3)`. Each `else` is the next
   layer down, and the order can be read off the line.
 - A malformed value is not silently skipped. `--top many` is a
-  `CliFailure`, and `TALLY_TOP=many` is an `InvalidEnvironmentValue` naming
+  `CliFailure`, and `TALLY_TOP=many` is an `EnvironmentError.invalid` naming
   the variable. A layer that is present but wrong is an error, not a reason
   to fall through to the next layer.
 
@@ -30153,15 +30154,15 @@ documented.
 
 | Module | What it is for |
 |---|---|
-| `os/account` | User() denotes the effective security identity of the current process. |
+| `os/account` | The accounts of the system and their groups. |
 | `os/command` | Running other programs. |
 | `os/directory` | WorkingDirectory denotes the process working directory without changing it. |
-| `os/environment` | Environment is an immutable snapshot. |
-| `os/platform` | Platform answers the portable runtime identity when asked. |
+| `os/environment` | Environment variables. |
+| `os/platform` | The machine that the program runs on and its operating system. |
 | `os/port` | Code in any language, called from Okkama through a helper process (#1081): the Erlang "ports" model. |
 | `os/process` | A running command that a program talks to: it writes to its input and reads what it writes. |
 | `os/signal` | The signals of the system, and stopping cleanly on Ctrl-C (SIGINT), SIGTERM or SIGHUP. |
-| `os/storage` | Storage denotes the mounted filesystem or volume containing a path, not a physical disk. |
+| `os/storage` | How much room there is where a path is. |
 
 ### `parallel`
 

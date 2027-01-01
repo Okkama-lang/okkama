@@ -5187,10 +5187,11 @@ answers the same questions. `process()` starts a `Process` to talk to:
 `await process.write("…")`, `for await process.lines()`, `finish()`,
 `errors()`, `signal()` and `exit()`.
 `Environment()` is a snapshot, and `Environment(values:)` an isolated one.
-Both answer `variable(name)`, `home()`, `addition()` and `difference()`;
-`SearchPath(environment:)` walks PATH. `Platform()`, `Host()`, `User()`,
-`Group(name:)`, `WorkingDirectory()` and `Storage(path:).usage()` answer
-when asked. `examples/os/` shows each task as a program.
+Both answer `text(name)`, `maybe(name)`, `"EDITOR" in env`, `home()`,
+`paths("PATH")` and `program("git")`; `env + ["CI": "true"] - "TOKEN"` is
+another one. `EnvironmentError` is `missing(name)` or `invalid(name, value,
+expected)`. `Platform()`, `User()`, `Group("staff")` and `WorkingDirectory()`
+answer when asked; `Storage(Path("/srv"))` is the room on a disk now. `examples/os/` shows each task as a program.
 
 `toml` reads TOML 1.0. `ParsedToml(text).root()` is the document's
 `TomlTable`, and `InvalidToml.located(offset, line, column, message)` names

@@ -4,15 +4,14 @@ module runtime/account v1.0.0;
 // runtime. Programs use those modules instead; these declarations may change
 // with the runtime.
 
-// Portable immutable account lookup boundary. Identity strings are opaque to
-// the language and may contain a UID, SID or another provider representation.
+// The account that the process has the rights of: its name, id and home ("" when it has none).
 native account_current_user() is %string:string;
 
-// The account called name: id, group, home, shell; empty when none.
+// The same of the account called name; not_found when there is none.
 native account_user_named(name is string) is %string:string;
 
-// The group called name: id; empty when none.
+// The group called name: its name and id; not_found when there is none.
 native account_group_named(name is string) is %string:string;
 
-// The members of the group called name.
+// The names of the accounts in the group called name, in order.
 native account_group_users(name is string) is @string;

@@ -2208,7 +2208,7 @@ def _w244_os_environment_read(i):
     """os-environment-read"""
     v = i % 9 + 1
     x = str(v)
-    # Booleans read true or false; "yes" is refused (InvalidEnvironmentValue).
+    # Booleans read true or false; "yes" is refused (EnvironmentError.invalid).
     flag = {0: 100000000, 1: 0, 2: 300000000, 3: 0}[i % 4]
     return (len("/home/u" + x) + (100 if i % 2 == 0 else 0) + 1000 * len("n" + x) + (8000 + v) * 10000 + flag
             + 10)
@@ -2219,7 +2219,7 @@ def _w244_os_search_path(i):
     v = i % 9 + 1
     count = i % 5 + 1
     last = len("/opt/p%d/bin%d" % (count - 1, v))
-    return count + 10 * count + 100 * len("/opt/p0/bin%d" % v) + 1000 * last + 10000 * last + 1000000 + 10000000
+    return count + 100 * len("/opt/p0/bin%d" % v) + 1000 * last + 5
 
 
 def _process_talk(i):

@@ -1,265 +1,165 @@
 module os/account v1.0.0;
 
-import "collections/iteration" take Cursor, Iterating, IterationEnded;
-import "collections/sequence" take Sequencing, EmptySequence;
-import "error" take OutOfRange;
+import "error" take InvalidArgument;
 import "fs" take Directory;
 import "fs/path" take Path;
-import "runtime/account" take account_current_user, account_user_named, account_group_named,
-    account_group_users;
-import "size" take Sizing;
+import "runtime/account" take account_current_user, account_group_named, account_group_users,
+    account_user_named;
 
-// User() denotes the effective security identity of the current process.
-// User(name: ...) denotes a named account. Construction only retains that
-// choice; account information is requested lazily by name(), identity() and
-// home():
+// The accounts of the system and their groups.
 //
-//     let current = User();
-//     let alice = User(name: "alice");
-//     output.writeln(current.name(), " ", current.identity());
+//     User().name();                                   // who this process runs as
+//     User("alice").home();                            // a Directory
+//     Group("staff").users().map($.name());
 //
-// identity() is deliberately opaque. A provider may use a decimal UID, a
-// Windows SID or another stable account identifier; portable code compares or
-// stores it only as a string. home() comes from the account database, not from
-// HOME, USERPROFILE or another process-environment variable.
+// The system is asked at each question, not before.
 
-// An account: the process's own with User(), or a named one; asked about only
-// when read.
+// An account: that of this process, or one by its name.
 object User {
-    has selected_name is string;
-    has current is bool;
+    has account is Maybe<string>;
 
-    // The account the process runs as.
+    // The account whose rights this process has.
     User() {
-        selected_name = "";
-        current = true;
+        account = Maybe<string>.none;
     }
 
-    // The account called name; MissingUser when it is read and there is none.
+    // The account called name; AccountError.missing_user when it is asked about and there is none.
     User(name is string) {
-        selected_name = name;
-        current = false;
+        confirm name != "" else throw InvalidArgument.because("the name of a user is empty");
+        account = Maybe.some(name);
     }
 
-    // The account name.
+    // The name.
     name() is string { self.record()["name"]; }
 
-    // A stable identifier: a decimal UID, a Windows SID or another; compare and
-    // store it only as text.
-    identity() is string { self.record()["identity"]; }
+    // What the system knows the account by, on POSIX the number in decimal digits. Compare it and store it as a text.
+    id() is string { self.record()["id"]; }
 
-    // The home directory from the account database, never from HOME;
-    // MissingUserHome when it has none.
+    // The home directory that the account database gives, whatever HOME says; AccountError.missing_home when it has none.
     home() is Directory {
-        let record is %string:string = self.record();
-        confirm !record["home"].empty()
-            else throw MissingUserHome.name(record["name"]);
+        let record = self.record();
+        confirm record["home"] != "" else throw AccountError.missing_home(record["name"]);
         Directory(Path(record["home"]));
     }
 
     hidden record() is %string:string {
-        if current {
-            try {
-                account_current_user();
-            }
-            catch failure is NativeFailure {
-                throw UnavailableAccountInformation.because(
-                    "current user information is unavailable"
-                );
+        try {
+            match account {
+                case Maybe.some(name): account_user_named(name);
+                else { account_current_user(); }
             }
         }
-        else {
-            confirm !selected_name.empty()
-                else throw InvalidAccountName.origin(selected_name);
-            try {
-                account_user_named(selected_name);
+        catch failure is NativeFailure {
+            throw if failure.code() == "not_found" {
+                AccountError.missing_user(account else "");
             }
-            catch failure is NativeFailure {
-                match failure.code() {
-                    case "not_found" { throw MissingUser.name(selected_name); }
-                    case "invalid_input" { throw InvalidAccountName.origin(selected_name); }
-                    else {
-                        throw UnavailableAccountInformation.because(
-                            "user information is unavailable"
-                        );
-                    }
-                }
-            }
+            else {
+                AccountError.unavailable(failure.message());
+            };
         }
     }
 }
 
-// Group(name: ...) only retains the group selector. Metadata is resolved by
-// name() and identity(). users() returns a lazy sequence; each sequence action
-// observes current direct membership, while each cursor retains one stable
-// membership snapshot. Nested groups are not expanded recursively:
-//
-//     let staff = Group(name: "staff");
-//     for staff.users() -> user {
-//         output.writeln(user.name());
-//     }
-
-// A named group of accounts.
+// A group of accounts, by its name.
 object Group {
-    has selected_name is string;
+    has group is string;
 
-    // The group called name; MissingGroup when it is read and there is none.
+    // The group called name; AccountError.missing_group when it is asked about and there is none.
     Group(name is string) {
-        selected_name = name;
+        confirm name != "" else throw InvalidArgument.because("the name of a group is empty");
+        group = name;
     }
 
-    // The group name.
+    // The name.
     name() is string { self.record()["name"]; }
 
-    // A stable identifier, such as a decimal GID.
-    identity() is string { self.record()["identity"]; }
+    // What the system knows the group by, on POSIX the number in decimal digits.
+    id() is string { self.record()["id"]; }
 
-    // The accounts that belong to it.
-    users() is Sequencing<User> { GroupUsers(name: selected_name); }
+    // The accounts in it, in the order of their names. Groups inside it are not opened.
+    users() is @User {
+        let names = try {
+            account_group_users(group);
+        }
+        catch failure is NativeFailure {
+            throw self.error(failure);
+        };
+        names.map() -> name { User(name); };
+    }
 
     hidden record() is %string:string {
-        confirm !selected_name.empty()
-            else throw InvalidAccountName.origin(selected_name);
         try {
-            account_group_named(selected_name);
+            account_group_named(group);
         }
         catch failure is NativeFailure {
-            match failure.code() {
-                case "not_found" { throw MissingGroup.name(selected_name); }
-                case "invalid_input" { throw InvalidAccountName.origin(selected_name); }
-                else {
-                    throw UnavailableAccountInformation.because("group information is unavailable");
-                }
-            }
+            throw self.error(failure);
+        }
+    }
+
+    hidden error(failure is NativeFailure) is AccountError {
+        if failure.code() == "not_found" {
+            AccountError.missing_group(group);
+        }
+        else {
+            AccountError.unavailable(failure.message());
         }
     }
 }
 
-hidden object GroupUsers does Sequencing<User>, Iterating<User>, Sizing {
-    has group_name is string;
+// What can go wrong with a question about an account.
+enum AccountError is Error = (
+    // No account has this name.
+    missing_user(name is string),
+    // No group has this name.
+    missing_group(name is string),
+    // The account has no home directory.
+    missing_home(name is string),
+    // The system could not answer.
+    unavailable(reason is string)
+);
 
-    GroupUsers(name is string) {
-        group_name = name;
-    }
-
-    cursor() is Cursor<User> { GroupUserCursor(names: self.names(), position: 0); }
-
-    size() is int { self.names().size(); }
-
-    item(index is int) is User {
-        let names is @string = self.names();
-        confirm index >= 0 && index < names.size()
-            else throw OutOfRange.because("group-user index is outside the sequence");
-        User(name: names[index]);
-    }
-
-    first() is User {
-        let names is @string = self.names();
-        confirm names.size() > 0 else throw EmptySequence.empty;
-        User(name: names[0]);
-    }
-
-    last() is User {
-        let names is @string = self.names();
-        confirm names.size() > 0 else throw EmptySequence.empty;
-        User(name: names[names.size() - 1]);
-    }
-
-    hidden names() is @string {
-        confirm !group_name.empty() else throw InvalidAccountName.origin(group_name);
-        try {
-            account_group_users(group_name);
-        }
-        catch failure is NativeFailure {
-            match failure.code() {
-                case "not_found" { throw MissingGroup.name(group_name); }
-                case "invalid_input" { throw InvalidAccountName.origin(group_name); }
-                else {
-                    throw UnavailableAccountInformation.because("group membership is unavailable");
-                }
-            }
-        }
-    }
-}
-
-hidden object GroupUserCursor does Cursor<User> {
-    has origin is @string;
-    has position is int;
-
-    GroupUserCursor(names is @string, position is int) {
-        origin = names;
-        self.position = position;
-    }
-
-    available() is bool { position < origin.size(); }
-
-    item() is User {
-        confirm self.available() else throw IterationEnded.ended;
-        User(name: origin[position]);
-    }
-
-    successor() is Cursor<User> {
-        confirm self.available() else throw IterationEnded.ended;
-        GroupUserCursor(names: origin, position: position + 1);
-    }
-}
-
-// No account has that name.
-enum MissingUser is Error = (name(name is string));
-
-// No group has that name.
-enum MissingGroup is Error = (name(name is string));
-
-// The account has no home directory.
-enum MissingUserHome is Error = (name(name is string));
-
-// An empty name or one with characters no account can have.
-enum InvalidAccountName is Error = (origin(origin is string));
-
-// The system could not answer; message says why.
-enum UnavailableAccountInformation is Error = (because(message is string));
-
-test "the current user is found again by name, with the same identity" {
+test "the account of this process is found by its name as well" {
     let current = User();
-    test.ok(!current.name().empty());
-    test.ok(!current.identity().empty());
-    let again = User(name: current.name());
-    test.is(again.identity(), current.identity());
+    test.ok(current.name() != "");
+    let again = User(current.name());
+    test.is(again.name(), current.name());
+    test.is(again.id(), current.id());
     test.is(again.home().path(), current.home().path());
 }
 
-test "unknown and malformed names are told apart" {
-    test.ok(try {
-        User(name: "okkama-no-such-user-7f3a").identity();
-        false;
-    }
-    catch MissingUser.name(name) {
-        name == "okkama-no-such-user-7f3a";
-    });
-    test.throws(InvalidAccountName) {
-        User(name: "").identity();
+test "a name that nobody has, and one that nobody can have" {
+    test.is(
+        try {
+            User("okkama-no-such-user-7f3a").id();
+        }
+        catch AccountError.missing_user(name) {
+            "no " + name;
+        },
+        "no okkama-no-such-user-7f3a"
+    );
+    test.is(
+        try {
+            Group("okkama-no-such-group-7f3a").id();
+        }
+        catch AccountError.missing_group(name) {
+            "no " + name;
+        },
+        "no okkama-no-such-group-7f3a"
+    );
+    test.throws(AccountError) {
+        Group("okkama-no-such-group-7f3a").users();
     };
-    test.ok(try {
-        Group(name: "okkama-no-such-group-7f3a").identity();
-        false;
-    }
-    catch MissingGroup.name(name) {
-        name == "okkama-no-such-group-7f3a";
-    });
-    test.throws(InvalidAccountName) {
-        Group(name: "").users().size();
+    test.throws(InvalidArgument) {
+        User("");
+    };
+    test.throws(InvalidArgument) {
+        Group("");
     };
 }
 
-test "a group lists its members as users" {
-    if User().name() == "root" {
-        let root = Group(name: "root");
-        test.is(root.name(), "root");
-        test.ok(!root.identity().empty());
-        let members is @string = root.users().map() -> user { user.name(); };
-        test.is(members.size(), root.users().size());
-    }
-    else {
-        test.ok(true);
-    }
+test "a group and its accounts" {
+    let group = Group("daemon");
+    test.is(group.name(), "daemon");
+    test.ok(group.id() != "");
+    test.ok(group.users().map($.name()).any() -> name { name == "daemon" || name == "root"; });
 }

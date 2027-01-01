@@ -1,5 +1,11 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## An environment is a collection of variables (#1830, 2027-01-01)
+
+`"A" in env`, `env + ["A": "1"]`, `env - "A"`, as with the other collections of std. What is absent is `EnvironmentError.missing` and says
+which variable, the home directory included. `env.program(name)` and the start of a command find a program in one and the same way. Part of
+the std revision: details in docs/std-revision-log.md.
+
 ## One command, one process, one signal (#1829, 2027-01-01)
 
 A command is described once and asked for what is wanted of it: its text, its completion, its exit, a process to talk to. A pipeline is a

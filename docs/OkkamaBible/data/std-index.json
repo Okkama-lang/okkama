@@ -762,7 +762,7 @@
   "os": [
    [
     "os/account",
-    "User() denotes the effective security identity of the current process."
+    "The accounts of the system and their groups."
    ],
    [
     "os/command",
@@ -774,11 +774,11 @@
    ],
    [
     "os/environment",
-    "Environment is an immutable snapshot."
+    "Environment variables."
    ],
    [
     "os/platform",
-    "Platform answers the portable runtime identity when asked."
+    "The machine that the program runs on and its operating system."
    ],
    [
     "os/port",
@@ -794,7 +794,7 @@
    ],
    [
     "os/storage",
-    "Storage denotes the mounted filesystem or volume containing a path, not a physical disk."
+    "How much room there is where a path is."
    ]
   ],
   "parallel": [

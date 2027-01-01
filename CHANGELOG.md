@@ -61,6 +61,40 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`in`, `+` and `-` work with an `Environment`, it finds programs, and each of `os/environment` and `os/account` has one error (#1830).**
+
+  ```okkama
+  let env = Environment();
+  if "EDITOR" in env { … }
+  env.program("git");                                     // Maybe<Path>: the file that Command("git") runs
+  env.paths("PATH");  env.list("HOSTS", ",");
+  await Command("make", ["test"], environment: env + ["CI": "true"] - "API_TOKEN").text();
+
+  User("alice").home();  Group("staff").users().map($.name());
+  Platform().processors();  Platform().host_name();
+  Storage(Path("/srv")).fits(upload.size());
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `env.membership("A")` | `"A" in env` |
+  | `env.addition("A", "1")`, `env.difference("A")` | `env + ["A": "1"]`, `env - "A"` |
+  | `SearchPath(environment: env)` | `env.paths("PATH")`, an array |
+  | `MissingEnvironmentVariable.name(name)`, `MissingHomeDirectory` | `EnvironmentError.missing(name)` |
+  | `InvalidEnvironmentValue.named(name, value, expected)` | `EnvironmentError.invalid(name, value, expected)` |
+  | `InvalidEnvironmentVariable`, `InvalidAccountName`, `InvalidStorageUsage` | `InvalidArgument` |
+  | `EnvironmentMaybeValue` | `EnvironmentMaybeReader` |
+  | `user.identity()`, `group.identity()` | `user.id()`, `group.id()` |
+  | `group.users()`, a lazy sequence | the same, an array |
+  | `MissingUser`, `MissingGroup`, `MissingUserHome`, `UnavailableAccountInformation` | `AccountError.missing_user(name)`, `missing_group(name)`, `missing_home(name)`, `unavailable(reason)` |
+  | `Host().cpu_count()`, `Host().name()` | `Platform().processors()`, `Platform().host_name()` |
+  | `Storage(path: p).usage().available()` | `Storage(p).available()`, and so with `capacity()`, `used()`, `fits(bytes)` |
+  | `StorageUsage(capacity: a, available: b)` | `Storage(capacity: a, available: b)` |
+  | `StorageFailure.detailed(code, message)` | `FileError` |
+
+  To ask for a variable by a name that none can have, such as `A=B`, is no error now: there is no such variable. An entry of that kind in the
+  environment of the process is left out; before, `Environment()` failed.
+
 - **One `Command` runs a program, a `Process` is a program one talks to, and `ProcessError` says what went wrong (#1829).**
 
   ```okkama

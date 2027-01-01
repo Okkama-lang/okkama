@@ -4,30 +4,17 @@ module runtime/environment v1.0.0;
 // host runtime. Programs use those modules instead; these declarations may
 // change with the runtime.
 
-// Portable immutable environment boundary used by os/environment.
+// The variables of the process that are UTF-8.
 native environment_snapshot() is %string:string;
 
-// values with names normalized for the host.
+// values with the names as the host spells them; invalid_input for a name or a value that no variable can have.
 native environment_normalize(values is %string:string) is %string:string;
 
-// values with name set to value.
-native environment_add(
-    values is %string:string,
-    name is string,
-    value is string,
-) is %string:string;
-
-// values without name.
-native environment_diff(
-    values is %string:string,
-    name is string,
-) is %string:string;
-
-// name checked and normalized as the host spells variable names.
+// name as the host spells it: in capital letters on Windows.
 native environment_name(name is string) is string;
 
-// The home directory values name.
-native environment_home(values is %string:string) is string;
+// The file that a command called name runs with values as its environment; "" when there is none.
+native environment_program(values is %string:string, name is string) is string;
 
 // `:` or `;`.
 native environment_path_separator() is string;

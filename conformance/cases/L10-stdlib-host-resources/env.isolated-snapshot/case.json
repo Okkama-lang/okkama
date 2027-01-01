@@ -40,7 +40,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "os/environment: Environment(values:) is isolated; addition/difference build new snapshots; empty values are distinct from missing ones."
+    "expected_basis": "os/environment: Environment(values:) is isolated; + and - make new ones; empty values are distinct from missing ones."
   },
   "status": "mandatory"
 }

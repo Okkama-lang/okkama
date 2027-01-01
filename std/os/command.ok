@@ -465,7 +465,7 @@ async test "a command that fails says so with its end and its errors" {
 }
 
 async test "a command has a directory, an environment and an input" {
-    let environment = Environment().addition("GREETING", "hello");
+    let environment = Environment() + ["GREETING": "hello"];
     let command = Command(
         "sh",
         ["-c", "echo $GREETING; pwd; cat"],

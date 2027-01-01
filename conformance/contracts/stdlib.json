@@ -3990,7 +3990,7 @@
     },
     {
       "id": "STD.OS.ACCOUNT",
-      "title": "std os/account public contract (Group, InvalidAccountName, MissingGroup, MissingUser, MissingUserHome, UnavailableAccountInformation, User)",
+      "title": "std os/account public contract (AccountError, Group, User)",
       "family": "Standard library: os",
       "spec_refs": [
         "std/os/account.ok"
@@ -4038,7 +4038,7 @@
     },
     {
       "id": "STD.OS.ENVIRONMENT",
-      "title": "std os/environment public contract (Environment, EnvironmentMaybeValue, InvalidEnvironmentValue, InvalidEnvironmentVariable, MissingEnvironmentVariable, MissingHomeDirectory, SearchPath)",
+      "title": "std os/environment public contract (Environment, EnvironmentError, EnvironmentMaybeReader)",
       "family": "Standard library: os",
       "spec_refs": [
         "std/os/environment.ok"
@@ -4054,7 +4054,7 @@
     },
     {
       "id": "STD.OS.PLATFORM",
-      "title": "std os/platform public contract (Host, OperatingSystem, Platform, UnavailableHostInformation)",
+      "title": "std os/platform public contract (OperatingSystem, Platform)",
       "family": "Standard library: os",
       "spec_refs": [
         "std/os/platform.ok"
@@ -4118,7 +4118,7 @@
     },
     {
       "id": "STD.OS.STORAGE",
-      "title": "std os/storage public contract (InvalidStorageUsage, Storage, StorageFailure, StorageUsage)",
+      "title": "std os/storage public contract (Storage)",
       "family": "Standard library: os",
       "spec_refs": [
         "std/os/storage.ok"

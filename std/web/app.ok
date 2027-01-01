@@ -27,7 +27,7 @@ import "logging/write" take CollectedLogs, DiscardingLogs, LogWriting;
 import "net/ip" take IpAddress, IpVersion;
 import "net/tcp" take TcpListening;
 import "net/tls" take TlsIdentity, TlsServerPolicy;
-import "os/platform" take Host;
+import "os/platform" take Platform;
 import "os/signal" take Signal, Interruption;
 import "runtime/process" take prefork_worker, prefork_supervise, prefork_stop;
 import "testing/time" take ManualClock;
@@ -85,7 +85,7 @@ object Prefork {
     has count is int;
 
     // So many processes, at least one.
-    Prefork(processes is int = Host().cpu_count()) {
+    Prefork(processes is int = Platform().processors()) {
         confirm processes > 0
             else throw InvalidPrefork.because("a server needs at least one process");
         count = processes;
@@ -432,7 +432,7 @@ object WebApplication does Handling {
 
 test "a server runs in at least one process" {
     test.is(Prefork(processes: 3).processes(), 3);
-    test.is(Prefork().processes(), Host().cpu_count());
+    test.is(Prefork().processes(), Platform().processors());
     for [0, -1] -> processes {
         test.throws(InvalidPrefork) {
             Prefork(processes: processes);

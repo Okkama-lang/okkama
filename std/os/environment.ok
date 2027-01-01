@@ -1,305 +1,168 @@
 module os/environment v1.0.0;
 
-import "collections/iteration" take Cursor, Iterating, IterationEnded;
-import "collections/sequence" take Sequencing, EmptySequence;
-import "error" take OutOfRange;
+import "error" take InvalidArgument;
 import "fs" take Directory;
 import "fs/path" take Path;
-import "runtime/environment" take environment_snapshot, environment_normalize, environment_add,
-    environment_diff, environment_name, environment_home, environment_path_separator;
-import "size" take Sizing;
-import "strings/parse" take Number, Truth, InvalidInteger, InvalidBoolean;
+import "operators" take Adding, Membership, Subtracting;
+import "runtime/environment" take environment_name, environment_normalize,
+    environment_path_separator, environment_program, environment_snapshot;
+import "strings/parse" take InvalidBoolean, InvalidInteger, Number, Truth;
 
-// Environment is an immutable snapshot. Environment() reads the process
-// environment exactly once, leaving out a variable whose name or value is not
-// UTF-8; Environment(values: ...) is completely isolated:
-//
-//     let system = Environment();
-//     let isolated = Environment(values: ["LANG": "C.UTF-8"]);
-//
-// Variables read like json values. An absent variable is distinct from one
-// that holds an empty string:
+// Environment variables. An Environment is a value that never changes: Environment() reads those of the process once,
+// Environment(values: [...]) has nothing but what it is given.
 //
 //     let env = Environment();
-//     env.text("HOME");                     // MissingEnvironmentVariable if absent
-//     env.maybe("PORT").int() else 8080;    // optional, still typed
-//     env.boolean("DEBUG");                 // true or false
-//     env.list("PATH");                     // split at the OS separator, [] if absent
-//     if env.membership("EDITOR") { … }
+//     env.text("USER");                          // EnvironmentError.missing("USER") if it is not set
+//     env.maybe("PORT").int() else 8080;         // one that may be absent, still typed
+//     env.boolean("DEBUG");                      // true or false
+//     if "EDITOR" in env { … }
+//     env.home();                                // a Directory
+//     env.program("git");                        // Maybe<Path>: the file that Command("git") runs
+//     env.paths("PATH");                         // its directories
 //
-// addition() and difference() build new snapshots without changing their receiver:
+// + and - make another environment, such as one for a child process:
 //
-//     let child = system
-//         .addition("APPLICATION_ENV", "production")
-//         .difference("APPLICATION_TOKEN");
+//     Command("make", ["test"], environment: env + ["CI": "true"] - "API_TOKEN");
 //
-// Names are case-sensitive on POSIX and normalized case-insensitively on
-// Windows. Empty names, names containing = or NUL, and values containing NUL
-// are rejected before an Environment becomes observable.
-//
-// home() derives the home directory from this snapshot alone and never
-// rereads ambient process state:
-//
-//     let home is Directory = Environment().home();
+// An empty variable is not an absent one. Names are case-sensitive, except on Windows. A name that is empty or has "=" or
+// a zero byte in it, and a value with a zero byte, are InvalidArgument. A variable of the process that is not UTF-8 is
+// left out.
 
-// Environment variables, as an unchanging snapshot.
-object Environment {
+// The variables of a process, as an unchanging value.
+object Environment does Membership<string>, Adding<%string:string, Environment>,
+    Subtracting<string, Environment> {
     has origin is %string:string;
 
-    // The process environment, read once now.
+    // The variables of this process, read now.
     Environment() {
-        origin = try {
-            environment_snapshot();
-        }
-        catch failure is NativeFailure {
-            throw InvalidEnvironmentVariable.because(failure.message());
-        };
+        origin = environment_snapshot();
     }
 
-    // Exactly these variables and nothing of the process.
+    // These variables and no others.
     Environment(values is %string:string) {
         origin = try {
             environment_normalize(values);
         }
         catch failure is NativeFailure {
-            throw InvalidEnvironmentVariable.because(failure.message());
+            throw InvalidArgument.because(failure.message());
         };
     }
 
-    // Whether the variable is set, even to an empty value.
-    membership(name is string) is bool { origin.has(self.normalized(name)); }
+    // "EDITOR" in env: whether the variable is set, even to an empty value.
+    membership(name is string) is bool { origin.has(environment_name(name)); }
 
-    // The value of name: env.text("HOME"). An absent variable is
-    // MissingEnvironmentVariable.
+    // The value of name; EnvironmentError.missing when it is not set.
     text(name is string) is string {
-        let normalized is string = self.normalized(name);
-        confirm origin.has(normalized)
-            else throw MissingEnvironmentVariable.name(name);
-        origin[normalized];
+        origin[environment_name(name)] else throw EnvironmentError.missing(name);
     }
 
-    // The value of name as an integer: env.int("PORT"). A value that is not
-    // one is InvalidEnvironmentValue, naming the variable and the value.
-    int(name is string) is int {
-        match self.maybe(name).int() {
-            case Maybe.some(found) { found; }
-            else { throw MissingEnvironmentVariable.name(name); }
-        }
-    }
+    // The value of name as an integer; EnvironmentError.invalid when it is not one.
+    int(name is string) is int { self.maybe(name).int() else throw EnvironmentError.missing(name); }
 
-    // The value of name as true or false: env.boolean("DEBUG").
+    // The value of name, `true` or `false`; EnvironmentError.invalid when it is neither.
     boolean(name is string) is bool {
-        match self.maybe(name).boolean() {
-            case Maybe.some(found) { found; }
-            else { throw MissingEnvironmentVariable.name(name); }
-        }
+        self.maybe(name).boolean() else throw EnvironmentError.missing(name);
     }
 
-    // The value of name split at the separator of the OS's path lists (":" on
-    // POSIX, ";" on Windows): env.list("PATH"). An absent or empty variable
-    // gives []; an empty part between separators stays.
-    list(name is string) is @string {
-        let normalized is string = self.normalized(name);
-        let value = origin[normalized] else "";
-        if value.empty() {
-            let empty is @string = [];
-            empty;
-        }
-        else {
-            value.split(environment_path_separator());
-        }
+    // The parts of the value of name between separators, those of a list of paths unless told otherwise (":", on Windows
+    // ";"): env.list("HOSTS", ","). [] when it is empty or not set; an empty part between separators stays.
+    list(name is string, separator is string = environment_path_separator()) is @string {
+        let value = origin[environment_name(name)] else "";
+        if value == "": [] else: value.split(separator);
+    }
+
+    // The paths in the value of name, in order: env.paths("PATH"). An empty one is the current directory.
+    paths(name is string) is @Path {
+        self.list(name).map() -> part {
+            Path(if part == "": "." else: part);
+        };
+    }
+
+    // The file that a Command(name) with this environment runs: the first one in the directories of PATH that is a
+    // program. A name with "/" in it is a path already.
+    program(name is string) is Maybe<Path> {
+        let found = environment_program(origin, name);
+        if found == "": Maybe<Path>.none else: Maybe.some(Path(found));
     }
 
     // A variable that may be absent: env.maybe("PORT").int() else 8080.
-    maybe(name is string) is EnvironmentMaybeValue {
-        let normalized is string = self.normalized(name);
-        EnvironmentMaybeValue(name: name, value: if origin.has(normalized) {
-            Maybe.some(origin[normalized]);
-        }
-        else {
-            Maybe<string>.none;
-        });
+    maybe(name is string) is EnvironmentMaybeReader {
+        let known = environment_name(name);
+        EnvironmentMaybeReader(
+            name,
+            if origin.has(known): Maybe.some(origin[known]) else: Maybe<string>.none
+        );
     }
 
-    // Every variable.
+    // Every variable by its name.
     variables() is %string:string { origin; }
 
-    // The home directory this environment names (HOME, or USERPROFILE on
-    // Windows), not the account database's (os/account's User().home()).
-    // The directory for temporary files: TMPDIR, then TMP and TEMP, else /tmp.
-    temporary() is Directory {
-        let found = origin["TMPDIR"] else (origin["TMP"] else (origin["TEMP"] else "/tmp"));
-        Directory(Path(found));
-    }
-
-    // The home directory named by this snapshot (HOME, or USERPROFILE on
-    // Windows); MissingHomeDirectory when there is none.
+    // The home directory that HOME names (USERPROFILE on Windows); EnvironmentError.missing when it is empty or not set.
+    // The one in the account database is User().home() of os/account.
     home() is Directory {
-        let path is string = try {
-            environment_home(origin);
-        }
-        catch failure is NativeFailure {
-            if failure.code() == "not_found" {
-                throw MissingHomeDirectory.missing;
-            }
-            else {
-                throw InvalidEnvironmentVariable.because(failure.message());
-            }
-        };
+        let name = if environment_path_separator() == ";": "USERPROFILE" else: "HOME";
+        let path = origin[name] else "";
+        confirm path != "" else throw EnvironmentError.missing(name);
         Directory(Path(path));
     }
 
-    // This environment with name set to value.
-    addition(name is string, value is string) is Environment {
-        let revised is %string:string = try {
-            environment_add(origin, name, value);
-        }
-        catch failure is NativeFailure {
-            throw InvalidEnvironmentVariable.because(failure.message());
-        };
-        Environment(values: revised);
+    // The directory for temporary files: TMPDIR, or TMP, or TEMP, or else /tmp.
+    temporary() is Directory {
+        Directory(
+            Path(origin["TMPDIR"] else (origin["TMP"] else (origin["TEMP"] else "/tmp")))
+        );
     }
 
-    // This environment without name.
-    difference(name is string) is Environment {
-        let revised is %string:string = try {
-            environment_diff(origin, name);
-        }
-        catch failure is NativeFailure {
-            throw InvalidEnvironmentVariable.because(failure.message());
-        };
-        Environment(values: revised);
+    // env + ["CI": "true"]: these variables set as well, in place of those with the same names.
+    plus(other is %string:string) is Environment {
+        Environment(values: origin + Environment(values: other).variables());
     }
 
-    hidden normalized(name is string) is string {
-        try {
-            environment_name(name);
-        }
-        catch failure is NativeFailure {
-            throw InvalidEnvironmentVariable.because(failure.message());
-        }
+    // env - "API_TOKEN": without that variable.
+    minus(other is string) is Environment {
+        Environment(values: origin - [environment_name(other): ""]);
     }
 }
 
-// SearchPath parses PATH using the runtime-selected separator. Ordering and
-// duplicates are preserved. Empty components mean Path("."); a missing PATH
-// produces an empty sequence:
-//
-//     let search = SearchPath(environment: Environment());
-//     for search -> directory {
-//         output.writeln(directory.string());
-//     }
-
-// The directories of PATH in this environment, in order.
-object SearchPath does Sequencing<Path>, Iterating<Path>, Sizing {
-    has environment is Environment;
-
-    // The PATH of environment, split at the platform's separator.
-    SearchPath(:environment);
-
-    hidden paths() is @Path {
-        if environment.membership("PATH") {
-            environment.text("PATH").split(environment_path_separator()).map() -> part {
-                Path(if part.empty() {
-                    ".";
-                }
-                else {
-                    part;
-                });
-            };
-        }
-        else {
-            [];
-        }
-    }
-
-    // Walks the directories.
-    cursor() is Cursor<Path> { SearchPathCursor(paths: self.paths(), position: 0); }
-
-    // How many directories.
-    size() is int { self.paths().size(); }
-
-    // The directory at index.
-    item(index is int) is Path {
-        let paths is @Path = self.paths();
-        confirm index >= 0 && index < paths.size()
-            else throw OutOfRange.because("search-path index is outside the sequence");
-        paths[index];
-    }
-
-    // The first directory; EmptySequence when PATH is empty.
-    first() is Path {
-        let paths is @Path = self.paths();
-        confirm paths.size() > 0 else throw EmptySequence.empty;
-        paths[0];
-    }
-
-    // The last directory; EmptySequence when PATH is empty.
-    last() is Path {
-        let paths is @Path = self.paths();
-        confirm paths.size() > 0 else throw EmptySequence.empty;
-        paths[paths.size() - 1];
-    }
-}
-
-hidden object SearchPathCursor does Cursor<Path> {
-    has paths is @Path;
-    has position is int;
-
-    SearchPathCursor(:paths, :position);
-
-    available() is bool { position < paths.size(); }
-
-    item() is Path {
-        confirm self.available() else throw IterationEnded.ended;
-        paths[position];
-    }
-
-    successor() is Cursor<Path> {
-        confirm self.available() else throw IterationEnded.ended;
-        SearchPathCursor(paths: paths, position: position + 1);
-    }
-}
-
-// A variable that may be absent: its readers answer Maybe. A value that is
-// there but malformed is still InvalidEnvironmentValue.
-object EnvironmentMaybeValue {
+// A variable that may be absent: the answers are Maybe. A value that is there and is not what was asked for is still
+// EnvironmentError.invalid.
+object EnvironmentMaybeReader {
     has name is string;
     has value is Maybe<string>;
 
-    // Made by Environment.maybe(name); not constructed directly.
-    EnvironmentMaybeValue(name is string, value is Maybe<string>) {
+    // Made by Environment.maybe(name).
+    EnvironmentMaybeReader(name is string, value is Maybe<string>) {
         self.name = name;
         self.value = value;
     }
 
-    // The value, or none when the variable is not set.
+    // The value; none when the variable is not set.
     text() is Maybe<string> { value; }
 
-    // The value as an int, or none; InvalidEnvironmentValue when it is not one.
+    // The value as an integer.
     int() is Maybe<int> {
         match value {
             case Maybe.some(text) {
                 Maybe.some(try {
                     Number(text).int();
                 }
-                catch failure is InvalidInteger {
-                    throw InvalidEnvironmentValue.named(name, text, "an integer");
+                catch e is InvalidInteger {
+                    throw EnvironmentError.invalid(name, text, "an integer");
                 });
             }
             else { Maybe<int>.none; }
         }
     }
 
-    // The value as true or false, or none; InvalidEnvironmentValue otherwise.
+    // The value, `true` or `false`.
     boolean() is Maybe<bool> {
         match value {
             case Maybe.some(text) {
                 Maybe.some(try {
                     Truth(text).bool();
                 }
-                catch failure is InvalidBoolean {
-                    throw InvalidEnvironmentValue.named(name, text, "true or false");
+                catch e is InvalidBoolean {
+                    throw EnvironmentError.invalid(name, text, "true or false");
                 });
             }
             else { Maybe<bool>.none; }
@@ -307,162 +170,143 @@ object EnvironmentMaybeValue {
     }
 }
 
-// A variable that is not set.
-enum MissingEnvironmentVariable is Error = (name(name is string));
-
-// A variable whose value is not what its reader expects.
-enum InvalidEnvironmentValue is Error = (
-    named(name is string, value is string, expected is string)
+// What can be wrong with a variable.
+enum EnvironmentError is Error = (
+    // The variable is not set.
+    missing(name is string),
+    // The value of the variable is not what was asked for: expected says what was.
+    invalid(name is string, value is string, expected is string)
 );
 
-// A name that is empty or has `=` or NUL in it, or a value with NUL.
-enum InvalidEnvironmentVariable is Error = (because(message is string));
-
-// The environment names no home directory.
-enum MissingHomeDirectory is Error = (missing);
-
-test "an isolated environment answers only what it was given" {
+test "an environment of given variables has only those" {
     let env = Environment(values: ["LANG": "C.UTF-8", "EMPTY": ""]);
-    test.ok(env.membership("LANG"));
+    test.ok("LANG" in env);
+    test.ok("EMPTY" in env);
+    test.ok(!("HOME" in env));
     test.is(env.text("LANG"), "C.UTF-8");
-    test.ok(env.membership("EMPTY"));
     test.is(env.text("EMPTY"), "");
-    test.ok(!env.membership("HOME"));
-    test.ok(try {
-        env.text("HOME");
-        false;
-    }
-    catch MissingEnvironmentVariable.name(name) {
-        name == "HOME";
-    });
-    test.is(env.variables().size(), 2);
+    test.is(env.variables(), ["LANG": "C.UTF-8", "EMPTY": ""]);
+    test.is(
+        try {
+            env.text("HOME");
+        }
+        catch EnvironmentError.missing(name) {
+            "no " + name;
+        },
+        "no HOME"
+    );
 }
 
-test "addition and difference make new snapshots" {
+test "+ and - make another environment" {
     let base = Environment(values: ["A": "1"]);
-    let more = base.addition("B", "2");
-    test.ok(more.membership("B") && !base.membership("B"));
-    let replaced = more.addition("A", "one");
-    test.is(replaced.text("A"), "one");
-    test.is(more.text("A"), "1");
-    let fewer = replaced.difference("A");
-    test.ok(!fewer.membership("A") && fewer.membership("B"));
-    test.ok(Environment(values: ["A": "1"]) == base);
+    let more = base + ["B": "2", "C": "3"];
+    test.is(more.variables(), ["A": "1", "B": "2", "C": "3"]);
+    test.is(base.variables(), ["A": "1"]);
+    test.is((more + ["A": "one"]).text("A"), "one");
+    test.is((more - "A" - "C").variables(), ["B": "2"]);
+    test.ok(base - "ABSENT" == base);
+    let system = Environment();
+    test.ok(system + ["OKKAMA_TEST_ONLY": "1"] - "OKKAMA_TEST_ONLY" == system);
 }
 
-test "bad names and values are refused before an environment exists" {
-    test.throws(InvalidEnvironmentVariable) {
+test "a name or a value that no variable can have is refused" {
+    test.throws(InvalidArgument) {
         Environment(values: ["": "x"]);
     };
-    test.throws(InvalidEnvironmentVariable) {
+    test.throws(InvalidArgument) {
         Environment(values: ["A=B": "x"]);
     };
-    test.throws(InvalidEnvironmentVariable) {
-        Environment(values: ["A": "x"]).addition("B=C", "y");
+    test.throws(InvalidArgument) {
+        Environment(values: ["A": "x"]) + ["B=C": "y"];
     };
+    test.ok(!("A=B" in Environment(values: ["A": "B"])));
 }
 
-test "home() reads this snapshot alone" {
-    if environment_path_separator() == ":" {
-        test.is(Environment(values: ["HOME": "/home/ada"]).home().path(), Path("/home/ada"));
-    }
-    else {
-        test.is(
-            Environment(values: ["USERPROFILE": "C:\\Users\\ada"]).home().path().string(),
-            "C:\\Users\\ada",
-        );
-    }
-    test.throws(MissingHomeDirectory) {
-        Environment(values: ["LANG": "C"]).home();
-    };
-}
-
-test "the search path keeps order and duplicates; an empty part is the current directory" {
-    let separator = environment_path_separator();
-    let path = "/usr/bin" + separator + separator + "/bin" + separator + "/usr/bin";
-    let search = SearchPath(environment: Environment(values: ["PATH": path]));
-    test.is(search.size(), 4);
-    test.is(search.first(), Path("/usr/bin"));
-    test.is(search.item(1), Path("."));
-    test.is(search.last(), Path("/usr/bin"));
-    let walked is @string = search.map() -> directory { directory.string(); };
-    test.is(walked, ["/usr/bin", ".", "/bin", "/usr/bin"]);
-    test.throws(OutOfRange) {
-        search.item(4);
-    };
-    let unset = SearchPath(environment: Environment(values: ["LANG": "C"]));
-    test.is(unset.size(), 0);
-    test.throws(EmptySequence) {
-        unset.first();
-    };
-}
-
-test "the process environment is a snapshot" {
-    let system = Environment();
-    test.ok(system == system.addition("OKKAMA_TEST_ONLY", "1").difference("OKKAMA_TEST_ONLY"));
-}
-
-test "an environment knows its directory for temporary files" {
-    test.is(
-        Environment(values: ["TMPDIR": "/scratch", "TEMP": "/other"]).temporary().path().string(),
-        "/scratch"
-    );
-    test.is(Environment(values: ["TEMP": "/other"]).temporary().path().string(), "/other");
-    test.is(Environment(values: ["HOME": "/home/ada"]).temporary().path().string(), "/tmp");
-}
-
-test "variables read like json values" {
-    let separator = environment_path_separator();
-    let env = Environment(
-        values: [
-            "PORT": "8080",
-            "DEBUG": "true",
-            "NAME": "",
-            "BAD": "x",
-            "PATH": "/a" + separator + separator + "/b"
-        ]
-    );
-    test.is(env.text("NAME"), "");
+test "the values are read by their types" {
+    let env = Environment(values: ["PORT": "8080", "DEBUG": "true", "NAME": "", "BAD": "x"]);
     test.is(env.int("PORT"), 8080);
     test.ok(env.boolean("DEBUG"));
-    test.is(env.list("PATH"), ["/a", "", "/b"]);
-    test.is(env.list("NAME").size(), 0);
-    test.is(env.list("ABSENT").size(), 0);
-    test.is(env.maybe("ABSENT").int() else 3000, 3000);
-    test.is(env.maybe("PORT").int() else 3000, 8080);
-    test.is(env.maybe("NAME").text() else "unset", "");
-    test.ok(try {
-        env.text("ABSENT");
-        false;
-    }
-    catch MissingEnvironmentVariable.name(name) {
-        name == "ABSENT";
-    });
-    test.ok(try {
-        env.int("BAD");
-        false;
-    }
-    catch InvalidEnvironmentValue.named(name, value, expected) {
-        name == "BAD" && value == "x" && expected == "an integer";
-    });
-    test.ok(try {
-        env.maybe("BAD").boolean();
-        false;
-    }
-    catch InvalidEnvironmentValue.named(_name, _value, expected) {
-        expected == "true or false";
-    });
+    test.is(
+        try {
+            env.int("BAD");
+            "?";
+        }
+        catch EnvironmentError.invalid(name, value, expected) {
+            name + "=" + value + " is not " + expected;
+        },
+        "BAD=x is not an integer"
+    );
+    test.is(
+        try {
+            env.boolean("BAD");
+            "?";
+        }
+        catch EnvironmentError.invalid(_name, _value, expected) {
+            expected;
+        },
+        "true or false"
+    );
+    test.throws(EnvironmentError) {
+        env.int("ABSENT");
+    };
+    test.throws(EnvironmentError) {
+        env.boolean("ABSENT");
+    };
 }
 
-test "a maybe-value answers none for a missing variable and the value for a set one" {
-    let env = Environment(values: ["PORT": "8080", "NAME": "x"]);
-    let port is EnvironmentMaybeValue = env.maybe("PORT");
+test "a variable that may be absent" {
+    let env = Environment(values: ["PORT": "8080", "DEBUG": "false", "NAME": ""]);
+    let port is EnvironmentMaybeReader = env.maybe("PORT");
     test.is(port.text(), Maybe.some("8080"));
     test.is(port.int(), Maybe.some(8080));
-    let missing is EnvironmentMaybeValue = env.maybe("ABSENT");
-    test.is(missing.text(), Maybe<string>.none);
-    test.is(missing.int(), Maybe<int>.none);
-    test.throws(InvalidEnvironmentValue) {
+    test.is(env.maybe("DEBUG").boolean(), Maybe.some(false));
+    test.is(env.maybe("NAME").text(), Maybe.some(""));
+    test.is(env.maybe("ABSENT").text(), Maybe<string>.none);
+    test.is(env.maybe("ABSENT").int() else 3000, 3000);
+    test.is(env.maybe("ABSENT").boolean(), Maybe<bool>.none);
+    test.throws(EnvironmentError) {
         env.maybe("NAME").int();
     };
+}
+
+test "a list, and a list of paths" {
+    let separator = environment_path_separator();
+    let env = Environment(
+        values: ["PATH": ["/a", "", "/b", "/a"].join(separator), "HOSTS": "one,two", "EMPTY": ""]
+    );
+    test.is(env.list("PATH"), ["/a", "", "/b", "/a"]);
+    test.is(env.list("HOSTS", ","), ["one", "two"]);
+    test.is(env.list("EMPTY").size(), 0);
+    test.is(env.list("ABSENT").size(), 0);
+    test.is(env.paths("PATH"), [Path("/a"), Path("."), Path("/b"), Path("/a")]);
+    test.is(env.paths("ABSENT").size(), 0);
+}
+
+test "the program that a name runs" {
+    let env = Environment(values: ["PATH": "/okkama-absent:/usr/bin:/bin"]);
+    let sh = env.program("sh") else Path("?");
+    test.is(sh.name(), "sh");
+    test.is(env.program("/bin/sh"), Maybe.some(Path("/bin/sh")));
+    test.is(env.program("okkama-no-such-program"), Maybe<Path>.none);
+    test.is(env.program("/bin"), Maybe<Path>.none);
+    test.is(env.program(""), Maybe<Path>.none);
+    test.is(Environment(values: ["PATH": "/okkama-absent"]).program("sh"), Maybe<Path>.none);
+}
+
+test "the home directory and the one for temporary files" {
+    let name = if environment_path_separator() == ";": "USERPROFILE" else: "HOME";
+    test.is(Environment(values: [name: "/home/ada"]).home().path(), Path("/home/ada"));
+    test.is(
+        try {
+            Environment(values: [name: ""]).home().path().string();
+        }
+        catch EnvironmentError.missing(absent) {
+            absent;
+        },
+        name
+    );
+    let given = Environment(values: ["TMPDIR": "/scratch", "TEMP": "/other"]);
+    test.is(given.temporary().path(), Path("/scratch"));
+    test.is((given - "TMPDIR").temporary().path(), Path("/other"));
+    test.is(Environment(values: [name: "/home/ada"]).temporary().path(), Path("/tmp"));
 }

@@ -5387,10 +5387,12 @@ errors)`; `completion()` принимает любой конец, и его `ex
 `await process.write("…")`, `for await process.lines()`, `finish()`,
 `errors()`, `signal()` и `exit()`.
 `Environment()` — снимок, `Environment(values:)` — изолированный снимок.
-Оба отвечают на `variable(name)`, `home()`, `addition()` и `difference()`;
-`SearchPath(environment:)` обходит PATH. `Platform()`, `Host()`, `User()`,
-`Group(name:)`, `WorkingDirectory()` и `Storage(path:).usage()` отвечают,
-когда их спрашивают. `examples/os/` показывает каждую задачу программой.
+Оба отвечают на `text(name)`, `maybe(name)`, `"EDITOR" in env`, `home()`,
+`paths("PATH")` и `program("git")`; `env + ["CI": "true"] - "TOKEN"` — ещё
+один снимок. `EnvironmentError` — это `missing(name)` или `invalid(name,
+value, expected)`. `Platform()`, `User()`, `Group("staff")` и
+`WorkingDirectory()` отвечают, когда их спрашивают; `Storage(Path("/srv"))` —
+место на диске сейчас. `examples/os/` показывает каждую задачу программой.
 
 `toml` читает TOML 1.0. `ParsedToml(text).root()` — `TomlTable`
 документа, а `InvalidToml.located(offset, line, column, message)` называет

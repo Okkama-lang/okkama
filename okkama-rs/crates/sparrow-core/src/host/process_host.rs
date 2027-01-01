@@ -6,7 +6,7 @@ use std::{
     collections::BTreeMap,
     future::Future,
     io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     pin::Pin,
     process::{ExitStatus, Stdio},
     rc::Rc,
@@ -32,24 +32,22 @@ pub(crate) enum Refused {
 }
 impl Command {
     fn executable(&self) -> PathBuf {
-        if self.program.contains('/') {
-            return self.directory.join(&self.program);
-        }
-        for entry in self
-            .environment
-            .get("PATH")
-            .map(String::as_str)
-            .unwrap_or("/usr/bin:/bin")
-            .split(':')
-        {
-            let path = self.directory.join(entry).join(&self.program);
-            if path.is_file() && nix::unistd::access(&path, nix::unistd::AccessFlags::X_OK).is_ok()
-            {
-                return path;
-            }
-        }
-        self.directory.join(&self.program)
+        let path = self.environment.get("PATH").map(String::as_str);
+        let found = program_file(&self.directory, path, &self.program).unwrap_or_else(|| PathBuf::from(&self.program));
+        self.directory.join(found)
     }
+}
+/// The program that `name` runs: itself when it has a `/`, or else the first one in the directories of `path`. A
+/// relative path in it is one from `directory`, and so is a relative answer.
+pub(crate) fn program_file(directory: &Path, path: Option<&str>, name: &str) -> Option<PathBuf> {
+    let runs = |file: &PathBuf| {
+        let file = directory.join(file);
+        file.is_file() && nix::unistd::access(&file, nix::unistd::AccessFlags::X_OK).is_ok()
+    };
+    if name.contains('/') {
+        return Some(PathBuf::from(name)).filter(runs);
+    }
+    path.unwrap_or("/usr/bin:/bin").split(':').map(|entry| Path::new(entry).join(name)).find(runs)
 }
 #[derive(Debug)]
 pub(crate) struct Child {

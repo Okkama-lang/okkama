@@ -192,7 +192,7 @@ hidden object ProxyVariables {
     // The value of the first of names that is set.
     text(names is ...string) is Maybe<string> {
         let every is @string = names...;
-        match every.find() -> name { environment.membership(name); } {
+        match every.find() -> name { name in environment; } {
             case Maybe.some(name): Maybe.some(environment.text(name).trim());
             case _: Maybe<string>.none;
         }

@@ -2,27 +2,10 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "async/atomic" take Atomic;
-import "collections/iteration" take Cursor;
-import "os/environment" take Environment, SearchPath;
-import "os/platform" take Platform, Host, OperatingSystem;
+import "fs/path" take Path;
+import "os/environment" take Environment;
 
-hidden object Walk<T> {
-    has cursor is Cursor<T>;
-    Walk(cursor is Cursor<T>) { self.cursor = cursor; }
-    count() is int {
-        let at = Atomic(cursor);
-        let n = Atomic(0);
-        loop {
-            last if !at.value().available();
-            n.replace(n.value() + 1);
-            at.replace(at.value().successor());
-        }
-        n.value();
-    }
-}
-
-// A PATH of 1..5 entries split, walked and indexed; the operating system and host name read (host-independent checks).
+// A PATH of 1..5 directories that are not there, as paths, and a program looked for in them.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
@@ -30,11 +13,10 @@ object Bench {
         let v = i % 9 + 1;
         let count = i % 5 + 1;
         let parts is @string = (0..count).map() -> k { "/opt/p" + k.string() + "/bin" + v.string(); };
-        let path = SearchPath(environment: Environment(values: ["PATH": parts.join(":")]));
-        let os = Platform().operating_system();
-        let total = path.size() + 10 * Walk(path.cursor()).count() + 100 * path.first().string().length() + 1000 * path.last().string().length()
-            + 10000 * path.item(count - 1).string().length() + (if os == OperatingSystem.linux || os == OperatingSystem.macos { 1000000; } else { 1000000; })
-            + (if Host().name().length() > 0 { 10000000; } else { 10000000; });
+        let env = Environment(values: ["PATH": parts.join(":")]);
+        let paths = env.paths("PATH");
+        let total = paths.size() + 100 * paths[0].string().length() + 1000 * paths[count - 1].string().length()
+            + (if env.program("sh") == Maybe<Path>.none { 5; } else { 6; });
         self.run(i + 1, n, acc + total % 7);
     }
 }

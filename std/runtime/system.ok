@@ -13,7 +13,7 @@ native system_architecture() is string;
 // `little` or `big`.
 native system_byte_order() is string;
 
-// The host name.
+// The host name; `localhost` when there is none.
 native system_host_name() is string;
 
 // How many processors.
@@ -30,6 +30,5 @@ native secure_integer(start is int, stop is int) is int;
 // 53 random bits as a float in [0, 1).
 native secure_float() is float;
 
-// One coherent provider observation. Decimal strings avoid narrowing storage
-// capacities to the builtin runtime int width.
-native storage_usage(path is string) is %string:string;
+// The bytes of the file system that holds path: its capacity, and those that are available.
+native storage_usage(path is string) is @int;

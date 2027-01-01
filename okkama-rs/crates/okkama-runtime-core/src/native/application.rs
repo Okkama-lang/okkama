@@ -932,7 +932,7 @@ fn user(entry: *const libc::passwd, operation: &str) -> Result<Value, Error> {
     };
     Ok(map([
         ("home".to_string(), text(c_text(entry.pw_dir).unwrap_or_default())),
-        ("identity".to_string(), text(entry.pw_uid.to_string())),
+        ("id".to_string(), text(entry.pw_uid.to_string())),
         ("name".to_string(), text(name)),
     ]))
 }
@@ -1001,7 +1001,7 @@ fn account(native: Native, name: &str, args: &[Value]) -> Result<Value, Error> {
                 return Err(as_error(fail(ACCOUNT, "invalid_data", operation, "Account provider returned an invalid group")));
             };
             Ok(map([
-                ("identity".to_string(), text(entry.gr_gid.to_string())),
+                ("id".to_string(), text(entry.gr_gid.to_string())),
                 ("name".to_string(), text(found)),
             ]))
         }

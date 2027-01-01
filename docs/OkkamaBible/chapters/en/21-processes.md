@@ -156,16 +156,17 @@ host environment when it is constructed, and from then on
 the object answers from its own copy; nothing another part of the program
 does to the process can change what it says. Variables are text: one whose
 name or value is not UTF-8 is not in the snapshot (#1467). `Environment(values: …)` makes
-one that never looked at the process at all. `addition(name, value)` and
-`difference(name)` return new snapshots and leave the receiver as it was,
+one that never looked at the process at all. `env + ["CI": "true"]` and
+`env - "API_TOKEN"` are new snapshots and leave `env` as it was,
 which is how a child process gets an environment of its own (Section 21.5)
 without the parent's changing. A variable is read like a json value (#134):
-`text(name)` gives it as a string and throws `MissingEnvironmentVariable`
-when it is not set, `int`, `boolean` and `list` read it typed (`list`
-splits `PATH`-like values at the platform's separator), and
-`maybe(name).text() else "stranger"` reads an optional one in one line. A
-variable that is missing and one that is empty are different answers:
-`membership` asks the first question, `text` the second. A name with `=`
+`text(name)` gives it as a string and throws `EnvironmentError.missing`
+when it is not set, `int`, `boolean` and `list` read it typed, and
+`maybe(name).text() else "stranger"` reads an optional one in one line.
+`paths("PATH")` is a list of paths, split at the platform's separator, and
+`program("git")` is the file that `Command("git")` would run, if there is
+one. A variable that is missing and one that is empty are different answers:
+`"EDITOR" in env` asks the first question, `text` the second. A name with `=`
 or NUL in it is refused before any snapshot can hold it.
 
 Time comes through a role. `Timing` has three actions — the wall-clock

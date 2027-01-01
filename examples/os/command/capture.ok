@@ -22,7 +22,7 @@ async main() is int {
         "sh",
         ["-c", "echo \"$GREETING\" from $PWD >&2; exit 3"],
         directory: Directory("/"),
-        environment: Environment().addition("GREETING", "hello"),
+        environment: Environment() + ["GREETING": "hello"],
     );
     let checked = await check.completion();
     out.write("stderr: ", checked.errors());

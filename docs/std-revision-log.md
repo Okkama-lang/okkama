@@ -8,6 +8,43 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `os`, part 2 (environment, accounts, platform, storage): #1830. Done 2027-01-01
+
+`os/environment`, `os/account`, `os/platform` and `os/storage` are rewritten. `os/directory` needs no change.
+
+**What was wrong.** Operators did not work with an `Environment`. `SearchPath` was a sequence with a cursor of its own and could not find a program.
+Fourteen error enums for four modules. `Platform` and `Host` were two objects about one machine. `Storage(path:).usage()` took its numbers as texts
+out of a map. `User(...)` and `Group(...)` had a sequence and a cursor of their own.
+
+**API.** The table is in the changelog. `Environment`: `in`, `+` with a map, `-` with a name, `text`, `int`, `boolean`, `list(name, separator)`,
+`paths(name)`, `program(name)`, `maybe(name)`, `variables`, `home`, `temporary`; `EnvironmentError = (missing, invalid)`. `User()`, `User(name)`:
+`name`, `id`, `home`; `Group(name)`: `name`, `id`, `users`; `AccountError`. `Platform`: `operating_system`, `architecture`, `byte_order`,
+`processors`, `host_name`. `Storage(path)`, `Storage(capacity:, available:)`: `capacity`, `available`, `used`, `fits`.
+
+**Behaves differently.**
+- To ask for a variable by an impossible name is no error. An impossible entry of the process is left out; before, `Environment()` failed.
+- `home()` no longer puts HOMEDRIVE and HOMEPATH together on Windows, where the library does not run programs either.
+- A `Storage` reads at its construction, as an `Environment` does; a new one asks again.
+- A machine without a name is `localhost`.
+- An empty name is refused when a `User` or a `Group` is made.
+
+**Natives.** `environment_add`, `environment_diff` and `environment_home` retired, `environment_program` new: it is the search that
+`Command` does (`program_file` in `process_host.rs`). `storage_usage` gives two ints. 578 natives.
+
+**Speed.** µs for a turn of the benchmark, best of 5. Before is the installed 0.13 build with PGO, now is a build without it.
+
+| | Before | Now |
+|---|---|---|
+| `environment-values`: make, `+`, `-`, three reads | 2.35 | 2.62 |
+| `os-environment-read`: make, five reads, the platform | 2.11 | 2.10 |
+| `os-search-path`: now with a search for a program | 2.86 | 2.52 |
+| `host-facts` | 0.66 | 0.74 |
+
+**Decided.**
+- An absent home directory is the absence of `HOME`: `EnvironmentError.missing("HOME")`, not an error of its own.
+- `once let` cannot keep what the system says, so a `User` asks at each question, and `Storage` is a snapshot.
+- `env.list(name)` splits at the separator of paths unless told otherwise, as before.
+
 ## `os`, part 1 (commands, processes, signals): #1829. Done 2027-01-01
 
 `os/command`, `os/process` and `os/signal` are rewritten; `os/run`, `os/command_capture` and `os/pipeline_capture` are no more.

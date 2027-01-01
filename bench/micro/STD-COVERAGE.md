@@ -255,7 +255,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `os/command` | command-string, command-run, process-talk |
 | `os/directory` | host-facts |
 | `os/environment` | environment-values, fs-temporary-tree, os-environment-read, os-search-path |
-| `os/platform` | host-facts, os-environment-read, os-search-path |
+| `os/platform` | host-facts, os-environment-read |
 | `os/port` | — |
 | `os/process` | process-exit, process-talk |
 | `os/signal` | process-exit |

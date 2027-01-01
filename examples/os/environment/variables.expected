@@ -8,3 +8,4 @@ search: /usr/local/bin
 search: /usr/bin
 search: /bin
 process PATH set: true
+sh: found
