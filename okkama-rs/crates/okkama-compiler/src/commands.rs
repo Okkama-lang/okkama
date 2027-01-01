@@ -262,6 +262,19 @@ pub fn lower_whole<L: ModuleLoader>(
     lower_as(sources, false, loader, lowering::lower_linked_whole)
 }
 
+/// [`lower`] for a debugger (#1863): [`ir::Function::points`] says where it can stop.
+pub fn lower_debug<L: ModuleLoader>(
+    sources: &[SourceFile],
+    tests: bool,
+    loader: &mut impl FnMut(bool) -> L,
+) -> Result<(ir::Module, Report), Report> {
+    lower_as(sources, tests, loader, if tests {
+        |files, loader| lowering::lower_linked_debug(files, loader, true)
+    } else {
+        |files, loader| lowering::lower_linked_debug(files, loader, false)
+    })
+}
+
 type Lowered = Result<(ir::Module, Vec<lowering::CheckError>), LinkError>;
 
 fn lower_as<L: ModuleLoader>(

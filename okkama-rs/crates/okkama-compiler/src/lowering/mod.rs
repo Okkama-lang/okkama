@@ -298,6 +298,18 @@ pub fn lower_linked_tests(
     lower_roots(&roots(files), loader, true, Extent::Whole)
 }
 
+/// [`lower_linked_files`] for a debugger (#1863), or [`lower_linked_tests`] with `tests`: a [`ir::InstKind::Point`] before
+/// each statement, without the OIR passes, and code that keeps each value in a register of its own. The checks are
+/// those of every build.
+pub fn lower_linked_debug(
+    files: &[RootFile<'_>],
+    loader: &mut dyn ModuleLoader,
+    tests: bool,
+) -> std::result::Result<(ir::Module, Vec<CheckError>), LinkError> {
+    let extent = if tests { Extent::Whole } else { Extent::Program };
+    lower_roots(&roots(files), loader, tests, Goal { extent, debugger: true })
+}
+
 /// Исходник модуля `module` связанной программы (`None` — его рендерит вызывающий).
 fn source_of(
     graph: &modules::Graph,
@@ -331,7 +343,7 @@ fn lower_roots(
     roots: &[modules::Root<'_>],
     loader: &mut dyn ModuleLoader,
     test_mode: bool,
-    extent: Extent,
+    goal: impl Into<Goal>,
 ) -> std::result::Result<(ir::Module, Vec<CheckError>), LinkError> {
     let programs = desugared(roots)?;
     let roots: Vec<modules::Root<'_>> = programs
@@ -343,7 +355,7 @@ fn lower_roots(
     let graph = modules::load_graph(roots, loader)?;
     let sources = modules::source_modules(&graph, roots);
     let first_root = graph.loaded.len();
-    lower_modules(sources, roots.len(), roots[0].0, Vec::new(), test_mode, extent)
+    lower_modules(sources, roots.len(), roots[0].0, Vec::new(), test_mode, goal)
         .map(|(mut module, warnings)| {
             module.debug.first_root = first_root;
             module.debug.sources = (0..first_root + roots.len())
@@ -494,7 +506,7 @@ fn lower_modules(
     program: &ast::Program,
     imports: Vec<ir::Import>,
     test_mode: bool,
-    extent: Extent,
+    goal: impl Into<Goal>,
 ) -> std::result::Result<(ir::Module, Vec<crate::analysis::SemanticError>), (usize, LoweringError)>
 {
     let analysis = crate::analysis::analyze_mode(modules, roots, test_mode).map_err(|errors| {
@@ -509,7 +521,7 @@ fn lower_modules(
         };
         (first.module, error)
     })?;
-    lower_analyzed(&analysis, program, imports, test_mode, extent)
+    lower_analyzed(&analysis, program, imports, test_mode, goal)
 }
 
 /// #1475, when every body is lowered: each `okkama.closure.ready` gets the bound actions whose receiver it checks.
@@ -566,6 +578,21 @@ enum Extent {
     Program,
 }
 
+/// What a module is made for.
+#[derive(Clone, Copy)]
+struct Goal {
+    extent: Extent,
+    /// For a debugger (#1863): a point before each statement, no OIR passes whatever the environment says, and a register
+    /// for each value.
+    debugger: bool,
+}
+
+impl From<Extent> for Goal {
+    fn from(extent: Extent) -> Self {
+        Self { extent, debugger: false }
+    }
+}
+
 /// Lowers the tasks from `first` on, until bodies ask for no more.
 fn lower_tasks(ctx: &mut ctx::Ctx<'_, '_>, first: usize) -> std::result::Result<Vec<ir::Function>, (usize, LoweringError)> {
     // Очередь растёт, пока тела запрашивают специализации и shorthand-формы.
@@ -613,12 +640,15 @@ fn lower_analyzed(
     program: &ast::Program,
     imports: Vec<ir::Import>,
     test_mode: bool,
-    extent: Extent,
+    goal: impl Into<Goal>,
 ) -> std::result::Result<(ir::Module, Vec<crate::analysis::SemanticError>), (usize, LoweringError)>
 {
     let root = analysis.registry.entry_module;
+    let Goal { extent, debugger } = goal.into();
     let optimize = extent != Extent::Checked;
+    let debugger = debugger || optimize && Passes::spec().0.trim() == DEBUGGER;
     let mut ctx = ctx::Ctx::new(&analysis.registry, &analysis.bodies);
+    ctx.points = debugger;
     let reached = extent == Extent::Program && !test_mode && ctx.collect_entry();
     if !reached {
         ctx.collect().map_err(|error| (root, error))?;
@@ -635,6 +665,7 @@ fn lower_analyzed(
     let owners: Vec<usize> = (0..functions.len()).map(|index| ctx.task_module(index)).collect();
     let mut module = ctx.module(program, imports, functions);
     module.debug.function_modules = owners;
+    module.debug.debugger = debugger;
     check_recursion(&ctx, &module.functions.iter().collect::<Vec<_>>())?;
     if reached {
         // What `main` does not reach is no part of the module, but its errors are the program's.
@@ -652,7 +683,7 @@ fn lower_analyzed(
     if optimize {
         untrack_borrowed_results(&mut module, &mut census);
     }
-    let passes = if optimize { Passes::from_env() } else { Passes { enabled: Some(Vec::new()), sabotage: false, param_adopts: false } };
+    let passes = if optimize && !debugger { Passes::from_env() } else { Passes { enabled: Some(Vec::new()), sabotage: false, param_adopts: false } };
     dev_ir("ir lowered", &module);
     let param_adopts_removed = passes.elide_param_adopts(&mut module);
     // Resources that live and die in one scope are destroyed directly, without regions (#909 2b); the pass removes
@@ -1161,6 +1192,9 @@ struct Passes {
 /// The IR passes in pipeline order.
 pub const PASSES: [&str; 11] = ["statics", "regions", "tail-calls", "caps", "inline", "scalars", "fold", "hoist", "dce", "undef", "jumps"];
 
+/// The pass list that builds as for a debugger ([`lower_linked_debug`], #1863): the tests run the whole corpus so.
+const DEBUGGER: &str = "debugger";
+
 static SELECTED: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
 
 thread_local! {
@@ -1184,11 +1218,11 @@ pub fn select_passes(spec: &str) {
 }
 
 /// The names of a pass list (`OKKAMA_IR_PASSES`, `okkama ir --passes`) that select nothing: neither a pass nor
-/// `all`, `none` or the test-only `sabotage-int-add`. A misspelt pass would be left out silently and weaken a
+/// `all`, `none`, `debugger` or the test-only `sabotage-int-add`. A misspelt pass would be left out silently and weaken a
 /// passes-on/off comparison (#999), so `okkama ir --passes` refuses them and lowering warns about them.
 pub fn unknown_passes(spec: &str) -> Vec<&str> {
     spec.split(',').map(str::trim)
-        .filter(|name| !name.is_empty() && !PASSES.contains(name) && !matches!(*name, "all" | "none" | "sabotage-int-add"))
+        .filter(|name| !name.is_empty() && !PASSES.contains(name) && !matches!(*name, "all" | "none" | DEBUGGER | "sabotage-int-add"))
         .collect()
 }
 
@@ -1200,14 +1234,19 @@ fn unknown_passes_warning(spec: &str, origin: &str) -> Option<String> {
 }
 
 impl Passes {
-    fn from_env() -> Self {
-        let (spec, origin) = match THREAD_PASSES.with(|passes| passes.borrow().clone()) {
+    /// What selects the passes, and where it came from.
+    fn spec() -> (String, &'static str) {
+        match THREAD_PASSES.with(|passes| passes.borrow().clone()) {
             Some(spec) => (spec, "lowering::with_passes"),
             None => match SELECTED.read().expect("pass selection").clone() {
                 Some(spec) => (spec, "lowering::select_passes"),
                 None => (std::env::var("OKKAMA_IR_PASSES").unwrap_or_default(), "OKKAMA_IR_PASSES"),
             },
-        };
+        }
+    }
+
+    fn from_env() -> Self {
+        let (spec, origin) = Self::spec();
         if let Some(warning) = unknown_passes_warning(&spec, origin) {
             static WARNED: std::sync::Once = std::sync::Once::new();
             WARNED.call_once(|| eprintln!("{warning}"));

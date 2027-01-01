@@ -666,7 +666,10 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             let mut out = Out::Unit;
             for (i, stmt) in arm.body.stmts.iter().enumerate() {
                 if matches!(stmt.kind, thir::StmtKind::Let { local, .. } if bound.contains(&local)) { continue; }
+                let stated = self.stated.len();
+                self.point(&arm.body.stmts, i);
                 out = self.stmt(stmt, want && i + 1 == arm.body.stmts.len())?;
+                self.stated.truncate(stated);
                 if matches!(out, Out::Diverged) || !self.b.is_open() { break; }
             }
             if self.b.is_open() {

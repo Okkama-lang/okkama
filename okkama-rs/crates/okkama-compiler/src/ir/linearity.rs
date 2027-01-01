@@ -207,7 +207,8 @@ fn tracked(function: &Function) -> Vec<ValueId> {
 pub(crate) fn can_fail(kind: &InstKind) -> bool {
     !matches!(
         kind,
-        InstKind::RegionEnter
+        InstKind::Point { .. }
+            | InstKind::RegionEnter
             | InstKind::RegionAdopt { .. }
             | InstKind::RegionTrack { .. }
             | InstKind::RegionTransfer { .. }

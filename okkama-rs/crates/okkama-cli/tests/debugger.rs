@@ -17,7 +17,7 @@
 //! it is reached where its line begins, not by a return into the middle of it.
 //!
 //! The stops are written by hand from the meaning of the program. These tests keep the files sound; the
-//! debugger runs them as its parts arrive (#1866, #1868, #1870).
+//! debugger runs them as its parts arrive (#1866, #1868, #1870). `points.ok` belongs to `debugger_points.rs`.
 mod tree;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -175,9 +175,9 @@ fn every_stop_names_a_line_an_action_and_variables_of_the_program() {
     }
 }
 
-/// The programs do the same in the build of a debugger, without passes and on the interpreter, as in an ordinary one.
+/// The programs do the same in the build for a debugger, on the interpreter, as in an ordinary one.
 #[test]
-fn the_programs_run_the_same_without_passes() {
+fn the_programs_run_the_same_in_the_build_for_a_debugger() {
     for case in cases() {
         let run = |settings: &[(&str, &str)]| {
             let output = tree::okkama().args(case.command).arg(&case.root).current_dir(&case.dir).envs(settings.iter().copied()).output().unwrap();
@@ -189,6 +189,6 @@ fn the_programs_run_the_same_without_passes() {
         if let Some(expected) = &case.expected {
             assert_eq!(&ordinary, expected, "{}", case.name);
         }
-        assert_eq!(run(&[("OKKAMA_IR_PASSES", "none"), ("SPARROW_CORE_INTERPRET", "1")]), ordinary, "{}", case.name);
+        assert_eq!(run(&[("OKKAMA_IR_PASSES", "debugger"), ("SPARROW_CORE_INTERPRET", "1")]), ordinary, "{}", case.name);
     }
 }

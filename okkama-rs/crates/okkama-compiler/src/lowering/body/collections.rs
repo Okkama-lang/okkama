@@ -1109,7 +1109,9 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         for (local, value) in bindings.iter().zip(values) {
             self.bind_local(*local, value);
         }
+        self.inlined += 1;
         let out = self.block(body, true);
+        self.inlined -= 1;
         self.pop_scope();
         match out? {
             Out::Value(value) => Ok(Some(value)),

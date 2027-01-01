@@ -156,6 +156,8 @@ pub(super) struct Checker<'r, 'a> {
     /// Local declarations evaluated immediately before the current statement:
     /// regex groups (#1546), the cap source and preceding bindings (#1803).
     pub before: Vec<Stmt>,
+    /// [`Body::statements`].
+    statements: Vec<(Span, Span)>,
     /// The names of every regex group of the body so far, for the message where one is out of sight.
     pub group_names: Vec<String>,
     /// The variables of groups: no source can rebind them, and the match does.
@@ -356,6 +358,7 @@ fn check_param_defaults(reg: &mut Registry<'_>, object: ObjectId) {
             locals: std::mem::take(&mut checker.locals),
             params: Vec::new(),
             block: Block { stmts, span: value.span },
+            statements: Vec::new(),
             returns_value: true,
             is_async: false,
             span: value.span,
@@ -576,6 +579,7 @@ impl<'r, 'a> Checker<'r, 'a> {
             once_locals: Vec::new(),
             body_scope: None,
             before: Vec::new(),
+            statements: Vec::new(),
             group_names: Vec::new(),
             group_locals: Vec::new(),
             constant_values: HashMap::new(),
@@ -622,6 +626,7 @@ impl<'r, 'a> Checker<'r, 'a> {
             locals: self.locals,
             params,
             block,
+            statements: self.statements,
             returns_value,
             is_async: self.is_async,
             span,
@@ -1314,6 +1319,7 @@ impl<'r, 'a> Checker<'r, 'a> {
                     ty = value.ty;
                 }
             }
+            self.statements.push((self.before.first().unwrap_or(&checked).span, stmt.span));
             out.append(&mut self.before);
             out.push(checked);
         }

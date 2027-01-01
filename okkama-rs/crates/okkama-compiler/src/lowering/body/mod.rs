@@ -185,6 +185,12 @@ struct BodyLowerer<'c, 'r, 'a> {
     builder_homes: Vec<scopes::CleanupId>,
     /// Locals bound to `[:]`: a `reduce` that starts from one starts from nothing (#1710).
     empty_maps: std::collections::HashSet<LocalId>,
+    /// The statements of the body by where each begins, in a build for a debugger (#1863); empty otherwise.
+    statements: HashMap<Span, Span>,
+    /// The statements the current place is inside, which have their points.
+    stated: Vec<Span>,
+    /// How many bodies of collection actions, such as `map`, the current place is inside.
+    inlined: u32,
 }
 
 /// Lowering одной выделенной функции модуля.
@@ -324,6 +330,9 @@ fn lowerer_for<'c, 'r, 'a>(
         escaped_inits: Vec::new(),
         builder_homes: Vec::new(),
         empty_maps: std::collections::HashSet::new(),
+        statements: if ctx.points { body.statements.iter().copied().collect() } else { HashMap::new() },
+        stated: Vec::new(),
+        inlined: 0,
         ctx,
     }
 }
@@ -1125,6 +1134,12 @@ fn lower_ctor(
         }
     }
     let block = &lowerer.body.block;
+    // A constructor without statements has its own line, unless nobody wrote it (#1795): then its place is the name
+    // of the object.
+    let written = info.decl.is_some_and(|decl| decl.name.span != span);
+    if lowerer.ctx.points && block.stmts.is_empty() && written {
+        lowerer.b.emit_void(InstKind::Point { inlined: 0 }, span);
+    }
     lowerer.block(block, false)?;
     if lowerer.b.is_open() {
         lowerer.finish_ctor(span)?;
@@ -2182,6 +2197,8 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let body = self.kind == Kind::Ctor && std::ptr::eq(stmts.as_ptr(), self.body.block.stmts.as_ptr());
         for (index, stmt) in stmts.iter().enumerate() {
             let last = index + 1 == stmts.len();
+            let stated = self.stated.len();
+            self.point(stmts, index);
             if body
                 && self.early_self.is_none()
                 && thir::stmt_contains(stmt, &|expr| matches!(expr.kind, thir::ExprKind::SelfValue))
@@ -2189,6 +2206,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 self.constructed_self(stmt.span)?;
             }
             let result = self.stmt(stmt, want && last)?;
+            self.stated.truncate(stated);
             // Код после ухода управления проверен анализом и не исполняется.
             if matches!(result, Out::Diverged) || !self.b.is_open() {
                 self.b.close();
@@ -2199,6 +2217,21 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             }
         }
         Ok(out)
+    }
+
+    /// The point of the statement that begins with `stmts[index]` (#1863). A last `let` whose value is the action's result
+    /// is two statements here and one in the source, and so is a `match` whose subject is computed first.
+    fn point(&mut self, stmts: &[thir::Stmt], index: usize) {
+        let span = stmts[index].span;
+        if index > 0 && stmts[index - 1].span == span {
+            return;
+        }
+        if let Some(&statement) = self.statements.get(&span)
+            && !self.stated.contains(&statement)
+        {
+            self.b.emit_void(InstKind::Point { inlined: self.inlined }, statement);
+            self.stated.push(statement);
+        }
     }
 
     fn stmt(&mut self, stmt: &'r thir::Stmt, want: bool) -> Result<Out> {

@@ -8,6 +8,7 @@ Every file under t/ (or the ones given) runs on every configuration:
     sparrow         okkama run with SPARROW_CORE_TIER=0: every function is
                     compiled at its first call (so do the next two)
     sparrow-passes-off Sparrow with OKKAMA_IR_PASSES=none
+    sparrow-debugger   the build for a debugger on the interpreter (#1863)
     sparrow-gc-stress  Sparrow with SPARROW_CORE_GC_STRESS=1 (a collection
                     at every safepoint, freed cells poisoned)
     sparrow-interp     Sparrow's interpreter (SPARROW_CORE_INTERPRET=1, #1123)
@@ -55,6 +56,7 @@ CONFIGS = {
     # the variable is between the two (50,5000, #1519).
     "sparrow": ("sparrow", {"SPARROW_CORE_TIER": "0"}, "okkama"),
     "sparrow-passes-off": ("sparrow", {"SPARROW_CORE_TIER": "0", "OKKAMA_IR_PASSES": "none"}, "okkama"),
+    "sparrow-debugger": ("sparrow", {"SPARROW_CORE_INTERPRET": "1", "OKKAMA_IR_PASSES": "debugger"}, "okkama"),
     "sparrow-gc-stress": ("sparrow", {"SPARROW_CORE_TIER": "0", "SPARROW_CORE_GC_STRESS": "1"}, "okkama"),
     "sparrow-interp": ("sparrow", {"SPARROW_CORE_INTERPRET": "1"}, "okkama"),
     "sparrow-interp-gc-stress": ("sparrow", {"SPARROW_CORE_INTERPRET": "1", "SPARROW_CORE_GC_STRESS": "1"}, "okkama"),

@@ -23,7 +23,7 @@
 #      std/runtime, и у каждого натива есть вызывающий (#976, #1022);
 #      std в форме `okkama fmt`
 #      (fmt --check, #1006); встроенные тесты std на Sparrow;
-#   4. t/ на sparrow, sparrow-passes-off, sparrow-gc-stress;
+#   4. t/ на sparrow, sparrow-passes-off, sparrow-debugger, sparrow-gc-stress;
 #      TAP-потоки конфигураций обязаны совпадать;
 #   5. интерпретатор Sparrow (#1123): conformance sparrow-interp, t/ на
 #      sparrow-interp и sparrow-interp-gc-stress, differ.py на examples/ —
@@ -258,7 +258,7 @@ fi
 
 step "t/ suite"
 started=$SECONDS
-if python3 "$ROOT/tools/t/run.py" --configs sparrow,sparrow-passes-off,sparrow-gc-stress --okkama "$OKKAMA" \
+if python3 "$ROOT/tools/t/run.py" --configs sparrow,sparrow-passes-off,sparrow-debugger,sparrow-gc-stress --okkama "$OKKAMA" \
         | tee "$LOGS/t-suite.log"; [[ ${PIPESTATUS[0]} -eq 0 ]]; then
     record "t suite" pass $((SECONDS - started))
 else

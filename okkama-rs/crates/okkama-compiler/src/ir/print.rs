@@ -686,6 +686,8 @@ fn write_inst(
             ),
             None => write!(f, "enum.case enum#{}.#{case}", ty.0),
         },
+        InstKind::Point { inlined: 0 } => f.write_str("point"),
+        InstKind::Point { inlined } => write!(f, "point inlined {inlined}"),
         InstKind::RegionEnter => f.write_str("region.enter"),
         InstKind::Undef => f.write_str("undef"),
         InstKind::RegionAdopt { region, value } => write!(f, "region.adopt {region}, {value}"),

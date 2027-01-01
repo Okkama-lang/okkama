@@ -90,6 +90,7 @@ fn total(kind: &InstKind) -> bool {
         | InstKind::IntSign(_)
         | InstKind::ByteCompare { .. }
         | InstKind::CharCompare { .. }
+        | InstKind::Point { .. }
         | InstKind::RegionEnter
         | InstKind::RegionAdopt { .. }
         | InstKind::RegionTrack { .. }

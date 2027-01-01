@@ -330,6 +330,8 @@ pub struct DebugInfo {
     pub function_modules: Vec<usize>,
     /// Первый модуль корня (файлов программы); модули до него — импорты.
     pub first_root: usize,
+    /// The build is for a debugger (#1863): each value keeps a register of its own.
+    pub debugger: bool,
 }
 
 impl Module {
@@ -646,6 +648,21 @@ impl Function {
         None
     }
 
+    /// The statements a debugger can stop before, in the order of their instructions (#1863). Empty in an ordinary build.
+    pub fn points(&self) -> Vec<Point> {
+        let mut points = Vec::new();
+        let mut pc = 0;
+        for block in &self.blocks {
+            for (at, inst) in block.insts.iter().enumerate() {
+                if let InstKind::Point { inlined } = inst.kind {
+                    points.push(Point { pc: pc + at as u32, span: inst.span, inlined });
+                }
+            }
+            pc += block.insts.len() as u32 + 1;
+        }
+        points
+    }
+
     /// Результат `call` функции: у async — `future<R>`.
     pub fn call_result(&self) -> ResultType {
         if self.is_async() {
@@ -719,6 +736,17 @@ pub struct Function {
     /// Блок 0 — вход функции.
     pub blocks: Vec<Block>,
     pub span: Span,
+}
+
+/// A statement a debugger can stop before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Point {
+    /// Its instruction, numbered as in [`Function::span_at`].
+    pub pc: u32,
+    /// The statement in the source of the function.
+    pub span: Span,
+    /// As in [`InstKind::Point`].
+    pub inlined: u32,
 }
 
 impl Function {
@@ -1340,6 +1368,13 @@ pub enum InstKind {
         left: ValueId,
         right: ValueId,
     },
+    /// A statement of the source begins here (#1863): a debugger can stop before it. Only a build for a debugger has
+    /// them; the instruction does nothing, and its span is the statement's.
+    Point {
+        /// How many bodies of collection actions, such as `map`, the statement is inside: such a body runs in the
+        /// function that calls the action and has no frame of its own.
+        inlined: u32,
+    },
     /// Открыть регион области (§7).
     RegionEnter,
     /// Владеть свободными идентичностями, достижимыми из `value`.
@@ -1704,7 +1739,7 @@ macro_rules! instruction_operands {
                     .chain(fields.$iter().map(|v| $m!(v)))
                     .collect(),
                 InstKind::RangePart { range, .. } => vec![$m!(range)],
-                InstKind::EnumCase { .. } | InstKind::Global(_) | InstKind::RegionEnter | InstKind::Undef => Vec::new(),
+                InstKind::EnumCase { .. } | InstKind::Global(_) | InstKind::Point { .. } | InstKind::RegionEnter | InstKind::Undef => Vec::new(),
                 InstKind::RegionAdopt { region, value } | InstKind::RegionTrack { region, value } => {
                     vec![$m!(region), $m!(value)]
                 }

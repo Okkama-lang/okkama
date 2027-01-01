@@ -11,10 +11,16 @@
 
 ## #1859 — the debugger: the plan and the expected stops (2027-01-01)
 
-- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. Next ticket: #1863.
+- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. Next ticket: #1864.
 - #1862: `okkama-cli/tests/debugger/`, a program with named lines and a `.steps` file for each case: what a user does, where the program stops, the stack
   and the variables. The format stands in `tests/debugger.rs`, which keeps the files sound and runs the programs with and without passes. The
   speed before any change is in `okkama-docs/benchmarks/debugger-baseline-2027-01-01.json`.
+
+- #1863, the build for a debugger: `commands::lower_debug` → `lowering::lower_linked_debug` (`Goal::debugger`). `BodyLowerer::point` emits
+  `InstKind::Point` where a statement of the source begins (`thir::Body::statements`, filled by the checker); codegen makes it an instruction of its
+  own that writes a spare register, so SPB has nothing new. `Function::points()` gives the instruction, the statement and how many bodies of
+  collection actions it is inside. No passes, a register for each value. Tests: `okkama-cli/tests/debugger_points.rs` with
+  `tests/debugger/points.ok`, and the configuration `sparrow-debugger` of `t/` (`OKKAMA_IR_PASSES=debugger` on the interpreter), in the gate.
 
 ## #1934 — a program does not load what only tests import (2027-01-01)
 

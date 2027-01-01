@@ -74,6 +74,9 @@ pub struct Body {
     pub locals: Vec<Local>,
     pub params: Vec<LocalId>,
     pub block: Block,
+    /// The statements the source writes (#1863): where the first thing computed for one stands in its block, and the
+    /// statement. A block also has bindings the compiler makes, such as those of a pattern.
+    pub statements: Vec<(Span, Span)>,
     /// Значение последнего оператора — результат тела (не successor, не
     /// конструктор и не `void`).
     pub returns_value: bool,

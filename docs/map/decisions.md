@@ -15,6 +15,9 @@ every command, so the rest is lowered too and then dropped. A file without `main
 - The accepted plan stands at the top of `docs/debugger/roadmap.md`: lines and variables, then VS Code, then async, errors and the gate. The owner started it on
   the same day: a ticket moves to the milestone v0.13 when the one before it is done.
 - A debug build turns off the passes and the sharing of registers, and runs on the interpreter without tiers. A normal run has no check for the debugger.
+- A statement is a place to stop, an expression is not yet (#1863). The line of a constructor without statements is one, and so is `by field`. A
+  constructor nobody wrote, a field's default, a parameter's default and the guard of a `case` have none.
+- A place to stop is an instruction of its own. Two statements never share one, even when the first computes nothing (`let b = a;`).
 - P0 keeps the metadata in memory. Attach, several processes, JIT and recording are in the Backlog.
 
 ## `run` and `build` leave out the imports of tests (#1934, 2027-01-01)

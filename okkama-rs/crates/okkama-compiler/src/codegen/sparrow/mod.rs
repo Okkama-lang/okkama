@@ -129,6 +129,8 @@ fn regs(values: &[ir::ValueId]) -> Vec<Register> {
 struct FunctionGen<'a> {
     function: &'a ir::Function,
     starts: Vec<u32>,
+    /// The register points write, in a build for a debugger.
+    spare: Option<Register>,
 }
 
 impl FunctionGen<'_> {
@@ -352,6 +354,10 @@ impl FunctionGen<'_> {
             K::ByteFrom { value, context } => I::ByteFrom { dst: dst()?, source: reg(*value), context: context.clone() },
             K::ByteCompare { op, left, right } => I::ByteCmp { op: cmp(*op), dst: dst()?, left: reg(*left), right: reg(*right) },
             K::CharCompare { op, left, right } => I::CharCmp { op: cmp(*op), dst: dst()?, left: reg(*left), right: reg(*right) },
+            K::Point { .. } => match self.spare {
+                Some(spare) => I::Const { dst: Dst(spare), value: Constant::Bool(true) },
+                None => return Err(error(span, "a point outside a build for a debugger")),
+            },
             K::RegionEnter => I::RegionEnter { dst: dst()? },
             K::RegionAdopt { region, value } => I::RegionAdopt { region: reg(*region), value: reg(*value) },
             K::RegionTransfer { from, to, value } => I::RegionTransfer { from: reg(*from), to: reg(*to), value: reg(*value) },
@@ -519,10 +525,12 @@ impl FunctionGen<'_> {
     }
 }
 
-fn function(function: &ir::Function, types: &mut Types) -> Result<Function, GenerateError> {
+/// `debugger`: each value keeps a register of its own, so that a variable is there to the end of its scope and not only
+/// to its last use (#1863).
+fn function(function: &ir::Function, types: &mut Types, debugger: bool) -> Result<Function, GenerateError> {
     // Значения с непересекающейся жизнью делят регистр; проверка независима
     // от распределителя (H-10).
-    let allocated = registers::allocate(function);
+    let allocated = if debugger { function.clone() } else { registers::allocate(function) };
     if check_registers() {
         check::check(function, &allocated).map_err(|message| GenerateError {
             span: function.span,
@@ -531,7 +539,12 @@ fn function(function: &ir::Function, types: &mut Types) -> Result<Function, Gene
         })?;
     }
     let function = &allocated;
-    let registers = function.values.iter().map(|ty| types.intern(ty)).collect();
+    let mut registers: Vec<_> = function.values.iter().map(|ty| types.intern(ty)).collect();
+    // What a point writes: an instruction of its own that changes nothing of the program.
+    let spare = (debugger && !function.blocks.is_empty()).then(|| {
+        registers.push(types.intern(&ir::Type::Bool));
+        Register(registers.len() as u32 - 1)
+    });
     let result = types.result(&function.result);
     let intrinsic = function.attrs.iter().find_map(|attr| match attr {
         ir::Attr::Intrinsic { name, objects, helpers } => Some(Intrinsic {
@@ -562,7 +575,7 @@ fn function(function: &ir::Function, types: &mut Types) -> Result<Function, Gene
         starts.push(pc);
         pc += block.insts.len() as u32 + 1;
     }
-    let generator = FunctionGen { function, starts };
+    let generator = FunctionGen { function, starts, spare };
     for (index, block) in function.blocks.iter().enumerate() {
         let start = generator.starts[index];
         for inst in &block.insts {
@@ -819,7 +832,7 @@ pub fn generate(module: &ir::Module) -> Result<Program, GenerateError> {
         .enumerate()
         .map(|(index, item)| match stubs.get(&index) {
             Some(&global) => Ok(stub(item, global, &mut types)),
-            None => function(item, &mut types).map_err(|error| GenerateError { function: Some(index), ..error }),
+            None => function(item, &mut types, module.debug.debugger).map_err(|error| GenerateError { function: Some(index), ..error }),
         })
         .collect::<Result<Vec<_>, _>>()?;
     // The type table grows while the functions are generated, so it is measured when it is whole.

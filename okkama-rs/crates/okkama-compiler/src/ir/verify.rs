@@ -1825,6 +1825,12 @@ impl<'a> FunctionVerifier<'a> {
                     None => Err("`undef` must define a value".to_string()),
                 };
             }
+            InstKind::Point { .. } => {
+                return match result {
+                    None => Ok(()),
+                    Some(_) => Err("`point` defines no value".to_string()),
+                };
+            }
             InstKind::RegionEnter => {
                 let Some(result) = result else {
                     return Err("`region.enter` must define a value".to_string());
