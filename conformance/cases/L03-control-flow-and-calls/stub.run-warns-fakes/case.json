@@ -43,7 +43,7 @@
   },
   "provenance": {
     "origin": "authored for #1402 as L03.stub.run-skips-fakes; reworked for #1494",
-    "expected_basis": "Owner 2026-12-12: `run` warns of the sites of the production code it loads. Since #1494 (owner, 2026-12-13) a fake is code of every build, so its stub is one of them; test bodies still are not."
+    "expected_basis": "Owner 2026-12-12: `run` warns of the sites of the production code it loads. Since #1494 (owner, 2026-12-13) a fake is code of every build, so its stub is one of them; test bodies still are not. The program names Rates outside its test: a module that only tests name is not loaded (#1934)."
   },
   "status": "mandatory"
 }

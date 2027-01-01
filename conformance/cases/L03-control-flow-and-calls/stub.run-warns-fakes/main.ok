@@ -9,6 +9,10 @@ object Counter {
     count() is int {
         1;
     }
+
+    rated(rates is Rates) is int {
+        rates.rate();
+    }
 }
 
 test "counts" {
