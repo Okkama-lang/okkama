@@ -1,0 +1,29 @@
+break E
+break L
+break R
+break F
+run -> breakpoint E in lambda < main
+    counter = Counter { count: 1 }
+# This closure holds the later version of the object.
+continue -> breakpoint L in lambda < main
+    counter = Counter { count: 2 }
+out -> step G in main
+    first = 1
+    second = 2
+    third ?
+# A closure of an action holds the object whose field it reads.
+continue -> breakpoint R in lambda < main
+    self = Counter { count: 2 }
+# The body of the `filter` runs inside `main` and has no frame of its own.
+continue -> breakpoint F in main
+    third = 20
+    number = 1
+    odd ?
+continue -> breakpoint F in main
+    number = 2
+continue -> breakpoint F in main
+    number = 3
+over -> step D in main
+    odd = @int (2) [1, 3]
+    number ?
+continue -> exit 0

@@ -1,0 +1,40 @@
+break B
+run -> breakpoint B in Counter.total < main
+    self = Counter { start: 5 }
+    step = 10
+    sum ?
+over -> step C in Counter.total < main
+    sum = 15
+# `let total` has nothing left to do with the result, so the next statement is next.
+out -> step D in main
+    counter = Counter { start: 5 }
+    total = 15
+    twice ?
+# The argument is computed first. A breakpoint on the way is the reason of the stop, not the step.
+into -> breakpoint B in Counter.total < main
+    step = 1
+clear B
+# The outer call is left, so the stop is on the line of both calls again.
+out -> step D in main
+    twice ?
+into -> step B in Counter.total < main
+    step = 6
+out -> step E in main
+    twice = 11
+into -> step R in Counter.down < main
+    from = 2
+    done ?
+over -> step S in Counter.down < main
+    done = false
+over -> step T in Counter.down < main
+into -> step R in Counter.down < Counter.down < main
+    from = 1
+    done ?
+over -> step S in Counter.down < Counter.down < main
+over -> step T in Counter.down < Counter.down < main
+# A step over a call of the same action stays in its own frame; `+ 1` is left in the caller.
+over -> step T in Counter.down < main
+    from = 2
+out -> step F in main
+    depth = 7
+continue -> exit 0

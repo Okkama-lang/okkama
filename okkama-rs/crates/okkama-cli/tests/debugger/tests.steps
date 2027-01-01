@@ -1,0 +1,10 @@
+break A
+run -> breakpoint A in test "a value is multiplied"
+    scale ?
+over -> step C in test "a value is multiplied"
+    scale = Scale { factor: 3 }
+into -> step B in Scale.of < test "a value is multiplied"
+    value = 4
+# `test.is` is left.
+out -> step C in test "a value is multiplied"
+continue -> exit 0

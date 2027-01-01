@@ -1,0 +1,39 @@
+// Objects in the making: a constructor nobody wrote, one that checks, and an action by a field.
+module debugger/build v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Point {
+    has x, y is int;
+}
+
+object Counter {
+    has start is int;
+
+    Counter(start is int) {
+        let least = 0; // K
+        confirm start >= least; // L
+        self.start = start; // M
+    }
+
+    total(step is int = 1) is int {
+        start + step; // T
+    }
+}
+
+object Wallet {
+    has counter is Counter;
+
+    Wallet(:counter); // X
+
+    total(step is int = 10) is int by counter; // W
+}
+
+main() is int {
+    let point = Point(x: 2, y: 3); // A
+    let counter = Counter(5); // B
+    let wallet = Wallet(counter: counter); // C
+    let total = wallet.total(); // D
+    Stdout().writeln(`{total}`); // E
+    0;
+}

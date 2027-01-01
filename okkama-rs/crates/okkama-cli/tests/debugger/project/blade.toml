@@ -1,0 +1,8 @@
+[module]
+name = "shop"
+
+[build]
+entry = "src/main.ok"
+
+[dependencies]
+price = { git = "https://example.org/price", version = "1.0.0" }

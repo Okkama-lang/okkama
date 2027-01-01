@@ -1,0 +1,11 @@
+module price;
+
+object Price {
+    has one is int;
+
+    Price(:one); // K
+
+    of(units is int) is int {
+        one * units; // Q
+    }
+}

@@ -1,0 +1,13 @@
+module shop/basket;
+
+import "pkg/price/src/price" take Price;
+
+object Basket {
+    has units is int;
+
+    Basket(:units);
+
+    total() is int {
+        Price(one: 4).of(units); // P
+    }
+}

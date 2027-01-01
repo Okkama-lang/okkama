@@ -1,0 +1,27 @@
+break A
+run -> breakpoint A in main
+    point ?
+# Nobody wrote the constructor of `Point`, so there is no line to stop at.
+into -> step B in main
+    point = Point { x: 2, y: 3 }
+into -> step K in Counter.new < main
+    start = 5
+    self = Counter { start: <not bound> }
+    least ?
+over -> step L in Counter.new < main
+    least = 0
+over -> step M in Counter.new < main
+over -> step C in main
+    counter = Counter { start: 5 }
+into -> step X in Wallet.new < main
+    counter = Counter { start: 5 }
+over -> step D in main
+    wallet = Wallet { counter: Counter { start: 5 } }
+into -> step W in Wallet.total < main
+    step = 10
+into -> step T in Counter.total < Wallet.total < main
+    step = 10
+    self = Counter { start: 5 }
+over -> step E in main
+    total = 15
+continue -> exit 0

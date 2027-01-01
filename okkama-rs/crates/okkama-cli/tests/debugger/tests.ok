@@ -1,0 +1,19 @@
+// The tests of a file, as `okkama run -t` runs them.
+module debugger/tests v1.0.0;
+
+object Scale {
+    has factor is int;
+
+    Scale(:factor);
+
+    of(value is int) is int {
+        value * factor; // B
+    }
+}
+
+main() is int { 0; }
+
+test "a value is multiplied" {
+    let scale = Scale(factor: 3); // A
+    test.is(scale.of(4), 12); // C
+}

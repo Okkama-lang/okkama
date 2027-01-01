@@ -9,9 +9,12 @@
 - #1936: `collection_slots` (`sparrow-core/src/host/native_ext/values.rs`) looks for the `Maybe` of the declared result first. The bug is
   older; the new order of types only showed it.
 
-## #1860 — the debugger: researched, no code yet (2027-01-01)
+## #1859 — the debugger: the plan and the expected stops (2027-01-01)
 
-- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. First tickets: #1862, #1863, #1865.
+- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. Next ticket: #1863.
+- #1862: `okkama-cli/tests/debugger/`, a program with named lines and a `.steps` file for each case: what a user does, where the program stops, the stack
+  and the variables. The format stands in `tests/debugger.rs`, which keeps the files sound and runs the programs with and without passes. The
+  speed before any change is in `okkama-docs/benchmarks/debugger-baseline-2027-01-01.json`.
 
 ## #1934 — a program does not load what only tests import (2027-01-01)
 

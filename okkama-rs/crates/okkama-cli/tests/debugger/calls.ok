@@ -1,0 +1,30 @@
+// Actions that call actions: arguments, a default, a call inside a call, recursion.
+module debugger/calls v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Counter {
+    has start is int;
+
+    Counter(:start);
+
+    total(step is int = 1) is int {
+        let sum = start + step; // B
+        sum; // C
+    }
+
+    down(from is int) is int {
+        let done = from == 0; // R
+        return start if done; // S
+        self.down(from - 1) + 1; // T
+    }
+}
+
+main() is int {
+    let counter = Counter(start: 5);
+    let total = counter.total(10); // A
+    let twice = counter.total(counter.total()); // D
+    let depth = counter.down(2); // E
+    Stdout().writeln(`{total} {twice} {depth}`); // F
+    0;
+}

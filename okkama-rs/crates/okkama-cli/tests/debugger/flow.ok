@@ -1,0 +1,53 @@
+// Loops, branches and names: a variable is there from its definition to the end of its scope.
+module debugger/flow v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Ledger {
+    has entries is @int;
+    has closed is bool = false;
+
+    Ledger(:entries);
+
+    entries() is @int { entries; }
+
+    first_debt() is int {
+        for entries -> entry {
+            return entry if entry < 0; // B
+        }
+        0; // C
+    }
+
+    finished() is ^Ledger {
+        ^closed = true; // K
+    }
+
+    label(amount is int) is string {
+        let word = if amount < 0 {
+            "debt"; // L
+        }
+        else {
+            "credit"; // M
+        };
+        word + "!"; // N
+    }
+}
+
+main() is int {
+    let ledger = Ledger(entries: [3, -2, 9]);
+    let debt = ledger.first_debt(); // A
+    let label = ledger.label(debt); // O
+    match [debt].find() -> amount { amount < 0; } {
+        case Maybe.some(found) {
+            let size = 0 - found; // P
+            Stdout().writeln(`{label} {size}`); // Q
+        }
+        case Maybe.none { Stdout().writeln("none"); }
+    }
+    ledger = ledger.finished(); // G
+    let sum = ledger.entries().reduce(0) -> total, entry {
+        total + entry; // H
+    };
+    Stdout().writeln(`{sum}`); // I
+    0;
+}

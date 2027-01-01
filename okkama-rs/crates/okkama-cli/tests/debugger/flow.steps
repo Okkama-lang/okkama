@@ -1,0 +1,48 @@
+# Two lines that never run.
+break C
+break M
+break B
+run -> breakpoint B in Ledger.first_debt < main
+    entry = 3
+# A new turn of the loop is a new stop on the same line, with the value of this turn.
+continue -> breakpoint B in Ledger.first_debt < main
+    entry = -2
+over -> step O in main
+    debt = -2
+    label ?
+break L
+continue -> breakpoint L in Ledger.label < main
+    amount = -2
+    word ?
+over -> step N in Ledger.label < main
+    word = "debt"
+break P
+continue -> breakpoint P in main
+    label = "debt!"
+    found = -2
+    size ?
+over -> step Q in main
+    size = 2
+over -> step G in main
+    ledger = Ledger { entries: @int (3) [3, -2, 9], closed: false }
+    found ?
+    size ?
+into -> step K in Ledger.finished < main
+    self = Ledger { entries: @int (3) [3, -2, 9], closed: false }
+break H
+# The body of the `reduce` runs inside `main` and has no frame of its own.
+continue -> breakpoint H in main
+    ledger = Ledger { entries: @int (3) [3, -2, 9], closed: true }
+    total = 0
+    entry = 3
+    sum ?
+continue -> breakpoint H in main
+    total = 3
+    entry = -2
+clear H
+break I
+continue -> breakpoint I in main
+    sum = 10
+    total ?
+    entry ?
+continue -> exit 0

@@ -1,0 +1,11 @@
+// A Blade project: a module of its own and one of a package.
+module main;
+
+import "io/stdout" take Stdout;
+import "shop/basket" take Basket;
+
+main() is int {
+    let basket = Basket(units: 3); // A
+    Stdout().writeln(`{basket.total()}`); // B
+    0;
+}

@@ -18,6 +18,9 @@ Relevant exact code and existing checks: [Interpreter differential tests](https:
 
 ## 2. Reference corpus (proposed golden scenarios)
 
+The corpus lives in `okkama-rs/crates/okkama-cli/tests/debugger/` (#1862): `calls` is DBG01, `flow` DBG03, `build` DBG04, `capture` DBG07, and `tests` and
+`project` are the tests of a file and a Blade project. The stops are written by line. The other scenarios come with their tickets.
+
 Each fixture has exact source SHA, per-point marker IDs, expected event transcript (stop reason, source, byte offset and editor range, frame identity relationships, named scopes/values and unavailable reason), target output/exit oracle and deterministic inputs. Build pinned compiler/stdlib. Reuse checked excerpts where appropriate; extend with small independent fixtures instead of modifying canonical book programs. Marker comments are not special language constructs; harness reads them separately. Expected outputs of reused Bible cases exist beside each source; debugger expectations below still need implementation and validation.
 
 | ID | Input / seed | Expected oracle and checks |

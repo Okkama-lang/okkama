@@ -1,0 +1,13 @@
+break src/shop/basket.ok P
+run -> breakpoint src/shop/basket.ok P in Basket.total < main
+    self = Basket { units: 3 }
+into -> step pkg/price/src/price.ok K in Price.new < Basket.total < main
+    one = 4
+# The object is made and its action is left to call.
+out -> step src/shop/basket.ok P in Basket.total < main
+into -> step pkg/price/src/price.ok Q in Price.of < Basket.total < main
+    self = Price { one: 4 }
+    units = 3
+# The result of the call is the result of `total`, and the caller still has to write it.
+over -> step src/main.ok B in main
+continue -> exit 0

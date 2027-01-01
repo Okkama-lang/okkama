@@ -1,0 +1,42 @@
+// What a closure holds, and the body of a closure that has no frame of its own.
+module debugger/capture v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Counter {
+    has count is int;
+
+    Counter(:count);
+
+    bumped() is ^Counter {
+        ^count = count + 1;
+    }
+
+    count() is int { count; }
+
+    reader() is () is int {
+        () is int {
+            count * 10; // R
+        };
+    }
+}
+
+main() is int {
+    let counter = Counter(count: 1);
+    let early = () is int {
+        counter.count(); // E
+    };
+    counter = counter.bumped();
+    let late = () is int {
+        counter.count(); // L
+    };
+    let first = early(); // A
+    let second = late(); // B
+    let read = counter.reader(); // G
+    let third = read(); // C
+    let odd = [1, 2, 3].filter() -> number {
+        number % 2 == 1; // F
+    };
+    Stdout().writeln(`{first} {second} {third} {odd.size()}`); // D
+    0;
+}
