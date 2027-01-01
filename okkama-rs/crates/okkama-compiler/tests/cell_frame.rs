@@ -41,12 +41,14 @@ fn messages(code: &str) -> Vec<String> {
             program: &cell,
             imports: vec![],
             source: None,
+            replaces_std: false,
         },
         SourceModule {
             path: "app".into(),
             program: &program,
             imports: program.imports.iter().map(|i| (0, i)).collect(),
             source: None,
+            replaces_std: false,
         },
     ];
     match analysis::analyze(modules) {

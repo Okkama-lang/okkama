@@ -5,7 +5,7 @@ fn messages(text: &str) -> Vec<String> {
     let source = SourceFile::new("equality.ok", format!("module app v1.0.0; {text}")).unwrap();
     let program = syntax::parse(&source, &ParseOptions::default()).expect("valid syntax");
     let program = syntax::prune::desugar_test_items(program);
-    match analysis::analyze_mode(vec![SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source) }], 1, true) {
+    match analysis::analyze_mode(vec![SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source), replaces_std: false }], 1, true) {
         Ok(_) => vec![],
         Err(errors) => errors.into_iter().map(|error| error.message).collect(),
     }
@@ -179,8 +179,8 @@ fn qualified_constructors_resolve_without_treating_value_members_as_constructors
         let source = SourceFile::new("qualified.ok", format!("module app v1.0.0; import \"model\"; main() is int {{ let p = model.PaymentResult.pending; {expression}; 0; }}")).unwrap();
         let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
         let result = analysis::analyze(vec![
-            SourceModule { path: "model".into(), program: &library, imports: vec![], source: Some(&library_source) },
-            SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|i| (0, i)).collect(), source: Some(&source) },
+            SourceModule { path: "model".into(), program: &library, imports: vec![], source: Some(&library_source), replaces_std: false },
+            SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|i| (0, i)).collect(), source: Some(&source), replaces_std: false },
         ]);
         if allowed {
             assert!(result.is_ok(), "{expression}: {:?}", result.err());
@@ -535,7 +535,7 @@ fn generic_diagnostics_name_first_use_path_and_actionable_span() {
     let text = "module app v1.0.0;\nobject Holder<T> { has item is T; Holder(:item); }\nobject Compared<T> { Compared(); equal(a is Holder<T>, b is Holder<T>) is bool { /* é🙂 */ a == b; } }\nmain() is int { let bad is Compared<any> = panic \"unused\"; 0; }".to_string();
     let source = SourceFile::new("diagnostic.ok", text.clone()).unwrap();
     let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
-    let errors = analysis::analyze(vec![SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source) }]).unwrap_err();
+    let errors = analysis::analyze(vec![SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source), replaces_std: false }]).unwrap_err();
     let error = errors.iter().find(|error| error.message.contains("is compared")).unwrap();
     assert_eq!(&text[error.span.range()], "Compared<any>");
     assert!(!error.unsupported && !error.internal);

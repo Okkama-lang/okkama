@@ -22,6 +22,9 @@ pub struct SourceModule<'a> {
     pub imports: Vec<(usize, &'a ast::ImportDecl)>,
     /// The file's text and name, when the caller has them: a `...` stub names its site by them (#1402).
     pub source: Option<&'a crate::source::SourceFile>,
+    /// The program's own file under the path of a std module (`async/lock`): what the compiler knows of std's objects
+    /// by their names is not said of it (#1935).
+    pub replaces_std: bool,
 }
 
 /// Имя типа в области модуля.
@@ -95,6 +98,8 @@ pub struct ModuleInfo<'a> {
     pub hidden: HashSet<String>,
     /// [`SourceModule::source`].
     pub source: Option<&'a crate::source::SourceFile>,
+    /// [`SourceModule::replaces_std`].
+    pub replaces_std: bool,
 }
 
 /// The first equality use, retained while obligations propagate (#1350).
@@ -441,6 +446,13 @@ const RUNTIME_CONSTRUCTED: [(&str, &str); 3] = [
     ("async/barrier", "BarrierState"),
 ];
 
+impl ModuleInfo<'_> {
+    /// Whether this is the std module `name`, not the program's own one with its path.
+    pub fn is_std(&self, name: &str) -> bool {
+        !self.replaces_std && self.name == name
+    }
+}
+
 /// The actions of the system `NativeFailure`, in method order: field getters, and `text()` (its message).
 pub const NATIVE_FAILURE_METHODS: [&str; 5] = ["domain", "code", "operation", "message", "text"];
 
@@ -494,6 +506,7 @@ impl<'a> Registry<'a> {
                     imports: source.imports,
                     hidden: hidden_names(source.program),
                     source: source.source,
+                    replaces_std: source.replaces_std,
                 })
                 .collect(),
             objects: Vec::new(),
@@ -872,7 +885,7 @@ impl<'a> Registry<'a> {
         if !info.caps.is_empty() {
             return Some(format!("{} holds capabilities", self.type_name(ty)));
         }
-        if crate::lowering::intrinsics::runtime_backed(&self.modules[info.module].name, &info.name) {
+        if crate::lowering::intrinsics::runtime_backed(&self.modules[info.module], &info.name) {
             return Some(format!("{} is held by the runtime and compares by identity", self.type_name(ty)));
         }
         let env: Vec<(ParamId, Ty)> = info.params.iter().copied().zip(args.iter().cloned()).collect();
@@ -2873,10 +2886,8 @@ impl<'a> Registry<'a> {
         self.objects[id.0].destroy = destroy;
         self.collect_caps(id);
 
-        let module_name = self.modules[self.objects[id.0].module].name.clone();
-        let runtime_constructed = RUNTIME_CONSTRUCTED
-            .iter()
-            .any(|(module, object)| *module == module_name && *object == name);
+        let module = &self.modules[self.objects[id.0].module];
+        let runtime_constructed = RUNTIME_CONSTRUCTED.iter().any(|(std, object)| module.is_std(std) && *object == name);
         if ctor_decls.is_empty() && !runtime_constructed {
             self.error(
                 decl.name.span,
@@ -3414,7 +3425,7 @@ impl<'a> Registry<'a> {
             byte_source: role(lookup(self, "io/stream", "ByteSource")),
             writing: role(lookup(self, "io/stream", "Writing")),
             cell: match lookup(self, "cell", "Cell") {
-                Some(TypeRef::Object(id)) => Some(id),
+                Some(TypeRef::Object(id)) if self.modules[self.objects[id.0].module].is_std("cell") => Some(id),
                 _ => None,
             },
             iteration_ended: error_enum(lookup(self, "collections/iteration", "IterationEnded")),

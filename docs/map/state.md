@@ -1,5 +1,14 @@
 # State (update at the end of every task)
 
+## 0.12.9 (in work): own modules with std's paths, unused code of the main file, `Maybe` of extensions (2027-01-01; #1933, #1935, #1936)
+
+- #1935: `SourceModule::replaces_std`, set by `lowering/modules.rs` from `ModuleLoader::resolve_std` and `identity`, and
+  `ModuleInfo::is_std(name)`. Every rule that knows an object of std by its name asks `is_std`. Test: `okkama-cli/tests/imports.rs`.
+- #1933: `lower_analyzed` takes an `Extent`. `Program` lowers what `main` reaches, makes the module of it, then lowers the rest of the root
+  for its errors only. `Whole` is for test builds, `lower_program` and the REPL (`commands::lower_whole`). Test: `okkama-cli/tests/unused.rs`.
+- #1936: `collection_slots` (`sparrow-core/src/host/native_ext/values.rs`) looks for the `Maybe` of the declared result first. The bug is
+  older; the new order of types only showed it.
+
 ## 0.12.9 (in work): an XML prefix used only in a value (2027-01-01; #1931)
 
 - `XmlParseFrame.element` (`std/xml/parse.ok`) hands the scope and the values of an element to `XmlValuePrefixes`

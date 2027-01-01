@@ -129,7 +129,7 @@ impl okkama_compiler::lowering::ModuleLoader for Memory {
 }
 
 /// #1402: the SPB names every `...` site of the program, the imported module's first, though lowering keeps no
-/// code of an imported action nothing calls; a kept stub is a panic with the site's text.
+/// code of an action nothing calls, imported or not (#1933); a kept stub is a panic with the site's text.
 #[test]
 fn every_stub_site_survives_into_the_artifact() {
     let shop = "module shop v1.0.0;\nobject Shop {\n    Shop();\n    book() is void {\n        ...\n    }\n    \
@@ -144,8 +144,8 @@ fn every_stub_site_survives_into_the_artifact() {
     let site = |file: &str, line| okkama_sparrow::Unimplemented { file: file.to_string(), line };
     assert_eq!(spb.unimplemented, [site("/lib/shop.ok", 5), site("/lib/shop.ok", 11), site("/app/main.ok", 6)]);
     let symbols: Vec<&str> = spb.functions.iter().map(|function| function.symbol.as_str()).collect();
-    // The imported `book` is never called: no function of it is left, only its site.
-    assert!(!symbols.iter().any(|symbol| symbol.contains("book")), "{symbols:?}");
+    // `book` and `never` are not called: no function of them is left, only their sites.
+    assert!(!symbols.iter().any(|symbol| symbol.contains("book") || symbol.contains("never")), "{symbols:?}");
     let mut panics: Vec<String> = spb
         .functions
         .iter()
@@ -157,7 +157,7 @@ fn every_stub_site_survives_into_the_artifact() {
         })
         .collect();
     panics.sort();
-    assert_eq!(panics, ["unimplemented at \"/app/main.ok\" line 6", "unimplemented at \"/lib/shop.ok\" line 11"]);
+    assert_eq!(panics, ["unimplemented at \"/lib/shop.ok\" line 11"]);
 }
 
 // #1571: exercise the backend without running an Okkama binary.

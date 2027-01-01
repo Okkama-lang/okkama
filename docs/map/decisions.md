@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The runtime's objects are std's files, not std's names (#1935; 0.12.9)
+
+A project may have a module with the path of a std module, and then the module's own code runs, always. A loader that finds no std file of
+that name leaves the name to std. The roles of the language (`compare`, `collections/iteration`, `size`) are still found by name.
+
+## The main file is built as any other module is: what `main` reaches (#1933; 0.12.9)
+
+Errors that only lowering finds (a field without a value, endless recursion, a resource in `once let`) are reported for the whole file by
+every command, so the rest is lowered too and then dropped. A file without `main`, a test build and the REPL keep everything.
+
 ## An XML element keeps the prefixes that its own values use (#1931; 0.12.9)
 
 Names carry their namespace, values do not, so a prefix in a value is found by its word before a colon among the prefixes in scope.

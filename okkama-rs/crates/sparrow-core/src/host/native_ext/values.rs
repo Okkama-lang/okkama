@@ -251,11 +251,32 @@ impl Call<'_> {
         Ok(self.host.intern(shape))
     }
 
-    fn collection_slots(&mut self, values: &[okk_slot]) -> Result<(Vec<Slot>, Shape)> {
+    /// The `Maybe` shapes inside `shape`, each with whether it stands in a map's key.
+    fn maybes(&self, shape: &Shape, in_key: bool, found: &mut Vec<(bool, Shape)>) {
+        match shape {
+            Shape::Maybe(inner, ..) => {
+                found.push((in_key, shape.clone()));
+                self.maybes(&self.host.shapes[*inner], in_key, found);
+            }
+            Shape::Array(element) => self.maybes(&self.host.shapes[*element], in_key, found),
+            Shape::Map(key, value) => {
+                self.maybes(&self.host.shapes[*key], true, found);
+                self.maybes(&self.host.shapes[*value], in_key, found);
+            }
+            _ => {}
+        }
+    }
+
+    /// The slots of a collection's items, or of a map's keys with `in_key`, and the shape they share.
+    fn collection_slots(&mut self, values: &[okk_slot], in_key: bool) -> Result<(Vec<Slot>, Shape)> {
         let mut slots = values.iter().map(|s| self.import(*s)).collect::<Result<Vec<_>>>()?;
         if values.iter().any(|s| s.kind == OKK_NONE) {
-            // NONE has no type evidence; the program supplies the Maybe descriptor.
-            let candidate = self.host.shapes.iter().find(|shape| {
+            // NONE has no type evidence; the program supplies the Maybe descriptor. Where no item has any, the type
+            // is the one the callback's result has there, not the first the program happened to use (#1936).
+            let mut declared = Vec::new();
+            self.maybes(&self.binding.result, false, &mut declared);
+            declared.sort_by_key(|(key, _)| *key != in_key);
+            let candidate = declared.iter().map(|(_, shape)| shape).chain(&self.host.shapes).find(|shape| {
                 let Shape::Maybe(inner, ..) = shape else { return false; };
                 slots.iter().all(|slot| self.shape(*slot) == Shape::Unknown || self.shape(*slot) == self.host.shapes[*inner])
             }).cloned().ok_or(OKK_BAD_SHAPE)?;
@@ -476,7 +497,7 @@ host_fn!(array_read(c: *mut okk_call, value: okk_slot, start: usize, out: *mut o
 host_fn!(array_new(c: *mut okk_call, values: *const okk_slot, len: usize, out: *mut okk_slot) {
     output(out)?; c.preflight(len, 48)?;
     let values = input(values, len)?;
-    let (slots, shape) = c.collection_slots(values)?;
+    let (slots, shape) = c.collection_slots(values, false)?;
     let words = slots.into_iter().map(|s| c.host.word(s)).collect::<Vec<_>>();
     let word = if shape == Shape::Byte {
         c.host.core_mut().allocate_bytes(&words.iter().map(|w| *w as u8).collect::<Vec<_>>())
@@ -509,8 +530,8 @@ host_fn!(map_entries(c: *mut okk_call, value: okk_slot, keys: *mut okk_slot, val
 
 host_fn!(map_new(c: *mut okk_call, keys: *const okk_slot, values: *const okk_slot, len: usize, out: *mut okk_slot) {
     output(out)?; c.preflight(len, 192)?;
-    let (keys, key) = c.collection_slots(input(keys, len)?)?;
-    let (values, value) = c.collection_slots(input(values, len)?)?;
+    let (keys, key) = c.collection_slots(input(keys, len)?, true)?;
+    let (values, value) = c.collection_slots(input(values, len)?, false)?;
     let mut map = MapValue { key: repr(&key), value: repr(&value), building: false, entries: Default::default(), owned: Default::default() };
     for (k, v) in keys.into_iter().zip(values) {
         let key = c.key(k)?;

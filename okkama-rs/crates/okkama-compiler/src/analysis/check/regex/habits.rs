@@ -80,7 +80,7 @@ impl Checker<'_, '_> {
     fn is_regex(&self, ty: &Ty) -> bool {
         let Ty::Object(object, _) = ty else { return false };
         let object = &self.reg.objects[object.0];
-        object.name == "Regex" && self.reg.modules[object.module].name == "regex/pattern"
+        object.name == "Regex" && self.reg.modules[object.module].is_std("regex/pattern")
     }
 
     /// A string asked with a `Regex`: `text.split(qr/,/)`. `false` when it is another mistake.

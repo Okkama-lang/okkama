@@ -8,6 +8,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- A project's own `Lock`, `Event` or `Atomic`, or any other object of a module with the path of a std module such as `async/lock`, runs its
+  own code. The runtime's implementation took its place, and the program failed with an internal message or did not compile (#1935).
+- `build` leaves out of the `.spb` what `main` of the main file does not reach, such as the helpers of its tests, as it always did for
+  imported modules. `check`, `run` and `build` still report the errors in such code (#1933).
+- A native extension that returns an array or a map of `Maybe` gets the type its declaration gives. It stopped the program with an
+  internal error when all the values were empty and the program had used another `Maybe` with an extension before (#1936).
 - XML that `ParsedXml` read keeps the declaration of a prefix that stands only in a value: `xmlns:xs` of `xsi:type="xs:string"` was left
   out when the element was written, so the value meant nothing to the next reader (#1931).
 

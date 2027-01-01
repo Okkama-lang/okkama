@@ -76,6 +76,19 @@ fn scopes_and_races_yield_the_type_they_wait_for() {
 }
 
 
+/// The `.ok` files under `from`, copied to `to`.
+fn copy_modules(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let (path, copy) = (entry.path(), to.join(entry.file_name()));
+        if path.is_dir() {
+            copy_modules(&path, &copy);
+        } else if path.extension().is_some_and(|kind| kind == "ok") {
+            std::fs::write(copy, std::fs::read(&path).unwrap()).unwrap();
+        }
+    }
+}
+
 /// std's `async/atomic` as a root module with `enum AtomicClosed is Error = (CASES);`
 /// and a main that reads the payload `x` of the case `Atomic.value` throws.
 fn atomic(cases: &str) -> okkama_sparrow::Program {
@@ -92,10 +105,13 @@ fn atomic(cases: &str) -> okkama_sparrow::Program {
     static BUILDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let build = BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("intrinsic-contracts-atomic-{}-{build}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let (file, out) = (dir.join("atomic.ok"), dir.join("atomic.spb"));
+    // A std with this module in it: a program's own `async/atomic` has nothing of the runtime (#1935).
+    let std = dir.join("std");
+    copy_modules(&root.join("std"), &std);
+    let (file, out) = (std.join("async/atomic.ok"), dir.join("atomic.spb"));
     std::fs::write(&file, source).unwrap();
     let built = tree::okkama()
+        .env("OKKAMA_STDLIB_DIR", &std)
         .arg("build")
         .arg(&file)
         .arg("-o")
