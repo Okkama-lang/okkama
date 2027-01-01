@@ -217,6 +217,7 @@ impl Heap {
                 if tokio::runtime::Handle::try_current().is_err() {
                     return Err(Error("Unix listener requires a Tokio runtime".into()).into());
                 }
+                super::native_network::allow_more_files();
                 let socket =
                     socket2::Socket::new(socket2::Domain::UNIX, socket2::Type::STREAM, None)
                         .map_err(|e| native(host(n, "Cannot create Unix stream socket", e)))?;

@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## A server takes 1024 connections (2027-01-01; #1942)
+
+- `HttpServerState.run` in `std/http/server.ok` accepts one connection over the limit; `place()` holds it until there is room, and `make_room()` closes the oldest
+  HTTP/1.1 connection with `resting()`. `rested()` wakes `place()`, and costs a read of `crowded` for a request otherwise.
+- `allow_more_files` in `sparrow-core/src/host/native_network.rs`, called where a TCP or Unix listener begins. Test: `signals.rs`.
+
 ## The web server under load (2027-01-01; #1923)
 
 - `bench/soak`: the server and the load (LLM-GUIDE, "Load test"). Found and fixed: #1939 (finished tasks kept), #1940 (a reset connection ended

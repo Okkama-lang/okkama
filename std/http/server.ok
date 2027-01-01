@@ -214,6 +214,8 @@ hidden object HttpServerState {
     has peers, retired is Atomic<List<HttpServerPeer>>;
     has live, gone is Atomic<int>;
     has changed is Atomic<Event>;
+    // Whether a connection that came waits for a place.
+    has crowded is Atomic<bool>;
     has stopped, started, draining is Event;
     has serial is Atomic<int>;
     // Each peer's work, let go when it ends (#1291): a peer closed while its
@@ -250,6 +252,7 @@ hidden object HttpServerState {
         live = Atomic(0);
         gone = Atomic(0);
         changed = Atomic(Event());
+        crowded = Atomic(false);
         stopped = Event();
         started = Event();
         draining = Event();
@@ -403,7 +406,7 @@ hidden object HttpServerState {
                 await signal.wait();
                 next;
             }
-            if live.value() >= policy::Policy::connections {
+            if live.value() > policy::Policy::connections {
                 let signal = changed.value();
                 await signal.wait();
                 next;
@@ -433,7 +436,45 @@ hidden object HttpServerState {
             let peer = made.value()[0];
             peer.hold(work);
             await peer.ready();
+            await self.place();
             peer.dispatch();
+        }
+    }
+
+    // Waits until the connection that came last has a place among the others. One that waits for its next request leaves for it.
+    hidden async place() is void {
+        loop {
+            last if live.value() <= policy::Policy::connections
+                || draining.ready()
+                || self.closed();
+            crowded.replace(true);
+            let signal = changed.value();
+            self.make_room();
+            await signal.wait();
+        }
+        crowded.replace(false);
+    }
+
+    // Closes the oldest connection that waits for its next request.
+    hidden make_room() is void {
+        let oldest = Atomic(-1);
+        for peers.value() -> peer {
+            if !peer.gone() && peer.resting() {
+                oldest.replace(peer.id());
+            }
+        }
+        for peers.value() -> peer {
+            if peer.id() == oldest.value() {
+                peer.close();
+                last;
+            }
+        }
+    }
+
+    // A connection waits for its next request: a new one may have its place.
+    rested() is void {
+        if crowded.value() {
+            self.signal();
         }
     }
 }
@@ -475,6 +516,8 @@ hidden object HttpServerPeer {
     has sent, departed is Atomic<bool>;
     // 0 reading a head, 1 handling its request, 2 writing the response.
     has phase is Atomic<int>;
+    // Whether it answered and waits for the next request.
+    has resting is Atomic<bool>;
     // The HTTP/1.1 input, which knows whether a request has begun.
     has input is Atomic<@Http1Input>;
     // The request being answered, told how its exchange ended (#1281).
@@ -512,6 +555,7 @@ hidden object HttpServerPeer {
         sent = Atomic(false);
         departed = Atomic(false);
         phase = Atomic(0);
+        resting = Atomic(false);
         let no_input is @Http1Input = [];
         input = Atomic(no_input);
         let no_exchange is @HttpRequestContext = [];
@@ -529,6 +573,8 @@ hidden object HttpServerPeer {
 
     waiting_for_request() is bool { phase.value() == 0; }
 
+    resting() is bool { resting.value(); }
+
     async ready() is bool {
         await ready.wait();
         true;
@@ -544,6 +590,7 @@ hidden object HttpServerPeer {
     // (#1533). A response that began reports its own end, and an HTTP/2
     // session tells the watchers of its streams.
     close() is void {
+        resting.replace(false);
         if !sent.value() {
             self.report(ExchangeEnd.shutdown);
         }
@@ -802,9 +849,12 @@ hidden object HttpServerPeer {
                     limit: policy::Policy::timeouts::Timeouts::keep_alive,
                     clock: clock
                 );
+                resting.replace(true);
+                server.rested();
                 if !await idle.outcome() {
                     return true;
                 }
+                resting.replace(false);
             }
             cancelled.cancelling().check();
             if !await self.answered(stream, source, reading) {
@@ -2361,6 +2411,31 @@ async test "a request waiting for the connection another opens is answered after
     test.is(await mixed.text(false), "timed out in time; GET /second ; GET /third ");
     test.is(await mixed.text(true), "cancelled in time; GET /second ; GET /third ");
     await plain.drain(limit: Duration(5 * Second));
+}
+
+async test "a connection that waits for its next request leaves for a new one (#1942)" {
+    let server = HttpServer(
+        listener: await TcpListening(port: 0).listener(),
+        handling: EchoApplication(),
+        policy: ServerPolicy(connections: 2, timeouts: ServerTimeouts(keep_alive: Duration(Minute)))
+    )
+        .started();
+    let base = "http://127.0.0.1:" + server.port().string();
+    let clients = (0..4).map() -> _each { HttpClient(endpoints: LoopbackEndpoints()); };
+    for 0..2 -> _round {
+        for clients -> client {
+            let asked is Within<ClientResponse> = Within(
+                origin: client.get(base + "/a"),
+                limit: Duration(10 * Second),
+                clock: SystemClock()
+            );
+            test.is(await (await asked.outcome()).text(), "GET /a ");
+        }
+    }
+    for clients -> client {
+        client.close();
+    }
+    await server.drain(limit: Duration(5 * Second));
 }
 
 test "a response says that the connection ends, whatever the handler said" {

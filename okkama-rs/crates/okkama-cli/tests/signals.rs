@@ -404,6 +404,32 @@ fn a_server_out_of_files_goes_on_when_one_is_free() {
     assert_eq!(ended.status.code(), Some(0), "{}; stderr: {}", ended.status, ended.stderr);
 }
 
+/// A process begins with few files, and the server allows itself more as far as the system lets it (#1942): a hundred connections
+/// at once under a soft limit of 64.
+#[test]
+fn a_server_allows_itself_more_files_than_it_began_with() {
+    let port = free_port();
+    let mut command = Command::new("sh");
+    command.args(["-c", "ulimit -Sn 64 && exec \"$0\" run \"$1\" \"$2\" 0", tree::OKKAMA])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/signals/serve.ok"))
+        .arg(port.to_string())
+        .env("OKKAMA_STDLIB_DIR", tree::std_dir());
+    let mut app = App::launch(command, port);
+    let mut held: Vec<TcpStream> = Vec::new();
+    while held.len() < 100 {
+        let mut peer = TcpStream::connect(("127.0.0.1", port)).unwrap_or_else(|error| panic!("{error}; {}", app.state()));
+        peer.set_read_timeout(Some(Duration::from_secs(60))).expect("read timeout");
+        peer.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").expect("send a request");
+        let size = peer.read(&mut [0; 4096]).unwrap_or_else(|error| panic!("{}: {error}; {}", held.len(), app.state()));
+        assert!(size > 0, "connection {} was closed; {}", held.len(), app.state());
+        held.push(peer);
+    }
+    drop(held);
+    app.signal("TERM");
+    let ended = app.ended(Duration::from_secs(60));
+    assert_eq!(ended.status.code(), Some(0), "{}; stderr: {}", ended.status, ended.stderr);
+}
+
 /// SIGTERM while TLS handshakes are in flight (#1000, #1021): one client sends
 /// nothing, one the start of a ClientHello, and one hangs up in the middle of
 /// one as the signal comes. The drain cancels those handshakes, which is not a

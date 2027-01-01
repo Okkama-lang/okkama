@@ -13,8 +13,13 @@ module http/server_policy v1.0.0;
 //     );
 //
 // Every argument has a default: a server speaks HTTP/1.1, and HTTP/2 to the TLS clients that ask for it, takes 64 KiB of
-// header and 1 GiB of body, keeps 64 connections, waits 30 seconds for a head, for each pause in a body and for a handler,
+// header and 1 GiB of body, keeps 1024 connections, waits 30 seconds for a head, for each pause in a body and for a handler,
 // and 5 seconds for the next request on a connection.
+//
+// A client that comes when all the connections are taken gets the place of one that waits for its next request, or waits until one
+// ends. An idle connection takes some 10 to 20 KiB. An event stream or a WebSocket keeps its connection as long as it is open, so
+// a server with many of them has a higher `connections`. Each connection is an open file as well: a server raises the limit
+// of its process on those as far as the system lets it, up to 65536.
 
 import "error" take InvalidArgument;
 import "http/client_policy" take HttpLimits, HttpProtocols;
@@ -62,16 +67,16 @@ object ServerPolicy {
     has timeouts is ServerTimeouts;
     has connections is int;
 
-    // As given; 1 to 1024 connections at once. With both protocols a TLS client chooses (ALPN), and a plain connection is
+    // As given; connections is how many there are at once, one or more. With both protocols a TLS client chooses (ALPN), and a plain connection is
     // HTTP/1.1; with http_2 alone a plain connection starts with HTTP/2 at once.
     ServerPolicy(
         protocols is HttpProtocols = HttpProtocols.both,
         limits is HttpLimits = HttpLimits(),
         timeouts is ServerTimeouts = ServerTimeouts(),
-        connections is int = 64
+        connections is int = 1024
     ) {
-        confirm connections >= 1 && connections <= 1024
-            else throw InvalidArgument.because("a server has 1 to 1024 connections");
+        confirm connections >= 1
+            else throw InvalidArgument.because("a server has one connection or more");
         self.protocols = protocols;
         self.limits = limits;
         self.timeouts = timeouts;
@@ -96,7 +101,7 @@ enum HttpServerBodyTimedOut is Error = (elapsed);
 test "a policy has a default for every part" {
     let policy = ServerPolicy();
     test.is(policy::Policy::protocols, HttpProtocols.both);
-    test.is(policy::Policy::connections, 64);
+    test.is(policy::Policy::connections, 1024);
     test.is(policy::Policy::limits::Limits::header_size, 65536);
     let timeouts = policy::Policy::timeouts;
     test.is(timeouts::Timeouts::headers.seconds(), 30.rat());
@@ -113,15 +118,12 @@ test "one part is given and the others stay" {
     test.is(policy::Policy::protocols, HttpProtocols.http_1_1);
     test.is(policy::Policy::timeouts::Timeouts::handling.seconds(), 0.rat());
     test.is(policy::Policy::timeouts::Timeouts::headers.seconds(), 30.rat());
-    test.is(policy::Policy::connections, 64);
+    test.is(policy::Policy::connections, 1024);
 }
 
 test "a budget out of range is refused" {
     test.throws(InvalidArgument) {
         ServerPolicy(connections: 0);
-    };
-    test.throws(InvalidArgument) {
-        ServerPolicy(connections: 1025);
     };
     test.throws(InvalidArgument) {
         ServerTimeouts(keep_alive: Duration(-Second));

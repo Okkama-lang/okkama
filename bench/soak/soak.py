@@ -7,7 +7,7 @@ Starts server.ok, warms it up, loads it in windows of equal length and lets it r
 window it prints the requests done, the latency (p50, p95, p99), the memory and the open files of the server; after the
 run, what the runtime says is alive. A server that keeps something for each request grows from window to window: the run
 fails when the last one has a tenth more memory than the first, as it does when an answer is wrong.
-More than 64 clients wait for a place at the server (#1942), and macOS has room for 128 connections that wait.
+macOS has room for 128 connections that wait, so more new clients at once than that are refused by the system.
 """
 import argparse, collections, json, multiprocessing, os, random, signal, socket, struct, subprocess, sys, tempfile, time
 

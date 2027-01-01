@@ -23,7 +23,7 @@ object Bench {
         let client = ClientPolicy();
         let timeouts = ClientTimeouts(Duration(v * Second),Duration(Second),Duration(2 * Second));
         let selected = HttpClientProtocols(client::Policy::protocols,tls).clear();
-        let server = ServerPolicy();
+        let server = ServerPolicy(connections: 64);
         let contribution = timeouts::Timeouts::connection.seconds().int()+server::Policy::connections+(if selected==HttpVersion.http_1_1 { 1; } else { 0; });
         self.run(i + 1, n, acc + contribution);
     }

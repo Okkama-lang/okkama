@@ -75,6 +75,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   A number alone is nanoseconds, so `Duration(30)` is next to nothing. Breaking: `Duration(seconds: 30.rat())` is gone, and the compiler tells where it was.
   `Duration("1h30m")` stays. Durations and instants hold whole numbers now: a sum of two takes 7 ns instead of 153, a moved `Instant` 12 instead of 104.
 
+- **A web server answers more than 64 clients at once (#1942).** `ServerPolicy` allows 1024 connections unless it is told otherwise, and any number when it is;
+  it was 64, at most 1024. A client that came when all of them were taken waited without an answer until one ended. Now a connection that only waits for its
+  next request leaves for it. An idle connection takes some 10 to 20 KiB. A program that listens also raises the number of files it may have open, as far as
+  the system lets it and up to 65536: macOS gives a process 256 and Linux 1024.
 - A new `OrderedSet` takes 62 ns an item instead of 82 for 100 different items, and 103 instead of 157 for 10,000 (#1901).
 
 - XML that is read keeps the declaration of a prefix that stands only in a value: `xmlns:xs` of `xsi:type="xs:string"` was left out when the element was

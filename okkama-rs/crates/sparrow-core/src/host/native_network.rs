@@ -449,8 +449,31 @@ pub(crate) fn bound_listener(endpoint: SocketAddr, reuse: bool, dual: bool) -> R
 /// `listen` with the program's backlog; the system may round the queue up
 /// or cap it (`somaxconn`), and 0 asks for its smallest.
 fn start_listening(socket: SockRef<'_>, backlog: i32) -> std::io::Result<()> {
+    allow_more_files();
     socket.listen(backlog)
 }
+/// Files a process that listens may have open, when the system lets it have as many.
+#[cfg(unix)]
+const FILES: u64 = 65_536;
+/// Each connection is an open file, and a process begins with few of them: 256 on macOS, 1024 on Linux, for the sake of
+/// old programs that `select`. The process may raise that itself as far as its hard limit, as Go's runtime does; macOS has
+/// another bound besides, and 10240 is always within it.
+#[cfg(unix)]
+pub(super) fn allow_more_files() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    let now = getrlimit(Resource::Nofile);
+    for files in [FILES, 10_240] {
+        let wanted = now.maximum.map_or(files, |most| most.min(files));
+        if now.current.is_none_or(|current| current >= wanted) {
+            return;
+        }
+        if setrlimit(Resource::Nofile, Rlimit { current: Some(wanted), maximum: now.maximum }).is_ok() {
+            return;
+        }
+    }
+}
+#[cfg(not(unix))]
+fn allow_more_files() {}
 /// Did the connection end before the program got to it? Its addresses and options are always there to be read and set, so
 /// these fail only because the other side reset it after the handshake. The system reports that in several ways, by
 /// platform and by timing: ECONNRESET or ECONNABORTED (the reset itself), EPIPE, ENOTCONN, and EINVAL (macOS and the BSDs:

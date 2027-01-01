@@ -8,6 +8,25 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `http/server`, 1024 connections and a place for who comes: #1942. Done 2027-01-01
+
+**What was wrong.** A server served 64 connections and did not look at the next client until one of them ended; 64 open event streams closed it to everybody.
+Nothing said so, and more than 1024 were refused.
+
+**API.** `ServerPolicy(connections:)` is 1024 when it is not given, was 64, and has no upper bound, was 1024.
+
+**Behaves differently.** With every connection taken, the oldest one that waits for its next request is closed for the client that came last. HTTP/2 connections
+are not closed so; their `keep_alive` ends them.
+
+**Measured**, macOS arm64: an idle connection takes 3 to 16 KiB, one with an event stream 8 to 25, with 1000 and 4000 of them. Eight busy clients beside them
+get 31,800 answers a second with none, 26,800 with 1000 idle ones, 21,900 with 4000. 128 busy clients get 34,500, each between 1052 and 1103 in 4 seconds;
+before, 64 of them got none.
+
+**Decided.**
+- A listener raises the soft limit of open files of its process to the hard one, at most 65536 (`allow_more_files` in `sparrow-core`). Without that the connections
+  would take the files that the handlers need. Programs it starts inherit that.
+- No answer of 503 when the server is full: the client is in the queue and gets its turn.
+
 ## `collections/set`, an `OrderedSet` asks its map once for a value: #1901. Done 2027-01-01
 
 **What was wrong.** A new `OrderedSet` asked its map for each value, put it in when it was not there, and then asked for each value again when some were
