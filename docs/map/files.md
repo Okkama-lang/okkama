@@ -133,21 +133,21 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-sparrow/src/typing.rs` 1373 — Instruction operand and result types for bytecode lowered from OIR-2
 - `okkama-sparrow/src/verify.rs` 819 — Проверка программы до исполнения: ссылки таблиц, регистры, переходы и
 
-## ownership-runtime — 4 files, 5889 lines
+## ownership-runtime — 4 files, 5890 lines
 
-- `sparrow-core/src/failures.rs` 3504 — Failures, resource regions and the text of a failure that reaches the top.
+- `sparrow-core/src/failures.rs` 3505 — Failures, resource regions and the text of a failure that reaches the top.
 - `sparrow-core/src/lent.rs` 593 — Lent values (#1252, design by Fable; owner's decision D3 keeps Bible §20.9): every owner a child task borrows
 - `sparrow-core/src/packets.rs` 348 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
 - `sparrow-core/src/tasks.rs` 1444 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 91 files, 49812 lines
+## sparrow — 91 files, 49851 lines
 
 - `sparrow-core/src/budget.rs` 486 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 822 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
 - `sparrow-core/src/clock.rs` 171 — Sparrow's clocks (#1124): the monotonic `Instant` of timers and statistics, the wall and monotonic clocks of
 - `sparrow-core/src/code_memory.rs` 253 — Memory for machine code: one reserved region per kind, filled in order.
 - `sparrow-core/src/contracts.rs` 580 — Load-time contracts of intrinsics: what the core assumes about the SPB
-- `sparrow-core/src/discarding.rs` 306 — `DiscardingFutureGroup` (#1291, owner's decision B, design by Fable): a group that lets go of a child when it
+- `sparrow-core/src/discarding.rs` 344 — `DiscardingFutureGroup` (#1291, owner's decision B, design by Fable): a group that lets go of a child when it
 - `sparrow-core/src/drivers.rs` 1427 — Drivers: the bodies of async natives and intrinsics (see `tasks`).
 - `sparrow-core/src/ext.rs` 369 — Trusted extension loading, descriptor validation and signature binding.
 - `sparrow-core/src/heap.rs` 3977 — Non-moving precise heap (decision R1). Every object starts with a header:
@@ -164,7 +164,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/primitives.rs` 412 — State of the async primitives (Atomic, Event and Cancellation, Lock and
 - `sparrow-core/src/program.rs` 407 — Static facts about a loaded SPB program: the machine representation of every
 - `sparrow-core/src/reach.rs` 276 — The functions a run of an SPB program can reach (#1135): what the playground warns about is what a run can cal
-- `sparrow-core/src/runtime.rs` 1761 — Runtime state shared with machine code, runtime helpers called from it, and
+- `sparrow-core/src/runtime.rs` 1762 — Runtime state shared with machine code, runtime helpers called from it, and
 - `sparrow-core/src/scalar.rs` 45 — Scalar text forms shared with the previous engine (byte-identical output).
 - `sparrow-core/src/stack_shift.rs` 58 — `SPARROW_CORE_STACK_SHIFT` (#1549): run the program that many bytes deeper in the VM thread's stack.
 - `sparrow-core/src/startup.rs` 30 — #1404: native process counters for devtrace. No read or registration when the gate is off.

@@ -2479,27 +2479,29 @@ fn a_dropped_owners_cancelled_childs_borrowed_value_stays_with_the_root() {
     assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close: Worker.borrowing"), 1);
 }
 
-/// #1309, §20.9 unchanged without `cancel()`: the running member goes to the root, which keeps it (and destroys its
-/// worker) at the end of the program.
+/// #1309, §20.9 unchanged without `cancel()`: the running member goes to the root, and the end of the program stops it
+/// (its worker is destroyed then).
 #[test]
-fn an_uncancelled_discarding_groups_running_child_stays_with_the_root() {
+fn an_uncancelled_discarding_groups_running_child_goes_to_the_root() {
     let (status, stdout, stderr, summary) = lingering("quiet", "uncancelled");
     assert_eq!(status, 0, "{stderr}");
     assert_eq!(stdout, "destroyed lamp\nround ends\nmain ends\ndestroyed worker\n");
     assert_eq!(devtrace_count(&summary, "future detached to the root: Worker.quiet"), 1, "{summary}");
     assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close"), 0, "{summary}");
-    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 1, "{summary}");
+    // #1939: it ended with nothing left to close or report, so the root lets it go.
+    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 0, "{summary}");
 }
 
 /// #1309: only the group's own `cancel()` counts: a member cancelled on its own, still unwinding when its uncancelled
-/// group closes, stays with the root to the end of the program as before.
+/// group closes, goes to the root as before.
 #[test]
-fn a_member_cancelled_on_its_own_stays_with_the_root() {
+fn a_member_cancelled_on_its_own_goes_to_the_root() {
     let (status, _, stderr, summary) = lingering("self-cancelled", "uncancelled");
     assert_eq!(status, 0, "{stderr}");
     assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close"), 0, "{summary}");
     assert_eq!(devtrace_count(&summary, "future detached to the root: Worker.quiet"), 1, "{summary}");
-    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 1, "{summary}");
+    // #1939: it ended with nothing left to close or report, so the root lets it go.
+    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 0, "{summary}");
 }
 
 /// #1309: a cancelled member that ends with its own failure is not let go: it stays with the root, which reports the
@@ -2533,7 +2535,7 @@ fn a_cancelled_discarding_childs_borrowed_value_stays_with_the_root() {
 }
 
 /// #1309: the rule is the discarding kind's: a `FutureGroup` cancelled before its owner closes still leaves its
-/// running child to the root until the end of the program.
+/// running child to the root.
 #[test]
 fn a_cancelled_future_groups_running_child_still_goes_to_the_root() {
     let (status, stdout, stderr, summary) = lingering("plain", "close");
@@ -2541,7 +2543,8 @@ fn a_cancelled_future_groups_running_child_still_goes_to_the_root() {
     assert_eq!(stdout, "destroyed lamp\nround ends\ndestroyed worker\nmain ends\n");
     assert_eq!(devtrace_count(&summary, "future detached to the root: Worker.quiet"), 1, "{summary}");
     assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close"), 0, "{summary}");
-    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 1, "{summary}");
+    // #1939: it ended with nothing left to close or report, so the root lets it go.
+    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 0, "{summary}");
 }
 
 /// #1303: a constructor that stores a Future made from a collaborator built from `self`

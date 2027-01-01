@@ -8,6 +8,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- A spawned task that outlives the scope that started it leaves memory when it has finished. It stayed until the program ended, as soon
+  as the program had one object with a `destroy`, so a server that starts a task per request, such as one that sends server-sent
+  events, grew without a limit (#1939).
 - A project's own `Lock`, `Event` or `Atomic`, or any other object of a module with the path of a std module such as `async/lock`, runs its
   own code. The runtime's implementation took its place, and the program failed with an internal message or did not compile (#1935).
 - `build` leaves out of the `.spb` what `main` of the main file does not reach, such as the helpers of its tests, as it always did for

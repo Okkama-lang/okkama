@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## 0.12.9 (in work): finished tasks leave the root (2027-01-01; #1939)
+
+- `Runtime::prune_root` (`sparrow-core/src/discarding.rs`) runs on every collection beside `prune_spawned`, and before the root closes. It
+  takes out of the root region every Future that ended with nothing to close or report (`ended_with_nothing_to_close`). The owner stays
+  the root, so a Future somebody still holds is awaited as before. Tests: `a_finished_task_*` in `okkama-cli/tests/cli.rs`.
+- Still kept until the program ends: a result with a `destroy`, a failure nobody took, what a task borrowed (Bible 20.9).
+- Found by the load test of #1923 (develop, `bench/soak`).
+
 ## 0.12.9 (in work): own modules with std's paths, unused code of the main file, `Maybe` of extensions (2027-01-01; #1933, #1935, #1936)
 
 - #1935: `SourceModule::replaces_std`, set by `lowering/modules.rs` from `ModuleLoader::resolve_std` and `identity`, and

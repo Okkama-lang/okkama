@@ -624,6 +624,7 @@ impl Runtime {
         self.end_changed();
         let started = self.heap.allocations.is_some().then(crate::clock::Instant::now);
         self.prune_spawned();
+        self.prune_root();
         #[cfg(feature = "jit")]
         let jit = &self.jit;
         // SAFETY: at a safepoint the interpreter's code holds no reference to it (`run` takes them per instruction),
