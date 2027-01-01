@@ -4,7 +4,7 @@
 //! providers.
 use super::Error;
 use super::support::{
-    byte_array, bytes, failure, int, items, string, string_map,
+    byte_array, bytes, failure, int, string,
 };
 use crate::{IntValue, Value, abi::Native};
 
@@ -116,45 +116,6 @@ fn star_match(native: Native, pattern: &str, target: &str, anchored: bool, limit
     }
 }
 
-fn map_snapshot(native: Native, args: &[Value]) -> Result<Value, Error> {
-    let invalid = |code: &str, message: &str| failure("core.collections", code, native, message);
-    let entries = int(&args[2])?
-        .to_i64()
-        .filter(|entries| (0..=4096).contains(entries));
-    let characters = int(&args[3])?
-        .to_i64()
-        .filter(|characters| (0..=1_048_576).contains(characters));
-    let (Some(entries), Some(maximum)) = (entries, characters) else {
-        return Err(invalid("invalid_input", "Invalid string map snapshot budgets"));
-    };
-    let (keys, values) = (items(&args[0])?, items(&args[1])?);
-    if keys.len() != values.len() {
-        return Err(invalid(
-            "invalid_input",
-            "String map coordinates have different lengths",
-        ));
-    }
-    if keys.len() as i64 > entries {
-        return Err(invalid("resource_exhausted", "String map entry limit"));
-    }
-    let mut seen = std::collections::HashSet::new();
-    let mut used: i64 = 0;
-    let mut out = Vec::new();
-    for (key, value) in keys.iter().zip(values.iter()) {
-        let (key, value) = (key.as_string()?, value.as_string()?);
-        if !seen.insert(key) {
-            return Err(invalid("invalid_input", "String map has duplicate keys"));
-        }
-        let width = (key.chars().count() + value.chars().count()) as i64;
-        if width > maximum - used {
-            return Err(invalid("resource_exhausted", "String map character limit"));
-        }
-        used += width;
-        out.push((key.to_string(), value.to_string()));
-    }
-    Ok(string_map(out))
-}
-
 pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
     match operation(native) {
         "huffman_decode" => Ok(byte_array(huffman_decode(
@@ -169,7 +130,6 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
             args[2].as_bool()?,
             int(&args[3])?,
         )?)),
-        "string_map_snapshot" => map_snapshot(native, args),
         _ => Err(Error::Unsupported(format!(
             "native provider is not implemented: {}",
             native.symbol()

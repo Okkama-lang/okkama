@@ -4,10 +4,8 @@ module notes/api v1.0.0;
 import "async/atomic" take Atomic;
 import "json" take Json, JsonField;
 import "http" take Responding, Status;
-import "web/request" take WebRequest;
-import "web/reply" take JsonReply, CreatedReply, NoContentReply;
-import "web/exception" take Exception, ProblemReply;
-import "web/routing" take WebRoutes, Scope, Resource, Get, Post, Delete, ExceptionScope;
+import "web" take CreatedReply, Delete, Exception, ExceptionScope, Get, JsonReply, NoContentReply,
+    Post, ProblemReply, Resource, Scope, WebRequest, WebRoutes;
 
 object Note {
     has id is int;

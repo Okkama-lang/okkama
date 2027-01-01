@@ -290,7 +290,7 @@ let checks = 0;
   check('let b = qw/x;\nlet after = 1;', 1, 'let', 'keyword.declaration.okkama');
   // Whole std modules close every context they open: caps, catch patterns,
   // hidden objects and actions, raw strings, choices.
-  for (const file of ['std/json.ok', 'std/web/request.ok', 'std/config/ini.ok',
+  for (const file of ['std/json.ok', 'std/web.ok', 'std/config/ini.ok',
     'std/config/document.ok', 'std/logging/record.ok', 'std/net/tcp.ok',
     'std/regex.ok', 't/lang/regex.ok', 'examples/bible/06-patterns.ok',
     't/op/bits.ok', 'std/time.ok', 'std/template.ok', 'std/url.ok']) {

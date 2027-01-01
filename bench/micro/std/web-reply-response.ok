@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "web/reply" take TextReply;
+import "web" take TextReply;
 
 
 

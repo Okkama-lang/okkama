@@ -25906,10 +25906,10 @@ DELETE /api/notes/:id    удалить; 204 или 404
 HTTP — протокол сообщений. Запрос несёт метод, цель, поля заголовка и,
 возможно, тело; ответ несёт статус, поля заголовка и, возможно, тело
 [[RFC 9110](#ref-rfc9110)]. Сервис — функция из запросов в ответы, которая хранит между ними
-какое-то состояние. Модули `web` стандартной библиотеки придают этой функции
+какое-то состояние. Модуль `web` стандартной библиотеки придаёт этой функции
 форму из четырёх частей, и каждая — значение:
 
-- **Таблица маршрутов** (`web/routing`) говорит, какой метод и путь ведут к
+- **Таблица маршрутов** (`WebRoutes`) говорит, какой метод и путь ведут к
   какому endpoint. Она объявляется, как команды `cli` в главе 23, и
   проверяется при построении: два маршрута одного метода и одной формы
   отвергаются, известный путь с неверным методом отвечает 405 с `Allow`, а
@@ -25917,9 +25917,9 @@ HTTP — протокол сообщений. Запрос несёт метод
 - **Endpoint** — любое привязанное действие типа
   `async (WebRequest) is Responding`. Объект-контроллер держит зависимости в
   своих полях и даёт по действию на операцию.
-- **Запрос** (`web/request`) отдаёт параметры маршрута, query, поля заголовка
+- **Запрос** (`WebRequest`) отдаёт параметры маршрута, query, поля заголовка
   и тело, прочитанное с ограничением размера, — всё типизировано.
-- **Ответ** (`web/reply`) — значение, которое знает, как стать ответом
+- **Ответ** — значение, которое знает, как стать ответом
   сервера: `JsonReply`, `CreatedReply`, `NoContentReply`, `TextReply` и
   другие, каждый со значениями по умолчанию своего рода.
 
@@ -25939,10 +25939,8 @@ module notes/api v1.0.0;
 import "async/atomic" take Atomic;
 import "json" take Json, JsonField;
 import "http" take Responding, Status;
-import "web/request" take WebRequest;
-import "web/reply" take JsonReply, CreatedReply, NoContentReply;
-import "web/exception" take Exception, ProblemReply;
-import "web/routing" take WebRoutes, Scope, Resource, Get, Post, Delete, ExceptionScope;
+import "web" take CreatedReply, Delete, Exception, ExceptionScope, Get, JsonReply, NoContentReply,
+    Post, ProblemReply, Resource, Scope, WebRequest, WebRoutes;
 
 object Note {
     has id is int;
@@ -26133,11 +26131,14 @@ Endpoint читает запрос через типизированные ме�
 Endpoint никогда не видит строку там, где просил число.
 
 Тело читается с ограничением: `await request.json(4096)` принимает не больше
-4096 байт, требует медиатип JSON и разбирает документ сразу. Слишком большое
+4096 байт, а `request.json()` — не больше мегабайта. Он требует медиатип JSON
+и разбирает документ сразу. Слишком большое
 тело — это 413, тело не того типа — 415, синтаксическая ошибка — 400, а
 отсутствующий член или член не того вида, прочитанный позже из полученного
 `RequestJson`, — 422 с указателем JSON. Ничто из этого не требует ни строки в
-endpoint. Чтения без ограничения не предлагается: сервис, принимающий любое
+endpoint. Форма читается так же: `await request.form()` отдаёт её поля,
+`form.text("title")`, а отсутствующее поле — это 422 с его именем. Чтения без
+ограничения не предлагается: сервис, принимающий любое
 тело, примет тело больше своей памяти.
 
 Ответы — значения. `JsonReply(value:)` — это 200 с `application/json`;
@@ -26145,7 +26146,7 @@ endpoint. Чтения без ограничения не предлагаетс
 `NoContentReply()` — 204 совсем без тела. Каждый принимает только то, что
 отличается от его умолчаний, так что endpoint называет свой исход, а не
 обрамление. Противоречивый ответ построить нельзя: `TextReply(text: "",
-status: Status.no_content)` отвергается с `InvalidReply`, потому что 204 не
+status: Status.no_content)` отвергается с `InvalidArgument`, потому что 204 не
 может нести тело, даже пустое. Сказать «ничего» — это `NoContentReply`.
 
 Endpoint заканчивается одним ответом или одной брошенной ошибкой, и ничто
@@ -26295,7 +26296,7 @@ object StoreRefusals does ExceptionScope {
 
 Некоторые заботы принадлежат каждому запросу, а не одному endpoint: лог
 доступа, аутентификация, режим обслуживания, заголовки, которые несёт каждый
-ответ. `web/routing` кладёт их в таблицу через `Around`, на том уровне, к
+ответ. `web` кладёт их в таблицу через `Around`, на том уровне, к
 которому они относятся: вся таблица, `Scope` или `Resource`. Обёртка — любой
 объект, исполняющий `Surrounding`: она получает запрос и остаток цепочки как
 `inner` и может вызвать его, поработать с его ответом или ответить сама.
@@ -26345,9 +26346,8 @@ module bible/notes_guarded v1.0.0;
 import "async/atomic" take Atomic;
 import "json" take Json, JsonField;
 import "http" take Header, Headers, JsonBody, Responding, Status;
-import "web/request" take WebRequest;
-import "web/exception" take ProblemReply;
-import "web/routing" take WebRoutes, Scope, Resource, Get, Post, Delete, Around, Surrounding;
+import "web" take Around, Delete, Get, Post, ProblemReply, Resource, Scope, Surrounding,
+    WebRequest, WebRoutes;
 import "web/around" take BearerAuth;
 import "web/testing" take WebTestClient;
 import "notes/api" take NotesApi, MemoryStore;
@@ -26826,7 +26826,7 @@ PASS
 ```typescript okkama
 async main() is int {
     let service = NotesService(api: NotesApi(store: MemoryStore()));
-    await WebApplication(service.routes()).listen(address: "127.0.0.1", port: 8000);
+    await WebApplication(service.routes()).listen(8000);
     0;
 }
 ```
@@ -26843,13 +26843,15 @@ async main() is int {
 сервис через SIGTERM, получает плавную остановку без единой строки в
 сервисе.
 
-Адрес — IP-литерал; `web/app` имена не разрешает. Порт, адрес, URL базы и
+Без адреса сервис слушает `127.0.0.1`, где он доступен только с этой машины;
+`listen(8000, address: "0.0.0.0")` открывает его сети. Адрес — IP-литерал;
+`web/app` имена не разрешает. Порт, адрес, URL базы и
 прочие настройки приходят теми же слоями, что у утилиты (раздел 23.10): флаг,
 затем окружение, затем значение по умолчанию, прочитанные в `main` и
 переданные вниз. Паролю базы не место в URL, который может напечатать лог:
 `PostgresDatabase(url:, password:)` принимает его отдельно, как
 `SecretBytes`. HTTPS принимает TLS-идентичность,
-`listen(address:, port:, tls:)`, и тогда предлагает клиентам HTTP/2 и
+`listen(443, tls: identity)`, и тогда предлагает клиентам HTTP/2 и
 HTTP/1.1.
 
 ### Больше одного процессора
@@ -26860,7 +26862,7 @@ HTTP/1.1.
 
 ```ok ignore
 let app = WebApplication(routes: routes, prefork: Prefork(processes: 4));
-await app.listen(address: "127.0.0.1", port: 8000);
+await app.listen(8000);
 ```
 
 `Prefork()` без числа — по одному процессу на процессор. Процесс, который вызвал
@@ -30459,7 +30461,7 @@ is a role`, раздел 4.7).
 | `runtime/checksum` | The native layer under checksum: the calls that module makes into the host runtime. |
 | `runtime/cldr` | The native layer under locale/internal/currencies, locale/internal/day_periods, locale/internal/gregorian, locale/internal/likely: the calls those modules make into the host runtime. |
 | `runtime/collation` | The native layer under locale/sorting: the calls those modules make into the host runtime. |
-| `runtime/collections` | The native layer under http/robots, http/routing: the calls those modules make into the host runtime. |
+| `runtime/collections` | The native layer under http/robots. |
 | `runtime/compression` | The native layer under compression/internal/codec: the calls those modules make into the host runtime. |
 | `runtime/csv` | The native layer under csv (#1714): the calls that module makes into the host runtime. |
 | `runtime/database` | The native layer under db/internal/sqlite: the calls that module makes into the host runtime. |
@@ -30475,6 +30477,7 @@ is a role`, раздел 4.7).
 | `runtime/host_crypto` | The native layer under crypto: the calls its modules make into the host runtime. |
 | `runtime/hpack` | The native layer under http/internal/hpack: the calls that module makes into the host runtime. |
 | `runtime/html` | The native layer under html: the call that module makes into the host runtime. |
+| `runtime/http` | The native layer under http. |
 | `runtime/idna` | The native layer under net/endpoint: the calls those modules make into the host runtime. |
 | `runtime/integer` | The native layer under math/integer: the calls that module makes into the host runtime. |
 | `runtime/json` | The native layer under json: the calls those modules make into the host runtime. |
@@ -30553,12 +30556,8 @@ is a role`, раздел 4.7).
 | Модуль | Для чего |
 |---|---|
 | `web/app` | Binds a route table to a listener: HTTP/1.1 in cleartext, or HTTPS with HTTP/2 and HTTP/1.1 offered by ALPN (#80). |
-| `web/around` | Code that goes around endpoints with web/routing's Around (#77): |
-| `web/exception` | An HTTP failure. |
-| `web/reply` | Endpoint replies. |
-| `web/request` | The request as an endpoint sees it: route parameters, query, header fields, cookies and a body read under a byte limit. |
-| `web/routing` | Route tables built from controller actions. |
-| `web/session` | Sessions kept on the server, found by a signed cookie (#208): |
+| `web/around` | Code to put around endpoints with the Around of `web`: |
+| `web/session` | Sessions: values that the server keeps for a visitor, found by a signed cookie. |
 | `web/testing` | Calls a route table the way HttpClient calls a server, without a network (#85). |
 
 ### `xml`
@@ -30615,6 +30614,7 @@ is a role`, раздел 4.7).
 | `unicode` | What Unicode says about a character, and the normal forms of a text. |
 | `url` | URLs: read, taken apart, put together and changed (RFC 3986), their queries, and percent-encoding. |
 | `uuid` | UUIDs of RFC 9562: names of 128 bits that anybody can make without asking whether they are taken. |
+| `web` | An HTTP application: a table of routes, whose endpoints are actions that take a request and answer a reply. |
 
 # Приложение D. Глоссарий
 

@@ -8,8 +8,7 @@ import "http" take Header, Headers, HttpVersion, Method, Request, Responding;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
 import "web/session" take Sessions, SessionValue, MemorySessions, CsrfProtection;
-import "web/request" take WebRequest;
-import "web/reply" take TextReply;
+import "web" take TextReply, WebRequest;
 import "random" take Randomizing;
 import "crypto" take SecretBytes;
 object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }
@@ -28,15 +27,18 @@ object Bench {
         for 0..n -> i {
             let v = i % 251 + 1;
             let x = v.string();
-            let sessions = Sessions(key:SecretBytes([1.byte(),2.byte(),3.byte(),4.byte(),5.byte(),6.byte(),7.byte(),8.byte(),9.byte(),10.byte(),11.byte(),12.byte(),13.byte(),14.byte(),15.byte(),16.byte()]),store:MemorySessions(FixedClock()),random:FixedRandom(v));
+            let store = MemorySessions(FixedClock());
+            let sessions = Sessions(key:SecretBytes([1.byte(),2.byte(),3.byte(),4.byte(),5.byte(),6.byte(),7.byte(),8.byte(),9.byte(),10.byte(),11.byte(),12.byte(),13.byte(),14.byte(),15.byte(),16.byte()]),store:store,random:FixedRandom(v));
             let started = await sessions.started(SessionValue("n",x));
             let pair = started.cookie().header().value().split(";")[0];
             let request = WebRequest(Request(url:"https://example.test/",method:Method.post,headers:Headers(Header("Cookie",pair),Header("X-CSRF-Token",started.csrf()))),Context().value());
             let found = await sessions.found(request);
+            await sessions.save((found else started) + SessionValue("m",x));
             let session = await sessions.session(request);
             let answer = await CsrfProtection(sessions).around(request,Endpoint().answer);
             let ended = await sessions.ended(request);
-            let contribution = session.text("n").length()+session.id().length()+session.csrf().length()+answer.response()::Head::code+ended.header().value().length();
+            await store.remove(session.id());
+            let contribution = session.text("n").length()+session.text("m").length()+session.id().length()+session.csrf().length()+answer.response()::Head::code+ended.header().value().length();
             sum = sum.add(contribution);
         }
         sum.total();

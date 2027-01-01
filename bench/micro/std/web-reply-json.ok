@@ -2,7 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "web/reply" take JsonReply;
+import "web" take JsonReply;
 import "json" take Json, JsonField;
 
 object Sum {

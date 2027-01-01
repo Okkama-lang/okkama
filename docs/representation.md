@@ -101,7 +101,7 @@ require an explicit encoding: they are `RepresentationError.bytes`. It makes
 the checks above by itself, and `maximum_size` bounds the text, 4,194,304
 characters unless told otherwise (`RepresentationError.too_large`).
 
-In a web handler, `JsonReply(value: page)` from `web/reply` writes the
+In a web handler, `JsonReply(value: page)` from `web` writes the
 representation as JSON when the reply is made, so the reply keeps only text.
 
 The separate `Okkama-lang/okkama-templates` package uses this same protocol for

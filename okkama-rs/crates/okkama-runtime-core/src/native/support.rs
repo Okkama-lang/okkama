@@ -1,7 +1,9 @@
 //! Общие преобразования значений для providers: аргументы, результаты,
 //! дескрипторы `native object` и отказы `NativeFailure`.
 use super::Error;
-use crate::heap::{ArrayHeap, maps};
+use crate::heap::ArrayHeap;
+#[cfg(feature = "host")]
+use crate::heap::maps;
 use crate::{IntValue, Value, abi::Native, abi::NativeFailure};
 use std::rc::Rc;
 
@@ -46,6 +48,7 @@ pub fn float(value: &Value) -> Result<f64, Error> {
     Ok(value.as_float()?)
 }
 
+#[cfg(feature = "host")]
 pub fn items(value: &Value) -> Result<crate::heap::Items<'_>, Error> {
     Ok(ArrayHeap.elements(value)?)
 }
@@ -75,13 +78,10 @@ pub fn string_array<S: Into<String>>(items: impl IntoIterator<Item = S>) -> Valu
 }
 
 /// `%string:V` из пар (ключи упорядочиваются, как у `TreeMap`).
+#[cfg(feature = "host")]
 pub fn map(entries: impl IntoIterator<Item = (String, Value)>) -> Value {
     maps::from_entries(entries.into_iter().map(|(key, value)| (text(key), value)))
         .expect("string keys")
-}
-
-pub fn string_map(entries: impl IntoIterator<Item = (String, String)>) -> Value {
-    map(entries.into_iter().map(|(key, value)| (key, text(value))))
 }
 
 /// Индекс `int` в `0..limit` (Java `int`), иначе None.

@@ -1,7 +1,7 @@
 module examples/web/chat v1.0.0;
 
 import "web/app" take WebApplication;
-import "web/routing" take WebRoutes, WebSocket;
+import "web" take WebRoutes, WebSocket;
 import "http/handler" take WebSocketHandling;
 import "http" take Header, Headers, Request;
 import "http/request_context" take HttpRequestContext;
@@ -39,7 +39,7 @@ object Room does WebSocketHandling {
 async main() is int {
     let out = Stdout();
     let server = (await WebApplication(WebRoutes(WebSocket(path: "/chat", application: Room())))
-        .server("127.0.0.1", 0))
+        .server())
         .started();
     let port = server.port().string();
     let socket = await WebSocketConnecting(

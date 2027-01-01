@@ -7,7 +7,7 @@ import "http/exchange" take ExchangeDetails;
 import "http" take Header, Headers, HttpVersion, Method, Request, RequestTarget;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
-import "web/request" take WebRequest, WebLinks, RouteParameter;
+import "web" take RouteParameter, WebLinks, WebRequest;
 
 object Context {
     Context();
@@ -40,7 +40,7 @@ object Bench {
         );
         let first = request.path().int("id") + (request.query().maybe("n").int() else 0);
         let contribution = first + request.header().int("X-N") + request.cookies().int("sid") +
-            request.parameters().text("n").length() + request.link("item", RouteParameter("id", x))
+            request.query().text("n").length() + request.link("item", RouteParameter("id", x))
             .length() +
             (if request.method() == Method.get
             && (request.query().maybe("b").boolean() else false) {

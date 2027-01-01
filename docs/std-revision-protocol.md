@@ -109,5 +109,5 @@ contradicts an earlier decision or where two forms are equally good.
 | `unicode` | 2 | 318 | #1853 | done 2027-01-01 |
 | `url` | 4 | 2964 | #1854 | done 2027-01-01 |
 | `uuid` | 2 | 531 | #1857 | done 2027-01-01 |
-| `web` | 10 | 8218 |  |  |
+| `web` | 10 | 8218 | #1858 | done 2027-01-01 |
 | `xml` | 5 | 2015 |  |  |

@@ -111,7 +111,7 @@ const PURE: &[&str] = &[
     "runtime/buffer", "runtime/bytes", "runtime/calendar", "runtime/cbor", "runtime/checksum", "runtime/cldr", "runtime/collation",
     "runtime/collections", "runtime/compression", "runtime/csv", "runtime/db",
     "runtime/debug", "runtime/decimal", "runtime/diff", "runtime/digest", "runtime/hex",
-    "runtime/host_crypto", "runtime/hpack", "runtime/html", "runtime/idna",
+    "runtime/host_crypto", "runtime/hpack", "runtime/html", "runtime/http", "runtime/idna",
     "runtime/json", "runtime/layout", "runtime/math_aggregate", "runtime/net", "runtime/number_text", "runtime/pem", "runtime/percent",
     "runtime/postgres",
     "runtime/public_suffix", "runtime/quoted_printable", "runtime/random_distribution", "runtime/regex",
@@ -296,6 +296,7 @@ mod tests {
         // #1849: text is indented by a native too, one more.
         // #1850: text of dates is read and written by four natives of runtime/calendar, and two of zones went.
         // #1857: four more natives of runtime/uuid.
+        // #1858: the check of a header field, and a map of strings that nothing asked for went.
         // #1854: five natives of runtime/percent, text in and text or bytes out.
         // #1837: seven steps of a regex fewer, whole texts are one call. #1840: one native of pairs fewer.
         let effects_expected = [(Effect::Pure, 325), (Effect::Stdio, 7), (Effect::Host, 233)];

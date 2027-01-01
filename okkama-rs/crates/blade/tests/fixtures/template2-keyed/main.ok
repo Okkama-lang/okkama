@@ -1,6 +1,6 @@
 module main;
 import "template2" take Template2;
-import "web/reply" take HtmlReply;
+import "web" take HtmlReply;
 import "io/stdout" take Stdout;
 import "encoding/utf" take Utf8Decoded;
 

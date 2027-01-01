@@ -3,9 +3,8 @@ module bible/notes_guarded v1.0.0;
 import "async/atomic" take Atomic;
 import "json" take Json, JsonField;
 import "http" take Header, Headers, JsonBody, Responding, Status;
-import "web/request" take WebRequest;
-import "web/exception" take ProblemReply;
-import "web/routing" take WebRoutes, Scope, Resource, Get, Post, Delete, Around, Surrounding;
+import "web" take Around, Delete, Get, Post, ProblemReply, Resource, Scope, Surrounding,
+    WebRequest, WebRoutes;
 import "web/around" take BearerAuth;
 import "web/testing" take WebTestClient;
 import "notes/api" take NotesApi, MemoryStore;

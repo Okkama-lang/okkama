@@ -661,6 +661,22 @@
       }
     },
     {
+      "id": "STD.WEB",
+      "title": "std web public contract (Any, Around, BytesReply, CreatedReply, Delete, EventsReply, Exception, ExceptionScope, Fallback, FileReply, Files, Get, HtmlReply, JsonReply, NoContentReply, Patch, Post, ProblemReply, Put, RedirectReply, RequestJson, RequestJsonMaybeReader, RequestMaybeReader, RequestValues, Resource, Route, RouteChain, RouteParameter, RoutingExtras, Scope, Slashes, StreamReply, Surrounding, TextReply, WebError, )",
+      "family": "Standard library: web",
+      "spec_refs": [
+        "std/web.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.ARCHIVE.TAR",
       "title": "std archive/tar public contract (ParsedTar, TarArchive, TarFormat, TarReading, TarWriting)",
       "family": "Standard library: archive",
@@ -4850,6 +4866,23 @@
       "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
     },
     {
+      "id": "STD.RUNTIME.HTTP",
+      "title": "std runtime/http public contract (no public declarations)",
+      "family": "Standard library: runtime",
+      "spec_refs": [
+        "std/runtime/http.ok"
+      ],
+      "status": "informative",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: module owns no public declarations",
+        "invalid": "n/a: module owns no public declarations",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      },
+      "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
+    },
+    {
       "id": "STD.RUNTIME.IDNA",
       "title": "std runtime/idna public contract (no public declarations)",
       "family": "Standard library: runtime",
@@ -5670,7 +5703,7 @@
     },
     {
       "id": "STD.WEB.APP",
-      "title": "std web/app public contract (InvalidPrefork, Prefork, PreforkFailure, WebApplication)",
+      "title": "std web/app public contract (Prefork, WebApplication)",
       "family": "Standard library: web",
       "spec_refs": [
         "std/web/app.ok"
@@ -5686,7 +5719,7 @@
     },
     {
       "id": "STD.WEB.AROUND",
-      "title": "std web/around public contract (AccessLog, BearerAuth, Compression, Cors, InvalidBearerAuth, InvalidCompression, InvalidCors)",
+      "title": "std web/around public contract (AccessLog, BearerAuth, Compression, Cors)",
       "family": "Standard library: web",
       "spec_refs": [
         "std/web/around.ok"
@@ -5701,72 +5734,8 @@
       }
     },
     {
-      "id": "STD.WEB.EXCEPTION",
-      "title": "std web/exception public contract (Exception, ProblemReply)",
-      "family": "Standard library: web",
-      "spec_refs": [
-        "std/web/exception.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.WEB.REPLY",
-      "title": "std web/reply public contract (BytesReply, CreatedReply, EventsReply, FileReply, HtmlReply, JsonReply, NoContentReply, RedirectReply, StreamReply, TextReply)",
-      "family": "Standard library: web",
-      "spec_refs": [
-        "std/web/reply.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.WEB.REQUEST",
-      "title": "std web/request public contract (InvalidBodyLimit, InvalidWebLink, MissingRouteParameter, RequestJson, RequestJsonOptional, RequestMaybeValue, RequestValues, RouteParameter, WebLinks, WebRequest, WebRoute)",
-      "family": "Standard library: web",
-      "spec_refs": [
-        "std/web/request.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.WEB.ROUTING",
-      "title": "std web/routing public contract (Any, Around, Delete, ExceptionScope, Fallback, Files, Get, InvalidWebRoute, Patch, Post, Put, Resource, Route, RouteChain, Scope, Slashes, Surrounding, WebRoutes, WebRouting, WebSocket)",
-      "family": "Standard library: web",
-      "spec_refs": [
-        "std/web/routing.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.WEB.SESSION",
-      "title": "std web/session public contract (CsrfProtection, InvalidSessions, MemorySessions, MissingSessionValue, Session, SessionStoring, SessionValue, Sessions)",
+      "title": "std web/session public contract (CsrfProtection, MemorySessions, Session, SessionMaybeReader, SessionStoring, SessionValue, Sessions)",
       "family": "Standard library: web",
       "spec_refs": [
         "std/web/session.ok"
@@ -5786,22 +5755,6 @@
       "family": "Standard library: web",
       "spec_refs": [
         "std/web/testing.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.WEB.INTERNAL.REPLY",
-      "title": "std web/internal/reply public contract (BodyStatus, EmptyReplyResponse, InvalidReply, OpenedReplyFields, OpenedReplyResponse, ReplyMediaType, ReplyResponse)",
-      "family": "Standard library: web",
-      "spec_refs": [
-        "std/web/internal/reply.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

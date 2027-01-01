@@ -3,11 +3,12 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
-import "http" take FormBody, HttpVersion, JsonBody, Method, Request;
+import "encoding/utf" take Utf8Encoded;
+import "http" take ByteBody, FormBody, Header, Headers, HttpVersion, JsonBody, Method, Request;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
 import "url" take QueryParameter;
-import "web/request" take WebRequest;
+import "web" take WebRequest;
 import "json" take Json, JsonField;
 object Context { Context(); value() is HttpRequestContext {
     HttpRequestContext(details:ExchangeDetails(local: IpEndpoint("127.0.0.1:80"), remote: IpEndpoint("127.0.0.1:50000"), version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());
@@ -27,9 +28,12 @@ object Bench {
             let json = await request.json(128);
             let form = WebRequest(Request(url:"http://example.test/",method:Method.post,content:FormBody(QueryParameter("n",x))),Context().value());
             let fields = await form.form(128);
+            let sent = WebRequest(Request(url:"http://example.test/",method:Method.post,headers:Headers(Header("Content-Type","multipart/form-data; boundary=b")),body:ByteBody(Utf8Encoded("--b\r\nContent-Disposition: form-data; name=\"n"+x+"\"\r\n\r\nv\r\n--b--\r\n").bytes())),Context().value());
+            let parts = sent.multipart();
+            let part = await parts.next();
             let direct_bytes = await request.request().bytes(128);
             let direct_text = await request.request().text(128);
-            let contribution = bytes.size()+text.length()+json.int("n")+fields.text("n").length()+direct_bytes.size()+direct_text.length();
+            let contribution = (match part { case Maybe.some(field): field::Part::name.length(); case Maybe.none: 0; })+bytes.size()+text.length()+json.int("n")+fields.text("n").length()+direct_bytes.size()+direct_text.length();
             sum = sum.add(contribution);
         }
         sum.total();

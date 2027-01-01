@@ -6,9 +6,7 @@ module app v1.0.0;
 // flight when the signal comes; it says "slow started" on stderr when it
 // begins. A third argument, "tls", serves HTTPS.
 import "web/app" take WebApplication;
-import "web/routing" take WebRoutes, Get;
-import "web/request" take WebRequest;
-import "web/reply" take TextReply;
+import "web" take Get, TextReply, WebRequest, WebRoutes;
 import "http" take Responding;
 import "cli/arguments" take ProcessArguments;
 import "strings" take Number;
@@ -45,10 +43,10 @@ async main() is int {
     let port = Number(arguments[0]).int();
     if arguments.size() > 2 {
         let identity = TlsIdentity(certificates: CERTIFICATE, key: KEY);
-        await WebApplication(routes).listen(address: "127.0.0.1", port: port, tls: identity);
+        await WebApplication(routes).listen(port: port, tls: identity);
     }
     else {
-        await WebApplication(routes).listen(address: "127.0.0.1", port: port);
+        await WebApplication(routes).listen(port);
     }
     Stdout().writeln("stopped");
     0;

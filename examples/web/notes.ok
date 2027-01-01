@@ -1,9 +1,7 @@
 module examples/web/notes v1.0.0;
 
 import "web/app" take WebApplication;
-import "web/routing" take WebRoutes, Get, Post, Scope, Resource, Fallback;
-import "web/request" take WebRequest;
-import "web/reply" take TextReply, JsonReply;
+import "web" take Fallback, Get, JsonReply, Post, Resource, Scope, TextReply, WebRequest, WebRoutes;
 import "http" take JsonBody, Responding, Status;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
@@ -16,7 +14,7 @@ import "io/stdout" take Stdout;
 // a query parameter with a default, and a fallback for everything else.
 // The program serves on a free loopback port, calls itself with the std
 // client, and drains the server at the end. A real service would call
-// `await WebApplication(routes).listen("0.0.0.0", 8080);` instead.
+// `await WebApplication(routes).listen(8080, address: "0.0.0.0");` instead.
 
 object Notes {
     has items is Atomic<@string>;
@@ -33,7 +31,7 @@ object Notes {
     }
 
     async add(request is WebRequest) is Responding {
-        let body = await request.json(4096);
+        let body = await request.json();
         items.replace(items.value() + [body.text("text")]);
         JsonReply(value: Json(JsonField("id", items.value().size())), status: Status.created);
     }
@@ -62,7 +60,7 @@ async main() is int {
         ),
         Fallback(notes.missing),
     );
-    let server = (await WebApplication(routes).server("127.0.0.1", 0)).started();
+    let server = (await WebApplication(routes).server()).started();
     let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
 

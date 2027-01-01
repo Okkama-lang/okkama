@@ -8,6 +8,57 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `web`: #1858. Done 2027-01-01
+
+**What was wrong.** An endpoint imported from four modules. A mistake of the client in a form was a 500. Every read of a body wanted a limit. Values of a
+request were `text`, `int` and `boolean` only; `RequestJson` said `optional(name).text(default)` where all others say `maybe(name).text()`. Twelve error
+types, eight of them for one wrong argument. A reply refused its own headers only when it was sent. A `WebRouting` had four actions, three of which said
+"nothing" nearly always. A session could not change. `Cors` knew one origin and told caches nothing.
+
+**API.** The table is in the changelog. `web`: `WebRequest`, `RequestValues`, `RequestMaybeReader`, `RequestJson`, `RequestJsonMaybeReader`, `WebRoute`,
+`RouteParameter`, `WebLinks`; the replies; `WebRoutes`, `Scope`, `Resource`, `Get` and the other methods, `Route`, `Any`, `Around`, `Slashes`, `Fallback`,
+`Files`, `WebSocket`; `WebRouting`, `RoutingExtras`, `RouteChain`, `Surrounding`, `ExceptionScope`; `Exception`, `WebError`. `web/session`: `Session` has
+`has`, `int`, `boolean`, `maybe`, `+`, `-` and the view `Kept`; `Sessions.save`.
+
+**Behaves differently.**
+- A missing or wrong field of a form is a 422, as in JSON: the body was understood, its content was not. A path, a query, a header and a cookie stay 400.
+- `json`, `form`, `text` and `bytes` read at most 1 MiB unless told.
+- A chain of Arounds and scopes is built once, when the table is made, not for each request.
+- `Cors` answers with the origin of the request, not with the one configured, and always with `Vary: Origin` unless it is `"*"`.
+- `MemorySessions` drops expired sessions when their number has doubled since the last time, from 10000 on.
+- `http` and `http/routing` are quicker for everybody: a header is checked by the native `field_fault` of `runtime/http`, and a route without parameters
+  makes no new context.
+
+**Speed**, ns for a request through a table, without a network:
+
+| | Before | Now |
+|---|---|---|
+| plain text | 2094 | 1109 |
+| `path().int` | 2899 | 1670 |
+| `query().int` | 3241 | 2095 |
+| a header | 2503 | 1347 |
+| a cookie | 3465 | 2158 |
+| a redirect | 2174 | 1248 |
+| two Arounds | 3301 | 1909 |
+| no route, 404 | 3519 | 2594 |
+| JSON in, JSON out | 5176 | 3748 |
+| a form | 3751 | 2488 |
+| `Header("Content-Type", …)` | 408 | 99 |
+| `Routes` of `http/routing`, `/` | 698 | 360 |
+| `Routes`, `/notes/:id` | 1181 | 725 |
+
+**Decided.**
+- One module of 4000 lines, more than a third of it tests: an endpoint needs the request, a reply and the error at once, and the table needs all of them.
+- The order of Arounds and exception scopes (#1503, #1512) did not change: an Around sees the reply that the client gets.
+- `RequestValues` and `RequestMaybeReader` are roles, since a public constructor cannot take the hidden source of the values.
+- A wrong argument is `InvalidArgument`, as everywhere; `WebError` is for what depends on the run: no such route, no such value, a process that failed.
+- The address of `listen` is the loopback one unless told: a service is not open to the network by accident.
+- `WebRouting` has two actions. What an element adds besides routes is one value, `RoutingExtras`.
+- An array of routes is spread, `WebRoutes(routes...)`; there is no second constructor for it.
+
+**Left.** `request.request()` and `request.context()` keep their names. No limit on the number of requests, no `ETag` of replies, no signed cookies without a
+session.
+
 ## `uuid`: #1857. Done 2027-01-01
 
 **What was wrong.** Five objects and a role were a UUID, so two equal ones of different makers did not compare with `==`, or compared false. No version 7,

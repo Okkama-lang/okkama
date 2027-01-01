@@ -25,10 +25,10 @@ HTTP is a protocol of messages. A request carries a method, a target, header
 fields and perhaps a body; a response carries a status, header fields and
 perhaps a body [@rfc9110]. A service is a function from requests to
 responses that keeps some state between them. The standard library's
-`web` modules give that function a shape with four parts, each of them a
+`web` module gives that function a shape with four parts, each of them a
 value:
 
-- **A route table** (`web/routing`) says which method and path reach which
+- **A route table** (`WebRoutes`) says which method and path reach which
   endpoint. It is declared, like `cli`'s commands in Chapter 23, and
   it is checked when it is built: two routes for the same method with the same shape are refused,
   a known path with the wrong method answers 405 with `Allow`, and `HEAD`
@@ -36,9 +36,9 @@ value:
 - **An endpoint** is any bound action of type
   `async (WebRequest) is Responding`. A controller object keeps its
   dependencies in its fields and offers one action per operation.
-- **A request** (`web/request`) gives the route parameters, the query, the
+- **A request** (`WebRequest`) gives the route parameters, the query, the
   header fields and a body read under a byte limit, each typed.
-- **A reply** (`web/reply`) is a value that knows how to become a response:
+- **A reply** is a value that knows how to become a response:
   `JsonReply`, `CreatedReply`, `NoContentReply`, `TextReply` and others, each
   with the defaults of its kind.
 
@@ -84,11 +84,14 @@ present but malformed, `?limit=many`, is still a 400. The endpoint never sees
 a string where it asked for a number.
 
 The body is read with a limit: `await request.json(4096)` accepts at most
-4096 bytes, requires a JSON media type and parses the document at once. A
+4096 bytes, and `request.json()` at most one megabyte. It requires a JSON
+media type and parses the document at once. A
 body that is too large is a 413, a body of the wrong type a 415, a syntax
 error a 400, and a member that is missing or of the wrong kind, read later
 from the returned `RequestJson`, a 422 that names the JSON pointer. None of
-these needs a line in the endpoint. Reading without a limit is not offered:
+these needs a line in the endpoint. A form reads the same way: `await
+request.form()` gives its fields, `form.text("title")`, and a missing one is a
+422 that names it. Reading without a limit is not offered:
 a service that accepts any body accepts a body larger than its memory.
 
 Replies are values. `JsonReply(value:)` is 200 with `application/json`;
@@ -96,7 +99,7 @@ Replies are values. `JsonReply(value:)` is 200 with `application/json`;
 resource; `NoContentReply()` is 204 with no body at all. Each takes only what
 differs from its defaults, so an endpoint states its outcome and not the
 framing. A reply cannot be inconsistent: `TextReply(text: "", status:
-Status.no_content)` is refused with `InvalidReply`, because a 204 cannot
+Status.no_content)` is refused with `InvalidArgument`, because a 204 cannot
 carry a body, even an empty one. `NoContentReply` is the way to say
 "nothing".
 
@@ -247,7 +250,7 @@ scope and this test stay as they are.
 
 Some concerns belong to every request rather than to one endpoint: an access
 log, authentication, a maintenance switch, headers that every reply carries.
-`web/routing` puts them in the table with `Around`, at the level they apply
+`web` puts them in the table with `Around`, at the level they apply
 to: the whole table, a `Scope`, or a `Resource`. An around is any object that
 does `Surrounding`: it receives the request and the rest of the chain as
 `inner`, and may call it, work with its reply, or answer by itself.
@@ -482,7 +485,7 @@ The program that serves the API for real is short:
 ```typescript okkama
 async main() is int {
     let service = NotesService(api: NotesApi(store: MemoryStore()));
-    await WebApplication(service.routes()).listen(address: "127.0.0.1", port: 8000);
+    await WebApplication(service.routes()).listen(8000);
     0;
 }
 ```
@@ -498,12 +501,14 @@ last request has finished with its connection. A second signal ends the
 process at once. A deployment that stops a service with SIGTERM therefore
 gets a graceful shutdown without any code in the service.
 
-The address is an IP literal; `web/app` does no name resolution. The port,
+Without an address the service listens on `127.0.0.1`, where only this machine
+reaches it; `listen(8000, address: "0.0.0.0")` opens it to the network. The
+address is an IP literal; `web/app` does no name resolution. The port,
 the address, the database URL and other settings come in the same layers as
 a tool's (Section 23.10): a flag, then the environment, then a default, read
 in `main` and passed down. A database password does not belong in a URL that
 a log might print: `PostgresDatabase(url:, password:)` takes it separately,
-as `SecretBytes`. HTTPS takes a TLS identity, `listen(address:, port:, tls:)`,
+as `SecretBytes`. HTTPS takes a TLS identity, `listen(443, tls: identity)`,
 and then offers HTTP/2 and HTTP/1.1 to clients.
 
 ### More than one CPU
@@ -513,7 +518,7 @@ application can serve from several processes behind one port:
 
 ```ok ignore
 let app = WebApplication(routes: routes, prefork: Prefork(processes: 4));
-await app.listen(address: "127.0.0.1", port: 8000);
+await app.listen(8000);
 ```
 
 `Prefork()` without a number is one process for each CPU. The process that

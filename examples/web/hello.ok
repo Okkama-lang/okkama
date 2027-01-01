@@ -1,9 +1,7 @@
 module examples/web/hello v1.0.0;
 
 import "web/app" take WebApplication;
-import "web/routing" take WebRoutes, Get;
-import "web/request" take WebRequest;
-import "web/reply" take TextReply;
+import "web" take Get, TextReply, WebRequest, WebRoutes;
 import "http" take Responding;
 import "io/stdout" take Stdout;
 
@@ -27,11 +25,6 @@ object Greeter {
 async main() is int {
     let greeter = Greeter();
     Stdout().writeln("Слушаю http://127.0.0.1:8080/?name=Вася");
-    let routes = WebRoutes(
-        Get(path: "/", endpoint: greeter.hello),
-    );
-    let app = WebApplication(routes: routes);
-    await app.listen("127.0.0.1", 8080);
-    
+    await WebApplication(WebRoutes(Get("/", greeter.hello))).listen(8080);
     0;
 }

@@ -1,0 +1,4009 @@
+module web v1.0.0;
+
+// An HTTP application: a table of routes, whose endpoints are actions that take a request and answer a reply.
+//
+//     object Notes {
+//         async show(request is WebRequest) is Responding {
+//             let id = request.path().int("id");                      // from "/notes/:id"
+//             let page = request.query().maybe("page").int() else 1;
+//             JsonReply(Json(JsonField("id", id), JsonField("page", page)));
+//         }
+//
+//         async add(request is WebRequest) is Responding {
+//             let note = await request.json();
+//             CreatedReply(location: "/notes/7", value: Json(JsonField("title", note.text("title"))));
+//         }
+//     }
+//
+//     let notes = Notes();
+//     await WebApplication(
+//         WebRoutes(
+//             Around(AccessLog(Stdout())),
+//             Scope("/api",
+//                 Resource("/notes", Get(notes.list), Post(notes.add)),
+//                 Resource("/notes/:id", Get(notes.show), Delete(notes.remove))
+//             ),
+//             Fallback(site.missing)
+//         )
+//     ).listen(8080);                                                 // web/app
+//
+// What the client sent wrong, such as a number that is none or a body that is too large, becomes an Exception with its status,
+// and so its problem reply; an endpoint throws one itself: `throw Exception.status(404, "no such note")`. Any other error goes
+// on to the server, which answers 500.
+//
+// web/app runs a table, web/around has code to put around endpoints, web/session has sessions, web/testing calls a table without
+// a network.
+
+import "async/atomic" take Atomic;
+import "async/cancellation" take Cancellation;
+import "async/channel" take Channel, Receiving;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument;
+import "fs" take Directory, File, TemporaryDirectory;
+import "fs/root" take FileRoot;
+import "http" take Answering, BodyOpening, ByteBody, EmptyBody, Header, Headers, HttpError,
+    HttpVersion, MediaType, Method, MethodName, Request, RequestTarget, RequestTargetKind,
+    Responding, Response, Status, StatusCode;
+import "http/cookie" take Cookies;
+import "http/exchange" take ExchangeDetails;
+import "http/form" take FormLimits, MultipartForm;
+import "http/handler" take Handling, WebSocketHandling;
+import "http/request_context" take HttpRequestContext;
+import "http/routing" as http_routing take RoutePattern, Routes, Route, RouteRejecting, SlashPolicy;
+import "http/sse" take EventStream, ServerEvent;
+import "http/static" take FileTags, StaticFiles, StaticPolicy;
+import "http/websocket" take WebSocketConnection, WebSocketLimits, WebSocketProtocols;
+import "http/websocket_origin" take SameOriginWebSockets, WebSocketAllowing;
+import "http/websocket_server" take WebSocketUpgrade;
+import "io/stream" take WritingText;
+import "json" take Json, JsonError, JsonField, JsonKind, JsonKindName, JsonLocation,
+    JsonMaybeReader, ParsedJson;
+import "math/decimal" take Decimal, DecimalError;
+import "net/endpoint" take IpEndpoint;
+import "representation" take Field, Record, Representation, RepresentationJson;
+import "strings" take Number, StringsError, Truth;
+import "template" take HtmlTemplate;
+import "template2/html" take Html, HtmlRendering;
+import "testing/time" take ManualClock;
+import "time" take Duration, Instant, SystemClock, Timing;
+import "url" take UrlError, UrlQuery;
+
+// The most bytes of a body that are read unless told.
+hidden const BODY_LIMIT = 1048576;
+
+// A failure to answer a request with. Endpoints throw it, and the table answers the ProblemReply of its status; detail goes to
+// the client, so nothing internal belongs in it:
+//
+//     throw Exception.status(404, "user 7 not found");
+//     // {"type":"about:blank","title":"Not Found","status":404,"detail":"user 7 not found"}
+enum Exception is Error = (status(code is int, detail is string));
+
+// A mistake in the application itself; the client gets 500.
+//
+// - `no_route`: A link to a route, by a name that the table does not have.
+// - `link`: The parameters of a link do not fit its route; reason says why.
+// - `no_parameter`: The path of the route has no parameter of that name.
+// - `no_session_value`: The session has no value of that name.
+// - `session_value`: The value of the session is not what is read: "an integer", "true or false".
+// - `prefork`: The processes of a server could not start, or ended by themselves.
+enum WebError is Error = (
+    no_route(name is string),
+    link(route is string, reason is string),
+    no_parameter(name is string),
+    no_session_value(name is string),
+    session_value(name is string, kind is string),
+    prefork(reason is string)
+);
+
+// A request as an endpoint sees it: the parameters of its path and query, its fields and cookies, and a body that is read up to a
+// limit, 1 MiB unless told. The body is read once and kept, so an Around and the endpoint can both read it.
+object WebRequest {
+    has origin is Request;
+    has details is HttpRequestContext;
+    has links is WebLinks;
+    has matched is WebRoute;
+    has kept is Atomic<@@byte>;
+
+    // request, which came in context. links are the named routes for link(), and route is the one that matched; a table gives its
+    // own.
+    WebRequest(
+        request is Request,
+        context is HttpRequestContext,
+        links is WebLinks = WebLinks(),
+        route is WebRoute = WebRoute.fallback
+    ) {
+        origin = request;
+        details = context;
+        self.links = links;
+        matched = route;
+        let unread is @@byte = [];
+        kept = Atomic(unread);
+    }
+
+    // The request underneath.
+    request() is Request { origin; }
+
+    // What the server knows about it: the addresses, the version, whether it was cancelled.
+    context() is HttpRequestContext { details; }
+
+    // Its method.
+    method() is Method { origin::Head::method; }
+
+    // The route that matched, which labels metrics and logs better than a path: WebRoute.template("/api/notes/:id") for
+    // /api/notes/7, with the prefix of every Scope and Resource. HEAD has the route of the GET that answers it. A table inside
+    // another table of http/routing knows only its own part of the path.
+    route() is WebRoute { matched; }
+
+    // The path of a named route with its parameters, encoded: request.link("user", RouteParameter("id", 7)) is "/users/7" for
+    // Get(path: "/users/:id", endpoint: users.show, name: "user").
+    link(name is string, parameters is ...RouteParameter) is string {
+        links.link(name, parameters...);
+    }
+
+    // The parameters of the path, which the pattern of the route names: request.path().int("id"). A name the pattern does not
+    // have is the application's own mistake, WebError.no_parameter.
+    path() is RequestValues {
+        RequestValuesIn(RequestPlace.path, PathSource(details.parameters()));
+    }
+
+    // The parameters of the query, with + for a space as browsers write it: request.query().maybe("page").int() else 1.
+    query() is RequestValues {
+        once let values is RequestValues = RequestValuesIn(
+            RequestPlace.query,
+            QuerySource(self.decoded())
+        );
+        values;
+    }
+
+    // The header fields, by name in any case: request.header().text("X-Request-Id"). list() gives the members of a list field.
+    header() is RequestValues {
+        RequestValuesIn(RequestPlace.header, HeaderSource(origin::Head::headers));
+    }
+
+    // The cookies: request.cookies().text("sid").
+    cookies() is RequestValues {
+        RequestValuesIn(RequestPlace.cookie, CookieSource(Cookies(origin)));
+    }
+
+    // The body; 413 when it has more than limit bytes.
+    async bytes(limit is int = BODY_LIMIT) is @byte {
+        confirm limit >= 0 else throw InvalidArgument.because("a limit of a body is not negative");
+        let earlier = kept.value();
+        if earlier.size() == 1 {
+            confirm earlier[0].size() <= limit else throw self.over(limit);
+            return earlier[0];
+        }
+        let content = try {
+            await origin.bytes(limit: limit);
+        }
+        catch HttpError.body_limit(_) {
+            throw self.over(limit);
+        };
+        kept.replace([content]);
+        content;
+    }
+
+    // The body as text; 400 when it is not UTF-8.
+    async text(limit is int = BODY_LIMIT) is string {
+        let content = await self.bytes(limit);
+        try {
+            Utf8Decoded(content).string();
+        }
+        catch failure is EncodingError {
+            throw Exception.status(400, "request body is not valid UTF-8");
+        }
+    }
+
+    // The body as JSON: 415 unless its type is application/json or ends with +json, 400 when it is not JSON. What an endpoint
+    // then reads from it and does not find is 422.
+    async json(limit is int = BODY_LIMIT) is RequestJson {
+        let name = self.media();
+        confirm name =~ m/^application\/(?:.*\+)?json$/ else throw self.unsupported(name);
+        let document = try {
+            ParsedJson(await self.bytes(limit)).root();
+        }
+        catch failure is JsonError {
+            throw Exception.status(400, "invalid JSON body: " + failure.text());
+        };
+        RequestJson(document);
+    }
+
+    // The fields of a form, as a browser sends one without files: 415 for another type, 400 for a broken one or one with more
+    // than 10000 fields. A field that is missing or malformed is 422:
+    //
+    //     let form = await request.form();
+    //     users.register(form.text("name"), form.maybe("age").int() else 0);
+    async form(limit is int = BODY_LIMIT) is RequestValues {
+        let name = self.media();
+        confirm name == "application/x-www-form-urlencoded" else throw self.unsupported(name);
+        let content = await self.bytes(limit);
+        let fields = try {
+            UrlQuery(form: content, maximum_size: limit);
+        }
+        catch UrlError.too_many_items(_, maximum) {
+            throw Exception.status(400, "form has more than " + maximum.string() + " fields");
+        }
+        catch failure is UrlError {
+            throw Exception.status(400, "invalid form: " + failure.text());
+        };
+        RequestValuesIn(RequestPlace.form, QuerySource(fields));
+    }
+
+    // The parts of a form with files, read as they come; 415 for another type. The body is not kept, so this is for a request
+    // whose body nothing has read:
+    //
+    //     for await request.multipart() -> part {
+    //         files.keep(part::Part::name, await part.bytes());
+    //     }
+    multipart(limits is FormLimits = FormLimits()) is MultipartForm {
+        let name = self.media();
+        confirm name == "multipart/form-data" else throw self.unsupported(name);
+        try {
+            MultipartForm(origin, limits);
+        }
+        catch HttpError.message(_) {
+            throw Exception.status(400, "a form with files needs a boundary");
+        }
+    }
+
+    hidden decoded() is UrlQuery {
+        let target = origin::Head::target;
+        let raw is Maybe<string> = match target.kind() {
+            case RequestTargetKind.origin: target.query();
+            case RequestTargetKind.absolute {
+                let url = target.url();
+                url::Parts::query;
+            }
+            else { Maybe<string>.none; }
+        };
+        try {
+            UrlQuery(form: Utf8Encoded(raw else "").bytes());
+        }
+        catch failure is UrlError {
+            throw Exception.status(400, "invalid query: " + failure.text());
+        }
+    }
+
+    // The type of the body without its parameters, in lowercase.
+    hidden media() is string {
+        let field = origin::Head::headers.maybe("Content-Type").text() else throw Exception.status(
+            415,
+            "Content-Type is required"
+        );
+        let media = try {
+            MediaType(field);
+        }
+        catch HttpError.media_type(_) {
+            throw Exception.status(415, "invalid Content-Type");
+        };
+        media::Type::name;
+    }
+
+    hidden unsupported(name is string) is Exception {
+        Exception.status(415, "unsupported Content-Type: " + name);
+    }
+
+    hidden over(limit is int) is Exception {
+        Exception.status(413, "request body exceeds " + limit.string() + " bytes");
+    }
+}
+
+// Values that a client sent by name: parameters of the path or the query, header fields, cookies or the fields of a form.
+//
+//     let id = request.path().int("id");
+//     let page = request.query().maybe("page").int() else 1;
+//     let session = request.cookies().text("sid");
+//
+// A value that is missing or malformed is the client's mistake: an Exception that names it, such as "query parameter page must be
+// an integer", with status 400, and 422 for a field of a form. Of several values with one name the first is read.
+role RequestValues {
+    // The names there are, each once, in order.
+    names() is @string;
+    // Whether there is a value.
+    has(name is string) is bool;
+    // The value.
+    text(name is string) is string;
+    // The value as an int. It may have any size, so a store of 64-bit integers needs its own check.
+    int(name is string) is int;
+    // The value as the nearest float.
+    float(name is string) is float;
+    // The value as an exact decimal: a price, say.
+    number(name is string) is Decimal;
+    // The value as true or false.
+    boolean(name is string) is bool;
+    // Every value of the name; of a header field the members of its list. Empty when there is none.
+    list(name is string) is @string;
+    // The value that may be absent.
+    maybe(name is string) is RequestMaybeReader;
+}
+
+// A value that may be absent: request.query().maybe("page").int() else 1. One that is there and malformed is still the client's
+// mistake.
+role RequestMaybeReader {
+    // The value, or none.
+    text() is Maybe<string>;
+    // The value as an int, or none.
+    int() is Maybe<int>;
+    // The value as the nearest float, or none.
+    float() is Maybe<float>;
+    // The value as an exact decimal, or none.
+    number() is Maybe<Decimal>;
+    // The value as true or false, or none.
+    boolean() is Maybe<bool>;
+}
+
+// Where in a request a value stands.
+hidden enum RequestPlace = (path, query, header, cookie, form);
+
+// What is wrong with the value of a name, as the client is told.
+hidden object RequestMistake {
+    has place is RequestPlace;
+    has name is string;
+
+    RequestMistake(place is RequestPlace, name is string) {
+        self.place = place;
+        self.name = name;
+    }
+
+    missing() is Error {
+        if place == RequestPlace.path: WebError.no_parameter(name) else: self.saying("is missing");
+    }
+
+    malformed(kind is string) is Error { self.saying("must be " + kind); }
+
+    hidden saying(what is string) is Exception {
+        let kind = match place {
+            case RequestPlace.path: "path parameter";
+            case RequestPlace.query: "query parameter";
+            case RequestPlace.header: "header field";
+            case RequestPlace.cookie: "cookie";
+            case RequestPlace.form: "form field";
+        };
+        Exception.status(
+            if place == RequestPlace.form: 422 else: 400,
+            kind + " " + name + " " + what
+        );
+    }
+}
+
+// The values of one place, by name.
+hidden role RequestSource {
+    names() is @string;
+    first(name is string) is Maybe<string>;
+    list(name is string) is @string;
+}
+
+hidden object PathSource does RequestSource {
+    has parameters is %string:string;
+
+    PathSource(parameters is %string:string) {
+        self.parameters = parameters;
+    }
+
+    names() is @string { parameters.keys(); }
+
+    first(name is string) is Maybe<string> {
+        if parameters.has(name): Maybe.some(parameters[name]) else: Maybe<string>.none;
+    }
+
+    list(name is string) is @string {
+        let found is @string = [parameters[name] if parameters.has(name)];
+        found;
+    }
+}
+
+hidden object QuerySource does RequestSource {
+    has query is UrlQuery;
+
+    QuerySource(query is UrlQuery) {
+        self.query = query;
+    }
+
+    names() is @string { DistinctNames(query.items().map() -> item { item::Entry::name; }).all(); }
+
+    first(name is string) is Maybe<string> { query.maybe(name).text(); }
+
+    list(name is string) is @string { query.list(name); }
+}
+
+hidden object HeaderSource does RequestSource {
+    has headers is Headers;
+
+    HeaderSource(headers is Headers) {
+        self.headers = headers;
+    }
+
+    names() is @string {
+        DistinctNames(headers.items().map() -> field { field.lowercase(); }).all();
+    }
+
+    first(name is string) is Maybe<string> { headers.maybe(name).text(); }
+
+    list(name is string) is @string { headers.list(name); }
+}
+
+hidden object CookieSource does RequestSource {
+    has cookies is Cookies;
+
+    CookieSource(cookies is Cookies) {
+        self.cookies = cookies;
+    }
+
+    names() is @string { DistinctNames(cookies.items().map() -> cookie { cookie.name(); }).all(); }
+
+    first(name is string) is Maybe<string> { cookies.maybe(name).text(); }
+
+    list(name is string) is @string { cookies.list(name); }
+}
+
+// Names without the ones that came before.
+hidden object DistinctNames {
+    has given is @string;
+
+    DistinctNames(given is @string) {
+        self.given = given;
+    }
+
+    all() is @string {
+        let start is %string:bool = [:];
+        let first is @int = [];
+        let seen = given.reduce(start) -> kept, name { kept + [name: true]; };
+        if seen.size() == given.size() {
+            return given;
+        }
+        (0..given.size())
+            .filter() -> index { !given.slice(0, index).contains(given[index]); }
+            .map() -> index { given[index]; };
+    }
+}
+
+hidden object RequestValuesIn does RequestValues {
+    has place is RequestPlace;
+    has source is RequestSource;
+
+    RequestValuesIn(place is RequestPlace, source is RequestSource) {
+        self.place = place;
+        self.source = source;
+    }
+
+    names() is @string { source.names(); }
+
+    has(name is string) is bool {
+        match source.first(name) {
+            case Maybe.some(_): true;
+            case Maybe.none: false;
+        }
+    }
+
+    text(name is string) is string {
+        source.first(name) else throw RequestMistake(place, name).missing();
+    }
+
+    int(name is string) is int { self.value(name).int(); }
+
+    float(name is string) is float { self.value(name).float(); }
+
+    number(name is string) is Decimal { self.value(name).number(); }
+
+    boolean(name is string) is bool { self.value(name).boolean(); }
+
+    list(name is string) is @string { source.list(name); }
+
+    maybe(name is string) is RequestMaybeReader { RequestMaybe(place, name, source.first(name)); }
+
+    hidden value(name is string) is RequestValue { RequestValue(place, name, self.text(name)); }
+}
+
+hidden object RequestMaybe does RequestMaybeReader {
+    has place is RequestPlace;
+    has name is string;
+    has value is Maybe<string>;
+
+    RequestMaybe(place is RequestPlace, name is string, value is Maybe<string>) {
+        self.place = place;
+        self.name = name;
+        self.value = value;
+    }
+
+    text() is Maybe<string> { value; }
+
+    int() is Maybe<int> {
+        match value {
+            case Maybe.some(text): Maybe.some(RequestValue(place, name, text).int());
+            case Maybe.none: Maybe<int>.none;
+        }
+    }
+
+    float() is Maybe<float> {
+        match value {
+            case Maybe.some(text): Maybe.some(RequestValue(place, name, text).float());
+            case Maybe.none: Maybe<float>.none;
+        }
+    }
+
+    number() is Maybe<Decimal> {
+        match value {
+            case Maybe.some(text): Maybe.some(RequestValue(place, name, text).number());
+            case Maybe.none: Maybe<Decimal>.none;
+        }
+    }
+
+    boolean() is Maybe<bool> {
+        match value {
+            case Maybe.some(text): Maybe.some(RequestValue(place, name, text).boolean());
+            case Maybe.none: Maybe<bool>.none;
+        }
+    }
+}
+
+// A value that is there, as what it has to be.
+hidden object RequestValue {
+    has place is RequestPlace;
+    has name, text is string;
+
+    RequestValue(place is RequestPlace, name is string, text is string) {
+        self.place = place;
+        self.name = name;
+        self.text = text;
+    }
+
+    int() is int {
+        try {
+            Number(text).int();
+        }
+        catch failure is StringsError {
+            throw RequestMistake(place, name).malformed("an integer");
+        }
+    }
+
+    float() is float {
+        try {
+            Number(text).float();
+        }
+        catch failure is StringsError {
+            throw RequestMistake(place, name).malformed("a number");
+        }
+    }
+
+    number() is Decimal {
+        try {
+            Decimal(text);
+        }
+        catch failure is DecimalError {
+            throw RequestMistake(place, name).malformed("a number");
+        }
+    }
+
+    boolean() is bool {
+        try {
+            Truth(text).bool();
+        }
+        catch failure is StringsError {
+            throw RequestMistake(place, name).malformed("true or false");
+        }
+    }
+}
+
+// The route of a request. It is never the path itself, so labels made from it stay few:
+//
+//     let label = match request.route() {
+//         case WebRoute.template(pattern): pattern;
+//         case WebRoute.fallback: "unmatched";
+//     };
+//
+// - `template`: The pattern of the route with every prefix, such as "/api/notes/:id".
+// - `fallback`: No route matched, or the request was made without a table.
+enum WebRoute = (template(pattern is string), fallback);
+
+// A parameter of a link: request.link("user", RouteParameter("id", 7)).
+object RouteParameter {
+    has name, value is string;
+
+    // A text.
+    RouteParameter(name is string, value is string) {
+        self.name = name;
+        self.value = value;
+    }
+
+    // An integer.
+    RouteParameter(name is string, value is int) {
+        self.name = name;
+        self.value = value.string();
+    }
+
+    // Its parts.
+    shows Pair {
+        // The name.
+        name is string { name; }
+
+        // The value.
+        value is string { value; }
+    }
+}
+
+// The named routes of a table. WebRoutes makes its own and gives it to every request.
+object WebLinks {
+    has patterns is %string:string;
+
+    // The patterns by the names of their routes; none unless given.
+    WebLinks(patterns is %string:string = [:]) {
+        self.patterns = patterns;
+    }
+
+    // The path of the route with its parameters, encoded. A parameter takes one segment; the `*` at the end of a pattern takes a
+    // path with its slashes, and nothing at all for an empty one. WebError.no_route for a name there is not, WebError.link for
+    // parameters that are missing, empty or not of this route.
+    link(name is string, parameters is ...RouteParameter) is string {
+        confirm patterns.has(name) else throw WebError.no_route(name);
+        let listed is @RouteParameter = parameters...;
+        let given is %string:string = listed.reduce([:]) -> kept, parameter {
+            kept + [parameter::Pair::name: parameter::Pair::value];
+        };
+        try {
+            http_routing.RoutePattern(patterns[name]).path(given);
+        }
+        catch InvalidArgument.because(reason) {
+            throw WebError.link(name, reason);
+        }
+    }
+}
+
+// The body of a request as JSON. It is read like Json, and what is missing or of another kind is the client's mistake: an
+// Exception with status 422 that names the place, "JSON value at /age must be number, found string". A plain Json keeps its own
+// errors, so a mistake in the server's data is never the client's.
+object RequestJson {
+    has origin is Json;
+
+    // Made by json() of a WebRequest; a test may make one too.
+    RequestJson(origin is Json) {
+        self.origin = origin;
+    }
+
+    // The value as Json.
+    root() is Json { origin; }
+
+    // Which JSON kind it is.
+    kind() is JsonKind { origin.kind(); }
+
+    // Its RFC 6901 pointer, for errors.
+    pointer() is string { origin.pointer(); }
+
+    // This string.
+    text() is string {
+        try {
+            origin.text();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // This number.
+    number() is Decimal {
+        try {
+            origin.number();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // This true or false.
+    boolean() is bool {
+        try {
+            origin.boolean();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // This number as the nearest float.
+    float() is float {
+        try {
+            origin.float();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // This integer.
+    int() is int {
+        try {
+            origin.int();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // How many items or members.
+    size() is int {
+        try {
+            origin.size();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // The member names.
+    names() is @string {
+        try {
+            origin.names();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // Whether the member exists.
+    has(name is string) is bool {
+        try {
+            origin.has(name);
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // The array items.
+    items() is @RequestJson {
+        let values = try {
+            origin.items();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        };
+        let wrapped is @RequestJson = values.map() -> value { RequestJson(value); };
+        wrapped;
+    }
+
+    // The item at index.
+    at(index is int) is RequestJson {
+        try {
+            RequestJson(origin.at(index));
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // The member called name.
+    get(name is string) is RequestJson {
+        try {
+            RequestJson(origin.get(name));
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // A member that may be absent or null: body.maybe("nick").text() else "anonymous".
+    maybe(name is string) is RequestJsonMaybeReader {
+        try {
+            RequestJsonMaybeReader(origin.maybe(name));
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // The member as a string.
+    text(name is string) is string { self.get(name).text(); }
+
+    // The member as a number.
+    number(name is string) is Decimal { self.get(name).number(); }
+
+    // The member as the nearest float.
+    float(name is string) is float { self.get(name).float(); }
+
+    // The member as an integer.
+    int(name is string) is int { self.get(name).int(); }
+
+    // The member as true or false.
+    boolean(name is string) is bool { self.get(name).boolean(); }
+
+    // The member's items.
+    list(name is string) is @RequestJson { self.get(name).items(); }
+}
+
+// The readers of a member that may be absent or null, with Maybe.none for both. One that is there and of another kind is still
+// 422.
+object RequestJsonMaybeReader {
+    has origin is JsonMaybeReader;
+
+    // Made by RequestJson.maybe(name); not constructed directly.
+    RequestJsonMaybeReader(origin is JsonMaybeReader) {
+        self.origin = origin;
+    }
+
+    // There and not null.
+    present() is bool { origin.present(); }
+
+    // The pointer of the member, for errors.
+    pointer() is string { origin.pointer(); }
+
+    // A member of this member; absent when this one is.
+    maybe(name is string) is RequestJsonMaybeReader {
+        try {
+            RequestJsonMaybeReader(origin.maybe(name));
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // The member as a node of any kind, or none.
+    node() is Maybe<RequestJson> {
+        match origin.node() {
+            case Maybe.some(value): Maybe.some(RequestJson(value));
+            case Maybe.none: Maybe<RequestJson>.none;
+        }
+    }
+
+    // The member, which is an object, or none.
+    object() is Maybe<RequestJson> {
+        let found = try {
+            origin.object();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        };
+        match found {
+            case Maybe.some(value): Maybe.some(RequestJson(value));
+            case Maybe.none: Maybe<RequestJson>.none;
+        }
+    }
+
+    // The member as a string, or none.
+    text() is Maybe<string> {
+        try {
+            origin.text();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // The member as an int, or none.
+    int() is Maybe<int> {
+        try {
+            origin.int();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // The member as the nearest float, or none.
+    float() is Maybe<float> {
+        try {
+            origin.float();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // The member as true or false, or none.
+    boolean() is Maybe<bool> {
+        try {
+            origin.boolean();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // The member as an exact number, or none.
+    number() is Maybe<Decimal> {
+        try {
+            origin.number();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        }
+    }
+
+    // The items of the member, or none.
+    list() is Maybe<@RequestJson> {
+        let found = try {
+            origin.list();
+        }
+        catch failure is JsonError {
+            throw JsonProblem().failure(failure);
+        };
+        match found {
+            case Maybe.some(values) {
+                let items is @RequestJson = values.map() -> value { RequestJson(value); };
+                Maybe.some(items);
+            }
+            case Maybe.none: Maybe<@RequestJson>.none;
+        }
+    }
+}
+
+// A failure to read the document of a client, as the client is told.
+hidden object JsonProblem {
+    JsonProblem();
+
+    // 422 for what the document lacks; any other failure stays as it is.
+    failure(origin is JsonError) is Error {
+        match origin {
+            case JsonError.wrong_kind(pointer, expected, actual) {
+                Exception.status(422, self.kind(pointer, expected, actual));
+            }
+            case JsonError.missing(location) { Exception.status(422, self.missing(location)); }
+            case JsonError.invalid_number(location, spelling, reason) {
+                Exception.status(422, self.number(location, spelling, reason));
+            }
+            else { origin; }
+        }
+    }
+
+    kind(pointer is string, expected is JsonKind, actual is JsonKind) is string {
+        "JSON value at " + JsonLocation(pointer).string() + " must be " +
+            JsonKindName(expected).string() + ", found " + JsonKindName(actual).string();
+    }
+
+    missing(location is string) is string {
+        "JSON value at " + JsonLocation(location).string() + " is missing";
+    }
+
+    number(location is string, spelling is string, reason is string) is string {
+        let shown = if spelling.length() > 64: spelling.slice(0, 64) + "…" else: spelling;
+        "JSON number " + shown + " at " + JsonLocation(location).string() + ": " + reason;
+    }
+}
+
+// The replies of endpoints. Each makes a Response with the fields of its kind and takes what differs, a status and headers:
+//
+//     TextReply("ok")
+//     TextReply(text: "no access", status: Status.forbidden)
+//     JsonReply(value: user, headers: Headers(Header("Cache-Control", "no-store")))
+//     RedirectReply(location: "/notes", headers: Headers(SetCookie(name: "sid", value: token)))
+//
+// Content-Type and Content-Length belong to the reply; headers that have them, and a status without a body, are an
+// InvalidArgument. An endpoint may also answer a Response of its own: both are Responding.
+
+// Text in UTF-8, as text/plain.
+object TextReply does Responding {
+    has origin is WholeReply;
+
+    // text with status and headers.
+    TextReply(text is string, status is Status = Status.ok, headers is Headers = Headers()) {
+        origin = WholeReply(
+            status,
+            "text/plain; charset=utf-8",
+            Utf8Encoded(text).bytes(),
+            headers
+        );
+    }
+
+    // The response it makes.
+    response() is Response by origin;
+}
+
+// A page in UTF-8, as text/html.
+object HtmlReply does Responding {
+    has origin is WholeReply;
+
+    // html with status and headers.
+    HtmlReply(html is string, status is Status = Status.ok, headers is Headers = Headers()) {
+        origin = WholeReply(status, "text/html; charset=utf-8", Utf8Encoded(html).bytes(), headers);
+    }
+
+    // A page of template2 or template, rendered once.
+    HtmlReply(page is HtmlRendering, status is Status = Status.ok, headers is Headers = Headers()) {
+        match page.html() {
+            case Html.trusted(text) {
+                origin = WholeReply(
+                    status,
+                    "text/html; charset=utf-8",
+                    Utf8Encoded(text).bytes(),
+                    headers
+                );
+            }
+        }
+    }
+
+    // Markup that is Html already.
+    HtmlReply(markup is Html, status is Status = Status.ok, headers is Headers = Headers()) {
+        match markup {
+            case Html.trusted(text) {
+                origin = WholeReply(
+                    status,
+                    "text/html; charset=utf-8",
+                    Utf8Encoded(text).bytes(),
+                    headers
+                );
+            }
+        }
+    }
+
+    // The response it makes.
+    response() is Response by origin;
+}
+
+// JSON, as application/json.
+object JsonReply does Responding {
+    has origin is WholeReply;
+
+    // value, written compact.
+    JsonReply(value is Json, status is Status = Status.ok, headers is Headers = Headers()) {
+        origin = WholeReply(status, "application/json", value.bytes(), headers);
+    }
+
+    // What value shows of itself, written once, now.
+    JsonReply(
+        value is Representation,
+        status is Status = Status.ok,
+        headers is Headers = Headers()
+    ) {
+        let code = BodyStatus(status).status();
+        origin = WholeReply(
+            code,
+            "application/json",
+            Utf8Encoded(RepresentationJson(value).string()).bytes(),
+            headers
+        );
+    }
+
+    // The response it makes.
+    response() is Response by origin;
+}
+
+// What was created: 201 with its Location, and itself as JSON.
+object CreatedReply does Responding {
+    has origin is WholeReply;
+
+    // value at location.
+    CreatedReply(location is string, value is Json, headers is Headers = Headers()) {
+        origin = WholeReply(
+            Status.created,
+            "application/json",
+            value.bytes(),
+            ReplyLocation(location, headers).headers()
+        );
+    }
+
+    // What value shows of itself, at location.
+    CreatedReply(location is string, value is Representation, headers is Headers = Headers()) {
+        origin = WholeReply(
+            Status.created,
+            "application/json",
+            Utf8Encoded(RepresentationJson(value).string()).bytes(),
+            ReplyLocation(location, headers).headers()
+        );
+    }
+
+    // The response it makes.
+    response() is Response by origin;
+}
+
+// A redirect: 303 See Other unless told, which a browser follows with GET; 301, 302, 307 and 308 are the others.
+object RedirectReply does Responding {
+    has code is Status;
+    has given is Headers;
+
+    // To location.
+    RedirectReply(
+        location is string,
+        status is Status = Status.see_other,
+        headers is Headers = Headers()
+    ) {
+        confirm StatusCode(status).number() in [301, 302, 303, 307, 308]
+            else throw InvalidArgument.because(
+                "the status of a redirect is 301, 302, 303, 307 or 308"
+            );
+        code = status;
+        given = GivenFields(ReplyLocation(location, headers).headers()).headers();
+    }
+
+    // The response it makes.
+    response() is Response {
+        Response(
+            status: code,
+            headers: given + Header("Content-Length", "0"),
+            body: EmptyBody()
+        );
+    }
+}
+
+// 204: done, and nothing to say.
+object NoContentReply does Responding {
+    has given is Headers;
+
+    // With headers.
+    NoContentReply(headers is Headers = Headers()) {
+        given = GivenFields(headers).headers();
+    }
+
+    // The response it makes.
+    response() is Response {
+        Response(status: Status.no_content, headers: given, body: EmptyBody());
+    }
+}
+
+// Bytes of some type: BytesReply(bytes: png, media_type: "image/png").
+object BytesReply does Responding {
+    has origin is WholeReply;
+
+    // bytes as media_type; InvalidArgument for a text that is no media type.
+    BytesReply(
+        bytes is @byte,
+        media_type is string,
+        status is Status = Status.ok,
+        headers is Headers = Headers()
+    ) {
+        origin = WholeReply(status, ReplyMediaType(media_type).string(), bytes, headers);
+    }
+
+    // The response it makes.
+    response() is Response by origin;
+}
+
+// A body that is read while it is sent, such as an export: StreamReply(body: rows, media_type: "text/csv"). It has a
+// Content-Length when the body knows its length; otherwise HTTP/1.1 sends it in chunks.
+object StreamReply does Responding {
+    has body is BodyOpening;
+    has media is string;
+    has code is Status;
+    has given is Headers;
+
+    // body as media_type; InvalidArgument for a text that is no media type.
+    StreamReply(
+        body is BodyOpening,
+        media_type is string,
+        status is Status = Status.ok,
+        headers is Headers = Headers()
+    ) {
+        self.body = body;
+        media = ReplyMediaType(media_type).string();
+        code = BodyStatus(status).status();
+        given = GivenFields(headers).headers();
+    }
+
+    // The response it makes.
+    response() is Response {
+        let typed is @Header = [Header("Content-Type", media)];
+        let framed = match body.length() {
+            case Maybe.some(length): typed + [Header("Content-Length", length.string())];
+            case Maybe.none: typed;
+        };
+        Response(
+            status: code,
+            headers: Headers(fields: framed + given.items(), limits: given.limits()),
+            body: body
+        );
+    }
+}
+
+// Server-sent events from a channel, until it closes:
+//
+//     let events is Channel<ServerEvent> = Channel(capacity: 16);
+//     spawn clock.ticks(events.sending());
+//     EventsReply(events.receiving())
+object EventsReply does Responding {
+    has origin is EventStream;
+
+    // Each event of events; a heartbeat goes out when nothing has come for that long.
+    EventsReply(
+        events is Receiving<ServerEvent>,
+        headers is Headers = Headers(),
+        heartbeat is Duration = Duration(seconds: 15.rat())
+    ) {
+        origin = EventStream(events: events, headers: headers, heartbeat: heartbeat);
+    }
+
+    // The response it makes.
+    response() is Response by origin;
+}
+
+// A file, with its validators, ranges and the type of its name, as http/static answers it:
+//
+//     FileReply(request: request, root: reports, path: "2026/q3.pdf")
+//
+// path stands below root. 404 for a file that is not there, 400 for a path that leaves the root.
+object FileReply does Responding {
+    has request is WebRequest;
+    has root is FileRoot;
+    has path is string;
+    has given is Headers;
+    has clock is Timing;
+
+    // The file at path below root, for request, dated by clock.
+    FileReply(
+        request is WebRequest,
+        root is FileRoot,
+        path is string,
+        headers is Headers = Headers(),
+        clock is Timing = SystemClock()
+    ) {
+        self.request = request;
+        self.root = root;
+        self.path = path;
+        given = GivenFields(headers).headers();
+        self.clock = clock;
+    }
+
+    // The response it makes.
+    response() is Response {
+        let answer = StaticFiles(root: root, clock: clock).response(request.request(), path);
+        let fields = given.items().reduce(answer::Head::headers) -> kept, field { kept + field; };
+        Response(
+            status: answer::Head::status,
+            headers: fields,
+            body: answer.body(),
+            version: answer::Head::version
+        );
+    }
+}
+
+// A failure as problem details (RFC 9457), which a table also makes of an Exception:
+//
+//     ProblemReply(status: Status.unauthorized, detail: "token expired", headers: Headers(Header("WWW-Authenticate", "Bearer")))
+//     // {"type":"about:blank","title":"Unauthorized","status":401,"detail":"token expired"}
+object ProblemReply does Responding {
+    has code is Status;
+    has message is string;
+    has given is Headers;
+
+    // status, which is 4xx or 5xx, and detail, which the client reads.
+    ProblemReply(status is Status, detail is string, headers is Headers = Headers()) {
+        let number = StatusCode(status).number();
+        confirm number >= 400 && number <= 599
+            else throw InvalidArgument.because("the status of a problem is 4xx or 5xx");
+        code = status;
+        message = detail;
+        given = GivenFields(headers).headers();
+    }
+
+    // The words of the status: "Not Found".
+    title() is string {
+        let phrase = StatusCode(code).phrase();
+        if phrase == "": "HTTP " + StatusCode(code).number().string() else: phrase;
+    }
+
+    // The response it makes.
+    response() is Response {
+        let problem = Json(
+            JsonField("type", "about:blank"),
+            JsonField("title", self.title()),
+            JsonField("status", StatusCode(code).number()),
+            JsonField("detail", message)
+        );
+        WholeReply(code, "application/problem+json", problem.bytes(), given).response();
+    }
+
+    // Its parts.
+    shows Problem {
+        // The status.
+        status is Status { code; }
+
+        // What the client is told.
+        detail is string { message; }
+    }
+}
+
+// A reply whose body is there as a whole.
+hidden object WholeReply does Responding {
+    has code is Status;
+    has media is string;
+    has content is @byte;
+    has given is Headers;
+
+    WholeReply(status is Status, media is string, content is @byte, headers is Headers) {
+        code = BodyStatus(status).status();
+        self.media = media;
+        self.content = content;
+        given = GivenFields(headers).headers();
+    }
+
+    response() is Response {
+        let own is @Header = [
+            Header("Content-Type", media),
+            Header("Content-Length", content.size().string())
+        ];
+        Response(
+            status: code,
+            headers: Headers(fields: own + given.items(), limits: given.limits()),
+            body: ByteBody(content)
+        );
+    }
+}
+
+// The fields given to a reply, which are not those the reply makes.
+hidden object GivenFields {
+    has given is Headers;
+
+    GivenFields(given is Headers) {
+        self.given = given;
+    }
+
+    headers() is Headers {
+        for given.items() -> field {
+            confirm !(field.lowercase() in ["content-type", "content-length", "transfer-encoding"])
+                else throw InvalidArgument.because(
+                    "the field " + field.name() + " belongs to the reply itself"
+                );
+        }
+        given;
+    }
+}
+
+// The fields of a reply that leads somewhere.
+hidden object ReplyLocation {
+    has location is string;
+    has given is Headers;
+
+    ReplyLocation(location is string, given is Headers) {
+        self.location = location;
+        self.given = given;
+    }
+
+    headers() is Headers {
+        confirm location != "" else throw InvalidArgument.because("a location is not empty");
+        given + Header("Location", location);
+    }
+}
+
+// The type of a body, which names both parts.
+hidden object ReplyMediaType {
+    has origin is string;
+
+    ReplyMediaType(origin is string) {
+        self.origin = origin;
+    }
+
+    string() is string {
+        let type = try {
+            MediaType(origin);
+        }
+        catch HttpError.media_type(_) {
+            throw InvalidArgument.because("not a media type: " + origin);
+        };
+        confirm type::Type::subtype != "*"
+            else throw InvalidArgument.because("not a media type: " + origin);
+        origin;
+    }
+}
+
+// A status of a reply with a body: not 1xx, 204, 205 or 304.
+hidden object BodyStatus {
+    has origin is Status;
+
+    BodyStatus(origin is Status) {
+        self.origin = origin;
+    }
+
+    status() is Status {
+        let number = StatusCode(origin).number();
+        confirm number >= 200 && number <= 599 && !(number in [204, 205, 304])
+            else throw InvalidArgument.because("status " + number.string() + " has no body");
+        origin;
+    }
+}
+
+// A table of routes. An endpoint is any action `async (WebRequest) is Responding`, so one object serves many routes and keeps in
+// its fields what they need:
+//
+//     WebRoutes(
+//         Around(AccessLog(Stdout())),
+//         Get(path: "/health", endpoint: system.health),
+//         Scope("/api",
+//             Resource("/notes", Get(notes.list), Post(notes.add)),
+//             Resource("/notes/:id", Get(notes.show), Delete(notes.remove)),
+//             Scope("/users", UserExceptions(),
+//                 Post(path: "", endpoint: users.register),
+//                 Get(path: "/:id", endpoint: users.show)
+//             )
+//         ),
+//         Fallback(system.missing)
+//     )
+//
+// Patterns are those of http/routing: a request goes to the most specific one, /users/me before /users/:id, and two routes of one
+// method and shape are an InvalidArgument when the table is made. A path known for another method is answered 405 with Allow,
+// HEAD is answered by GET, and a path no route matches goes to the Fallback, 404 without one. What the table answers itself is a
+// ProblemReply.
+//
+// The prefix of a Scope begins with "/" and does not end with it. The path of a route begins with "/", or is "" inside a Scope or
+// a Resource, for the prefix itself.
+//
+// Around an endpoint stands the code of each level it is in: the table, each Scope, the Resource, outer before inner. In one level
+// its Arounds come first, as they are written, and its ExceptionScope stands inside them:
+//
+//     WebRoutes(AppErrors(),
+//         Around(AccessLog(Stdout())),
+//         Around(Metrics()),
+//         Scope("/api", ApiErrors(),
+//             Around(BearerAuth(token: secret)),
+//             Get(path: "/notes", endpoint: notes.list)
+//         )
+//     )
+//
+// A request to /api/notes passes AccessLog, Metrics, AppErrors, BearerAuth, ApiErrors and reaches notes.list. What notes.list
+// throws meets ApiErrors first. An ExceptionScope makes replies of the errors it knows; the others go outwards. Before an error
+// reaches an Around, the scopes outside that Around are asked too, innermost first, so an Around sees the reply the client gets: an
+// error that only AppErrors knows reaches BearerAuth as the reply of AppErrors. A scope outside an inner Around so meets a failed
+// request twice, first the error and then the reply made of it. Code that has to run once for a request belongs in an Around.
+
+// Makes replies of the errors of endpoints.
+role ExceptionScope {
+    // Runs endpoint for request, and answers what it throws.
+    async scoped(request is WebRequest, endpoint is async (WebRequest) is Responding) is Responding;
+}
+
+// Code around endpoints, which Around puts into a table: a log, authentication, headers of every reply.
+//
+//     object Traced does Surrounding {
+//         async around(request is WebRequest, inner is async (WebRequest) is Responding) is Responding {
+//             let response = (await inner(request)).response();
+//             Response(status: response::Head::status, headers: response::Head::headers + Header("X-Trace", "1"),
+//                 body: response.body());
+//         }
+//     }
+//
+// It may answer without calling inner, as a refused login does. An error from further in comes as a reply, the one the client gets,
+// unless no scope knows it; such an error passes through. request.route() is the route that matched. What the table answers by
+// itself, 405 and the redirect to a path's final slash, passes no Surrounding.
+role Surrounding {
+    // Runs inner for request, with code before and after.
+    async around(request is WebRequest, inner is async (WebRequest) is Responding) is Responding;
+}
+
+// One layer of a chain, which makes the endpoint around another.
+hidden role RouteLayer {
+    endpoint(inner is async (WebRequest) is Responding) is async (WebRequest) is Responding;
+}
+
+hidden object ScopeLayer does RouteLayer {
+    has scope is ExceptionScope;
+
+    ScopeLayer(scope is ExceptionScope) {
+        self.scope = scope;
+    }
+
+    endpoint(inner is async (WebRequest) is Responding) is async (WebRequest) is Responding {
+        ScopedEndpoint(scope, inner).answer;
+    }
+}
+
+hidden object ScopedEndpoint {
+    has scope is ExceptionScope;
+    has inner is async (WebRequest) is Responding;
+
+    ScopedEndpoint(scope is ExceptionScope, inner is async (WebRequest) is Responding) {
+        self.scope = scope;
+        self.inner = inner;
+    }
+
+    async answer(request is WebRequest) is Responding { await scope.scoped(request, inner); }
+}
+
+// An Around. outer are the scopes of the levels outside it, which answer what is thrown further in before the Around sees it.
+hidden object AroundLayer does RouteLayer {
+    has origin is Surrounding;
+    has outer is @ExceptionScope;
+
+    AroundLayer(origin is Surrounding, outer is @ExceptionScope) {
+        self.origin = origin;
+        self.outer = outer;
+    }
+
+    endpoint(inner is async (WebRequest) is Responding) is async (WebRequest) is Responding {
+        SurroundedEndpoint(origin, AnsweredEndpoint(inner, outer).answer).answer;
+    }
+}
+
+hidden object SurroundedEndpoint {
+    has origin is Surrounding;
+    has inner is async (WebRequest) is Responding;
+
+    SurroundedEndpoint(origin is Surrounding, inner is async (WebRequest) is Responding) {
+        self.origin = origin;
+        self.inner = inner;
+    }
+
+    async answer(request is WebRequest) is Responding { await origin.around(request, inner); }
+}
+
+// An endpoint whose errors become replies where one can be made: by the innermost of the scopes that knows the error, or else the
+// ProblemReply of an Exception.
+hidden object AnsweredEndpoint {
+    has endpoint is async (WebRequest) is Responding;
+    has scopes is @ExceptionScope;
+
+    AnsweredEndpoint(endpoint is async (WebRequest) is Responding, scopes is @ExceptionScope) {
+        self.endpoint = endpoint;
+        self.scopes = scopes;
+    }
+
+    async answer(request is WebRequest) is Responding {
+        let answer is Responding = try {
+            await endpoint(request);
+        }
+        catch e is Cancelled {
+            throw;
+        }
+        catch failure is Error {
+            match await self.reply(request, failure) {
+                case Maybe.some(reply) { reply; }
+                else { throw; }
+            }
+        };
+        answer;
+    }
+
+    // The reply to failure, or none when no scope knows it and it is not an Exception.
+    hidden async reply(request is WebRequest, failure is Error) is Maybe<Responding> {
+        let layers is @RouteLayer = scopes.map() -> scope { ScopeLayer(scope); };
+        let asking = LayeredEndpoint(layers, FailedEndpoint(failure).answer).endpoint();
+        let answer is Maybe<Responding> = try {
+            Maybe.some(await asking(request));
+        }
+        catch Exception.status(code, detail) {
+            let problem is Responding = ExceptionReply(code, detail).problem();
+            Maybe.some(problem);
+        }
+        catch e is Cancelled {
+            throw;
+        }
+        catch e is Error {
+            Maybe<Responding>.none;
+        };
+        answer;
+    }
+}
+
+// An endpoint that failed already.
+hidden object FailedEndpoint {
+    has failure is Error;
+
+    FailedEndpoint(failure is Error) {
+        self.failure = failure;
+    }
+
+    async answer(request is WebRequest) is Responding { throw failure; }
+}
+
+// The reply of an Exception that nothing answered.
+hidden object ExceptionReply {
+    has code is int;
+    has detail is string;
+
+    ExceptionReply(code is int, detail is string) {
+        self.code = code;
+        self.detail = detail;
+    }
+
+    problem() is ProblemReply { ProblemReply(status: StatusCode(code).status(), detail: detail); }
+}
+
+// An endpoint inside layers, the first of them outermost.
+hidden object LayeredEndpoint {
+    has layers is @RouteLayer;
+    has origin is async (WebRequest) is Responding;
+
+    LayeredEndpoint(layers is @RouteLayer, origin is async (WebRequest) is Responding) {
+        self.layers = layers;
+        self.origin = origin;
+    }
+
+    endpoint() is async (WebRequest) is Responding {
+        let count = layers.size();
+        (0..count).reduce(origin) -> inner, index { layers[count - 1 - index].endpoint(inner); };
+    }
+}
+
+// The code around the endpoints of one level of a table, outer before inner. WebRoutes starts one and gives it to its elements, and a
+// Scope or a Resource passes it on with its own code added. A WebRouting of your own does the same, or makes the handler of an
+// endpoint that it serves.
+object RouteChain {
+    has layers is @RouteLayer;
+    has scopes is @ExceptionScope;
+    has links is WebLinks;
+
+    // Nothing around the endpoints, whose requests know links.
+    RouteChain(links is WebLinks = WebLinks()) {
+        let bare is @RouteLayer = [];
+        layers = bare;
+        let unscoped is @ExceptionScope = [];
+        scopes = unscoped;
+        self.links = links;
+    }
+
+    // With origin inside it, nearest to the endpoint. The scopes that are in the chain already answer what is thrown inside origin,
+    // before origin sees it.
+    around(origin is Surrounding) is ^RouteChain {
+        let layer is @RouteLayer = [AroundLayer(origin, scopes)];
+        ^layers = layers + layer;
+    }
+
+    // With scope inside it, nearest to the endpoint.
+    scope(scope is ExceptionScope) is ^RouteChain {
+        let layer is @RouteLayer = [ScopeLayer(scope)];
+        ^layers = layers + layer;
+        ^scopes = scopes + [scope];
+    }
+
+    // Whether nothing stands around the endpoints.
+    empty() is bool { layers.size() == 0; }
+
+    // origin with the chain around it.
+    endpoint(origin is async (WebRequest) is Responding) is async (WebRequest) is Responding {
+        LayeredEndpoint(layers, origin).endpoint();
+    }
+
+    // The handler of a route of http/routing that serves origin at pattern, with the chain around it.
+    handling(origin is async (WebRequest) is Responding, pattern is string) is Handling {
+        self.handling(origin, WebRoute.template(pattern));
+    }
+
+    // The same for a route, or for what no route matches.
+    handling(origin is async (WebRequest) is Responding, route is WebRoute) is Handling {
+        WebEndpoint(self.endpoint(origin), route, links);
+    }
+}
+
+// What an element adds to the level it stands in besides routes: nothing, code around the routes beside it, the answer to what no
+// route matches, or what becomes of a path that has a final slash too many or too few.
+object RoutingExtras {
+    has around is Maybe<Surrounding>;
+    has fallback is Maybe<async (WebRequest) is Responding>;
+    has slashes is Maybe<http_routing.SlashPolicy>;
+
+    // Nothing.
+    RoutingExtras() {
+        around = Maybe<Surrounding>.none;
+        fallback = Maybe<async (WebRequest) is Responding>.none;
+        slashes = Maybe<http_routing.SlashPolicy>.none;
+    }
+
+    // Code around the routes of the level.
+    RoutingExtras(around is Surrounding) {
+        self.around = Maybe.some(around);
+        fallback = Maybe<async (WebRequest) is Responding>.none;
+        slashes = Maybe<http_routing.SlashPolicy>.none;
+    }
+
+    // The answer of a table to what no route matches.
+    RoutingExtras(fallback is async (WebRequest) is Responding) {
+        around = Maybe<Surrounding>.none;
+        self.fallback = Maybe.some(fallback);
+        slashes = Maybe<http_routing.SlashPolicy>.none;
+    }
+
+    // What a table does with a final slash.
+    RoutingExtras(slashes is http_routing.SlashPolicy) {
+        around = Maybe<Surrounding>.none;
+        fallback = Maybe<async (WebRequest) is Responding>.none;
+        self.slashes = Maybe.some(slashes);
+    }
+
+    // The code around, if any.
+    around() is Maybe<Surrounding> { around; }
+
+    // The answer to what no route matches, if any.
+    fallback() is Maybe<async (WebRequest) is Responding> { fallback; }
+
+    // The policy of final slashes, if any.
+    slashes() is Maybe<http_routing.SlashPolicy> { slashes; }
+}
+
+// An element of a table: a route, a resource, a scope, code around them, a fallback.
+//
+//     object Health does WebRouting {
+//         async answer(request is WebRequest) is Responding { TextReply("ok"); }
+//
+//         routes(prefix is string, chain is RouteChain) is @Route {
+//             [Route(method: Method.get, pattern: prefix + "/health", handling: chain.handling(self.answer, prefix + "/health"))];
+//         }
+//
+//         extras() is RoutingExtras { RoutingExtras(); }
+//     }
+role WebRouting {
+    // The routes of http/routing it adds under prefix, with chain around each endpoint.
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route;
+    // What it adds besides them.
+    extras() is RoutingExtras;
+}
+
+// A route for GET: Get(path: "/notes/:id", endpoint: notes.show). HEAD is answered by it too.
+object Get does WebRouting {
+    has origin is MethodRoute;
+
+    // The requests of GET to path go to endpoint. `:id` in path is a parameter, and `*rest` at its end takes what is left; name is
+    // how request.link() finds the route.
+    Get(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
+        origin = MethodRoute(Maybe.some(Method.get), path, endpoint, name);
+    }
+
+    // In a Resource, which has the path.
+    Get(endpoint is async (WebRequest) is Responding) {
+        origin = MethodRoute(Maybe.some(Method.get), "", endpoint, "");
+    }
+
+    by origin {
+        // The routes it adds under prefix.
+        routes(prefix is string, chain is RouteChain) is @http_routing.Route;
+        // Nothing.
+        extras() is RoutingExtras;
+    }
+}
+
+// A route for POST: Post(path: "/notes", endpoint: notes.add).
+object Post does WebRouting {
+    has origin is MethodRoute;
+
+    // The requests of POST to path go to endpoint. `:id` in path is a parameter, and `*rest` at its end takes what is left; name is
+    // how request.link() finds the route.
+    Post(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
+        origin = MethodRoute(Maybe.some(Method.post), path, endpoint, name);
+    }
+
+    // In a Resource, which has the path.
+    Post(endpoint is async (WebRequest) is Responding) {
+        origin = MethodRoute(Maybe.some(Method.post), "", endpoint, "");
+    }
+
+    by origin {
+        // The routes it adds under prefix.
+        routes(prefix is string, chain is RouteChain) is @http_routing.Route;
+        // Nothing.
+        extras() is RoutingExtras;
+    }
+}
+
+// A route for PUT: Put(path: "/notes/:id", endpoint: notes.replace).
+object Put does WebRouting {
+    has origin is MethodRoute;
+
+    // The requests of PUT to path go to endpoint. `:id` in path is a parameter, and `*rest` at its end takes what is left; name is
+    // how request.link() finds the route.
+    Put(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
+        origin = MethodRoute(Maybe.some(Method.put), path, endpoint, name);
+    }
+
+    // In a Resource, which has the path.
+    Put(endpoint is async (WebRequest) is Responding) {
+        origin = MethodRoute(Maybe.some(Method.put), "", endpoint, "");
+    }
+
+    by origin {
+        // The routes it adds under prefix.
+        routes(prefix is string, chain is RouteChain) is @http_routing.Route;
+        // Nothing.
+        extras() is RoutingExtras;
+    }
+}
+
+// A route for PATCH: Patch(path: "/notes/:id", endpoint: notes.change).
+object Patch does WebRouting {
+    has origin is MethodRoute;
+
+    // The requests of PATCH to path go to endpoint. `:id` in path is a parameter, and `*rest` at its end takes what is left; name is
+    // how request.link() finds the route.
+    Patch(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
+        origin = MethodRoute(Maybe.some(Method.patch), path, endpoint, name);
+    }
+
+    // In a Resource, which has the path.
+    Patch(endpoint is async (WebRequest) is Responding) {
+        origin = MethodRoute(Maybe.some(Method.patch), "", endpoint, "");
+    }
+
+    by origin {
+        // The routes it adds under prefix.
+        routes(prefix is string, chain is RouteChain) is @http_routing.Route;
+        // Nothing.
+        extras() is RoutingExtras;
+    }
+}
+
+// A route for DELETE: Delete(path: "/notes/:id", endpoint: notes.remove).
+object Delete does WebRouting {
+    has origin is MethodRoute;
+
+    // The requests of DELETE to path go to endpoint. `:id` in path is a parameter, and `*rest` at its end takes what is left; name is
+    // how request.link() finds the route.
+    Delete(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
+        origin = MethodRoute(Maybe.some(Method.delete), path, endpoint, name);
+    }
+
+    // In a Resource, which has the path.
+    Delete(endpoint is async (WebRequest) is Responding) {
+        origin = MethodRoute(Maybe.some(Method.delete), "", endpoint, "");
+    }
+
+    by origin {
+        // The routes it adds under prefix.
+        routes(prefix is string, chain is RouteChain) is @http_routing.Route;
+        // Nothing.
+        extras() is RoutingExtras;
+    }
+}
+
+// A route for a method without an object of its own: Route(method: Method.options, path: "/notes", endpoint: notes.options).
+object Route does WebRouting {
+    has origin is MethodRoute;
+
+    // The requests of method to path go to endpoint; path and name are those of Get.
+    Route(
+        method is Method,
+        path is string,
+        endpoint is async (WebRequest) is Responding,
+        name is string = ""
+    ) {
+        origin = MethodRoute(Maybe.some(method), path, endpoint, name);
+    }
+
+    // In a Resource, which has the path.
+    Route(method is Method, endpoint is async (WebRequest) is Responding) {
+        origin = MethodRoute(Maybe.some(method), "", endpoint, "");
+    }
+
+    by origin {
+        // The routes it adds under prefix.
+        routes(prefix is string, chain is RouteChain) is @http_routing.Route;
+        // Nothing.
+        extras() is RoutingExtras;
+    }
+}
+
+// A route for every method, such as that of a proxy: Any(path: "/proxy/*rest", endpoint: proxy.forward). On one pattern the route of
+// the request's own method wins over it, and so does a more specific pattern.
+object Any does WebRouting {
+    has origin is MethodRoute;
+
+    // Every request to path goes to endpoint; path and name are those of Get.
+    Any(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
+        origin = MethodRoute(Maybe<Method>.none, path, endpoint, name);
+    }
+
+    // In a Resource, which has the path.
+    Any(endpoint is async (WebRequest) is Responding) {
+        origin = MethodRoute(Maybe<Method>.none, "", endpoint, "");
+    }
+
+    by origin {
+        // The routes it adds under prefix.
+        routes(prefix is string, chain is RouteChain) is @http_routing.Route;
+        // Nothing.
+        extras() is RoutingExtras;
+    }
+}
+
+// A route of one method, or of every one when there is none.
+hidden object MethodRoute does WebRouting {
+    has method is Maybe<Method>;
+    has path is string;
+    has endpoint is async (WebRequest) is Responding;
+    has name is string;
+
+    MethodRoute(
+        method is Maybe<Method>,
+        path is string,
+        endpoint is async (WebRequest) is Responding,
+        name is string
+    ) {
+        self.method = method;
+        self.path = WebPath(path).string();
+        self.endpoint = endpoint;
+        self.name = name;
+    }
+
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
+        let pattern = WebPattern(prefix, path).string();
+        let handling = chain.handling(endpoint, pattern);
+        [match method {
+            case Maybe.some(one): http_routing.Route(
+                method: one,
+                pattern: pattern,
+                handling: handling,
+                name: name
+            );
+            case Maybe.none: http_routing.Route(pattern: pattern, handling: handling, name: name);
+        }];
+    }
+
+    extras() is RoutingExtras { RoutingExtras(); }
+}
+
+// The path of a route: "" or one that begins with a slash.
+hidden object WebPath {
+    has origin is string;
+
+    WebPath(origin is string) {
+        self.origin = origin;
+    }
+
+    string() is string {
+        confirm origin == "" || origin.starts_with("/")
+            else throw InvalidArgument.because(
+                "the path of a route is empty or begins with /: " + origin
+            );
+        origin;
+    }
+}
+
+// The pattern of a route under the prefix of its level.
+hidden object WebPattern {
+    has prefix, path is string;
+
+    WebPattern(prefix is string, path is string) {
+        self.prefix = prefix;
+        self.path = path;
+    }
+
+    string() is string {
+        confirm prefix != "" || path != ""
+            else throw InvalidArgument.because(
+                "an empty path of a route stands only in a Scope or a Resource"
+            );
+        prefix + path;
+    }
+}
+
+// The methods of one path:
+//
+//     Resource("/notes", Get(notes.list), Post(notes.add)),
+//     Resource("/notes/:id", Get(notes.show), Put(notes.replace), Delete(notes.remove))
+//
+// The routes in it have no path of their own. An Around in it is around these routes only.
+object Resource does WebRouting {
+    has path is string;
+    has level is RoutingLevel;
+
+    // routings at path.
+    Resource(path is string, routings is ...WebRouting) {
+        self.path = WebPath(path).string();
+        level = RoutingLevel(routings...);
+    }
+
+    // The routes it adds under prefix.
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
+        let full = prefix + path;
+        level.inner("the resource " + full);
+        let all = level.routes(full, level.around(chain));
+        for all -> route {
+            confirm route::Entry::pattern == full
+                else throw InvalidArgument.because(
+                    "a route in the resource " + full + " has no path of its own: " +
+                        route::Entry::pattern
+                );
+        }
+        all;
+    }
+
+    // Nothing.
+    extras() is RoutingExtras { RoutingExtras(); }
+}
+
+// Routes under a prefix, with an ExceptionScope of their own when they need one:
+//
+//     Scope("/api", Get(path: "/health", endpoint: system.health), Post(path: "/notes", endpoint: notes.add))
+//     Scope("/users", UserExceptions(), Post(path: "", endpoint: users.register))
+object Scope does WebRouting {
+    has prefix is string;
+    has own is @ExceptionScope;
+    has level is RoutingLevel;
+
+    // routings under prefix, which begins with a slash and does not end with one.
+    Scope(prefix is string, routings is ...WebRouting) {
+        self.prefix = WebPrefix(prefix).string();
+        let bare is @ExceptionScope = [];
+        own = bare;
+        level = RoutingLevel(routings...);
+    }
+
+    // The same, where exceptions answers what they throw.
+    Scope(prefix is string, exceptions is ExceptionScope, routings is ...WebRouting) {
+        self.prefix = WebPrefix(prefix).string();
+        own = [exceptions];
+        level = RoutingLevel(routings...);
+    }
+
+    // The routes it adds under outer.
+    routes(outer is string, chain is RouteChain) is @http_routing.Route {
+        level.inner("the scope " + prefix);
+        let inner = own.reduce(level.around(chain)) -> kept, scope { kept.scope(scope); };
+        level.routes(outer + prefix, inner);
+    }
+
+    // Nothing.
+    extras() is RoutingExtras { RoutingExtras(); }
+}
+
+// The elements of one level.
+hidden object RoutingLevel {
+    has routings is @WebRouting;
+
+    RoutingLevel(routings is ...WebRouting) {
+        let listed is @WebRouting = routings...;
+        self.routings = listed;
+    }
+
+    // A level inside a table has no Fallback and no Slashes.
+    inner(place is string) is void {
+        confirm self.fallbacks().size() == 0
+            else throw InvalidArgument.because("a Fallback belongs to WebRoutes, not to " + place);
+        confirm self.slashes().size() == 0
+            else throw InvalidArgument.because("Slashes belongs to WebRoutes, not to " + place);
+    }
+
+    // chain with the code of this level inside it.
+    around(chain is RouteChain) is RouteChain {
+        routings.reduce(chain) -> kept, routing {
+            match routing.extras().around() {
+                case Maybe.some(origin): kept.around(origin);
+                case Maybe.none: kept;
+            }
+        };
+    }
+
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
+        let start is @http_routing.Route = [];
+        routings.reduce(start) -> all, routing { all + routing.routes(prefix, chain); };
+    }
+
+    fallbacks() is @async (WebRequest) is Responding {
+        let start is @async (WebRequest) is Responding = [];
+        routings.reduce(start) -> all, routing {
+            match routing.extras().fallback() {
+                case Maybe.some(one): all + [one];
+                case Maybe.none: all;
+            }
+        };
+    }
+
+    slashes() is @http_routing.SlashPolicy {
+        let start is @http_routing.SlashPolicy = [];
+        routings.reduce(start) -> all, routing {
+            match routing.extras().slashes() {
+                case Maybe.some(one): all + [one];
+                case Maybe.none: all;
+            }
+        };
+    }
+}
+
+// The prefix of a scope.
+hidden object WebPrefix {
+    has origin is string;
+
+    WebPrefix(origin is string) {
+        self.origin = origin;
+    }
+
+    string() is string {
+        confirm origin.length() > 1 && origin.starts_with("/") && !origin.ends_with("/")
+            else throw InvalidArgument.because(
+                "the prefix of a scope begins with / and does not end with it: " + origin
+            );
+        origin;
+    }
+}
+
+// Code around every route of the table, the Scope or the Resource it stands in:
+//
+//     WebRoutes(
+//         Around(AccessLog(Stdout())),
+//         Get(path: "/notes", endpoint: notes.list),
+//         Scope("/admin", Around(BearerAuth(token: secret)), Get(path: "/stats", endpoint: admin.stats))
+//     )
+//
+// A request that no route matches passes the Arounds of the table on its way to the Fallback. Before a WebSocket opens, an Around
+// that calls inner lets it, and one that answers by itself refuses it with that answer.
+object Around does WebRouting {
+    has origin is Surrounding;
+
+    // origin around the routes beside it.
+    Around(origin is Surrounding) {
+        self.origin = origin;
+    }
+
+    // None.
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route { []; }
+
+    // The code.
+    extras() is RoutingExtras { RoutingExtras(around: origin); }
+}
+
+// What a table does with a path that differs from a route only by its final slash. It answers 308 to the path of the route, so that
+// /notes/ leads to /notes, unless told: WebRoutes(Slashes(SlashPolicy.strict), …) gives such a path to the Fallback.
+object Slashes does WebRouting {
+    has policy is http_routing.SlashPolicy;
+
+    // By policy.
+    Slashes(policy is http_routing.SlashPolicy) {
+        self.policy = policy;
+    }
+
+    // None.
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route { []; }
+
+    // The policy.
+    extras() is RoutingExtras { RoutingExtras(slashes: policy); }
+}
+
+// The answer to what no route matches: WebRoutes(Get(…), Fallback(site.missing)). Without one it is 404.
+object Fallback does WebRouting {
+    has endpoint is async (WebRequest) is Responding;
+
+    // endpoint answers.
+    Fallback(endpoint is async (WebRequest) is Responding) {
+        self.endpoint = endpoint;
+    }
+
+    // None.
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route { []; }
+
+    // The endpoint.
+    extras() is RoutingExtras { RoutingExtras(fallback: endpoint); }
+}
+
+// The files of a directory, as http/static answers them:
+//
+//     WebRoutes(
+//         Files(path: "/assets", root: assets, cache: "public, max-age=31536000, immutable", tags: FileTags.content),
+//         Files(path: "", root: site, cache: "no-cache")
+//     )
+//
+// GET and HEAD of path/<name> read root/<name>, and a directory answers with its index.html. A more specific route below path
+// still wins.
+object Files does WebRouting {
+    has path is string;
+    has files is StaticFiles;
+
+    // The files below root, at path. cache is the Cache-Control of every file, none when empty; tags makes ETags from the metadata
+    // or from the content, which is the same on every machine; clock dates the answers.
+    Files(
+        path is string,
+        root is FileRoot,
+        cache is string = "",
+        tags is FileTags = FileTags.metadata,
+        clock is Timing = SystemClock()
+    ) {
+        confirm path == "" || (path.starts_with("/") && !path.ends_with("/"))
+            else throw InvalidArgument.because(
+                "the path of files is empty, or begins with / and does not end with it: " + path
+            );
+        self.path = path;
+        files = StaticFiles(
+            root: root,
+            policy: StaticPolicy(cache: cache, tags: tags),
+            parameter: "file",
+            clock: clock
+        );
+    }
+
+    // The route it adds under prefix.
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
+        let pattern = prefix + path + "/*file";
+        [
+            http_routing.Route(
+                method: Method.get,
+                pattern: pattern,
+                handling: chain.handling(FilesEndpoint(files).answer, pattern)
+            )
+        ];
+    }
+
+    // Nothing.
+    extras() is RoutingExtras { RoutingExtras(); }
+}
+
+hidden object FilesEndpoint {
+    has files is StaticFiles;
+
+    FilesEndpoint(files is StaticFiles) {
+        self.files = files;
+    }
+
+    async answer(request is WebRequest) is Responding {
+        (await files.handling(request.request(), request.context())).response();
+    }
+}
+
+// A WebSocket at path, whose connections go to application:
+//
+//     WebRoutes(Get(path: "/", endpoint: site.page), WebSocket("/chat", chat))
+//     WebSocket(path: "/chat", application: chat, access: ListedOriginWebSockets("https://app.example.com"))
+//
+// A browser may come from the pages of this server only, unless access says otherwise.
+object WebSocket does WebRouting {
+    has path is string;
+    has application is WebSocketHandling;
+    has protocols is WebSocketProtocols;
+    has limits is WebSocketLimits;
+    has access is WebSocketAllowing;
+
+    // Requests to path open a connection for application; the other parts are those of WebSocketUpgrade.
+    WebSocket(
+        path is string,
+        application is WebSocketHandling,
+        protocols is WebSocketProtocols = WebSocketProtocols(),
+        limits is WebSocketLimits = WebSocketLimits(),
+        access is WebSocketAllowing = SameOriginWebSockets()
+    ) {
+        self.path = WebPath(path).string();
+        self.application = application;
+        self.protocols = protocols;
+        self.limits = limits;
+        self.access = access;
+    }
+
+    // The answer that opens a connection for the request in context.
+    upgrade(context is HttpRequestContext) is WebSocketUpgrade {
+        WebSocketUpgrade(
+            application: application,
+            context: context,
+            protocols: protocols,
+            limits: limits,
+            access: access
+        );
+    }
+
+    // The route it adds under prefix.
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
+        let pattern = WebPattern(prefix, path).string();
+        [
+            http_routing.Route(
+                method: Method.get,
+                pattern: pattern,
+                handling: WebSocketEndpoint(
+                    self,
+                    chain.empty(),
+                    chain.handling(WebSocketPass().answer, pattern)
+                )
+            )
+        ];
+    }
+
+    // Nothing.
+    extras() is RoutingExtras { RoutingExtras(); }
+}
+
+// Before the upgrade the request passes the chain of its scopes. The end of the chain answers 101; the connection is
+// upgraded when that is still the answer after the whole chain, and any other answer is sent instead.
+hidden object WebSocketEndpoint does Handling {
+    has socket is WebSocket;
+    has open is bool;
+    has passing is Handling;
+
+    WebSocketEndpoint(socket is WebSocket, open is bool, passing is Handling) {
+        self.socket = socket;
+        self.open = open;
+        self.passing = passing;
+    }
+
+    async handling(request is Request, context is HttpRequestContext) is Answering {
+        if !open {
+            let response = (await passing.handling(request, context)).response();
+            if response::Head::status != Status.switching_protocols {
+                return response;
+            }
+        }
+        socket.upgrade(context);
+    }
+}
+
+// The end of the chain before an upgrade.
+hidden object WebSocketPass {
+    WebSocketPass();
+
+    async answer(request is WebRequest) is Responding {
+        Response(status: Status.switching_protocols);
+    }
+}
+
+// The table of an application, which a server takes as it is: HttpServer(…, handling: routes), or WebApplication(routes).
+object WebRoutes does Handling {
+    has origin is http_routing.Routes;
+
+    // The elements, with one Fallback and one Slashes at most. InvalidArgument for a table that cannot be: two routes alike, a
+    // path that is none, a name used twice.
+    WebRoutes(routings is ...WebRouting) {
+        let bare is @ExceptionScope = [];
+        origin = WebRouteTable(RoutingLevel(routings...), bare).routes();
+    }
+
+    // The same, where exceptions answers what the endpoints throw: WebRoutes(AppExceptions(), Get(…)).
+    WebRoutes(exceptions is ExceptionScope, routings is ...WebRouting) {
+        origin = WebRouteTable(RoutingLevel(routings...), [exceptions]).routes();
+    }
+
+    // The table of http/routing it became. Serving it directly saves a step for every request.
+    table() is http_routing.Routes { origin; }
+
+    // Answers request.
+    async handling(request is Request, context is HttpRequestContext) is Answering {
+        await origin.handling(request, context);
+    }
+}
+
+// The answer to what no route matches, in a table without a Fallback.
+hidden object WebNotFound {
+    WebNotFound();
+
+    async answer(request is WebRequest) is Responding {
+        ProblemReply(status: Status.not_found, detail: "no route matches");
+    }
+}
+
+hidden object WebRouteTable {
+    has level is RoutingLevel;
+    has scopes is @ExceptionScope;
+
+    WebRouteTable(level is RoutingLevel, scopes is @ExceptionScope) {
+        self.level = level;
+        self.scopes = scopes;
+    }
+
+    // The routes are made once to learn the names among them, and once more with the links when there are any.
+    routes() is http_routing.Routes {
+        let fallbacks = level.fallbacks();
+        confirm fallbacks.size() <= 1
+            else throw InvalidArgument.because("WebRoutes takes at most one Fallback");
+        let slashes = level.slashes();
+        confirm slashes.size() <= 1
+            else throw InvalidArgument.because("WebRoutes takes at most one Slashes");
+        let plain = self.chain(WebLinks());
+        let first = level.routes("", plain);
+        let patterns = self.patterns(first);
+        let named = patterns.size() > 0;
+        let chain = if named: self.chain(WebLinks(patterns)) else: plain;
+        http_routing.Routes(
+            routes: if named: level.routes("", chain) else: first,
+            fallback: chain.handling(fallbacks[0] else WebNotFound().answer, WebRoute.fallback),
+            rejection: WebRejection(),
+            slashes: slashes[0] else http_routing.SlashPolicy.redirect
+        );
+    }
+
+    // The scopes of the table stand inside its Arounds.
+    hidden chain(links is WebLinks) is RouteChain {
+        scopes.reduce(level.around(RouteChain(links))) -> kept, scope { kept.scope(scope); };
+    }
+
+    // The patterns of the named routes, by name.
+    hidden patterns(routes is @http_routing.Route) is %string:string {
+        routes.reduce([:]) -> kept, route {
+            let name = route::Entry::name;
+            confirm !kept.has(name)
+                else throw InvalidArgument.because("two routes are named " + name);
+            if name == "": kept else: kept + [name: route::Entry::pattern];
+        };
+    }
+}
+
+// What http/routing refuses before any endpoint, as problems.
+hidden object WebRejection does http_routing.RouteRejecting {
+    WebRejection();
+
+    malformed(request is Request, reason is string) is Response {
+        ProblemReply(status: Status.bad_request, detail: reason).response();
+    }
+
+    disallowed(request is Request, allowed is @string) is Response {
+        ProblemReply(
+            status: Status.method_not_allowed,
+            detail: "method " + MethodName(request::Head::method).string() + " is not allowed here",
+            headers: Headers(Header("Allow", allowed.join(", ")))
+        )
+            .response();
+    }
+}
+
+// An endpoint with its chain around it, as http/routing calls it.
+hidden object WebEndpoint does Handling {
+    has endpoint is async (WebRequest) is Responding;
+    has route is WebRoute;
+    has links is WebLinks;
+
+    WebEndpoint(
+        endpoint is async (WebRequest) is Responding,
+        route is WebRoute,
+        links is WebLinks
+    ) {
+        self.endpoint = endpoint;
+        self.route = route;
+        self.links = links;
+    }
+
+    async handling(request is Request, context is HttpRequestContext) is Answering {
+        let answer is Responding = try {
+            await endpoint(WebRequest(request, context, links, route));
+        }
+        catch Exception.status(code, detail) {
+            ExceptionReply(code, detail).problem();
+        };
+        answer.response();
+    }
+}
+
+// The context of a request in the tests below.
+hidden object SampleContext {
+    has parameters is %string:string;
+
+    SampleContext(parameters is %string:string = [:]) {
+        self.parameters = parameters;
+    }
+
+    context() is HttpRequestContext {
+        HttpRequestContext(
+            details: ExchangeDetails(
+                local: IpEndpoint("127.0.0.1:80"),
+                remote: IpEndpoint("127.0.0.1:50000"),
+                version: HttpVersion.http_1_1
+            ),
+            cancellation: Cancellation().cancelling(),
+            parameters: parameters
+        );
+    }
+}
+
+// A POST with a body of some type, for the tests below.
+hidden object SamplePost {
+    has type, body is string;
+
+    SamplePost(:type, :body);
+
+    request() is WebRequest {
+        WebRequest(
+            request: Request(
+                target: RequestTarget("/"),
+                method: Method.post,
+                headers: Headers(Header("Content-Type", type)),
+                body: ByteBody(Utf8Encoded(body).bytes())
+            ),
+            context: SampleContext().context()
+        );
+    }
+}
+
+// What the client is told when a reader refuses: the status and the detail.
+hidden object Refusal {
+    has read is () is string;
+
+    Refusal(read is () is string) {
+        self.read = read;
+    }
+
+    string() is string {
+        try {
+            read();
+        }
+        catch Exception.status(code, detail) {
+            code.string() + " " + detail;
+        }
+    }
+}
+
+test "what JSON lacks is 422 at its pointer" {
+    let body = RequestJson(
+        ParsedJson(
+            `{{"name":"Ada","age":"x","nick":null,"height":1.75,"tags":["a"],"home":{{"city":"Oslo"}}}}`
+        )
+            .root()
+    );
+    test.is(body.text("name"), "Ada");
+    test.is(body.float("height"), 1.75);
+    test.is(body.list("tags").size(), 1);
+    test.is(
+        Refusal(() is string {
+            body.int("age").string();
+        }).string(),
+        "422 JSON value at /age must be number, found string"
+    );
+    test.is(
+        Refusal(() is string {
+            body.text("missing");
+        }).string(),
+        "422 JSON value at /missing is missing"
+    );
+    let nick is RequestJsonMaybeReader = body.maybe("nick");
+    test.ok(!nick.present());
+    test.is(nick.pointer(), "/nick");
+    test.is(nick.text() else "anonymous", "anonymous");
+    test.is(body.maybe("height").float() else 0.0, 1.75);
+    test.is(body.maybe("height").number(), Maybe.some(Decimal("1.75")));
+    test.is(body.maybe("weight").int() else 70, 70);
+    test.is(body.maybe("home").maybe("city").text() else "", "Oslo");
+    test.is(body.maybe("nick").maybe("short").boolean(), Maybe<bool>.none);
+    test.is(
+        match body.maybe("tags").list() {
+            case Maybe.some(items): items[0].text();
+            case Maybe.none: "";
+        },
+        "a"
+    );
+    test.is(
+        match body.maybe("home").object() {
+            case Maybe.some(home): home.text("city");
+            case Maybe.none: "";
+        },
+        "Oslo"
+    );
+    test.is(
+        match body.maybe("home").node() {
+            case Maybe.some(home): home.size();
+            case Maybe.none: 0;
+        },
+        1
+    );
+    test.is(
+        Refusal(() is string {
+            (body.maybe("age").int() else 0).string();
+        }).string(),
+        "422 JSON value at /age must be number, found string"
+    );
+    test.throws(Exception) {
+        body.maybe("name").object();
+    };
+    let long = (10.pow(5000) - 1).string();
+    let large = RequestJson(ParsedJson(`{{"n":{long}}}`).root());
+    test.is(
+        Refusal(() is string {
+            large.int("n").string();
+        }).string().length(),
+        114
+    );
+}
+
+test "the query is read many times, and a broken one is 400" {
+    let context = SampleContext().context();
+    let request = WebRequest(
+        request: Request(target: RequestTarget(path: "/", query: Maybe.some("a=1&b=x+y&a=2"))),
+        context: context
+    );
+    test.is(request.query().text("a"), "1");
+    test.is(request.query().text("b"), "x y");
+    test.is(request.query().names(), ["a", "b"]);
+    test.is(request.query().maybe("c").text() else "none", "none");
+    let absolute = WebRequest(
+        request: Request(url: "http://localhost/notes?limit=5"),
+        context: context
+    );
+    test.is(absolute.query().int("limit"), 5);
+    let broken = WebRequest(
+        request: Request(target: RequestTarget(path: "/", query: Maybe.some("a=%FF"))),
+        context: context
+    );
+    for [1, 2] -> attempt {
+        test.ok(Refusal(() is string {
+            broken.query().text("a");
+        }).string().starts_with("400 invalid query"));
+    }
+}
+
+async test "the fields of a form are read by name, and a wrong one is 422" {
+    let type = "application/x-www-form-urlencoded";
+    let request = SamplePost(type: type, body: "name=Ada+L&age=x&tag=a&tag=b&price=19.90")
+        .request();
+    let form is RequestValues = await request.form();
+    test.is(form.text("name"), "Ada L");
+    test.is(form.list("tag"), ["a", "b"]);
+    test.is(form.number("price"), Decimal("19.9"));
+    test.ok(!form.has("mail"));
+    test.is(
+        Refusal(() is string {
+            form.text("mail");
+        }).string(),
+        "422 form field mail is missing"
+    );
+    test.is(
+        Refusal(() is string {
+            form.int("age").string();
+        }).string(),
+        "422 form field age must be an integer"
+    );
+    let other = try {
+        await SamplePost(type: "text/plain", body: "a=1").request().form();
+        "";
+    }
+    catch Exception.status(code, detail) {
+        code.string() + " " + detail;
+    };
+    test.is(other, "415 unsupported Content-Type: text/plain");
+}
+
+async test "a body over its limit is 413, and a form of too many fields 400 (#1651)" {
+    let type = "application/x-www-form-urlencoded";
+    let fields = (0..10001).map() -> i { "f" + i.string() + "=1"; }.join("&");
+    let crowded = try {
+        await SamplePost(type: type, body: fields).request().form();
+        "";
+    }
+    catch Exception.status(code, detail) {
+        code.string() + " " + detail;
+    };
+    test.is(crowded, "400 form has more than 10000 fields");
+    let allowed = (0..10000).map() -> i { "f" + i.string() + "=1"; }.join("&");
+    let full = await SamplePost(type: type, body: allowed).request().form();
+    test.is(full.text("f9999"), "1");
+    let large = SamplePost(type: type, body: "a=" + "x".repeat(16)).request();
+    for [1, 2] -> attempt {
+        let over = try {
+            await large.form(limit: 8);
+            "";
+        }
+        catch Exception.status(code, detail) {
+            code.string() + " " + detail;
+        };
+        test.is(over, "413 request body exceeds 8 bytes");
+    }
+    // The body is kept: it is read again, as something else.
+    let note = SamplePost(type: "application/problem+json; charset=utf-8", body: `{{"a":1}}`)
+        .request();
+    test.is(await note.text(), `{{"a":1}}`);
+    test.is((await note.json()).int("a"), 1);
+    test.is(
+        try {
+            await note.bytes(limit: 2);
+            "";
+        }
+        catch Exception.status(code, _) {
+            code.string();
+        },
+        "413"
+    );
+    test.is(
+        try {
+            await note.bytes(limit: -1);
+            "";
+        }
+        catch InvalidArgument.because(reason) {
+            reason;
+        },
+        "a limit of a body is not negative"
+    );
+}
+
+async test "a form with files is read part by part" {
+    let body = "--b\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\ntea\r\n--b--\r\n";
+    let request = SamplePost(type: "multipart/form-data; boundary=b", body: body).request();
+    let seen = Atomic("");
+    for await request.multipart() -> part {
+        seen.replace(seen.value() + await part.text());
+    }
+    test.is(seen.value(), "tea");
+    test.is(
+        Refusal(() is string {
+            SamplePost(type: "text/plain", body: "").request().multipart().closed().string();
+        }).string(),
+        "415 unsupported Content-Type: text/plain"
+    );
+    test.is(
+        Refusal(() is string {
+            SamplePost(type: "multipart/form-data", body: "")
+                .request()
+                .multipart()
+                .closed()
+                .string();
+        }).string(),
+        "400 a form with files needs a boundary"
+    );
+}
+
+test "what a client sent is read by name, and a wrong value is 400" {
+    let request = WebRequest(
+        request: Request(
+            target: RequestTarget(
+                path: "/",
+                query: Maybe.some("page=2&tag=a&tag=b&debug=true&bad=x&ratio=0.25")
+            ),
+            headers: Headers(
+                Header("X-Request-Id", "r-1"),
+                Header("Accept", "text/html, application/json"),
+                Header("Content-Length", "12"),
+                Header("Cookie", "sid=abc; count=3")
+            )
+        ),
+        context: SampleContext(["id": "7", "name": "tea"]).context()
+    );
+    test.is(request.path().int("id"), 7);
+    test.is(request.path().text("name"), "tea");
+    test.is(request.path().maybe("slug").text() else "none", "none");
+    test.is(request.path().names(), ["id", "name"]);
+    test.is(request.path().list("slug").size(), 0);
+    let query is RequestValues = request.query();
+    test.is(query.int("page"), 2);
+    test.is(query.list("tag"), ["a", "b"]);
+    test.ok(query.boolean("debug"));
+    test.is(query.float("ratio"), 0.25);
+    test.is(query.number("ratio"), Decimal("0.25"));
+    test.ok(query.has("page") && !query.has("size"));
+    test.is(query.list("size").size(), 0);
+    let page is RequestMaybeReader = query.maybe("page");
+    test.is(page.text(), Maybe.some("2"));
+    test.is(page.int(), Maybe.some(2));
+    test.is(page.float(), Maybe.some(2.0));
+    test.is(page.number(), Maybe.some(Decimal(2)));
+    let size = query.maybe("size");
+    test.is(size.text(), Maybe<string>.none);
+    test.is(size.int(), Maybe<int>.none);
+    test.is(size.float(), Maybe<float>.none);
+    test.is(size.number(), Maybe<Decimal>.none);
+    test.is(size.boolean(), Maybe<bool>.none);
+    test.is(query.maybe("debug").boolean(), Maybe.some(true));
+    test.is(request.header().text("x-request-id"), "r-1");
+    test.is(request.header().int("Content-Length"), 12);
+    test.is(request.header().list("Accept"), ["text/html", "application/json"]);
+    test.is(request.header().names(), ["x-request-id", "accept", "content-length", "cookie"]);
+    test.is(request.header().maybe("X-Trace").text() else "", "");
+    test.is(request.cookies().text("sid"), "abc");
+    test.is(request.cookies().names(), ["sid", "count"]);
+    test.is(request.cookies().maybe("count").int() else 0, 3);
+    test.is(
+        Refusal(() is string {
+            query.int("bad").string();
+        }).string(),
+        "400 query parameter bad must be an integer"
+    );
+    test.is(
+        Refusal(() is string {
+            query.float("bad").string();
+        }).string(),
+        "400 query parameter bad must be a number"
+    );
+    test.is(
+        Refusal(() is string {
+            query.number("bad").string();
+        }).string(),
+        "400 query parameter bad must be a number"
+    );
+    test.is(
+        Refusal(() is string {
+            query.text("q");
+        }).string(),
+        "400 query parameter q is missing"
+    );
+    test.is(
+        Refusal(() is string {
+            query.boolean("page").string();
+        }).string(),
+        "400 query parameter page must be true or false"
+    );
+    test.is(
+        Refusal(() is string {
+            (query.maybe("bad").int() else 0).string();
+        }).string(),
+        "400 query parameter bad must be an integer"
+    );
+    test.is(
+        Refusal(() is string {
+            request.path().int("name").string();
+        }).string(),
+        "400 path parameter name must be an integer"
+    );
+    test.is(
+        Refusal(() is string {
+            request.header().text("X-Missing");
+        }).string(),
+        "400 header field X-Missing is missing"
+    );
+    test.is(
+        Refusal(() is string {
+            request.cookies().int("sid").string();
+        }).string(),
+        "400 cookie sid must be an integer"
+    );
+    // The application asks for what its own route does not have.
+    test.is(
+        try {
+            request.path().text("slug");
+        }
+        catch WebError.no_parameter(name) {
+            "no " + name;
+        },
+        "no slug"
+    );
+}
+
+test "a request without a table has the fallback route" {
+    let request = Request(target: RequestTarget("/notes/7"));
+    let context = SampleContext().context();
+    test.ok(WebRequest(request: request, context: context).route() == WebRoute.fallback);
+    let given = WebRequest(
+        request: request,
+        context: context,
+        route: WebRoute.template("/notes/:id")
+    );
+    test.ok(given.route() == WebRoute.template("/notes/:id"));
+    test.ok(given.route() != WebRoute.template("/notes/7"));
+}
+
+test "links fill the parameters of named routes" {
+    let links = WebLinks(
+        ["user": "/users/:id", "file": "/files/*path", "home": "/", "about": "/about/"]
+    );
+    test.is(links.link("user", RouteParameter("id", 7)), "/users/7");
+    test.is(links.link("user", RouteParameter("id", "a b/c")), "/users/a%20b%2Fc");
+    test.is(links.link("file", RouteParameter("path", "docs/a b.txt")), "/files/docs/a%20b.txt");
+    test.is(links.link("file", RouteParameter("path", "")), "/files");
+    test.is(links.link("home"), "/");
+    test.is(links.link("about"), "/about/");
+    test.is(
+        try {
+            links.link("nobody");
+        }
+        catch WebError.no_route(name) {
+            name;
+        },
+        "nobody"
+    );
+    test.is(
+        try {
+            links.link("user");
+        }
+        catch WebError.link(route, reason) {
+            route + ": " + reason;
+        },
+        "user: /users/:id needs id"
+    );
+    test.throws(WebError) {
+        links.link("user", RouteParameter("id", "7"), RouteParameter("x", "1"));
+    };
+    test.throws(WebError) {
+        links.link("user", RouteParameter("id", ""));
+    };
+}
+
+test "a text reply declares its representation and keeps the given fields" {
+    let response = TextReply(text: "Привет", headers: Headers(Header(name: "X-Trace", value: "t1")))
+        .response();
+    test.is(response::Head::status, Status.ok);
+    test.is(response::Head::headers.items().size(), 3);
+    test.is(response::Head::headers.text("Content-Type"), "text/plain; charset=utf-8");
+    test.is(response.body().length(), Maybe.some(12));
+    test.is(TextReply("ok").response()::Head::headers.items().size(), 2);
+    test.is(
+        TextReply(text: "no", status: Status.forbidden).response()::Head::status,
+        Status.forbidden
+    );
+    test.is(NoContentReply().response()::Head::headers.items().size(), 0);
+    for [Status.no_content, Status.not_modified, Status.switching_protocols] -> bodiless {
+        test.throws(InvalidArgument) {
+            TextReply(text: "x", status: bodiless);
+        };
+    }
+    // What the reply makes itself is refused when it is made, not when it is sent.
+    test.throws(InvalidArgument) {
+        TextReply(text: "x", headers: Headers(Header("Content-Length", "1")));
+    };
+}
+
+test "redirects and created replies carry their location" {
+    let moved = RedirectReply("/notes").response();
+    test.is(moved::Head::status, Status.see_other);
+    test.is(moved::Head::headers.text("Location"), "/notes");
+    test.is(moved::Head::headers.text("Content-Length"), "0");
+    test.is(
+        RedirectReply(location: "/x", status: Status.permanent_redirect).response()::Head::status,
+        Status.permanent_redirect
+    );
+    test.throws(InvalidArgument) {
+        RedirectReply(location: "/x", status: Status.ok);
+    };
+    let created = CreatedReply(location: "/notes/7", value: Json(JsonField("id", 7))).response();
+    test.is(created::Head::status, Status.created);
+    test.is(created::Head::headers.text("Location"), "/notes/7");
+    let shown = CreatedReply(location: "/notes/8", value: Record(Field("id", 8))).response();
+    test.is(Utf8Decoded(shown.body().contained() else []).string(), `{{"id":8}}`);
+    test.throws(InvalidArgument) {
+        RedirectReply("");
+    };
+    test.is(
+        JsonReply(Json(JsonField("a", 1))).response()::Head::headers.text("Content-Type"),
+        "application/json"
+    );
+    test.is(
+        HtmlReply("<p>hi</p>").response()::Head::headers.text("Content-Type"),
+        "text/html; charset=utf-8"
+    );
+}
+
+hidden object SamplePage does HtmlRendering {
+    SamplePage();
+
+    write(destination is WritingText) is void { destination.write("<p>Привет</p>"); }
+
+    html() is Html { Html.trusted("<p>Привет</p>"); }
+}
+
+test "HtmlReply takes a template2 page and Html" {
+    let page = HtmlReply(SamplePage()).response();
+    test.is(page::Head::status, Status.ok);
+    test.is(page::Head::headers.text("Content-Type"), "text/html; charset=utf-8");
+    test.is(page::Head::headers.text("Content-Length"), "19");
+    let failed = HtmlReply(page: SamplePage(), status: Status.unprocessable_content).response();
+    test.is(failed::Head::status, Status.unprocessable_content);
+    let markup = HtmlReply(Html.trusted("<b>x</b>")).response();
+    test.is(markup::Head::headers.text("Content-Length"), "8");
+    test.throws(InvalidArgument) {
+        HtmlReply(page: SamplePage(), status: Status.no_content);
+    };
+}
+
+test "HtmlReply accepts a buffered runtime rendering" {
+    let page = HtmlTemplate(source: "<b><%= x %></b>");
+    let reply = HtmlReply(page: page.rendering(["x": "<&"])).response();
+    test.is(Utf8Decoded(reply.body().contained() else []).string(), "<b>&lt;&amp;</b>");
+}
+
+test "bytes and streams declare their media type" {
+    let png is @byte = [137.byte(), 80.byte(), 78.byte(), 71.byte()];
+    let bytes = BytesReply(bytes: png, media_type: "image/png").response();
+    test.is(bytes::Head::headers.text("Content-Type"), "image/png");
+    test.is(bytes::Head::headers.int("Content-Length"), 4);
+    test.throws(InvalidArgument) {
+        BytesReply(bytes: png, media_type: "png");
+    };
+    let sized = StreamReply(body: ByteBody(png), media_type: "application/octet-stream").response();
+    test.is(sized::Head::headers.int("Content-Length"), 4);
+    let channel is Channel<ServerEvent> = Channel(capacity: 1);
+    let open = StreamReply(
+        body: EventStream(channel.receiving()).response().body(),
+        media_type: "text/plain"
+    )
+        .response();
+    test.ok(!open::Head::headers.has("Content-Length"));
+    channel.receiving().close();
+}
+
+async test "an events reply streams its channel as text/event-stream" {
+    let channel is Channel<ServerEvent> = Channel(capacity: 2);
+    let sending = channel.sending();
+    await sending.send(ServerEvent("hello"));
+    sending.close();
+    let response = EventsReply(channel.receiving()).response();
+    test.is(response::Head::headers.text("Content-Type"), "text/event-stream; charset=utf-8");
+    test.is(response::Head::headers.text("Cache-Control"), "no-cache");
+    let input = response.body().reading();
+    defer input.close();
+    test.is(Utf8Decoded(await input.bytes(1024)).string(), "data: hello\n\n");
+}
+
+test "a file reply answers with the file and keeps the given fields" {
+    let scratch = TemporaryDirectory(prefix: "web-file-reply-");
+    let base = scratch.path();
+    File(base.child("q3.txt")).write("profit");
+    let root = FileRoot(Directory(base));
+    let request = WebRequest(
+        request: Request(target: RequestTarget("/report")),
+        context: SampleContext().context()
+    );
+    let answer = FileReply(
+        request: request,
+        root: root,
+        path: "q3.txt",
+        headers: Headers(Header(name: "Content-Disposition", value: "attachment"))
+    )
+        .response();
+    test.is(answer::Head::status, Status.ok);
+    test.is(answer::Head::headers.text("Content-Disposition"), "attachment");
+    test.is(answer::Head::headers.int("Content-Length"), 6);
+    test.is(answer::Head::headers.text("Content-Type"), "text/plain");
+    test.is(
+        FileReply(request: request, root: root, path: "missing.txt").response()::Head::status,
+        Status.not_found
+    );
+    test.throws(InvalidArgument) {
+        FileReply(
+            request: request,
+            root: root,
+            path: "q3.txt",
+            headers: Headers(Header(name: "Content-Type", value: "text/html"))
+        )
+            .response();
+    };
+    root.close();
+    scratch.close();
+}
+
+// #1460: a file reply is dated on the clock it is given.
+test "a file reply dates its answer on the clock it is given" {
+    let scratch = TemporaryDirectory(prefix: "web-file-clock-");
+    let base = scratch.path();
+    File(base.child("q4.txt")).write("loss");
+    let root = FileRoot(Directory(base));
+    let request = WebRequest(
+        request: Request(target: RequestTarget("/report")),
+        context: SampleContext().context()
+    );
+    let answer = FileReply(
+        request: request,
+        root: root,
+        path: "q4.txt",
+        clock: ManualClock(Instant(unix_seconds: 1000000000))
+    )
+        .response();
+    test.is(answer::Head::status, Status.ok);
+    test.is(answer::Head::headers.text("Date"), "Sun, 09 Sep 2001 01:46:40 GMT");
+    root.close();
+    scratch.close();
+}
+
+test "JsonReply writes a representation as JSON when it is made" {
+    let reply = JsonReply(
+        value: Record(Field("name", "Ada"), Field("admin", false)),
+        status: Status.created
+    );
+    let response = reply.response();
+    test.is(response::Head::status, Status.created);
+    test.is(response::Head::headers.text("Content-Type"), "application/json");
+    test.is(
+        Utf8Decoded(response.body().contained() else []).string(),
+        "{\"name\":\"Ada\",\"admin\":false}"
+    );
+}
+
+test "JsonReply describes its representation once, after checking the status" {
+    let calls = Atomic(0);
+    let counted = Record(() is @Field {
+        calls.replace(calls.value() + 1);
+        [Field("n", calls.value())];
+    });
+    test.throws(InvalidArgument) {
+        JsonReply(value: counted, status: Status.no_content);
+    };
+    test.is(calls.value(), 0);
+    let reply = JsonReply(counted);
+    test.is(calls.value(), 1);
+    test.is(Utf8Decoded(reply.response().body().contained() else []).string(), "{\"n\":1}");
+    test.is(Utf8Decoded(reply.response().body().contained() else []).string(), "{\"n\":1}");
+    test.is(calls.value(), 1);
+}
+
+test "problems name status, title and detail" {
+    test.is(
+        Exception.status(404, "user 7 not found").text(),
+        "Exception.status(404, \"user 7 not found\")"
+    );
+    test.is(
+        ProblemReply(status: Status.not_found, detail: "user 7 not found").title(),
+        "Not Found"
+    );
+    test.is(ProblemReply(status: Status.other(599), detail: "x").title(), "HTTP 599");
+    test.throws(InvalidArgument) {
+        ProblemReply(status: Status.found, detail: "x");
+    };
+    let refused = ProblemReply(
+        status: Status.unauthorized,
+        detail: "token expired",
+        headers: Headers(Header(name: "WWW-Authenticate", value: "Bearer"))
+    )
+        .response();
+    test.is(refused::Head::status, Status.unauthorized);
+    test.is(refused::Head::headers.items().size(), 3);
+}
+
+test "scope prefixes are absolute and have no trailing slash" {
+    test.is(WebPrefix("/api").string(), "/api");
+    for ["/api/", "api", "/"] -> prefix {
+        test.throws(InvalidArgument) {
+            WebPrefix(prefix).string();
+        };
+    }
+}
+
+// Answers with its name, for the tests below.
+hidden object RoutingProbe {
+    has name is string;
+
+    RoutingProbe(name is string) {
+        self.name = name;
+    }
+
+    async answer(request is WebRequest) is Responding {
+        Response(status: Status.ok, headers: Headers(Header(name: "X-Answer", value: name)));
+    }
+
+    async refusal(request is WebRequest) is Responding { throw Exception.status(409, name); }
+
+    async linked(request is WebRequest) is Responding {
+        let link = request.link("note", RouteParameter(name: "id", value: name));
+        Response(status: Status.ok, headers: Headers(Header(name: "X-Answer", value: link)));
+    }
+
+    // Answers with the route it was reached by.
+    async routed(request is WebRequest) is Responding {
+        let label = RouteLabel(request.route()).string();
+        Response(status: Status.ok, headers: Headers(Header(name: "X-Answer", value: label)));
+    }
+}
+
+// A route as the tests below write it: its template, or "(fallback)".
+hidden object RouteLabel {
+    has route is WebRoute;
+
+    RouteLabel(route is WebRoute) {
+        self.route = route;
+    }
+
+    string() is string {
+        match route {
+            case WebRoute.template(pattern) { pattern; }
+            case WebRoute.fallback { "(fallback)"; }
+        }
+    }
+}
+
+// Writes its name and the route the request matched into the trace, then
+// calls inner.
+hidden object RouteAround does Surrounding {
+    has name is string;
+    has trace is Atomic<@string>;
+
+    RouteAround(name is string, trace is Atomic<@string>) {
+        self.name = name;
+        self.trace = trace;
+    }
+
+    async around(request is WebRequest, inner is async (WebRequest) is Responding) is Responding {
+        trace.replace(trace.value() + [name + " " + RouteLabel(request.route()).string()]);
+        await inner(request);
+    }
+}
+
+// Writes its name into the trace on the way in and on the way out, and may
+// refuse without calling inner.
+hidden object TraceAround does Surrounding {
+    has name is string;
+    has trace is Atomic<@string>;
+    has refuses is bool;
+
+    TraceAround(name is string, trace is Atomic<@string>, refuses is bool = false) {
+        self.name = name;
+        self.trace = trace;
+        self.refuses = refuses;
+    }
+
+    async around(request is WebRequest, inner is async (WebRequest) is Responding) is Responding {
+        trace.replace(trace.value() + [name + ">"]);
+        if refuses {
+            return ProblemReply(status: Status.unauthorized, detail: name + " refuses");
+        }
+        let answer = await inner(request);
+        let status = StatusCode(answer.response()::Head::status).number().string();
+        trace.replace(trace.value() + ["<" + name + " " + status]);
+        answer;
+    }
+}
+
+// What a table answers to a method and a path: the X-Answer of a probe, or the
+// status, with the Allow field of a 405.
+hidden object RoutingDispatch {
+    has routes is WebRoutes;
+
+    RoutingDispatch(routes is WebRoutes) {
+        self.routes = routes;
+    }
+
+    async answer(method is Method, path is string) is string {
+        let context = SampleContext().context();
+        let request = Request(
+            target: RequestTarget(path: path, query: Maybe<string>.none),
+            method: method
+        );
+        let result = await routes.handling(request, context);
+        let response = result.response();
+        let headers = response::Head::headers;
+        let status = response::Head::status;
+        if status == Status.ok {
+            return headers.text("X-Answer");
+        }
+        let code = StatusCode(status).number().string();
+        if status == Status.method_not_allowed {
+            return code + " " + headers.text("Allow");
+        }
+        if status == Status.permanent_redirect {
+            return code + " " + headers.text("Location");
+        }
+        code;
+    }
+}
+
+test "routes take one Fallback, and only at the top" {
+    let probe = RoutingProbe("probe");
+    WebRoutes(Get(path: "/a", endpoint: probe.answer), Fallback(probe.answer));
+    WebRoutes(Scope("/api", Get(path: "/a", endpoint: probe.answer)));
+    test.throws(InvalidArgument) {
+        WebRoutes(Fallback(probe.answer), Fallback(probe.answer));
+    };
+    test.throws(InvalidArgument) {
+        WebRoutes(Scope("/api", Get(path: "/a", endpoint: probe.answer), Fallback(probe.answer)));
+    };
+    test.throws(InvalidArgument) {
+        WebRoutes(Resource("/a", Get(probe.answer), Fallback(probe.answer)));
+    };
+    test.is(Fallback(probe.answer).routes("", RouteChain()).size(), 0);
+}
+
+async test "a resource writes its path once for several methods" {
+    let list = RoutingProbe("list");
+    let add = RoutingProbe("add");
+    let show = RoutingProbe("show");
+    let table = RoutingDispatch(
+        WebRoutes(
+            Resource("/notes", Get(list.answer), Post(add.answer)),
+            Scope("/api", Resource("/notes/:id", Get(show.answer)), Resource("", Get(list.answer))),
+        )
+    );
+    test.is(await table.answer(Method.get, "/notes"), "list");
+    test.is(await table.answer(Method.post, "/notes"), "add");
+    test.is(await table.answer(Method.head, "/notes"), "list");
+    test.is(await table.answer(Method.delete, "/notes"), "405 GET, HEAD, POST");
+    test.is(await table.answer(Method.get, "/api/notes/7"), "show");
+    test.is(await table.answer(Method.get, "/api"), "list");
+    test.throws(InvalidArgument) {
+        WebRoutes(Resource("/notes", Get(path: "/x", endpoint: list.answer)));
+    };
+    test.throws(InvalidArgument) {
+        WebRoutes(Resource("/notes", Scope("/x", Get(list.answer))));
+    };
+    test.throws(InvalidArgument) {
+        WebRoutes(Get(list.answer));
+    };
+}
+
+async test "Route takes any one method and Any every method" {
+    let options = RoutingProbe("options");
+    let proxy = RoutingProbe("proxy");
+    let health = RoutingProbe("health");
+    let table = RoutingDispatch(
+        WebRoutes(
+            Route(method: Method.options, path: "/notes", endpoint: options.answer),
+            Any(path: "/proxy/*rest", endpoint: proxy.answer),
+            Get(path: "/proxy/health", endpoint: health.answer),
+            Resource(
+                "/feed",
+                Route(method: Method.other("PROPFIND"), endpoint: options.answer),
+                Any(proxy.answer)
+            ),
+        )
+    );
+    test.is(await table.answer(Method.options, "/notes"), "options");
+    test.is(await table.answer(Method.get, "/notes"), "405 OPTIONS");
+    test.is(await table.answer(Method.get, "/proxy/health"), "health");
+    test.is(await table.answer(Method.put, "/proxy/health"), "proxy");
+    test.is(await table.answer(Method.other("PURGE"), "/proxy/a/b"), "proxy");
+    test.is(await table.answer(Method.other("PROPFIND"), "/feed"), "options");
+    test.is(await table.answer(Method.get, "/feed"), "proxy");
+}
+
+async test "arounds run outer before inner and may answer by themselves" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let stats = RoutingProbe("stats");
+    let conflict = RoutingProbe("taken");
+    let table = RoutingDispatch(
+        WebRoutes(
+            Get(path: "/open", endpoint: stats.answer),
+            Around(TraceAround(name: "log", trace: trace)),
+            Scope(
+                "/admin",
+                Around(TraceAround(name: "auth", trace: trace, refuses: true)),
+                Get(path: "/stats", endpoint: stats.answer),
+            ),
+            Resource(
+                "/notes",
+                Around(TraceAround(name: "notes", trace: trace)),
+                Post(conflict.refusal)
+            ),
+        )
+    );
+    test.is(await table.answer(Method.get, "/open"), "stats");
+    test.is(trace.value().join(" "), "log> <log 200");
+    trace.replace(empty);
+    test.is(await table.answer(Method.get, "/admin/stats"), "401");
+    test.is(trace.value().join(" "), "log> auth> <log 401");
+    trace.replace(empty);
+    test.is(await table.answer(Method.post, "/notes"), "409");
+    test.is(trace.value().join(" "), "log> notes> <notes 409 <log 409");
+    trace.replace(empty);
+    test.is(await table.answer(Method.get, "/missing"), "404");
+    test.is(trace.value().join(" "), "log> <log 404");
+    trace.replace(empty);
+    test.is(await table.answer(Method.delete, "/open"), "405 GET, HEAD");
+    test.is(trace.value().join(" "), "");
+}
+
+// A WebSocket application that is never reached in the tests below.
+hidden object SilentSocket does WebSocketHandling {
+    SilentSocket() {}
+
+    async handle(
+        connection is WebSocketConnection,
+        request is Request,
+        context is HttpRequestContext
+    ) is void {}
+}
+
+async test "an around refuses a WebSocket upgrade or lets it go on" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let routes = WebRoutes(
+        Around(TraceAround(name: "log", trace: trace)),
+        WebSocket(path: "/open", application: SilentSocket()),
+        Scope(
+            "/admin",
+            Around(TraceAround(name: "auth", trace: trace, refuses: true)),
+            WebSocket(path: "/live", application: SilentSocket())
+        ),
+    );
+    let context = SampleContext().context();
+    let open = await routes.handling(Request(target: RequestTarget("/open")), context);
+    test.is(open.response()::Head::status, Status.switching_protocols);
+    test.is(trace.value().join(" "), "log> <log 101");
+    trace.replace(empty);
+    let live = await routes.handling(Request(target: RequestTarget("/admin/live")), context);
+    test.is(live.response()::Head::status, Status.unauthorized);
+    test.is(trace.value().join(" "), "log> auth> <log 401");
+}
+
+async test "a path with or without its final slash is redirected to the declared one" {
+    let probe = RoutingProbe("notes");
+    let table = RoutingDispatch(
+        WebRoutes(
+            Get(path: "/notes", endpoint: probe.answer),
+            Scope("/api", Get(path: "/", endpoint: probe.answer))
+        )
+    );
+    test.is(await table.answer(Method.get, "/notes/"), "308 /notes");
+    test.is(await table.answer(Method.get, "/api"), "308 /api/");
+    test.is(await table.answer(Method.get, "/api/"), "notes");
+    test.is(await table.answer(Method.get, "/elsewhere/"), "404");
+    let strict = RoutingDispatch(
+        WebRoutes(
+            Slashes(http_routing.SlashPolicy.strict),
+            Get(path: "/notes", endpoint: probe.answer)
+        )
+    );
+    test.is(await strict.answer(Method.get, "/notes/"), "404");
+    test.throws(InvalidArgument) {
+        WebRoutes(
+            Scope(
+                "/api",
+                Slashes(http_routing.SlashPolicy.strict),
+                Get(path: "/a", endpoint: probe.answer)
+            )
+        );
+    };
+    test.throws(InvalidArgument) {
+        WebRoutes(
+            Slashes(http_routing.SlashPolicy.strict),
+            Slashes(http_routing.SlashPolicy.redirect)
+        );
+    };
+}
+
+async test "named routes give links to endpoints" {
+    let seven = RoutingProbe("7");
+    let spaced = RoutingProbe("a b");
+    let table = RoutingDispatch(
+        WebRoutes(
+            Get(path: "/notes/:id", endpoint: seven.answer, name: "note"),
+            Get(path: "/seven", endpoint: seven.linked),
+            Scope("/api", Post(path: "/spaced", endpoint: spaced.linked)),
+            Fallback(seven.linked),
+        )
+    );
+    test.is(await table.answer(Method.get, "/seven"), "/notes/7");
+    test.is(await table.answer(Method.post, "/api/spaced"), "/notes/a%20b");
+    test.is(await table.answer(Method.get, "/nowhere/at/all"), "/notes/7");
+    test.throws(InvalidArgument) {
+        WebRoutes(
+            Get(path: "/a", endpoint: seven.answer, name: "x"),
+            Post(path: "/b", endpoint: seven.answer, name: "x")
+        );
+    };
+}
+
+async test "a surrounding learns the full template of the route that matched" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let probe = RoutingProbe("route");
+    let table = RoutingDispatch(
+        WebRoutes(
+            Around(RouteAround(name: "top", trace: trace)),
+            Get(path: "/health", endpoint: probe.routed),
+            Scope(
+                "/api",
+                Resource(
+                    "/notes/:id",
+                    Around(RouteAround(name: "note", trace: trace)),
+                    Get(probe.routed),
+                    Delete(probe.routed)
+                ),
+                Scope("/v2", Get(path: "/items/*rest", endpoint: probe.routed)),
+                Any(path: "/proxy/:target", endpoint: probe.routed),
+            ),
+        )
+    );
+    test.is(await table.answer(Method.get, "/api/notes/7"), "/api/notes/:id");
+    test.is(trace.value().join(", "), "top /api/notes/:id, note /api/notes/:id");
+    trace.replace(empty);
+    test.is(await table.answer(Method.delete, "/api/notes/8"), "/api/notes/:id");
+    test.is(await table.answer(Method.head, "/api/notes/9"), "/api/notes/:id");
+    test.is(await table.answer(Method.get, "/api/v2/items/a/b"), "/api/v2/items/*rest");
+    test.is(await table.answer(Method.other("PURGE"), "/api/proxy/x"), "/api/proxy/:target");
+    test.is(await table.answer(Method.get, "/health"), "/health");
+    test.is(
+        trace.value().join(", "),
+        "top /api/notes/:id, note /api/notes/:id, top /api/notes/:id, note /api/notes/:id, " +
+            "top /api/v2/items/*rest, top /api/proxy/:target, top /health"
+    );
+    for trace.value() -> line {
+        test.ok(!line.contains("/7") && !line.contains("/8") && !line.contains("/9"));
+        test.ok(!line.contains("/a/b") && !line.contains("/x"));
+    }
+    trace.replace(empty);
+    test.is(await table.answer(Method.get, "/missing/7"), "404");
+    test.is(trace.value().join(", "), "top (fallback)");
+    trace.replace(empty);
+    test.is(await table.answer(Method.post, "/health"), "405 GET, HEAD");
+    test.is(await table.answer(Method.get, "/health/"), "308 /health");
+    test.is(trace.value().join(", "), "");
+}
+
+async test "a request on its way to the Fallback has the fallback route" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let probe = RoutingProbe("route");
+    let table = RoutingDispatch(
+        WebRoutes(
+            Slashes(http_routing.SlashPolicy.strict),
+            Around(RouteAround(name: "top", trace: trace)),
+            Get(path: "/notes/:id", endpoint: probe.routed),
+            Fallback(probe.routed),
+        )
+    );
+    test.is(await table.answer(Method.get, "/notes/1"), "/notes/:id");
+    test.is(await table.answer(Method.get, "/nowhere/notes/1"), "(fallback)");
+    test.is(await table.answer(Method.get, "/notes/1/"), "(fallback)");
+    test.is(trace.value().join(", "), "top /notes/:id, top (fallback), top (fallback)");
+}
+
+async test "a table with named routes keeps the route through its links" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let probe = RoutingProbe("route");
+    let table = RoutingDispatch(
+        WebRoutes(
+            Around(RouteAround(name: "top", trace: trace)),
+            Get(path: "/notes/:id", endpoint: probe.routed, name: "note"),
+            Scope("/api", Post(path: "/notes/:id/tags", endpoint: probe.routed)),
+            Fallback(probe.routed),
+        )
+    );
+    test.is(await table.answer(Method.get, "/notes/3"), "/notes/:id");
+    test.is(await table.answer(Method.post, "/api/notes/3/tags"), "/api/notes/:id/tags");
+    test.is(await table.answer(Method.get, "/elsewhere"), "(fallback)");
+    test.is(trace.value().join(", "), "top /notes/:id, top /api/notes/:id/tags, top (fallback)");
+}
+
+async test "a WebSocket route gives its template to the arounds before the upgrade" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let routes = WebRoutes(
+        Around(RouteAround(name: "top", trace: trace)),
+        Scope("/live", WebSocket(path: "/:room", application: SilentSocket())),
+    );
+    let context = SampleContext().context();
+    let open = await routes.handling(Request(target: RequestTarget("/live/kitchen")), context);
+    test.is(open.response()::Head::status, Status.switching_protocols);
+    test.is(trace.value().join(", "), "top /live/:room");
+}
+
+async test "files are served below a path, passing the arounds" {
+    let scratch = TemporaryDirectory(prefix: "web-files-test-");
+    let base = scratch.path();
+    File(base.child("note.txt")).write("tea");
+    let root = FileRoot(Directory(base));
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let probe = RoutingProbe("own");
+    let routed is @string = [];
+    let routes = Atomic(routed);
+    defer routes.close();
+    let table = WebRoutes(
+        Around(TraceAround(name: "log", trace: trace)),
+        Around(RouteAround(name: "route", trace: routes)),
+        Files(path: "/assets", root: root, cache: "no-cache"),
+        Get(path: "/assets/own", endpoint: probe.answer),
+    );
+    let dispatch = RoutingDispatch(table);
+    test.is(await dispatch.answer(Method.get, "/assets/own"), "own");
+    test.is(await dispatch.answer(Method.get, "/assets/missing.txt"), "404");
+    let context = SampleContext().context();
+    let served = (await table.handling(Request(target: RequestTarget("/assets/note.txt")), context))
+        .response();
+    test.is(served::Head::status, Status.ok);
+    test.is(served::Head::headers.text("Cache-Control"), "no-cache");
+    test.is(served::Head::headers.text("Content-Type"), "text/plain");
+    test.ok(trace.value().contains("<log 200"));
+    test.is(
+        routes.value().join(", "),
+        "route /assets/own, route /assets/*file, route /assets/*file"
+    );
+    test.throws(InvalidArgument) {
+        Files(path: "/assets/", root: root);
+    };
+    root.close();
+    scratch.close();
+}
+
+async test "Put and Patch answer their own methods; every route is a WebRouting" {
+    let replace = RoutingProbe("replace");
+    let amend = RoutingProbe("amend");
+    let put is WebRouting = Put(path: "/notes/:id", endpoint: replace.answer);
+    let patch is WebRouting = Patch(path: "/notes/:id", endpoint: amend.answer);
+    test.ok(put.extras().around() == Maybe<Surrounding>.none);
+    test.ok(patch.extras().slashes() == Maybe<http_routing.SlashPolicy>.none);
+    let table = RoutingDispatch(
+        WebRoutes(put, patch, Resource("/tags", Put(replace.answer), Patch(amend.answer)))
+    );
+    test.is(await table.answer(Method.put, "/notes/1"), "replace");
+    test.is(await table.answer(Method.patch, "/notes/1"), "amend");
+    test.is(await table.answer(Method.get, "/notes/1"), "405 PUT, PATCH");
+    test.is(await table.answer(Method.put, "/tags"), "replace");
+    test.is(await table.answer(Method.patch, "/tags"), "amend");
+}
+
+async test "a Surrounding wraps the endpoint, and an ExceptionScope answers what it throws" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let around is Surrounding = TraceAround(name: "log", trace: trace);
+    let boom = RoutingProbe("boom");
+    let table = RoutingDispatch(
+        WebRoutes(Get(path: "/boom", endpoint: boom.refusal), Around(around))
+    );
+    test.is(await table.answer(Method.get, "/boom"), "409");
+    test.is(trace.value().join(" "), "log> <log 409");
+}
+
+// An error of the application, which the table does not know.
+hidden enum RoutingFailure is Error = (because(reason is string));
+
+// Throws Exception.status(code), or an error the framework does not know.
+hidden object ThrowingProbe {
+    has code is int;
+
+    ThrowingProbe(code is int) {
+        self.code = code;
+    }
+
+    async answer(request is WebRequest) is Responding {
+        throw Exception.status(code, "thrown " + code.string());
+    }
+
+    async broken(request is WebRequest) is Responding { throw RoutingFailure.because("broken"); }
+}
+
+// Writes what it saw into the trace and turns the Exception with status from
+// into to: a reply, or, when rethrows, an Exception again. Others pass on.
+hidden object StatusRemap does ExceptionScope {
+    has name is string;
+    has from is int;
+    has to is int;
+    has trace is Atomic<@string>;
+    has rethrows is bool;
+
+    StatusRemap(
+        name is string,
+        from is int,
+        to is int,
+        trace is Atomic<@string>,
+        rethrows is bool = false
+    ) {
+        self.name = name;
+        self.from = from;
+        self.to = to;
+        self.trace = trace;
+        self.rethrows = rethrows;
+    }
+
+    async scoped(
+        request is WebRequest,
+        endpoint is async (WebRequest) is Responding
+    ) is Responding {
+        let answer is Responding = try {
+            await endpoint(request);
+        }
+        catch Exception.status(code, detail) {
+            trace.replace(trace.value() + [name + " " + code.string()]);
+            if code != from {
+                throw;
+            }
+            if rethrows {
+                throw Exception.status(to, detail);
+            }
+            ProblemReply(status: StatusCode(to).status(), detail: detail);
+        };
+        answer;
+    }
+}
+
+async test "a table's exception scope sees an exception before the table's Arounds (#1503)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let invalid = ThrowingProbe(422);
+    let bare = RoutingDispatch(
+        WebRoutes(
+            StatusRemap(name: "table", from: 422, to: 400, trace: trace),
+            Get(path: "/rooms", endpoint: invalid.answer)
+        )
+    );
+    test.is(await bare.answer(Method.get, "/rooms"), "400");
+    test.is(trace.value().join(" "), "table 422");
+    trace.replace(empty);
+    // A pass-through Around in the same table neither hides the exception
+    // from the scope nor sees anything but the translated reply.
+    let wrapped = RoutingDispatch(
+        WebRoutes(
+            StatusRemap(name: "table", from: 422, to: 400, trace: trace),
+            Around(TraceAround(name: "log", trace: trace)),
+            Get(path: "/rooms", endpoint: invalid.answer)
+        )
+    );
+    test.is(await wrapped.answer(Method.get, "/rooms"), "400");
+    test.is(trace.value().join(" "), "log> table 422 <log 400");
+    trace.replace(empty);
+    let nested = RoutingDispatch(
+        WebRoutes(
+            Around(TraceAround(name: "log", trace: trace)),
+            Scope(
+                "/api",
+                StatusRemap(name: "api", from: 422, to: 400, trace: trace),
+                Get(path: "/rooms", endpoint: invalid.answer)
+            )
+        )
+    );
+    test.is(await nested.answer(Method.get, "/api/rooms"), "400");
+    test.is(trace.value().join(" "), "log> api 422 <log 400");
+    trace.replace(empty);
+    // The same holds inside a Scope that has an Around of its own.
+    let guarded = RoutingDispatch(
+        WebRoutes(
+            Scope(
+                "/api",
+                StatusRemap(name: "api", from: 422, to: 400, trace: trace),
+                Around(TraceAround(name: "auth", trace: trace)),
+                Get(path: "/rooms", endpoint: invalid.answer)
+            )
+        )
+    );
+    test.is(await guarded.answer(Method.get, "/api/rooms"), "400");
+    test.is(trace.value().join(" "), "auth> api 422 <auth 400");
+}
+
+async test "errors a scope does not know pass it on their way out (#1503)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let taken = ThrowingProbe(409);
+    let table = RoutingDispatch(
+        WebRoutes(
+            StatusRemap(name: "table", from: 422, to: 400, trace: trace),
+            Around(TraceAround(name: "log", trace: trace)),
+            Get(path: "/taken", endpoint: taken.answer),
+            Get(path: "/broken", endpoint: taken.broken)
+        )
+    );
+    test.is(await table.answer(Method.get, "/taken"), "409");
+    test.is(trace.value().join(" "), "log> table 409 <log 409");
+    trace.replace(empty);
+    let propagated = try {
+        await table.answer(Method.get, "/broken");
+        false;
+    }
+    catch failure is RoutingFailure {
+        failure == RoutingFailure.because("broken");
+    };
+    test.ok(propagated);
+    test.is(trace.value().join(" "), "log>");
+}
+
+async test "Arounds and exception scopes keep their written order, level by level (#1503)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let teapot = ThrowingProbe(418);
+    let invalid = ThrowingProbe(422);
+    let table = RoutingDispatch(
+        WebRoutes(
+            StatusRemap(name: "table", from: 422, to: 400, trace: trace),
+            Around(TraceAround(name: "a", trace: trace)),
+            Around(TraceAround(name: "b", trace: trace)),
+            Scope(
+                "/api",
+                StatusRemap(name: "api", from: 409, to: 422, trace: trace, rethrows: true),
+                Scope(
+                    "/v1",
+                    StatusRemap(name: "v1", from: 418, to: 409, trace: trace, rethrows: true),
+                    Get(path: "/x", endpoint: teapot.answer)
+                )
+            ),
+            Scope(
+                "/admin",
+                Around(TraceAround(name: "c", trace: trace)),
+                Get(path: "/y", endpoint: invalid.answer)
+            )
+        )
+    );
+    // Inner scope first, each passing its translation outwards; the Arounds
+    // see the final reply.
+    test.is(await table.answer(Method.get, "/api/v1/x"), "400");
+    test.is(trace.value().join(" "), "a> b> v1 418 api 409 table 422 <b 400 <a 400");
+    trace.replace(empty);
+    // An Around of an inner level does not hide the exception from an outer
+    // level's scope: c sees the table's reply (#1512).
+    test.is(await table.answer(Method.get, "/admin/y"), "400");
+    test.is(trace.value().join(" "), "a> b> c> table 422 <c 400 <b 400 <a 400");
+}
+
+// Answers RoutingFailure, an error of the application's own, with 404, and
+// writes every error it meets into the trace.
+hidden object OwnErrors does ExceptionScope {
+    has name is string;
+    has trace is Atomic<@string>;
+
+    OwnErrors(name is string, trace is Atomic<@string>) {
+        self.name = name;
+        self.trace = trace;
+    }
+
+    async scoped(
+        request is WebRequest,
+        endpoint is async (WebRequest) is Responding
+    ) is Responding {
+        let answer is Responding = try {
+            await endpoint(request);
+        }
+        catch RoutingFailure.because(reason) {
+            trace.replace(trace.value() + [name + " own"]);
+            ProblemReply(status: Status.not_found, detail: reason);
+        }
+        catch e is Error {
+            trace.replace(trace.value() + [name + " other"]);
+            throw;
+        };
+        answer;
+    }
+}
+
+// Throws an Exception itself, as a login that refuses by exception does.
+hidden object ThrowingAround does Surrounding {
+    ThrowingAround() {}
+
+    async around(request is WebRequest, inner is async (WebRequest) is Responding) is Responding {
+        throw Exception.status(422, "no token");
+    }
+}
+
+// Ends as a cancelled request does.
+hidden object CancelledProbe {
+    CancelledProbe() {}
+
+    async answer(request is WebRequest) is Responding {
+        let source = Cancellation();
+        source.cancel();
+        source.cancelling().check();
+        Response(status: Status.ok);
+    }
+}
+
+async test "an inner Around sees the reply an outer scope makes of an error of the application (#1512)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let own = ThrowingProbe(418);
+    let errors is ExceptionScope = OwnErrors("table", trace);
+    let table = RoutingDispatch(
+        WebRoutes(
+            errors,
+            Around(TraceAround(name: "log", trace: trace)),
+            Scope(
+                "/api",
+                StatusRemap(name: "api", from: 409, to: 422, trace: trace, rethrows: true),
+                Around(TraceAround(name: "auth", trace: trace)),
+                Resource(
+                    "/notes",
+                    Around(TraceAround(name: "notes", trace: trace)),
+                    Get(own.broken),
+                    Post(own.answer)
+                )
+            )
+        )
+    );
+    test.is(await table.answer(Method.get, "/api/notes"), "404");
+    test.is(trace.value().join(" "), "log> auth> notes> table own <notes 404 <auth 404 <log 404");
+    trace.replace(empty);
+    // Each scope is asked, innermost first; then the Exception is its problem
+    // reply, and no scope meets the error again.
+    test.is(await table.answer(Method.post, "/api/notes"), "418");
+    test.is(
+        trace.value().join(" "),
+        "log> auth> notes> api 418 table other <notes 418 <auth 418 <log 418"
+    );
+}
+
+async test "outer scopes pass a translation on to each other inside an inner Around (#1512)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let taken = ThrowingProbe(409);
+    let table = RoutingDispatch(
+        WebRoutes(
+            StatusRemap(name: "table", from: 422, to: 400, trace: trace),
+            Scope(
+                "/api",
+                StatusRemap(name: "api", from: 409, to: 422, trace: trace, rethrows: true),
+                Scope(
+                    "/v1",
+                    Around(TraceAround(name: "log", trace: trace)),
+                    Get(path: "/x", endpoint: taken.answer)
+                )
+            )
+        )
+    );
+    test.is(await table.answer(Method.get, "/api/v1/x"), "400");
+    test.is(trace.value().join(" "), "log> api 409 table 422 <log 400");
+}
+
+async test "what an inner Around throws itself meets the outer scopes (#1512)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let probe = RoutingProbe("notes");
+    let table = RoutingDispatch(
+        WebRoutes(
+            StatusRemap(name: "table", from: 422, to: 400, trace: trace),
+            Scope(
+                "/api",
+                Around(TraceAround(name: "log", trace: trace)),
+                Around(ThrowingAround()),
+                Get(path: "/notes", endpoint: probe.answer)
+            ),
+            Scope("/bare", Around(ThrowingAround()), Get(path: "/notes", endpoint: probe.answer))
+        )
+    );
+    test.is(await table.answer(Method.get, "/api/notes"), "400");
+    test.is(trace.value().join(" "), "log> table 422 <log 400");
+    trace.replace(empty);
+    test.is(await table.answer(Method.get, "/bare/notes"), "400");
+    test.is(trace.value().join(" "), "table 422");
+}
+
+async test "errors no scope knows and cancellations pass an inner Around (#1512)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let broken = ThrowingProbe(500);
+    let table = RoutingDispatch(
+        WebRoutes(
+            StatusRemap(name: "table", from: 422, to: 400, trace: trace),
+            Scope(
+                "/api",
+                Around(TraceAround(name: "log", trace: trace)),
+                Get(path: "/broken", endpoint: broken.broken)
+            )
+        )
+    );
+    let caught = try {
+        await table.answer(Method.get, "/api/broken");
+    }
+    catch RoutingFailure.because(reason) {
+        reason;
+    };
+    test.is(caught, "broken");
+    test.is(trace.value().join(" "), "log>");
+    trace.replace(empty);
+    // A cancellation is no error to answer: the scope meets it only where it
+    // stands itself.
+    let cancelled = RoutingDispatch(
+        WebRoutes(
+            OwnErrors("table", trace),
+            Scope(
+                "/api",
+                Around(TraceAround(name: "log", trace: trace)),
+                Get(path: "/gone", endpoint: CancelledProbe().answer)
+            )
+        )
+    );
+    let ended = try {
+        await cancelled.answer(Method.get, "/api/gone");
+    }
+    catch e is Cancelled {
+        "cancelled";
+    };
+    test.is(ended, "cancelled");
+    test.is(trace.value().join(" "), "log> table other");
+}
+
+async test "a routing of one's own puts the chain around what it serves (#1512)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let chain = RouteChain()
+        .scope(StatusRemap(name: "outer", from: 409, to: 422, trace: trace))
+        .around(TraceAround(name: "log", trace: trace));
+    test.ok(RouteChain().empty());
+    test.ok(!chain.empty());
+    let table = RoutingDispatch(
+        WebRoutes(
+            Get(path: "/taken", endpoint: chain.endpoint(ThrowingProbe(409).answer)),
+            Fallback(RoutingProbe("fallback").answer)
+        )
+    );
+    test.is(await table.answer(Method.get, "/taken"), "422");
+    test.is(trace.value().join(" "), "log> outer 409 <log 422");
+}
+
+// A routing of an application's own: one path that answers with a link.
+hidden object OwnRouting does WebRouting {
+    OwnRouting();
+
+    async answer(request is WebRequest) is Responding {
+        Response(
+            status: Status.ok,
+            headers: Headers(Header("X-Answer", request.link("note", RouteParameter("id", 7))))
+        );
+    }
+
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
+        let pattern = prefix + "/own";
+        [
+            http_routing.Route(
+                method: Method.get,
+                pattern: pattern,
+                handling: chain.handling(self.answer, pattern)
+            )
+        ];
+    }
+
+    extras() is RoutingExtras { RoutingExtras(); }
+}
+
+async test "a routing of one's own is served with the chain and the links of the table" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let probe = RoutingProbe("note");
+    let table = RoutingDispatch(
+        WebRoutes(
+            Scope("/api", Around(RouteAround(name: "api", trace: trace)), OwnRouting()),
+            Get(path: "/notes/:id", endpoint: probe.answer, name: "note")
+        )
+    );
+    test.is(await table.answer(Method.get, "/api/own"), "/notes/7");
+    test.is(trace.value().join(" "), "api /api/own");
+}
+
+test "what an element adds besides routes is one thing or nothing" {
+    let probe = RoutingProbe("x");
+    let nothing is RoutingExtras = RoutingExtras();
+    test.ok(nothing.around() == Maybe<Surrounding>.none);
+    test.is(
+        match Fallback(probe.answer).extras().fallback() {
+            case Maybe.some(_): true;
+            case Maybe.none: false;
+        },
+        true
+    );
+}

@@ -23854,6 +23854,39 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.RUNTIME.HTTP",
+   "discrepancies": [],
+   "family": "Standard library: runtime",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/runtime/http.ok"
+   ],
+   "status": "informative",
+   "title": "std runtime/http public contract (no public declarations)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "normal": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.RUNTIME.IDNA",
    "discrepancies": [],
    "family": "Standard library: runtime",
@@ -26099,6 +26132,42 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.WEB",
+   "discrepancies": [],
+   "family": "Standard library: web",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/web.ok"
+   ],
+   "status": "mandatory",
+   "title": "std web public contract (Any, Around, BytesReply, CreatedReply, Delete, EventsReply, Exception, ExceptionScope, Fallback, FileReply, Files, Get, HtmlReply, JsonReply, NoContentReply, Patch, Post, ProblemReply, Put, RedirectReply, RequestJson, RequestJsonMaybeReader, RequestMaybeReader, RequestValues, Resource, Route, RouteChain, RouteParameter, RoutingExtras, Scope, Slashes, StreamReply, Surrounding, TextReply, WebError, )"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.WEB.APP",
    "discrepancies": [],
    "family": "Standard library: web",
@@ -26107,7 +26176,7 @@
     "std/web/app.ok"
    ],
    "status": "mandatory",
-   "title": "std web/app public contract (InvalidPrefork, Prefork, PreforkFailure, WebApplication)"
+   "title": "std web/app public contract (Prefork, WebApplication)"
   },
   {
    "aspects": {
@@ -26143,79 +26212,7 @@
     "std/web/around.ok"
    ],
    "status": "mandatory",
-   "title": "std web/around public contract (AccessLog, BearerAuth, Compression, Cors, InvalidBearerAuth, InvalidCompression, InvalidCors)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.WEB.EXCEPTION",
-   "discrepancies": [],
-   "family": "Standard library: web",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/web/exception.ok"
-   ],
-   "status": "mandatory",
-   "title": "std web/exception public contract (Exception, ProblemReply)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.WEB.INTERNAL.REPLY",
-   "discrepancies": [],
-   "family": "Standard library: web",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/web/internal/reply.ok"
-   ],
-   "status": "mandatory",
-   "title": "std web/internal/reply public contract (BodyStatus, EmptyReplyResponse, InvalidReply, OpenedReplyFields, OpenedReplyResponse, ReplyMediaType, ReplyResponse)"
+   "title": "std web/around public contract (AccessLog, BearerAuth, Compression, Cors)"
   },
   {
    "aspects": {
@@ -26279,114 +26276,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.WEB.REPLY",
-   "discrepancies": [],
-   "family": "Standard library: web",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/web/reply.ok"
-   ],
-   "status": "mandatory",
-   "title": "std web/reply public contract (BytesReply, CreatedReply, EventsReply, FileReply, HtmlReply, JsonReply, NoContentReply, RedirectReply, StreamReply, TextReply)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.WEB.REQUEST",
-   "discrepancies": [],
-   "family": "Standard library: web",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/web/request.ok"
-   ],
-   "status": "mandatory",
-   "title": "std web/request public contract (InvalidBodyLimit, InvalidWebLink, MissingRouteParameter, RequestJson, RequestJsonOptional, RequestMaybeValue, RequestValues, RouteParameter, WebLinks, WebRequest, WebRoute)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.WEB.ROUTING",
-   "discrepancies": [],
-   "family": "Standard library: web",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/web/routing.ok"
-   ],
-   "status": "mandatory",
-   "title": "std web/routing public contract (Any, Around, Delete, ExceptionScope, Fallback, Files, Get, InvalidWebRoute, Patch, Post, Put, Resource, Route, RouteChain, Scope, Slashes, Surrounding, WebRoutes, WebRouting, WebSocket)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.WEB.SESSION",
    "discrepancies": [],
    "family": "Standard library: web",
@@ -26395,7 +26284,7 @@
     "std/web/session.ok"
    ],
    "status": "mandatory",
-   "title": "std web/session public contract (CsrfProtection, InvalidSessions, MemorySessions, MissingSessionValue, Session, SessionStoring, SessionValue, Sessions)"
+   "title": "std web/session public contract (CsrfProtection, MemorySessions, Session, SessionMaybeReader, SessionStoring, SessionValue, Sessions)"
   },
   {
    "aspects": {
@@ -31425,30 +31314,18 @@
    "STD.TOML.INTERNAL.TREE [boundary]",
    "STD.TOML.INTERNAL.TREE [invalid]",
    "STD.UNICODE [invalid]",
+   "STD.WEB [normal]",
+   "STD.WEB [boundary]",
+   "STD.WEB [invalid]",
    "STD.WEB.APP [normal]",
    "STD.WEB.APP [boundary]",
    "STD.WEB.APP [invalid]",
    "STD.WEB.AROUND [normal]",
    "STD.WEB.AROUND [boundary]",
    "STD.WEB.AROUND [invalid]",
-   "STD.WEB.EXCEPTION [normal]",
-   "STD.WEB.EXCEPTION [boundary]",
-   "STD.WEB.EXCEPTION [invalid]",
-   "STD.WEB.INTERNAL.REPLY [normal]",
-   "STD.WEB.INTERNAL.REPLY [boundary]",
-   "STD.WEB.INTERNAL.REPLY [invalid]",
    "STD.WEB.INTERNAL.REQUEST_LOG [normal]",
    "STD.WEB.INTERNAL.REQUEST_LOG [boundary]",
    "STD.WEB.INTERNAL.REQUEST_LOG [invalid]",
-   "STD.WEB.REPLY [normal]",
-   "STD.WEB.REPLY [boundary]",
-   "STD.WEB.REPLY [invalid]",
-   "STD.WEB.REQUEST [normal]",
-   "STD.WEB.REQUEST [boundary]",
-   "STD.WEB.REQUEST [invalid]",
-   "STD.WEB.ROUTING [normal]",
-   "STD.WEB.ROUTING [boundary]",
-   "STD.WEB.ROUTING [invalid]",
    "STD.WEB.SESSION [normal]",
    "STD.WEB.SESSION [boundary]",
    "STD.WEB.SESSION [invalid]",
@@ -31690,14 +31567,10 @@
    "STD.TESTING.TIME",
    "STD.TEXT",
    "STD.TOML.INTERNAL.TREE",
+   "STD.WEB",
    "STD.WEB.APP",
    "STD.WEB.AROUND",
-   "STD.WEB.EXCEPTION",
-   "STD.WEB.INTERNAL.REPLY",
    "STD.WEB.INTERNAL.REQUEST_LOG",
-   "STD.WEB.REPLY",
-   "STD.WEB.REQUEST",
-   "STD.WEB.ROUTING",
    "STD.WEB.SESSION",
    "STD.WEB.TESTING",
    "STD.XML.INTERNAL.EVENTS",
@@ -31710,5 +31583,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "da31cad5bfb6dc7dbbe522836f90294333025f7e7076692ebce2651d14f26594"
+ "suite_tree_sha256": "d2c023ebf9e6100e72f2b32ebb23afc5a184032add4939173a128c5d74ae98b0"
 }

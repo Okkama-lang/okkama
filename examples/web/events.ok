@@ -1,9 +1,7 @@
 module examples/web/events v1.0.0;
 
 import "web/app" take WebApplication;
-import "web/routing" take WebRoutes, Get;
-import "web/request" take WebRequest;
-import "web/reply" take EventsReply, BytesReply;
+import "web" take BytesReply, EventsReply, Get, WebRequest, WebRoutes;
 import "http" take Responding;
 import "http/sse" take ServerEvent;
 import "http/client" take HttpClient;
@@ -49,7 +47,7 @@ async main() is int {
         Get(path: "/ticks", endpoint: feed.ticks),
         Get(path: "/pixel", endpoint: feed.pixel)
     );
-    let server = (await WebApplication(routes).server("127.0.0.1", 0)).started();
+    let server = (await WebApplication(routes).server()).started();
     let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
 

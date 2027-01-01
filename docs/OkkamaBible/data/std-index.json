@@ -165,6 +165,10 @@
    [
     "uuid",
     "UUIDs of RFC 9562: names of 128 bits that anybody can make without asking whether they are taken."
+   ],
+   [
+    "web",
+    "An HTTP application: a table of routes, whose endpoints are actions that take a request and answer a reply."
    ]
   ],
   "archive": [
@@ -906,7 +910,7 @@
    ],
    [
     "runtime/collections",
-    "The native layer under http/robots, http/routing: the calls those modules make into the host runtime."
+    "The native layer under http/robots."
    ],
    [
     "runtime/compression",
@@ -967,6 +971,10 @@
    [
     "runtime/html",
     "The native layer under html: the call that module makes into the host runtime."
+   ],
+   [
+    "runtime/http",
+    "The native layer under http."
    ],
    [
     "runtime/idna",
@@ -1174,27 +1182,11 @@
    ],
    [
     "web/around",
-    "Code that goes around endpoints with web/routing's Around (#77):"
-   ],
-   [
-    "web/exception",
-    "An HTTP failure."
-   ],
-   [
-    "web/reply",
-    "Endpoint replies."
-   ],
-   [
-    "web/request",
-    "The request as an endpoint sees it: route parameters, query, header fields, cookies and a body read under a byte limit."
-   ],
-   [
-    "web/routing",
-    "Route tables built from controller actions."
+    "Code to put around endpoints with the Around of `web`:"
    ],
    [
     "web/session",
-    "Sessions kept on the server, found by a signed cookie (#208):"
+    "Sessions: values that the server keeps for a visitor, found by a signed cookie."
    ],
    [
     "web/testing",

@@ -1,9 +1,7 @@
 module examples/web/https v1.0.0;
 
 import "web/app" take WebApplication;
-import "web/routing" take WebRoutes, Get;
-import "web/request" take WebRequest;
-import "web/reply" take TextReply;
+import "web" take Get, TextReply, WebRequest, WebRoutes;
 import "http" take HttpVersion, Responding;
 import "http/client" take HttpClient;
 import "http/client_policy" take HttpProtocols;
@@ -18,7 +16,7 @@ import "io/stdout" take Stdout;
 // free loopback port with a certificate made for this example, calls itself
 // with both kinds of client, and drains. A real service reads its own
 // certificate chain and key and calls
-// `await WebApplication(routes).listen(address: "0.0.0.0", port: 8443, tls: identity);`
+// `await WebApplication(routes).listen(8443, tls: identity, address: "0.0.0.0");`
 // which serves until SIGTERM or SIGINT, then lets the requests in flight
 // finish within 10 seconds and returns.
 
@@ -34,7 +32,7 @@ async main() is int {
     let out = Stdout();
     let routes = WebRoutes(Get(path: "/hello/:name", endpoint: Greeting().hello));
     let identity = TlsIdentity(certificates: CERTIFICATE, key: KEY);
-    let server = (await WebApplication(routes).server("127.0.0.1", 0, identity)).started();
+    let server = (await WebApplication(routes).server(identity)).started();
     let base = "https://127.0.0.1:" + server.port().string();
     let modern = HttpClient(
         trust: TrustedCertificates(AUTHORITY),

@@ -7,8 +7,7 @@ import "http" take Header, Headers, HttpVersion, Request, Responding;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
 import "web/around" take BearerAuth, Cors, Compression;
-import "web/request" take WebRequest;
-import "web/reply" take TextReply;
+import "web" take TextReply, WebRequest;
 object Context { Context(); value() is HttpRequestContext {
     HttpRequestContext(details:ExchangeDetails(local: IpEndpoint("127.0.0.1:80"), remote: IpEndpoint("127.0.0.1:50000"), version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());
 } }
@@ -25,7 +24,7 @@ object Bench {
             let request = WebRequest(Request(url:"http://example.test/",headers:Headers(Header("Authorization","Bearer t"+x))),Context().value());
             let auth = await BearerAuth("t"+x).around(request,Endpoint().answer);
             let plain = await Compression(minimum:v).around(request,Endpoint().answer);
-            let cors = Cors("*").around();
+            let cors = Cors("*").extras().around();
             let contribution = auth.response()::Head::code+plain.response()::Head::code+(match cors { case Maybe.some(value) { v; } else { 0; } });
             sum = sum.add(contribution);
         }

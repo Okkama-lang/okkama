@@ -1,5 +1,11 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## `web` is one module, and a mistake in a form is a 422 (#1858, 2027-01-01)
+
+- Values of a path, query, header, cookies and form are `RequestValues`. What is wrong in a body is 422 (a form, JSON), elsewhere 400.
+- A body has a limit of 1 MiB unless told. `listen(port)` serves the loopback address unless told.
+- `WebRouting` is `routes(prefix, chain)` and `extras()`. A chain is built with the table. The order of #1503 and #1512 stands.
+
 ## A UUID is one value that holds its text (#1857, 2027-01-01)
 
 - `Uuid` has a constructor for text, bytes, a namespace, a name in a namespace, and bits of one's own. Equality is of the bits. No role and no object for each

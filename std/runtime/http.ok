@@ -1,0 +1,21 @@
+module runtime/http v1.0.0;
+
+// The native layer under http. Programs use that module instead; these
+// declarations may change with the runtime.
+
+// What stands in the way of a header field: 0 for nothing, 1 for a name that is
+// not a token, 2 for a value that has spaces around it, a control or a
+// character beyond one byte.
+native field_fault(name is string, value is string) is int;
+
+test "a field is checked in one pass" {
+    test.is(field_fault("Content-Type", "text/plain; charset=utf-8"), 0);
+    test.is(field_fault("X", ""), 0);
+    test.is(field_fault("X", "a\tb \u{e9}"), 0);
+    test.is(field_fault("", "a"), 1);
+    test.is(field_fault("X Y", "a"), 1);
+    test.is(field_fault("X", " a"), 2);
+    test.is(field_fault("X", "a\t"), 2);
+    test.is(field_fault("X", "a\r\nb"), 2);
+    test.is(field_fault("X", "a\u{100}"), 2);
+}

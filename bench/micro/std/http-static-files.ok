@@ -12,7 +12,7 @@ import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
 import "http/static" take StaticFiles, StaticPolicy;
 import "random" take PcgRandom;
-import "web/routing" take Files, RouteChain;
+import "web" take FileReply, Files, RouteChain, WebRequest;
 
 object FixedClock does Timing {
     FixedClock();
@@ -84,12 +84,19 @@ object Bench {
             let listing = StaticFiles(root: root, policy: policy).response(Request(url: "http://example.test/"));
             let packed = StaticFiles(root: root, policy: StaticPolicy(precompressed: true)).response(request);
             let routes = Files("/assets", root).routes("", RouteChain());
-            let contribution = (response.body().length() else 0) +
+            let reply = FileReply(
+                request: WebRequest(request, Context().value()),
+                root: root,
+                path: "index.html",
+                clock: FixedClock()
+            ).response();
+            let contribution = (reply.body().length() else 0) + (response.body().length() else 0) +
                 (handled.response().body().length() else 0) + policy.indexes().size() +
                 listing::Head::code + routes.size() + (packed.body().length() else 0) - 7;
             response.body().reading().close();
             handled.response().body().reading().close();
             packed.body().reading().close();
+            reply.body().reading().close();
             root.close();
             sum = sum.add(contribution);
         }

@@ -7,18 +7,20 @@ import "http" take HttpVersion, Request, Responding, Status, StatusClass, Status
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
 import "time" take Duration, Instant, MonotonicInstant, Timing;
-import "web/routing" take WebRoutes, Get, WebSocket, RouteChain;
-import "web/request" take WebRequest;
-import "web/reply" take TextReply;
+import "web" take ExceptionScope, Get, ProblemReply, RouteChain, RoutingExtras, Surrounding, TextReply, WebRequest, WebRoutes, WebSocket;
 import "web/around" take AccessLog;
-import "web/exception" take ProblemReply;
 import "http/handler" take WebSocketHandling;
 import "http/websocket" take WebSocketConnection;
 import "io/stream" take WritingText;
 import "async/atomic" take Atomic;
 object Context { Context(); value() is HttpRequestContext {
     HttpRequestContext(details:ExchangeDetails(local: IpEndpoint("127.0.0.1:80"), remote: IpEndpoint("127.0.0.1:50000"), version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());
-} }object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }object Endpoint { Endpoint(); async answer(request is WebRequest) is Responding { TextReply("ok"); } }object Log does WritingText { has count is Atomic<int>; Log() { count=Atomic(0); } write(values is ...string) is void { let strings is @string=values...; count.replace(count.value()+strings.reduce(0) -> s,x { s+x.length(); }); } writeln(values is ...string) is void { self.write(values...); count.replace(count.value()+1); } size() is int { count.value(); } }object SocketApp does WebSocketHandling { SocketApp(); async handle(connection is WebSocketConnection,request is Request,context is HttpRequestContext) is void {} }
+} }object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }object Endpoint { Endpoint(); async answer(request is WebRequest) is Responding { TextReply("ok"); } }object Through does Surrounding, ExceptionScope {
+    Through();
+    async around(request is WebRequest, inner is async (WebRequest) is Responding) is Responding { await inner(request); }
+    async scoped(request is WebRequest, endpoint is async (WebRequest) is Responding) is Responding { await endpoint(request); }
+}
+object Log does WritingText { has count is Atomic<int>; Log() { count=Atomic(0); } write(values is ...string) is void { let strings is @string=values...; count.replace(count.value()+strings.reduce(0) -> s,x { s+x.length(); }); } writeln(values is ...string) is void { self.write(values...); count.replace(count.value()+1); } size() is int { count.value(); } }object SocketApp does WebSocketHandling { SocketApp(); async handle(connection is WebSocketConnection,request is Request,context is HttpRequestContext) is void {} }
 object Sum { has total is int; Sum(:total); add(value is int) is ^Sum { ^total = total + value; } total() is int { total; } }
 
 object Bench {
@@ -38,7 +40,10 @@ object Bench {
             context.report(ExchangeEnd.answered(reply.response()::Head::status));
             let socket = WebSocket("/ws"+x,SocketApp()).routes("",RouteChain());
             let problem = ProblemReply(Status.other(499),x);
-            let contribution = result.response()::Head::code+reply.response()::Head::code+log.size()+socket.size()+problem.title().length()+(if StatusCode(Status.ok).class()==StatusClass.successful { 1; } else { 0; });
+            let handling = RouteChain().scope(Through()).around(Through()).handling(Endpoint().answer, "/"+x);
+            let chained = await handling.handling(request,context);
+            let extras = RoutingExtras(Through());
+            let contribution = (match extras.around() { case Maybe.some(_): chained.response()::Head::code; case Maybe.none: 0; })+result.response()::Head::code+reply.response()::Head::code+log.size()+socket.size()+problem.title().length()+(if StatusCode(Status.ok).class()==StatusClass.successful { 1; } else { 0; });
             sum = sum.add(contribution);
         }
         sum.total();

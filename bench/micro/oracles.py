@@ -96,7 +96,7 @@ HTTP244_PROGRAMS = frozenset({
     'mail-mailbox-membership', 'mail-message-string', 'mbox-string',
     'smtp-data-bytes', 'smtp-maximum-size',
     'smtp-reply-fed', 'smtp-session-response', 'web-around-routes', 'web-exception-response',
-    'web-internal-reply-response', 'web-reply-response', 'web-request-link', 'web-routing-routes',
+    'web-reply-response', 'web-request-link', 'web-routing-routes',
     'web-session-text', 'web-testing-get', 'websocket-client-limits', 'websocket-frame-bytes',
     'websocket-handshake-string', 'websocket-messages-accept', 'websocket-origin-allowed',
     'websocket-reading-frame', 'websocket-server-protocols', 'websocket-text',
@@ -700,14 +700,12 @@ def http244_contribution(name, i):
     if name == 'smtp-session-response': return sum(base64.b64encode(("\0u"+x+"\0pw"+x).encode()))
     # TextReply response с framing
     if name == 'web-reply-response': return len("body"+x)
-    # Общая сборка web response
-    if name == 'web-internal-reply-response': return 201
     # RFC 9457 problem JSON
     if name == 'web-exception-response': return len(json.dumps({"type":"about:blank","title":"Not Found","status":404,"detail":"missing"+x},separators=(",",":")))
     # Обратный routing и percent encoding
     if name == 'web-request-link': return len("/notes/a%20"+x)
     # Lookup session value без random/clock
-    if name == 'web-session-text': return len("u"+x)
+    if name == 'web-session-text': return len("u"+x)+2*v+1
     # First-party cookie context
     if name == 'http-cookie-client-context': return len("https://site"+x+".test")+len("site"+x+".test")
     # Proxy из явно заданного изолированного Environment
@@ -790,16 +788,15 @@ WORK244_ORACLES = {
     'http2-conversation-exchange': lambda i, v, x: 200+v,
     'http2-server-lifecycle': lambda i, v, x: v,
     'web-json-readers': lambda i, v, x: 4*v + len("a"+x) + 8,
-    'web-json-optionals': lambda i, v, x: 4*v + len("a"+x) + 2,
+    'web-json-optionals': lambda i, v, x: 7*v + len("a"+x) + 2,
     'web-request-values': lambda i, v, x: 4*v + 2*len(x) + 4,
-    'web-request-bodies': lambda i, v, x: v+24+5*len(x),
+    'web-request-bodies': lambda i, v, x: v+25+6*len(x),
     'web-reply-html': lambda i, v, x: len("<p>"+x+"</p>")+200,
     'web-reply-json': lambda i, v, x: len(x)+6+200,
     'web-reply-created': lambda i, v, x: len(x)+6+201,
     'web-reply-bytes': lambda i, v, x: 201,
     'web-reply-stream': lambda i, v, x: 201,
     'web-reply-empty': lambda i, v, x: 509+len(x),
-    'web-reply-fields': lambda i, v, x: 405+v,
     'web-routing-methods': lambda i, v, x: 16+2*len(x),
     'web-testing-methods': lambda i, v, x: 1400,
     'http-body-stream': lambda i, v, x: 3*v+1,
@@ -831,7 +828,7 @@ WORK244_ORACLES = {
     'http-target-forms': lambda i, v, x: 32+6*len(x),
     'http-target-kind-errors': lambda i, v, x: v+10,
     'web-session-memory': lambda i, v, x: v,
-    'web-session-lifecycle': lambda i, v, x: len(x)+43+43+200+len("sid=; Path=/; SameSite=Lax; Secure; HttpOnly; Max-Age=0"),
+    'web-session-lifecycle': lambda i, v, x: 2*len(x)+43+43+200+len("sid=; Path=/; SameSite=Lax; Secure; HttpOnly; Max-Age=0"),
     'web-around-auth': lambda i, v, x: 400+v,
     'mail-reply-snapshots': lambda i, v, x: 6+len(x),
     'imap-session-select': lambda i, v, x: 2+5+v+4,
@@ -875,14 +872,14 @@ WORK244_ORACLES = {
     'mail-mbox-file': lambda i, v, x: 3+32+34+len(x),
     'mail-maildir-files': lambda i, v, x: 2+len(x),
     'http-cookie-files': lambda i, v, x: 1,
-    'http-static-files': lambda i, v, x: 216,
+    'http-static-files': lambda i, v, x: 223,
     'websocket-frame-headers': lambda i, v, x: 4001+3*v,
     'websocket-session-memory': lambda i, v, x: 3*v+sum(map(ord,x))*2+4*len(x)+sum(map(ord,'{"n":}'))+6+130*2+129*2+137+1+3,
     'websocket-handshake-pair': lambda i, v, x: 102+len(x),
     'websocket-server-memory': lambda i, v, x: v,
     'websocket-client-upgrade': lambda i, v, x: len(x),
     'http-routing-dispatch': lambda i, v, x: v+405,
-    'web-routing-dispatch': lambda i, v, x: 400+len('127.0.0.1 "GET http://example.test/'+x+'" 200 0.000 ms\n')+10,
+    'web-routing-dispatch': lambda i, v, x: 600+len('127.0.0.1 "GET http://example.test/'+x+'" 200 0.000 ms\n')+10,
     'http1-exchange-body': lambda i, v, x: 5+v,
     'http1-continue': lambda i, v, x: 200+v,
     'http-connection-policies': lambda i, v, x: len("http://example.test/"+x)+6+4*((len(x)+5)//3)+1,

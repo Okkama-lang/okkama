@@ -61,6 +61,49 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **A web service is one import, `web` (#1858).** The module takes the place of `web/request`, `web/reply`, `web/exception` and `web/routing`; `web/app`,
+  `web/around`, `web/session` and `web/testing` stay. The values of a path, a query, a header, a cookie and a form read in the same way, a body has a
+  limit of its own, and what a client did wrong in a form is no longer a 500.
+
+  ```okkama
+  import "web" take Get, JsonReply, Post, RedirectReply, Resource, WebRequest, WebRoutes;
+  import "web/app" take WebApplication;
+
+  async add(request is WebRequest) is Responding {
+      let form = await request.form();            // at most 1 MiB; form(limit: 4096) says otherwise
+      let title = form.text("title");             // 422 "form field title is missing" without one
+      let stars = form.maybe("stars").int() else 0;
+      RedirectReply("/notes/" + (await notes.added(title, stars)).string());
+  }
+
+  await WebApplication(WebRoutes(Resource("/notes", Get(notes.list), Post(notes.add)))).listen(8000);
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `import "web/request"`, `"web/reply"`, `"web/exception"`, `"web/routing"` | `import "web"` |
+  | `request.json(4096)`, `form(4096)`, `text(4096)`, `bytes(4096)` | the same, or `request.json()` with a limit of 1 MiB |
+  | `request.form(4096)` is a `UrlQuery`; a missing field is a 500 | `RequestValues`, like `query()`; a missing or wrong field is a 422 |
+  | – | `request.multipart()` for a form with files |
+  | `request.parameters()` | `request.query()` |
+  | `text`, `int`, `boolean`, `list`, `maybe` | `float`, `number`, `has` and `names` too |
+  | `body.optional("nick").text("anonymous")` | `body.maybe("nick").text() else "anonymous"` |
+  | `RouteParameter(name: "id", value: id.string())` | `RouteParameter("id", id)` |
+  | `listen(address: "127.0.0.1", port: 8000)` | `listen(8000)`, `listen(8000, address: "0.0.0.0")`; `server()` in the same way |
+  | `Cors(origin: "https://a.example")` | `Cors("https://a.example", "https://b.example")`, `Cors("*")` |
+  | `SessionValue(name: "user", value: id.string())`, `session.text("user")` | `SessionValue("user", id)`, `session.int("user")`; flags too |
+  | – | `await sessions.save(session + SessionValue("theme", "dark") - "draft")` |
+  | `WebRoutes(routings)`, `Scope("/a", routings)` with an array | `WebRoutes(routings...)`, `Scope("/a", routings...)` |
+  | `WebRoutes(routings, fallback)` | `WebRoutes(routings..., Fallback(fallback))` |
+  | `WebRouting` of one's own with `routes`, `around`, `fallback`, `slashes` | `routes(prefix, chain)` and `extras() is RoutingExtras` |
+  | `RequestMaybeValue`, `RequestJsonOptional` | `RequestMaybeReader`, `RequestJsonMaybeReader` |
+  | `InvalidReply`, `InvalidWebRoute`, `InvalidBodyLimit`, `InvalidCors`, `InvalidCompression`, `InvalidBearerAuth`, `InvalidSessions`, `InvalidPrefork` | `InvalidArgument` |
+  | `InvalidWebLink`, `MissingRouteParameter`, `MissingSessionValue`, `PreforkFailure` | `WebError` |
+
+  A reply refuses a header that it writes itself when it is made, not when it is sent. `Cors` marks each reply that depends on the origin with
+  `Vary: Origin`, so a cache does not hand it to another site. A request takes half to two thirds of the time it took inside the table: a plain reply 1.1 µs
+  instead of 2.1, two arounds 1.9 instead of 3.3.
+
 - **A UUID is one value, `Uuid`, and version 7 is here (#1857).** The module `uuid` takes the place of `uuid/value` and `uuid/generation`. UUIDs are
   equal when their bits are, however they were made.
 

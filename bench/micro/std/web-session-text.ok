@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "web/session" take Session;
+import "web/session" take Session, SessionValue;
 import "http/cookie" take SetCookie;
 
 
@@ -15,7 +15,9 @@ object Bench {
         let v = i % 251 + 1;
         let x = v.string();
         let value = Session("id"+x,["user":"u"+x],SetCookie("sid",x),"csrf");
-        let contribution = value.text("user").length();
+        let changed = value + SessionValue("n", v) + SessionValue("on", true) - "user";
+        let contribution = value.text("user").length() + changed.int("n") + (changed.maybe("n").int() else 0)
+            + (if changed.boolean("on") && (changed.maybe("on").boolean() else false) && !changed.has("user") { 1; } else { 0; });
         self.run(i + 1, n, acc + contribution);
     }
 }

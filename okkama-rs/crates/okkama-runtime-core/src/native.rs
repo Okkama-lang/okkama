@@ -32,7 +32,9 @@ pub(crate) mod host;
 pub(crate) mod idna;
 pub(crate) mod json;
 pub(crate) mod json_split;
-/// Plain text laid out; Sparrow's text provider calls it where the text is.
+/// The check of a header field; Sparrow's text provider calls it where the text is.
+pub mod http;
+/// Plain text laid out; the same provider calls it.
 pub mod layout;
 /// Percent-encoding of the components of a URL; the same provider calls it.
 pub mod percent;

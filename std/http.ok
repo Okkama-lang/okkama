@@ -73,6 +73,7 @@ import "json" take Json, JsonField, ParsedJson;
 import "error" take InvalidArgument, InvalidState;
 import "operators" take Adding, Subtracting;
 import "http/internal/optional_space" take OptionalSpace;
+import "runtime/http" take field_fault;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, IoError;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
@@ -552,17 +553,12 @@ object Header does HeaderField {
     // name with value; HttpError.field for a name that is not a token, and for a value with a control or a character beyond
     // one byte. Spaces and tabs around the value are removed.
     Header(name is string, value is string) {
-        confirm HttpToken(name).valid()
-            else throw HttpError.field(name, "field name must be an HTTP token");
+        let fault = field_fault(name, value);
+        confirm fault != 1 else throw HttpError.field(name, "field name must be an HTTP token");
         self.name = name;
         // A token is ASCII, where lower() is the ASCII mapping.
         key = name.lower();
-        self.value = if value =~ m/^(?:[\x{21}-\x{7e}\x{80}-\x{ff}](?:[\t\x{20}-\x{7e}\x{80}-\x{ff}]*[\x{21}-\x{7e}\x{80}-\x{ff}])?)?$/ {
-            value;
-        }
-        else {
-            HeaderValue(name: name, origin: value).string();
-        };
+        self.value = if fault == 0: value else: HeaderValue(name: name, origin: value).string();
     }
 
     // This field.
@@ -1923,7 +1919,7 @@ hidden object MessageBodyBytes does AsyncReading {
 }
 
 // What an endpoint answers: a Response, or a reply that builds one with its defaults (TextReply, JsonReply and the others in
-// web/reply).
+// web).
 role Responding {
     // The response.
     response() is Response;

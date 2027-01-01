@@ -3337,28 +3337,11 @@
     "allocation_sensitive": true,
     "targets": [
       "http",
-      "web/reply"
+      "web"
     ],
     "actions": [
-      "web/reply:TextReply.response",
-      "web/reply:TextReply.new",
-      "http:Headers.int"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "web-internal-reply-response": {
-    "path": "std/web-internal-reply-response.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "http",
-      "web/internal/reply"
-    ],
-    "actions": [
-      "web/internal/reply:ReplyResponse.response",
-      "web/internal/reply:ReplyResponse.new",
-      "http:Headers.new",
+      "web:TextReply.response",
+      "web:TextReply.new",
       "http:Headers.int"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
@@ -3370,11 +3353,11 @@
     "allocation_sensitive": true,
     "targets": [
       "http",
-      "web/exception"
+      "web"
     ],
     "actions": [
-      "web/exception:ProblemReply.response",
-      "web/exception:ProblemReply.new",
+      "web:ProblemReply.response",
+      "web:ProblemReply.new",
       "http:Headers.int"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
@@ -3385,12 +3368,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "web/request"
+      "web"
     ],
     "actions": [
-      "web/request:WebLinks.link",
-      "web/request:WebLinks.new",
-      "web/request:RouteParameter.new"
+      "web:WebLinks.link",
+      "web:WebLinks.new",
+      "web:RouteParameter.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3404,9 +3387,17 @@
       "web/session"
     ],
     "actions": [
-      "web/session:Session.text",
+      "http/cookie:SetCookie.new",
+      "web/session:Session.boolean",
+      "web/session:Session.int",
+      "web/session:Session.maybe",
+      "web/session:Session.minus",
       "web/session:Session.new",
-      "http/cookie:SetCookie.new"
+      "web/session:Session.plus",
+      "web/session:Session.text",
+      "web/session:SessionMaybeReader.boolean",
+      "web/session:SessionMaybeReader.int",
+      "web/session:SessionValue.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3800,13 +3791,13 @@
     "allocation_sensitive": true,
     "targets": [
       "http/routing",
-      "web/routing"
+      "web"
     ],
     "actions": [
-      "web/routing:Get.routes",
-      "web/routing:Get.new",
-      "web/routing:RouteChain.new",
-      "web/routing:RouteChain.endpoint"
+      "web:Get.routes",
+      "web:Get.new",
+      "web:RouteChain.new",
+      "web:RouteChain.endpoint"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3817,17 +3808,16 @@
     "allocation_sensitive": true,
     "targets": [
       "http/exchange",
-      "web/reply",
-      "web/routing",
+      "web",
       "web/testing"
     ],
     "actions": [
       "web/testing:WebTestClient.get",
       "web/testing:WebTestClient.new",
-      "web/routing:WebRoutes.new",
-      "web/routing:Get.new",
+      "web:WebRoutes.new",
+      "web:Get.new",
       "http/exchange:ClientResponse.text",
-      "web/reply:TextReply.new"
+      "web:TextReply.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -4984,21 +4974,21 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "web/request"
+      "web"
     ],
     "actions": [
-      "web/request:RequestJson.at",
-      "web/request:RequestJson.boolean",
-      "web/request:RequestJson.float",
-      "web/request:RequestJson.get",
-      "web/request:RequestJson.has",
-      "web/request:RequestJson.int",
-      "web/request:RequestJson.items",
-      "web/request:RequestJson.list",
-      "web/request:RequestJson.names",
-      "web/request:RequestJson.number",
-      "web/request:RequestJson.size",
-      "web/request:RequestJson.text"
+      "web:RequestJson.at",
+      "web:RequestJson.boolean",
+      "web:RequestJson.float",
+      "web:RequestJson.get",
+      "web:RequestJson.has",
+      "web:RequestJson.int",
+      "web:RequestJson.items",
+      "web:RequestJson.list",
+      "web:RequestJson.names",
+      "web:RequestJson.number",
+      "web:RequestJson.size",
+      "web:RequestJson.text"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -5008,16 +4998,19 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "web/request"
+      "web"
     ],
     "actions": [
-      "web/request:RequestJson.optional",
-      "web/request:RequestJsonOptional.boolean",
-      "web/request:RequestJsonOptional.int",
-      "web/request:RequestJsonOptional.items",
-      "web/request:RequestJsonOptional.node",
-      "web/request:RequestJsonOptional.number",
-      "web/request:RequestJsonOptional.text"
+      "web:RequestJson.maybe",
+      "web:RequestJsonMaybeReader.boolean",
+      "web:RequestJsonMaybeReader.float",
+      "web:RequestJsonMaybeReader.int",
+      "web:RequestJsonMaybeReader.list",
+      "web:RequestJsonMaybeReader.maybe",
+      "web:RequestJsonMaybeReader.node",
+      "web:RequestJsonMaybeReader.number",
+      "web:RequestJsonMaybeReader.object",
+      "web:RequestJsonMaybeReader.text"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -5027,19 +5020,18 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "web/request"
+      "web"
     ],
     "actions": [
-      "web/request:RequestMaybeValue.boolean",
-      "web/request:RequestMaybeValue.int",
-      "web/request:WebRequest.cookies",
-      "web/request:WebRequest.header",
-      "web/request:WebRequest.link",
-      "web/request:WebRequest.method",
-      "web/request:WebRequest.new",
-      "web/request:WebRequest.parameters",
-      "web/request:WebRequest.path",
-      "web/request:WebRequest.query"
+      "web:RequestMaybeReader.boolean",
+      "web:RequestMaybeReader.int",
+      "web:WebRequest.cookies",
+      "web:WebRequest.header",
+      "web:WebRequest.link",
+      "web:WebRequest.method",
+      "web:WebRequest.new",
+      "web:WebRequest.path",
+      "web:WebRequest.query"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -5050,15 +5042,16 @@
     "allocation_sensitive": true,
     "targets": [
       "http",
-      "web/request"
+      "web"
     ],
     "actions": [
       "http:Request.bytes",
       "http:Request.text",
-      "web/request:WebRequest.bytes",
-      "web/request:WebRequest.form",
-      "web/request:WebRequest.json",
-      "web/request:WebRequest.text"
+      "web:WebRequest.bytes",
+      "web:WebRequest.form",
+      "web:WebRequest.json",
+      "web:WebRequest.multipart",
+      "web:WebRequest.text"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -5068,11 +5061,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "web/reply"
+      "web"
     ],
     "actions": [
-      "web/reply:HtmlReply.new",
-      "web/reply:HtmlReply.response"
+      "web:HtmlReply.new",
+      "web:HtmlReply.response"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -5082,11 +5075,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "web/reply"
+      "web"
     ],
     "actions": [
-      "web/reply:JsonReply.new",
-      "web/reply:JsonReply.response"
+      "web:JsonReply.new",
+      "web:JsonReply.response"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -5096,11 +5089,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "web/reply"
+      "web"
     ],
     "actions": [
-      "web/reply:CreatedReply.new",
-      "web/reply:CreatedReply.response"
+      "web:CreatedReply.new",
+      "web:CreatedReply.response"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -5110,11 +5103,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "web/reply"
+      "web"
     ],
     "actions": [
-      "web/reply:BytesReply.new",
-      "web/reply:BytesReply.response"
+      "web:BytesReply.new",
+      "web:BytesReply.response"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -5124,11 +5117,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "web/reply"
+      "web"
     ],
     "actions": [
-      "web/reply:StreamReply.new",
-      "web/reply:StreamReply.response"
+      "web:StreamReply.new",
+      "web:StreamReply.response"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -5138,30 +5131,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "web/reply"
+      "web"
     ],
     "actions": [
-      "web/reply:NoContentReply.response",
-      "web/reply:RedirectReply.new",
-      "web/reply:RedirectReply.response"
-    ],
-    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
-  },
-  "web-reply-fields": {
-    "path": "std/web-reply-fields.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "web/internal/reply"
-    ],
-    "actions": [
-      "web/internal/reply:BodyStatus.new",
-      "web/internal/reply:EmptyReplyResponse.response",
-      "web/internal/reply:OpenedReplyFields.fields",
-      "web/internal/reply:OpenedReplyResponse.new",
-      "web/internal/reply:OpenedReplyResponse.response",
-      "web/internal/reply:ReplyMediaType.new"
+      "web:NoContentReply.new",
+      "web:NoContentReply.response",
+      "web:RedirectReply.new",
+      "web:RedirectReply.response"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -5171,18 +5147,18 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "web/routing"
+      "web"
     ],
     "actions": [
-      "web/routing:Delete.new",
-      "web/routing:Patch.new",
-      "web/routing:Post.new",
-      "web/routing:Put.new",
-      "web/routing:Resource.new",
-      "web/routing:Resource.routes",
-      "web/routing:Route.new",
-      "web/routing:Scope.new",
-      "web/routing:Scope.routes"
+      "web:Delete.new",
+      "web:Patch.new",
+      "web:Post.new",
+      "web:Put.new",
+      "web:Resource.new",
+      "web:Resource.routes",
+      "web:Route.new",
+      "web:Scope.new",
+      "web:Scope.routes"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -5666,9 +5642,11 @@
     ],
     "actions": [
       "web/session:CsrfProtection.around",
+      "web/session:MemorySessions.remove",
       "web/session:Sessions.ended",
       "web/session:Sessions.found",
       "web/session:Sessions.new",
+      "web/session:Sessions.save",
       "web/session:Sessions.session",
       "web/session:Sessions.started"
     ],
@@ -5687,7 +5665,7 @@
       "web/around:BearerAuth.new",
       "web/around:Compression.around",
       "web/around:Compression.new",
-      "web/around:Cors.around"
+      "web/around:Cors.extras"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6113,12 +6091,12 @@
     "allocation_sensitive": true,
     "targets": [
       "http/sse",
-      "web/reply"
+      "web"
     ],
     "actions": [
       "http/sse:EventStream.new",
       "http/sse:EventStream.response",
-      "web/reply:EventsReply.response"
+      "web:EventsReply.response"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6353,14 +6331,16 @@
     "allocation_sensitive": true,
     "targets": [
       "http/static",
-      "web/routing"
+      "web"
     ],
     "actions": [
       "http/static:StaticFiles.handling",
       "http/static:StaticFiles.new",
       "http/static:StaticFiles.response",
-      "web/routing:Files.new",
-      "web/routing:Files.routes"
+      "web:FileReply.new",
+      "web:FileReply.response",
+      "web:Files.new",
+      "web:Files.routes"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
@@ -6479,17 +6459,20 @@
     "allocation_sensitive": true,
     "targets": [
       "http",
-      "web/around",
-      "web/exception",
-      "web/routing"
+      "web",
+      "web/around"
     ],
     "actions": [
       "http:StatusCode.class",
       "web/around:AccessLog.around",
-      "web/exception:ProblemReply.title",
-      "web/routing:WebRoutes.handling",
-      "web/routing:WebSocket.new",
-      "web/routing:WebSocket.routes"
+      "web:ProblemReply.title",
+      "web:RouteChain.around",
+      "web:RouteChain.handling",
+      "web:RouteChain.scope",
+      "web:RoutingExtras.new",
+      "web:WebRoutes.handling",
+      "web:WebSocket.new",
+      "web:WebSocket.routes"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },

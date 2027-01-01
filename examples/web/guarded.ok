@@ -1,10 +1,9 @@
 module examples/web/guarded v1.0.0;
 
 import "web/app" take WebApplication;
-import "web/routing" take WebRoutes, Get, Delete, Any, Around, Scope, Resource;
+import "web" take Any, Around, Delete, Get, NoContentReply, Resource, Scope, TextReply, WebRequest,
+    WebRoutes;
 import "web/around" take BearerAuth;
-import "web/request" take WebRequest;
-import "web/reply" take TextReply, NoContentReply;
 import "http" take Header, Headers, Method, MethodName, Request, Responding;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
@@ -38,10 +37,10 @@ async main() is int {
         ),
         Any(path: "/echo", endpoint: site.echo),
     );
-    let server = (await WebApplication(routes).server("127.0.0.1", 0)).started();
+    let server = (await WebApplication(routes).server()).started();
     let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
-    let token = Headers(Header(name: "Authorization", value: "Bearer s3cret"));
+    let token = Headers(Header("Authorization", "Bearer s3cret"));
 
     let anonymous = await client.get(base + "/admin/notes");
     out.writeln("GET /admin/notes without a token -> ", anonymous::Head::code);

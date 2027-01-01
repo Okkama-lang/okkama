@@ -70,10 +70,8 @@ import "net/ip" take IpAddress;
 import "net/tcp" take TcpListening;
 import "time" take Duration;
 import "web/around" take BearerAuth;
-import "web/exception" take Exception;
-import "web/reply" take CreatedReply, JsonReply, RedirectReply, TextReply;
-import "web/request" take WebRequest;
-import "web/routing" take Around, Delete, Get, Post, Resource, Surrounding, WebRoutes;
+import "web" take Around, CreatedReply, Delete, Exception, Get, JsonReply, Post, RedirectReply,
+    Resource, Surrounding, TextReply, WebRequest, WebRoutes;
 import "web/session" take SessionValue, Sessions;
 
 // Calls a route table like an HTTP client, without a network, for tests.

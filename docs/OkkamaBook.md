@@ -5484,8 +5484,10 @@ endpoint: notes.one), Post(…)), Fallback(notes.missing))`. Without a
 one being a 400 that names it: `request.path().int("id")`,
 `request.query().maybe("page").int() else 1`,
 `request.header().maybe("X-Request-Id").text() else ""`,
-`request.cookies().text("sid")`; the body is `await json(limit)` or
-`await text(limit)`. It answers
+`request.cookies().text("sid")`; the body is `await request.json()`,
+`await request.form()` or `await request.text()`, at most one megabyte unless a
+`limit` says otherwise, and `for await request.multipart() -> part` reads a form
+with files. A missing field of a form is a 422. It answers
 anything `Responding`: a reply with defaults, `TextReply("hi")`, `HtmlReply(…)`,
 `JsonReply(value)`, `CreatedReply(location:, value:)`, `RedirectReply("/notes")`,
 `NoContentReply()`, `BytesReply(bytes:, media_type:)`, `StreamReply(body:, media_type:)`,
@@ -5504,18 +5506,21 @@ the connection with `for await connection -> message` and answers with
 `Resource("/notes", Get(notes.list), Post(notes.add))` writes a path once for
 several methods; `Route(method: Method.options, path:, endpoint:)` routes any
 one method and `Any(path:, endpoint:)` every method. A route takes `name:`,
-and an endpoint builds its path with `request.link(name, RouteParameter(name:,
-value:))`; `/notes/` is redirected to a declared `/notes`. When patterns overlap,
+and an endpoint builds its path with `request.link("note",
+RouteParameter("id", 7))`; `/notes/` is redirected to a declared `/notes`. When patterns overlap,
 the most specific wins: `/notes/new` before `/notes/:id` before `/notes/*rest`.
 `Around(AccessLog(Stdout()))` or `Around(BearerAuth(token: secret))` in a table,
 a `Scope` or a `Resource` wraps its routes (`web/around`); an application's own
-around-handler does `Surrounding`.
+around-handler does `Surrounding`. `Around(Cors("https://app.example"))` lets the
+pages of that origin read the replies, `Cors("*")` those of any.
 `Around(Compression())` gzips text and JSON replies for clients that accept it,
 and `HttpClient` asks for gzip and decodes it by itself. `web/session` keeps sessions: `Sessions(key:, store: MemorySessions())`,
-`await sessions.started(SessionValue(name:, value:))` and its `cookie()`,
-`await sessions.session(request)` (401 without one), and
+`await sessions.started(SessionValue("user", 7))` and its `cookie()`,
+`await sessions.session(request)` (401 without one), whose values read as
+`session.int("user")`, `await sessions.save(session + SessionValue("seen", true))`, and
 `Around(CsrfProtection(sessions))` for the token of `session.csrf()`.
-`WebApplication(routes).listen(address, port)` serves it (`policy:` and
+`WebApplication(routes).listen(8000)` serves it on this machine, and
+`listen(8000, address: "0.0.0.0")` on the network (`policy:` and
 `clock:` when the defaults will not do), and with
 `tls: TlsIdentity(certificates:, key:)` it serves HTTPS with HTTP/2 and
 HTTP/1.1 by ALPN. On SIGTERM or SIGINT it stops accepting, gives the

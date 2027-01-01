@@ -1,9 +1,7 @@
 module examples/web/testing v1.0.0;
 
-import "web/routing" take WebRoutes, Get, Resource, Post;
+import "web" take CreatedReply, Get, Post, Resource, TextReply, WebRequest, WebRoutes;
 import "web/testing" take WebTestClient;
-import "web/request" take WebRequest;
-import "web/reply" take TextReply, CreatedReply;
 import "http" take Responding, TextBody;
 import "json" take Json, JsonField;
 import "io/stdout" take Stdout;
@@ -22,7 +20,7 @@ object Notes {
     }
 
     async add(request is WebRequest) is Responding {
-        CreatedReply(location: "/notes/2", value: Json(JsonField("text", await request.text(1024))));
+        CreatedReply(location: "/notes/2", value: Json(JsonField("text", await request.text())));
     }
 
     routes() is WebRoutes {

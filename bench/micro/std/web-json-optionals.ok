@@ -1,7 +1,7 @@
 // #244: web-json-optionals; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "web/request" take RequestJson;
+import "web" take RequestJson;
 import "json" take ParsedJson;
 import "math/decimal" take Decimal;
 
@@ -11,11 +11,13 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let j = RequestJson(ParsedJson("{\"n\":"+x+",\"s\":\"a"+x+"\",\"b\":true,\"a\":["+x+"]}").root());
-        let contribution = j.optional("n").int(0) + j.optional("n").number(Decimal(0)).rat().int()
-         + j.optional("s").text("").length() + j.optional("a").items().size()
-         + j.optional("n").node().int() + (if j.optional("b").boolean(false) { 1; } else { 0; })
-         + j.optional("absent").int(v);
+        let j = RequestJson(ParsedJson("{\"n\":"+x+",\"s\":\"a"+x+"\",\"b\":true,\"a\":["+x+"],\"o\":{\"k\":"+x+"}}").root());
+        let contribution = (j.maybe("n").int() else 0) + (j.maybe("n").number() else Decimal(0)).rat().int()
+         + (j.maybe("s").text() else "").length() + (match j.maybe("a").list() { case Maybe.some(items): items.size(); case Maybe.none: 0; })
+         + (match j.maybe("n").node() { case Maybe.some(node): node.int(); case Maybe.none: 0; }) + (if j.maybe("b").boolean() else false { 1; } else { 0; })
+         + (j.maybe("absent").int() else v)
+         + (j.maybe("n").float() else 0.0).int() + (j.maybe("o").maybe("k").int() else 0)
+         + (match j.maybe("o").object() { case Maybe.some(inner): inner.int("k"); case Maybe.none: 0; });
         self.run(i + 1, n, acc + contribution);
     }
 }

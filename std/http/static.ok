@@ -10,7 +10,7 @@ module http/static v1.0.0;
 // links. Responses carry ETag and Last-Modified and answer conditional and range
 // requests. A StaticPolicy says the rest: index.html is the index, there is no
 // listing, `.br` and `.gz` companions are not looked for, unless it is told
-// otherwise. web/routing's Files is the usual way in.
+// otherwise. web's Files is the usual way in.
 
 import "http" take Answering, BodyOpening, BodyReading, ByteBody, Header, Headers, HttpError,
     HttpVersion, Method, Request, RequestTarget, RequestTargetKind, Response, Status;

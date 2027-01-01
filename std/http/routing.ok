@@ -12,7 +12,7 @@ module http/routing v1.0.0;
 // `:name` takes one segment of the path, `*name` the rest of it and stands last; segments are compared decoded. The most
 // specific pattern wins, and on one pattern the route of the request's own method wins over one for every method. A path that no
 // pattern matches goes to the fallback, 404 unless given; one that has no route for the method is answered 405 with Allow.
-// web/routing builds on this.
+// web builds on this.
 //
 // A pattern also works by itself, in both directions:
 //
@@ -29,7 +29,6 @@ import "error" take InvalidArgument;
 import "collections/sequence" take Sequencing;
 import "collections/ordering" take SortedBy;
 import "url" take PercentDecoded, PercentEncoded, UrlComponent;
-import "runtime/collections" take string_map_snapshot;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
 
@@ -186,7 +185,7 @@ object RoutePattern {
                 return Maybe<%string:string>.none;
             }
         }
-        Maybe.some(RouteCapture(parts: parts, path: segments).parameters());
+        Maybe.some(RouteCapture(parts).parameters(segments));
     }
 
     // The path that has these parameters, encoded: match() in the other direction. `*name` takes a path with its slashes, and
@@ -285,7 +284,7 @@ object Route {
     has handling is Handling;
 
     // The requests of method to the paths of pattern, such as "/users/:id", go to handling. name is how links find the route
-    // (web/request, #106), "" for none. InvalidArgument for what RoutePattern refuses.
+    // (web, #106), "" for none. InvalidArgument for what RoutePattern refuses.
     Route(method is Method, pattern is string, handling is Handling, name is string = "") {
         RoutePattern(pattern);
         self.method = Maybe.some(method);
@@ -421,13 +420,20 @@ object Routes does Handling {
         let chosen = tree.chosen(path, 0, MethodName(request::Head::method).string());
         if chosen >= 0 {
             let route = routes[chosen];
-            let parameters = try {
-                self.parameters(entries[chosen].parts(), path, context.parameters());
+            let capture = entries[chosen].capture();
+            if capture.empty() {
+                return await route.handling().handling(request, context);
+            }
+            // Over those that a table around this one has set.
+            let given = context.parameters();
+            let captured = capture.parameters(path);
+            let routed = try {
+                context.parameters(if given.size() == 0: captured else: given + captured);
             }
             catch e is InvalidArgument {
                 return rejection.malformed(request, "route parameter budget exceeded");
             };
-            return await route.handling().handling(request, context.parameters(parameters));
+            return await route.handling().handling(request, routed);
         }
         let matching = tree.matching(path, 0);
         if matching.size() > 0 {
@@ -468,21 +474,6 @@ object Routes does Handling {
     hidden tree() is RouteNode {
         once let built = RouteTreeBuilding(entries: entries, depth: 0).node();
         built;
-    }
-
-    // What the segments of a route take from path, over the parameters that an outer table has set.
-    hidden parameters(
-        parts is @RouteSegment,
-        path is @string,
-        existing is %string:string
-    ) is %string:string {
-        let captured = RouteCapture(parts: parts, path: path).parameters();
-        if existing.size() == 0 {
-            captured;
-        }
-        else {
-            RouteParameters(existing + captured).bounded();
-        }
     }
 
     // The methods of the routes that match the path, in the table's order and
@@ -562,18 +553,20 @@ hidden object RouteEntry {
     has index is int;
     has method is string;
     has parts is @RouteSegment;
+    has capture is RouteCapture;
 
     RouteEntry(index is int, method is string, parts is @RouteSegment) {
         self.index = index;
         self.method = method;
         self.parts = parts;
+        capture = RouteCapture(parts);
     }
 
     index() is int { index; }
 
     method() is string { method; }
 
-    parts() is @RouteSegment { parts; }
+    capture() is RouteCapture { capture; }
 
     shape() is string {
         let kinds is @string = parts.map() -> part {
@@ -779,52 +772,31 @@ hidden object RouteNode {
     }
 }
 
-// The parameters a pattern captures from a path it matches.
+// What a pattern takes from a path that it matches: the places of its parameters, known once for all paths.
 hidden object RouteCapture {
     has parts is @RouteSegment;
-    has path is @string;
+    has places is @int;
 
-    RouteCapture(parts is @RouteSegment, path is @string) {
+    RouteCapture(parts is @RouteSegment) {
         self.parts = parts;
-        self.path = path;
+        places = (0..parts.size())
+            .filter() -> index { parts[index]::Segment::kind != RouteSegmentKind.literal; };
     }
 
-    parameters() is %string:string {
-        let positions is @int = (0..parts.size())
-            .filter() -> index { parts[index]::Segment::kind != RouteSegmentKind.literal; };
-        let keys is @string = positions.map() -> index { parts[index]::Segment::text; };
-        let values is @string = positions.map() -> index {
-            if parts[index]::Segment::kind == RouteSegmentKind.wildcard {
+    empty() is bool { places.size() == 0; }
+
+    // The parameters by name. A path has at most 128 segments and 8192 characters, and so have they.
+    parameters(path is @string) is %string:string {
+        places.reduce([:]) -> kept, index {
+            let part = parts[index];
+            let value = if part::Segment::kind == RouteSegmentKind.wildcard {
                 path.slice(index, path.size()).join("/");
             }
             else {
                 path[index];
-            }
+            };
+            kept + [part::Segment::text: value];
         };
-        try {
-            string_map_snapshot(keys, values, 128, 8192);
-        }
-        catch e is NativeFailure {
-            throw InvalidArgument.because("the parameters of a path are too long");
-        }
-    }
-}
-
-// Parameters of a table inside a table, at most 128 with 8192 characters.
-hidden object RouteParameters {
-    has values is %string:string;
-
-    RouteParameters(values is %string:string) {
-        self.values = values;
-    }
-
-    bounded() is %string:string {
-        try {
-            string_map_snapshot(values.keys(), values.values(), 128, 8192);
-        }
-        catch e is NativeFailure {
-            throw InvalidArgument.because("the parameters of a path are too long");
-        }
     }
 }
 

@@ -1,9 +1,10 @@
 module web/session v1.0.0;
 
-import "web/request" take WebRequest, RequestMaybeValue;
-import "web/routing" take Surrounding, WebRoutes, Around, Get, Post;
-import "web/exception" take Exception, ProblemReply;
-import "web/reply" take TextReply, RedirectReply;
+import "web" take Around, Exception, Get, Post, ProblemReply, RedirectReply, Surrounding, TextReply,
+    WebError, WebRequest, WebRoutes;
+import "error" take InvalidArgument;
+import "operators" take Adding, Subtracting;
+import "strings" take Number, StringsError, Truth;
 import "http" take Answering, ByteBody, Header, HeaderField, Headers, HttpVersion, Method, Request,
     RequestTarget, Responding, Status;
 import "http/cookie" take SetCookie, ExpiredCookie;
@@ -21,46 +22,62 @@ import "testing/time" take ManualClock;
 import "async/cancellation" take Cancellation;
 import "compare" take Order;
 
-// Sessions kept on the server, found by a signed cookie (#208):
+// Sessions: values that the server keeps for a visitor, found by a signed cookie.
 //
-//     let sessions = Sessions(key: secret, store: MemorySessions());
+//     let sessions = Sessions(SecretBytes(key));
 //
 //     async login(request is WebRequest) is Responding {
-//         let started = await sessions.started(SessionValue(name: "user", value: name));
+//         let started = await sessions.started(SessionValue("user", name));
 //         RedirectReply(location: "/", headers: Headers(started.cookie()));
 //     }
 //
 //     async home(request is WebRequest) is Responding {
-//         let session = await sessions.session(request);   // 401 without one
+//         let session = await sessions.session(request);                  // 401 without one
 //         TextReply("hi " + session.text("user"));
+//     }
+//
+//     async dark(request is WebRequest) is Responding {
+//         await sessions.save(await sessions.session(request) + SessionValue("theme", "dark"));
+//         NoContentReply();
 //     }
 //
 //     async logout(request is WebRequest) is Responding {
 //         RedirectReply(location: "/", headers: Headers(await sessions.ended(request)));
 //     }
 //
-// The cookie (sid unless told) holds a random 256-bit id and its HMAC-SHA256
-// under key, so an id the server did not give out is refused before the store
-// is asked. The cookie carries the safe defaults of SetCookie (Path=/, Secure,
-// HttpOnly, SameSite=Lax) and Max-Age of the lifetime, 7 days unless told.
-// Around(CsrfProtection(sessions)) makes requests that change state carry the
-// session's csrf() token.
+// The cookie, sid unless told, holds a random id of 256 bits and its HMAC-SHA256 by the key, so an id that the server did not give
+// is refused before the store is asked. It has the safe defaults of SetCookie (Path=/, Secure, HttpOnly, SameSite=Lax) and lives
+// as long as the session, 7 days unless told. Around(CsrfProtection(sessions)) asks requests that change something for the token
+// of the session.
 
-// A value kept in a session: SessionValue(name: "user", value: "ada").
+// A value of a session.
 object SessionValue {
-    has name is string;
-    has value is string;
+    has name, value is string;
 
-    // A name and value stored in a session.
+    // A text.
     SessionValue(name is string, value is string) {
         self.name = name;
         self.value = value;
     }
 
-    // The name and value.
+    // An integer.
+    SessionValue(name is string, value is int) {
+        self.name = name;
+        self.value = value.string();
+    }
+
+    // true or false.
+    SessionValue(name is string, value is bool) {
+        self.name = name;
+        self.value = value.string();
+    }
+
+    // Its parts.
     shows Pair {
+        // The name.
         name is string { name; }
 
+        // The value as it is kept.
         value is string { value; }
     }
 }
@@ -75,70 +92,78 @@ role SessionStoring {
     async remove(id is string) is void;
 }
 
-// Sessions in the memory of the process: lost when it stops. A session is
-// forgotten lifetime after it was saved; past 10000 sessions the expired ones
-// are dropped on the next save.
+// Sessions in the memory of the process, which end with it. One is forgotten its lifetime after it was saved.
 object MemorySessions does SessionStoring {
-    has entries is Atomic<%string:%string:string>;
-    has expiries is Atomic<%string:Instant>;
+    has kept is Atomic<%string:KeptSession>;
+    has crowd is Atomic<int>;
     has clock is Timing;
     has lifetime is Duration;
 
-    // Sessions kept in memory for lifetime (7 days unless told).
+    // Each for lifetime, 7 days unless told, by clock.
     MemorySessions(
         clock is Timing = SystemClock(),
         lifetime is Duration = Duration(seconds: (7 * 86400).rat())
     ) {
-        let none_yet is %string:%string:string = [:];
-        entries = Atomic(none_yet);
-        let no_expiry is %string:Instant = [:];
-        expiries = Atomic(no_expiry);
+        let empty is %string:KeptSession = [:];
+        kept = Atomic(empty);
+        crowd = Atomic(SESSIONS_SWEPT);
         self.clock = clock;
         self.lifetime = lifetime;
     }
 
-    // The values of session id, or none when it expired.
+    // The values of session id, or none when it is gone or its time is over.
     async values(id is string) is Maybe<%string:string> {
-        let known = entries.value();
+        let known = kept.value();
         if !known.has(id) {
             return Maybe<%string:string>.none;
         }
-        let expiry = expiries.value()[id] else clock.instant();
-        if expiry.order(clock.instant()) != Order.greater {
-            self.forget(id);
+        let session = known[id];
+        if session.over(clock.instant()) {
+            kept.replace(known - [id: session]);
             return Maybe<%string:string>.none;
         }
-        Maybe.some(known[id]);
+        Maybe.some(session.values());
     }
 
-    // Stores the values of session id.
+    // Keeps the values of session id. The sessions whose time is over are dropped each time their number has doubled.
     async save(id is string, values is %string:string) is void {
         let now = clock.instant();
-        let live = if entries.value().size() < 10000 {
-            entries.value();
+        let all = kept.value() + [id: KeptSession(values, now + lifetime)];
+        if all.size() <= crowd.value() {
+            kept.replace(all);
+            return;
         }
-        else {
-            let due = expiries.value();
-            let kept is @string = due.keys()
-                .filter() -> key { due[key].order(now) == Order.greater; };
-            let left is %string:%string:string = kept.reduce([:]) -> map, key {
-                map + [key: entries.value()[key]];
-            };
-            left;
-        };
-        entries.replace(live + [id: values]);
-        expiries.replace(expiries.value() + [id: now + lifetime]);
+        let live is @string = all.keys().filter() -> key { !all[key].over(now); };
+        let left is %string:KeptSession = live.reduce([:]) -> map, key { map + [key: all[key]]; };
+        let doubled = left.size() * 2;
+        crowd.replace(if doubled > SESSIONS_SWEPT: doubled else: SESSIONS_SWEPT);
+        kept.replace(left);
     }
 
     // Forgets session id.
-    async remove(id is string) is void { self.forget(id); }
-
-    hidden forget(id is string) is void {
-        let one is %string:%string:string = [id: [:]];
-        entries.replace(entries.value() - one);
-        let gone is %string:Instant = [id: clock.instant()];
-        expiries.replace(expiries.value() - gone);
+    async remove(id is string) is void {
+        let known = kept.value();
+        if known.has(id) {
+            kept.replace(known - [id: known[id]]);
+        }
     }
+}
+
+// How many sessions are kept in memory before the first look for those whose time is over.
+hidden const SESSIONS_SWEPT = 10000;
+
+hidden object KeptSession {
+    has values is %string:string;
+    has until is Instant;
+
+    KeptSession(values is %string:string, until is Instant) {
+        self.values = values;
+        self.until = until;
+    }
+
+    values() is %string:string { values; }
+
+    over(now is Instant) is bool { until.order(now) != Order.greater; }
 }
 
 // The sessions of an application: started by a login, found from the request
@@ -150,7 +175,7 @@ object Sessions {
     has lifetime is Duration;
     has random is Randomizing;
 
-    // Sessions signed with key and kept in store, under cookie, for lifetime.
+    // Signed by key, which has 16 bytes at least, and kept in store, under the name cookie, for lifetime.
     Sessions(
         key is SecretBytes,
         store is SessionStoring = MemorySessions(),
@@ -159,8 +184,8 @@ object Sessions {
         random is Randomizing = SecureRandom()
     ) {
         confirm key.size() >= 16
-            else throw InvalidSessions.because("a session key needs at least 16 bytes");
-        confirm cookie != "" else throw InvalidSessions.because("a session cookie needs a name");
+            else throw InvalidArgument.because("a session key needs at least 16 bytes");
+        confirm cookie != "" else throw InvalidArgument.because("a session cookie needs a name");
         self.key = key;
         self.store = store;
         self.cookie = cookie;
@@ -168,8 +193,7 @@ object Sessions {
         self.random = random;
     }
 
-    // A new session holding values, kept in the store. Its cookie() goes into
-    // the reply that starts it.
+    // A new session with values. Its cookie() goes into the reply, so that the browser comes back with it.
     async started(values is ...SessionValue) is Session {
         let given is @SessionValue = values...;
         let id = SessionText(random.bytes(32)).string();
@@ -180,8 +204,7 @@ object Sessions {
         self.opened(id, kept);
     }
 
-    // The session the request's cookie names: Exception 401 when there is no
-    // cookie, its signature is wrong, or the store no longer has it.
+    // The session of request; 401 when it has none that is valid.
     async session(request is WebRequest) is Session {
         let found = await self.found(request);
         match found {
@@ -190,7 +213,7 @@ object Sessions {
         };
     }
 
-    // The session the request's cookie names, if there is a valid one.
+    // The session of request, or none.
     async found(request is WebRequest) is Maybe<Session> {
         let given = request.cookies().maybe(cookie).text() else "";
         let dot = given.find(".");
@@ -209,8 +232,12 @@ object Sessions {
         };
     }
 
-    // Ends the request's session: the store forgets it, and the answer is the
-    // field that removes the cookie.
+    // Keeps session as it is now: sessions.save(session + SessionValue("theme", "dark")).
+    async save(session is Session) is void {
+        await store.save(session.id(), session::Kept::values);
+    }
+
+    // Ends the session of request. The answer is the field that takes the cookie from the browser.
     async ended(request is WebRequest) is HeaderField {
         let found = await self.found(request);
         match found {
@@ -235,20 +262,14 @@ object Sessions {
     }
 }
 
-// A key too short, or a bad cookie name.
-enum InvalidSessions is Error = (because(reason is string));
-
-// The session has no value of that name.
-enum MissingSessionValue is Error = (name(name is string));
-
-// One session as an endpoint sees it.
-object Session {
-    has id is string;
+// A session: values by name. `session + SessionValue("theme", "dark")` and `session - "theme"` are the session with a change, which
+// Sessions.save() keeps.
+object Session does Adding<SessionValue, Session>, Subtracting<string, Session> {
+    has id, token is string;
     has values is %string:string;
     has field is SetCookie;
-    has token is string;
 
-    // Made by Sessions; not constructed directly.
+    // Made by Sessions; a test may make one too.
     Session(id is string, values is %string:string, cookie is SetCookie, token is string) {
         self.id = id;
         self.values = values;
@@ -259,30 +280,98 @@ object Session {
     // Its id.
     id() is string { id; }
 
-    // A value the session was started with; MissingSessionValue when it has
-    // none, a server mistake.
+    // Whether it has the value.
+    has(name is string) is bool { values.has(name); }
+
+    // The value; WebError.no_session_value when it has none.
     text(name is string) is string {
-        confirm values.has(name) else throw MissingSessionValue.name(name);
+        confirm values.has(name) else throw WebError.no_session_value(name);
         values[name];
     }
 
-    // A value that may be absent: session.maybe("theme").text() else "light".
-    maybe(name is string) is RequestMaybeValue {
-        let found = if values.has(name) {
-            Maybe.some(values[name]);
-        }
-        else {
-            Maybe<string>.none;
-        };
-        RequestMaybeValue(kind: "session value", name: name, value: found);
+    // The value as an int; WebError.session_value when it is not one.
+    int(name is string) is int {
+        self.text(name);
+        self.maybe(name).int() else 0;
     }
 
-    // The token a form or a script sends back with a request that changes
-    // state, for CsrfProtection: a form field csrf or an X-CSRF-Token field.
+    // The value as true or false; WebError.session_value when it is not one.
+    boolean(name is string) is bool {
+        self.text(name);
+        self.maybe(name).boolean() else false;
+    }
+
+    // A value that may be absent: session.maybe("theme").text() else "light".
+    maybe(name is string) is SessionMaybeReader {
+        SessionMaybeReader(
+            name,
+            if values.has(name): Maybe.some(values[name]) else: Maybe<string>.none
+        );
+    }
+
+    // session + value: with value in place of one of its name.
+    plus(value is SessionValue) is Session {
+        self.holding(values + [value::Pair::name: value::Pair::value]);
+    }
+
+    // session - name: without the value.
+    minus(name is string) is Session {
+        if values.has(name): self.holding(values - [name: values[name]]) else: self;
+    }
+
+    // The token that a request which changes something sends back for CsrfProtection, as the field csrf of a form or as
+    // X-CSRF-Token.
     csrf() is string { token; }
 
-    // The Set-Cookie field that gives the browser this session.
+    // The field that gives the browser this session.
     cookie() is HeaderField { field; }
+
+    // What a store keeps of it.
+    shows Kept {
+        // Its values by name.
+        values is %string:string { values; }
+    }
+
+    hidden holding(values is %string:string) is ^Session {
+        ^values = values;
+    }
+}
+
+// The readers of a value that may be absent.
+object SessionMaybeReader {
+    has name is string;
+    has value is Maybe<string>;
+
+    // Made by Session.maybe(name); not constructed directly.
+    SessionMaybeReader(name is string, value is Maybe<string>) {
+        self.name = name;
+        self.value = value;
+    }
+
+    // The value, or none.
+    text() is Maybe<string> { value; }
+
+    // The value as an int, or none.
+    int() is Maybe<int> {
+        let text = value else return Maybe<int>.none;
+        try {
+            Maybe.some(Number(text).int());
+        }
+        catch failure is StringsError {
+            throw WebError.session_value(name, "an integer");
+        }
+    }
+
+    // The value as true or false, or none.
+    boolean() is Maybe<bool> {
+        let text = value else return Maybe<bool>.none;
+        try {
+            Maybe.some(Truth(text).bool());
+        }
+        catch failure is StringsError {
+            throw WebError.session_value(name, "true or false");
+        }
+    }
 }
 
 // Requests that change state carry the session's token (#208). A POST, PUT,
@@ -339,7 +428,7 @@ hidden object CsrfFormToken {
         if !media.lower().starts_with("application/x-www-form-urlencoded") {
             return "";
         }
-        let form = await request.form(65536);
+        let form = await request.form();
         form.maybe("csrf").text() else "";
     }
 }
@@ -496,7 +585,7 @@ async test "a session starts with a signed cookie, is found again and ends" {
         (await table.result(Method.get, "/", cookie, "")).response()::Head::status,
         Status.unauthorized
     );
-    test.throws(InvalidSessions) {
+    test.throws(InvalidArgument) {
         Sessions(key: SecretBytes("short"));
     };
 }
@@ -531,10 +620,54 @@ test "a session reads its values by name and carries its id, token and cookie" {
     test.is(session.maybe("absent").text(), Maybe<string>.none);
     test.is(session.csrf(), "tok");
     test.ok(session.cookie().header().value().starts_with("sid=s1.sig"));
-    test.throws(MissingSessionValue) {
+    test.throws(WebError) {
         session.text("absent");
     };
+    test.ok(session.has("user") && !session.has("absent"));
+    test.is(session.int("visits"), 3);
+    let changed = session + SessionValue("visits", 4) + SessionValue("dark", true) - "user";
+    test.is(changed.int("visits"), 4);
+    test.ok(changed.boolean("dark") && !changed.has("user"));
+    test.is(session.int("visits"), 3);
+    test.is(changed.id(), "s1");
+    let absent is SessionMaybeReader = changed.maybe("user");
+    test.is(absent.int(), Maybe<int>.none);
+    test.is(absent.boolean(), Maybe<bool>.none);
+    test.is(
+        try {
+            session.int("user");
+        }
+        catch WebError.session_value(name, kind) {
+            name.length();
+        },
+        4
+    );
     let pair is SessionValue = SessionValue(name: "k", value: "v");
     test.is(pair::Pair::name, "k");
     test.is(pair::Pair::value, "v");
+}
+
+async test "a changed session is found as it was saved" {
+    let sessions = Sessions(SecretBytes("0123456789abcdef0123456789abcdef"));
+    let started = await sessions.started(SessionValue("user", "ada"));
+    let pair = started.cookie().header().value().split(";")[0];
+    let request = WebRequest(
+        request: Request(target: RequestTarget("/"), headers: Headers(Header("Cookie", pair))),
+        context: HttpRequestContext(
+            details: ExchangeDetails(
+                local: IpEndpoint("127.0.0.1:80"),
+                remote: IpEndpoint("127.0.0.1:50000"),
+                version: HttpVersion.http_1_1
+            ),
+            cancellation: Cancellation().cancelling()
+        )
+    );
+    await sessions.save(await sessions.session(request) + SessionValue("theme", "dark"));
+    let again = await sessions.session(request);
+    test.is(again.text("theme"), "dark");
+    test.is(again.text("user"), "ada");
+    await sessions.ended(request);
+    test.throws(Exception) {
+        await sessions.session(request);
+    };
 }

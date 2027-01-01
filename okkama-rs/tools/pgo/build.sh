@@ -38,7 +38,7 @@ done
 for module in json runtime/json strings \
     url template template/filter template2/html toml plist csv \
     encoding/utf encoding/pem math/integer config/ini xml/node message/header mime/transfer \
-    checksum digest crypto/hmac compression compression/gzip i18n/plural web/request web/reply http/auth; do
+    checksum digest crypto/hmac compression compression/gzip i18n/plural web web/session http/auth; do
     "$okkama" run -t "$root/std/$module.ok" > /dev/null
 done
 

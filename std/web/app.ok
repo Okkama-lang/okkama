@@ -5,6 +5,7 @@ import "async/scope" take FutureGroup;
 import "async/timeout" take TimedOut;
 import "compression/gzip" take GzipDecompressed;
 import "crypto/x509" take TrustedCertificates;
+import "error" take InvalidArgument;
 import "fs" take Directory, File, TemporaryDirectory;
 import "fs/root" take FileRoot;
 import "http" take Answering, Header, Headers, HttpError, HttpVersion, MethodName, Request,
@@ -34,18 +35,17 @@ import "testing/time" take ManualClock;
 import "time" take Duration, Instant, SystemClock, Timing;
 import "url" take Url;
 import "web/around" take Compression;
-import "web/exception" take Exception;
 import "web/internal/request_log" take LoggedExchange, RequestLog;
-import "web/reply" take TextReply;
-import "web/request" take WebRequest;
-import "web/routing" take Around, Fallback, Files, Get, Post, Scope, WebRoutes, WebSocket;
+import "web" take Around, Exception, Fallback, Files, Get, Post, Scope, TextReply, WebError,
+    WebRequest, WebRoutes, WebSocket;
 import "web/testing" take WebTestClient;
 
 // Binds a route table to a listener: HTTP/1.1 in cleartext, or HTTPS with
 // HTTP/2 and HTTP/1.1 offered by ALPN (#80).
 //
-//     await WebApplication(routes).listen(address: "127.0.0.1", port: 8000);
-//     await WebApplication(routes).listen(address: "0.0.0.0", port: 8443, tls: identity);
+//     await WebApplication(routes).listen(8000);                                          // this machine only
+//     await WebApplication(routes).listen(port: 8080, address: "0.0.0.0");                // every address it has
+//     await WebApplication(routes).listen(port: 8443, tls: identity, address: "0.0.0.0");
 //
 // listen() serves until SIGTERM or SIGINT: then the server stops accepting,
 // gives the requests in flight 10 seconds to finish, closes, and listen()
@@ -53,15 +53,15 @@ import "web/testing" take WebTestClient;
 // request still in flight after the 10 seconds is cut off (a logger logs it
 // as dropped), and listen() returns all the same. A second signal ends the
 // process at once. The address is an IP literal; no name resolution happens
-// here. server() binds and returns the std HttpServer without serving, for
-// callers that own the lifetime themselves: port 0 picks a free port,
-// local() reports it, and server.drain(limit:) drains it.
+// here. server() binds and returns the HttpServer without serving, for a
+// program that runs it itself: it takes a free port unless told, local()
+// reports it, and server.drain(limit:) drains it.
 //
 // One process runs Okkama code on one CPU. prefork: lets listen() serve from
 // several (#1670):
 //
 //     await WebApplication(routes: routes, prefork: Prefork(processes: 4))
-//         .listen(address: "127.0.0.1", port: 8000);
+//         .listen(8000);
 
 // In how many processes WebApplication.listen() serves: Prefork() is one for
 // each CPU.
@@ -86,26 +86,13 @@ object Prefork {
     // So many processes, at least one.
     Prefork(processes is int = Platform().processors()) {
         confirm processes > 0
-            else throw InvalidPrefork.because("a server needs at least one process");
+            else throw InvalidArgument.because("a server needs at least one process");
         count = processes;
     }
 
     // How many processes answer requests.
     processes() is int { count; }
 }
-
-// The number of processes makes no sense; reason says why.
-enum InvalidPrefork is Error = (
-    // Why.
-    because(reason is string)
-);
-
-// The processes of a server could not start, or ended by themselves; reason
-// says why.
-enum PreforkFailure is Error = (
-    // Why.
-    because(reason is string)
-);
 
 // A route table served on an address and port. Pass logger: to log every
 // request, including 404s and fallbacks; the default logs nothing. The line
@@ -145,48 +132,27 @@ object WebApplication does Handling {
         self.prefork = prefork;
     }
 
-    // The server knows its own URL, so a WebSocket route can check the Origin
-    // of an upgrade against it.
-    async server(address is string, port is int) is HttpServer {
-        let host = IpAddress(address);
-        let listener = await TcpListening(port: port, address: host).listener();
-        let literal = if host.version() == IpVersion.v6 {
-            "[" + host.string() + "]";
-        }
-        else {
-            host.string();
-        };
-        let own = Url("http://" + literal + ":" + listener.port().string() + "/");
-        HttpServer(
-            listener: listener,
-            handling: self,
-            url: own,
-            policy: policy,
-            clock: clock
-        );
-    }
-
-    // Serves on address and port until the process stops.
-    async listen(address is string, port is int) is void {
+    // Serves on port of address until the process is told to stop.
+    async listen(port is int, address is string = "127.0.0.1") is void {
         let stopping = AppStopping();
         defer await stopping.close();
         await AppLogging(logger).settle(if self.supervises() {
             stopping.supervise(prefork);
         }
         else {
-            stopping.serve(await self.server(address, port));
+            stopping.serve(await self.server(port, address));
         });
     }
 
-    // HTTPS: the identity's certificate and key, HTTP/2 and HTTP/1.1 by ALPN.
-    async listen(address is string, port is int, tls is TlsIdentity) is void {
+    // The same over HTTPS, with the certificate and the key of tls; a client chooses HTTP/2 or HTTP/1.1.
+    async listen(port is int, tls is TlsIdentity, address is string = "127.0.0.1") is void {
         let stopping = AppStopping();
         defer await stopping.close();
         await AppLogging(logger).settle(if self.supervises() {
             stopping.supervise(prefork);
         }
         else {
-            stopping.serve(await self.server(address, port, tls));
+            stopping.serve(await self.server(tls, port, address));
         });
     }
 
@@ -194,25 +160,40 @@ object WebApplication does Handling {
     // serves.
     hidden supervises() is bool { prefork.processes() > 1 && prefork_worker() == 0; }
 
-    // The HTTPS server, bound and not serving; its own URL is https.
-    async server(address is string, port is int, tls is TlsIdentity) is HttpServer {
-        let host = IpAddress(address);
-        let listener = await TcpListening(port: port, address: host).listener();
-        let literal = if host.version() == IpVersion.v6 {
-            "[" + host.string() + "]";
-        }
-        else {
-            host.string();
-        };
-        let own = Url("https://" + literal + ":" + listener.port().string() + "/");
+    // The server on port of address, bound and not serving yet; on a free port unless told.
+    async server(port is int = 0, address is string = "127.0.0.1") is HttpServer {
+        let listener = await TcpListening(port: port, address: IpAddress(address)).listener();
         HttpServer(
             listener: listener,
             handling: self,
-            url: own,
+            url: self.own("http", address, listener.port()),
+            policy: policy,
+            clock: clock
+        );
+    }
+
+    // The same over HTTPS.
+    async server(
+        tls is TlsIdentity,
+        port is int = 0,
+        address is string = "127.0.0.1"
+    ) is HttpServer {
+        let listener = await TcpListening(port: port, address: IpAddress(address)).listener();
+        HttpServer(
+            listener: listener,
+            handling: self,
+            url: self.own("https", address, listener.port()),
             tls: TlsServerPolicy(identity: tls),
             policy: policy,
             clock: clock
         );
+    }
+
+    // The URL of the server itself, which a WebSocket route checks the origin of an upgrade against.
+    hidden own(scheme is string, address is string, port is int) is Url {
+        let host = IpAddress(address);
+        let literal = if host.version() == IpVersion.v6: "[" + host.string() + "]" else: host.string();
+        Url(scheme + "://" + literal + ":" + port.string() + "/");
     }
 
     // Handles a request through the server's pipeline, including its log.
@@ -433,7 +414,7 @@ test "a server runs in at least one process" {
     test.is(Prefork(processes: 3).processes(), 3);
     test.is(Prefork().processes(), Platform().processors());
     for [0, -1] -> processes {
-        test.throws(InvalidPrefork) {
+        test.throws(InvalidArgument) {
             Prefork(processes: processes);
         };
     }
@@ -443,8 +424,8 @@ test "a server runs in at least one process" {
 // starts nothing.
 async test "a process that cannot start others says so" {
     let app = WebApplication(routes: WebRoutes(), prefork: Prefork(processes: 2));
-    test.throws(PreforkFailure) {
-        await app.listen(address: "127.0.0.1", port: 0);
+    test.throws(WebError) {
+        await app.listen(0);
     };
 }
 
@@ -503,7 +484,7 @@ hidden object AppStopping {
             await running;
         }
         catch failure is NativeFailure {
-            throw PreforkFailure.because(failure.message());
+            throw WebError.prefork(failure.message());
         }
         true;
     }
@@ -716,7 +697,7 @@ async test "a web application routes requests over loopback and drains" {
         WebSocket(path: "/shout", application: Shouting()),
         Fallback(greetings.missing),
     );
-    let server = (await WebApplication(routes).server("127.0.0.1", 0)).started();
+    let server = (await WebApplication(routes).server()).started();
     let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     test.is(await (await client.get(base + "/api/hello/Ada?mark=%21")).text(), "Hello, Ada!!");
@@ -751,7 +732,7 @@ async test "a web application routes requests over loopback and drains" {
 async test "a compressed reply reaches the client decoded" {
     let greetings = Greetings();
     let routes = WebRoutes(Around(Compression()), Get(path: "/long", endpoint: greetings.long));
-    let server = (await WebApplication(routes).server("127.0.0.1", 0)).started();
+    let server = (await WebApplication(routes).server()).started();
     let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     let page = await client.get(base + "/long");
@@ -780,7 +761,7 @@ async test "a web application serves HTTPS with HTTP/2 and HTTP/1.1 by ALPN" {
     let greetings = Greetings();
     let routes = WebRoutes(Get(path: "/hello/:name", endpoint: greetings.hello));
     let identity = TlsIdentity(certificates: HTTPS_TEST_CERTIFICATE, key: HTTPS_TEST_KEY);
-    let server = (await WebApplication(routes).server("127.0.0.1", 0, identity)).started();
+    let server = (await WebApplication(routes).server(identity)).started();
     let base = "https://127.0.0.1:" + server.port().string();
     let modern = HttpClient(
         trust: TrustedCertificates(HTTPS_TEST_CA),
@@ -819,7 +800,7 @@ async test "a request log line carries the status the server answers (#1270)" {
     let codes = [500, 503, 400, 408, 413, 413, 500];
     let kept = CollectedLogs();
     let app = WebApplication(routes: routes, logger: Logger(name: "web", destination: kept));
-    let plain = (await app.server("127.0.0.1", 0)).started();
+    let plain = (await app.server()).started();
     let client = HttpClient(endpoints: LoopbackEndpoints());
     for 0..paths.size() -> index {
         let page = await client.get("http://127.0.0.1:" + plain.port().string() + paths[index]);
@@ -828,7 +809,7 @@ async test "a request log line carries the status the server answers (#1270)" {
     client.close();
     await plain.drain(limit: Duration(seconds: 5.rat()));
     let identity = TlsIdentity(certificates: HTTPS_TEST_CERTIFICATE, key: HTTPS_TEST_KEY);
-    let secure = (await app.server("127.0.0.1", 0, identity)).started();
+    let secure = (await app.server(identity)).started();
     let modern = HttpClient(
         trust: TrustedCertificates(HTTPS_TEST_CA),
         endpoints: LoopbackEndpoints(),

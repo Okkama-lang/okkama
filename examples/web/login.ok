@@ -1,18 +1,18 @@
 module examples/web/login v1.0.0;
 
-import "web/routing" take WebRoutes, Get, Post, Around;
+import "web" take Around, Get, Post, RedirectReply, TextReply, WebRequest, WebRoutes;
 import "web/session" take Sessions, MemorySessions, SessionValue, CsrfProtection;
 import "web/testing" take WebTestClient;
-import "web/request" take WebRequest;
-import "web/reply" take TextReply, RedirectReply;
-import "http" take Header, Headers, Request, RequestTarget, Responding, TextBody;
+import "http" take FormBody, Header, Headers, Responding, TextBody;
+import "http/cookie_jar" take MemoryCookieJar;
+import "url" take QueryParameter;
 import "crypto" take SecretBytes;
 import "io/stdout" take Stdout;
 
 // A login with a session kept on the server: POST /login starts it, GET /
 // reads it and hands out its CSRF token, POST /notes needs that token, POST
-// /logout ends it. The program calls its routes with WebTestClient and carries
-// the session cookie itself, as a browser would. A real application reads the
+// /logout ends it. The program calls its routes with WebTestClient, whose jar
+// keeps the session cookie as a browser would. A real application reads the
 // key from its secrets, not from the source.
 
 object Site {
@@ -23,8 +23,8 @@ object Site {
     }
 
     async login(request is WebRequest) is Responding {
-        let user = (await request.form(1024)).text("user");
-        let started = await sessions.started(SessionValue(name: "user", value: user));
+        let user = (await request.form()).text("user");
+        let started = await sessions.started(SessionValue("user", user));
         RedirectReply(location: "/", headers: Headers(started.cookie()));
     }
 
@@ -32,12 +32,12 @@ object Site {
         let session = await sessions.session(request);
         TextReply(
             text: "hi " + session.text("user"),
-            headers: Headers(Header(name: "X-CSRF-Token", value: session.csrf()))
+            headers: Headers(Header("X-CSRF-Token", session.csrf()))
         );
     }
 
     async note(request is WebRequest) is Responding {
-        TextReply("saved " + (await request.form(1024)).text("note"));
+        TextReply("saved " + (await request.form()).text("note"));
     }
 
     async logout(request is WebRequest) is Responding {
@@ -61,48 +61,25 @@ async main() is int {
         key: SecretBytes("example key, at least 16 bytes"),
         store: MemorySessions()
     );
-    let client = WebTestClient(Site(sessions).routes());
-    let form = Headers(Header(name: "Content-Type", value: "application/x-www-form-urlencoded"));
+    let client = WebTestClient(routes: Site(sessions).routes(), cookies: MemoryCookieJar());
 
-    let login = await client.post("/login", TextBody("user=ada"), form);
+    let login = await client.post("/login", FormBody(QueryParameter("user", "ada")));
     let set = login::Head::headers.text("Set-Cookie");
     out.writeln("POST /login -> ", login::Head::code, ", cookie ", set.slice(0, 4), "…");
-    let cookie = Header(name: "Cookie", value: set.slice(0, set.find(";") else set.length()));
 
-    let home = await client.response(
-        Request(
-            target: RequestTarget("/"),
-            headers: Headers(cookie)
-        )
-    );
+    let home = await client.get("/");
     out.writeln("GET / -> ", home::Head::code, " ", await home.text());
     let token = home::Head::headers.text("X-CSRF-Token");
 
-    let refused = await client.post(
-        "/notes",
-        TextBody("note=tea"),
-        Headers(cookie, Header(name: "Content-Type", value: "application/x-www-form-urlencoded"))
-    );
+    let note = QueryParameter("note", "tea");
+    let refused = await client.post("/notes", FormBody(note));
     out.writeln("POST /notes without the token -> ", refused::Head::code);
-    let saved = await client.post(
-        "/notes",
-        TextBody("note=tea&csrf=" + token),
-        Headers(cookie, Header(name: "Content-Type", value: "application/x-www-form-urlencoded"))
-    );
+    let saved = await client.post("/notes", FormBody(note, QueryParameter("csrf", token)));
     out.writeln("POST /notes with the token -> ", saved::Head::code, " ", await saved.text());
 
-    let logout = await client.post(
-        "/logout",
-        TextBody(""),
-        Headers(cookie, Header(name: "X-CSRF-Token", value: token))
-    );
+    let logout = await client.post("/logout", TextBody(""), Headers(Header("X-CSRF-Token", token)));
     out.writeln("POST /logout -> ", logout::Head::code);
-    let gone = await client.response(
-        Request(
-            target: RequestTarget("/"),
-            headers: Headers(cookie)
-        )
-    );
+    let gone = await client.get("/");
     out.writeln("GET / -> ", gone::Head::code);
     0;
 }

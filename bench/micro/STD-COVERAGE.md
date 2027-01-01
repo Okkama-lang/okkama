@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-244 of 301 non-runtime module files have an explicitly declared measured action.
+240 of 297 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -92,7 +92,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `fs/root` | fs-temporary-tree, fs-root-stat |
 | `fs/watch` | — |
 | `html` | html-escape, html-unescape, html-events, html-tag, html-page |
-| `http` | http-media-type, http-status-phrase, http-method-semantics, http-request-target, http-body-opening, http-cache-control-seconds, http-client-request, http-header-int, http1-head, http-message-new, http-token-valid, http-version, websocket-origin-allowed, web-reply-response, web-internal-reply-response, web-exception-response, http-cookie-client-context, http-trailers-check, websocket-reading-frame, websocket-upgrade-bytes, http-form-parameters, http-body-coding-contained, http-cookie-jar-store, http1-body-writing-output, http-conversation-response, http-redirect-response, http-cache-response, web-request-bodies, http-body-stream, http-body-content, http-header-queries, http-header-transforms, http-media-parameters, http-media-includes, http-target-forms, http-target-kind-errors, http1-response-head, http1-session-memory, http-exchange-body, http-form-read, websocket-server-memory, web-routing-dispatch, http1-exchange-body |
+| `http` | http-media-type, http-status-phrase, http-method-semantics, http-request-target, http-body-opening, http-cache-control-seconds, http-client-request, http-header-int, http1-head, http-message-new, http-token-valid, http-version, websocket-origin-allowed, web-reply-response, web-exception-response, http-cookie-client-context, http-trailers-check, websocket-reading-frame, websocket-upgrade-bytes, http-form-parameters, http-body-coding-contained, http-cookie-jar-store, http1-body-writing-output, http-conversation-response, http-redirect-response, http-cache-response, web-request-bodies, http-body-stream, http-body-content, http-header-queries, http-header-transforms, http-media-parameters, http-media-includes, http-target-forms, http-target-kind-errors, http1-response-head, http1-session-memory, http-exchange-body, http-form-read, websocket-server-memory, web-routing-dispatch, http1-exchange-body |
 | `http/auth` | http-auth-authorization, http-auth-challenge-values, http-auth-challenge-fields, http-auth-scoped |
 | `http/cache` | http-cache-response, http-cache-entry, http-cache-storage, http-cache-revalidate, http-cache-hit, http-cache-full |
 | `http/cache_control` | http-cache-control-seconds, http-cache-directives |
@@ -292,14 +292,10 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `unicode` | normalize-nfc, unicode-category, unicode-numeric-value |
 | `url` | percent-encode, percent-decode, query-parse, form-parse, url-parts, http-exchange-string, http-robots-allowed, websocket-origin-allowed, http-endpoint-allowed, http-form-parameters, url-parts-read, url-parts-edit, url-query, url-form, url-parts-changed |
 | `uuid` | uuid-parse, uuid5-name, uuid-named, uuid-custom, uuid-text, uuid-made |
+| `web` | web-reply-response, web-exception-response, web-request-link, web-routing-routes, web-testing-get, web-json-readers, web-json-optionals, web-request-values, web-request-bodies, web-reply-html, web-reply-json, web-reply-created, web-reply-bytes, web-reply-stream, web-reply-empty, web-routing-methods, http-sse-body, http-static-files, web-routing-dispatch |
 | `web/app` | — |
 | `web/around` | web-around-routes, web-around-auth, web-routing-dispatch |
-| `web/exception` | web-exception-response, web-routing-dispatch |
-| `web/internal/reply` | web-internal-reply-response, web-reply-fields |
 | `web/internal/request_log` | — |
-| `web/reply` | web-reply-response, web-testing-get, web-reply-html, web-reply-json, web-reply-created, web-reply-bytes, web-reply-stream, web-reply-empty, http-sse-body |
-| `web/request` | web-request-link, web-json-readers, web-json-optionals, web-request-values, web-request-bodies |
-| `web/routing` | web-routing-routes, web-testing-get, web-routing-methods, http-static-files, web-routing-dispatch |
 | `web/session` | web-session-text, web-session-memory, web-session-lifecycle |
 | `web/testing` | web-testing-get, web-testing-methods |
 | `xml/internal/events` | xml-events |

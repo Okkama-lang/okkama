@@ -29,7 +29,6 @@
   "http/internal/selected_connection:HttpConversationAdopting.new": "Requires an already opened concrete TcpConnection/TlsConnection; cannot adopt an in-memory stream.",
   "http/internal/selected_connection:HttpConversationAdopting.acquisition": "Requires an already opened concrete TcpConnection/TlsConnection; cannot adopt an in-memory stream.",
   "http/websocket_client:WebSocketConnecting.connection": "Opens TCP/TLS and generates a SecureRandom handshake nonce; neither transport nor randomness is injectable.",
-  "web/reply:FileReply.response": "Constructs StaticFiles with SystemClock internally and reads the current instant; no clock injection (StaticFiles itself is benchmarked with a fixed clock).",
   "mail/mailbox:Maildir.add": "The name of the file is random and the file is synchronized to the disk: the time is that of the disk.",
   "crypto:SystemEntropy.bytes": "draws from the system generator, which takes no seed",
   "crypto/x509:SystemTrustStore.certificates": "reads the host's trust store",

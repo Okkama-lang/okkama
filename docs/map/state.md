@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1858 — std `web` (2027-01-01)
+
+- `web` (`std/web.ok`) instead of `web/request`, `web/reply`, `web/exception`, `web/routing`, `web/internal/reply`; `web/app`, `web/around`, `web/session`,
+  `web/testing` stay. Errors: `Exception`, `WebError`, `InvalidArgument`.
+- `runtime/http` with `field_fault` (`okkama-runtime-core/src/native/http.rs`, served by `host/native_text.rs`) checks a header; `string_map_snapshot` is
+  gone: 571 natives. `xml` is the last module of the revision.
+
 ## #1857 — std `uuid` (2027-01-01)
 
 - `uuid` (`Uuid`, `RandomUuids`, `OrderedUuids`, `UuidNamespace`, `UuidHash`, `UuidVariant`, `UuidError`) instead of `uuid/value` and `uuid/generation`.

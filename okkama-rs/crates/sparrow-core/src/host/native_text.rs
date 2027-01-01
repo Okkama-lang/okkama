@@ -2,7 +2,7 @@
 use crate::host::*;
 use num_bigint::BigInt;
 use okkama_runtime_core::data;
-use okkama_runtime_core::native::{layout, percent, unicode, uuid};
+use okkama_runtime_core::native::{http, layout, percent, unicode, uuid};
 use okkama_runtime_abi::{Native, NativeFailure};
 
 pub(crate) fn handles(native: Native) -> bool {
@@ -20,6 +20,7 @@ pub(crate) fn handles(native: Native) -> bool {
             | UnicodeCharacterDisplayPieces
             | UnicodeNormalizationNormalizedText
             | HtmlHtmlEscaped
+            | HttpFieldFault
             | LayoutIndented
             | LayoutDedented
             | LayoutWrapped
@@ -100,6 +101,10 @@ impl Heap {
             HtmlHtmlEscaped => {
                 let text = html_escaped(self.text(args[0])?, args[1].bits != 0).unwrap_or_default();
                 self.allocate_text(text).map(Outcome::Value)
+            }
+            HttpFieldFault => {
+                let fault = http::field_fault(self.text(args[0])?, self.text(args[1])?);
+                Ok(Outcome::Value(Slot::small(fault.into())))
             }
             LayoutIndented => {
                 let text = layout::indented(self.text(args[0])?, self.text(args[1])?);

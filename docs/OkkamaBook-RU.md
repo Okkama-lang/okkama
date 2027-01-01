@@ -5693,8 +5693,10 @@ endpoint: notes.one), Post(…)), Fallback(notes.missing))`. Без `Fallback` �
 пропущенное или испорченное даёт 400 с его именем:
 `request.path().int("id")`, `request.query().maybe("page").int() else 1`,
 `request.header().maybe("X-Request-Id").text() else ""`,
-`request.cookies().text("sid")`; тело — `await json(limit)` или
-`await text(limit)`. Он отвечает
+`request.cookies().text("sid")`; тело — `await request.json()`,
+`await request.form()` или `await request.text()`, не больше мегабайта, если
+`limit` не говорит иного, а `for await request.multipart() -> part` читает форму
+с файлами. Отсутствующее поле формы — это 422. Он отвечает
 чем-то `Responding`: ответом с умолчаниями — `TextReply("hi")`, `HtmlReply(…)`,
 `JsonReply(value)`, `CreatedReply(location:, value:)`, `RedirectReply("/notes")`,
 `NoContentReply()`, `BytesReply(bytes:, media_type:)`, `StreamReply(body:, media_type:)`,
@@ -5714,20 +5716,23 @@ endpoint: notes.one), Post(…)), Fallback(notes.missing))`. Без `Fallback` �
 `Resource("/notes", Get(notes.list), Post(notes.add))` пишет путь один раз для
 нескольких методов; `Route(method: Method.options, path:, endpoint:)` — маршрут
 любого одного метода, `Any(path:, endpoint:)` — всех методов. Маршрут берёт
-`name:`, а endpoint строит его путь через `request.link(name,
-RouteParameter(name:, value:))`; `/notes/` перенаправляется на объявленный
+`name:`, а endpoint строит его путь через `request.link("note",
+RouteParameter("id", 7))`; `/notes/` перенаправляется на объявленный
 `/notes`. Если шаблоны
 пересекаются, побеждает самый точный: `/notes/new` раньше `/notes/:id`, а тот
 раньше `/notes/*rest`. `Around(AccessLog(Stdout()))` или
 `Around(BearerAuth(token: secret))` в таблице, `Scope` или `Resource`
 оборачивает их маршруты (`web/around`); свой обработчик вокруг маршрутов
-делает `Surrounding`.
+делает `Surrounding`. `Around(Cors("https://app.example"))` разрешает страницам
+этого источника читать ответы, `Cors("*")` — страницам любого.
 `Around(Compression())` сжимает gzip-ом текст и JSON для клиентов, которые
 его принимают, а `HttpClient` сам просит gzip и распаковывает его. `web/session` хранит сессии: `Sessions(key:, store: MemorySessions())`,
-`await sessions.started(SessionValue(name:, value:))` и её `cookie()`,
-`await sessions.session(request)` (401 без сессии) и
+`await sessions.started(SessionValue("user", 7))` и её `cookie()`,
+`await sessions.session(request)` (401 без сессии), значения которой читает
+`session.int("user")`, `await sessions.save(session + SessionValue("seen", true))` и
 `Around(CsrfProtection(sessions))` для токена `session.csrf()`.
-`WebApplication(routes).listen(address, port)` его обслуживает (`policy:` и
+`WebApplication(routes).listen(8000)` обслуживает его на этой машине, а
+`listen(8000, address: "0.0.0.0")` — в сети (`policy:` и
 `clock:`, когда умолчания не подходят), а с
 `tls: TlsIdentity(certificates:, key:)` — по HTTPS, с HTTP/2 и HTTP/1.1 по
 ALPN. По SIGTERM или SIGINT сервер перестаёт принимать соединения, даёт

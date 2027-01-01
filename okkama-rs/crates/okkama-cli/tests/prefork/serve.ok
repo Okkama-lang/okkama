@@ -7,9 +7,7 @@ module app v1.0.0;
 // "main first" that of the process that starts them. With a third argument main
 // of a worker returns 7 before it listens.
 import "web/app" take WebApplication, Prefork;
-import "web/routing" take WebRoutes, Get;
-import "web/request" take WebRequest;
-import "web/reply" take TextReply;
+import "web" take Get, TextReply, WebRequest, WebRoutes;
 import "http" take Responding;
 import "cli/arguments" take ProcessArguments;
 import "strings" take Number;
@@ -55,7 +53,7 @@ async main() is int {
     );
     let prefork = Prefork(processes: Number(arguments[1]).int());
     await WebApplication(routes: routes, :prefork)
-        .listen(address: "127.0.0.1", port: Number(arguments[0]).int());
+        .listen(Number(arguments[0]).int());
     Stdout().writeln("stopped " + worker);
     0;
 }

@@ -1,9 +1,9 @@
 module web/around v1.0.0;
 
-import "web/routing" take Surrounding, WebRouting, RouteChain, Fallback, WebRoutes, Around, Get,
-    Scope;
-import "http/routing" take Route, SlashPolicy;
-import "web/reply" take TextReply, StreamReply;
+import "web" take Around, Exception, Get, ProblemReply, RouteChain, RoutingExtras, Scope,
+    StreamReply, Surrounding, TextReply, WebRequest, WebRoutes, WebRouting;
+import "http/routing" take Route;
+import "error" take InvalidArgument;
 import "http" take Answering, ByteBody, Header, Headers, HttpError, HttpVersion, Method,
     OneShotBody, Request, RequestTarget, Responding, Response, Status, StatusCode;
 import "http/negotiation" take AcceptedCodings;
@@ -12,9 +12,7 @@ import "compression/gzip" take GzipDecompressed;
 import "compression/brotli" take BrotliCompressor, BrotliDecompressed;
 import "compression" take CompressionError;
 import "http/handler" take Handling;
-import "web/request" take WebRequest;
 import "web/internal/request_log" take RequestLog, WrittenExchange;
-import "web/exception" take Exception, ProblemReply;
 import "http/request_context" take HttpRequestContext, ExchangeEnd;
 import "http/internal/failure_response" take FailureStatus;
 import "http/exchange" take ExchangeDetails;
@@ -28,7 +26,7 @@ import "net/endpoint" take IpEndpoint;
 import "testing/time" take ManualClock;
 import "async/timeout" take TimedOut;
 
-// Code that goes around endpoints with web/routing's Around (#77):
+// Code to put around endpoints with the Around of `web`:
 //
 //     WebRoutes(
 //         Around(AccessLog(Stdout())),
@@ -36,7 +34,7 @@ import "async/timeout" take TimedOut;
 //         Scope("/admin", Around(BearerAuth(token: secret)), Get(path: "/stats", endpoint: admin.stats)),
 //     )
 //
-// An application's own around-handler does web/routing's Surrounding.
+// An application writes its own as a Surrounding.
 
 // One line on out per request: the client's address, the method and the
 // target, the status and the time the rest of the chain took:
@@ -87,7 +85,7 @@ object BearerAuth does Surrounding {
     // 401.
     BearerAuth(token is string) {
         confirm token != ""
-            else throw InvalidBearerAuth.because("a bearer token must not be empty");
+            else throw InvalidArgument.because("a bearer token must not be empty");
         self.token = token;
     }
 
@@ -115,128 +113,102 @@ object BearerAuth does Surrounding {
     }
 }
 
-// Cross-origin requests from one origin, in one line of a table or a scope:
+// Cross-origin requests, allowed from the origins it lists, for the table or the scope it stands in:
 //
-//     WebRoutes(Cors(origin: "https://app.example"), Resource("/notes", Get(notes.list), Post(notes.add)))
+//     WebRoutes(Cors("https://app.example"), Resource("/notes", Get(notes.list), Post(notes.add)))
+//     Scope("/api", Cors("https://app.example", "https://admin.example"), …)
 //
-// A preflight OPTIONS request below it is answered 204 with the method and the
-// headers it asks for, before any Around (a browser sends no credentials then);
-// a route of its own for OPTIONS on a path still wins. Replies to requests from
-// the origin carry Access-Control-Allow-Origin. "*" allows every origin;
-// credentials are not allowed.
+// A preflight, an OPTIONS request below it, is answered 204 with the method and the headers it asks for, before any Around: a
+// browser sends no credentials then. A route for OPTIONS of its own still wins. Replies to requests from an allowed origin carry
+// Access-Control-Allow-Origin. "*" allows every origin. Credentials are not allowed.
 object Cors does WebRouting {
-    has origin is string;
+    has allowed is AllowedOrigins;
 
-    // Allows cross-origin requests from origin, answering preflights.
-    Cors(origin is string) {
-        confirm origin != "" else throw InvalidCors.because("an origin is required");
-        self.origin = origin;
+    // Allows requests from origins, one at least, each as a browser sends it: scheme, host and a port that is not the scheme's.
+    Cors(origins is ...string) {
+        let listed is @string = origins...;
+        confirm listed.size() > 0 && !listed.contains("")
+            else throw InvalidArgument.because("an origin is required");
+        allowed = AllowedOrigins(listed);
     }
 
-    // The OPTIONS routes it adds for preflights.
+    // The route of its preflights.
     routes(prefix is string, chain is RouteChain) is @Route {
         [
             Route(
                 method: Method.options,
                 pattern: prefix + "/*preflight",
-                handling: CorsPreflight(origin)
+                handling: CorsPreflight(allowed)
             )
         ];
     }
 
-    // None.
-    fallback() is Maybe<Fallback> { Maybe<Fallback>.none; }
-
-    // The marking of replies with CORS headers.
-    around() is Maybe<Surrounding> { Maybe.some(CorsMarking(origin)); }
-
-    // None.
-    slashes() is Maybe<SlashPolicy> { Maybe<SlashPolicy>.none; }
+    // The marking of replies.
+    extras() is RoutingExtras { RoutingExtras(around: CorsMarking(allowed)); }
 }
 
-// An origin that is not a URL origin.
-enum InvalidCors is Error = (
-    // The invalid origin.
-    because(reason is string)
-);
+hidden object AllowedOrigins {
+    has listed is @string;
 
-// The Access-Control-Allow-Origin a request from origin gets, if any.
-hidden object CorsOrigin {
-    has allowed is string;
-    has request is Request;
-
-    CorsOrigin(allowed is string, request is Request) {
-        self.allowed = allowed;
-        self.request = request;
+    AllowedOrigins(listed is @string) {
+        self.listed = listed;
     }
 
-    fields() is @Header {
+    // headers with what a reply to request says of its origin. A reply that depends on the origin says so to caches, whatever
+    // the origin is.
+    marked(headers is Headers, request is Request) is Headers {
+        if listed.contains("*") {
+            return headers + Header("Access-Control-Allow-Origin", "*");
+        }
+        let varying = headers + Header("Vary", "Origin");
         let given = request::Head::headers.maybe("Origin").text() else "";
-        if given == "" || (allowed != "*" && given != allowed) {
-            let none_here is @Header = [];
-            return none_here;
-        }
-        if allowed == "*" {
-            [Header(name: "Access-Control-Allow-Origin", value: "*")];
-        }
-        else {
-            [
-                Header(name: "Access-Control-Allow-Origin", value: given),
-                Header(name: "Vary", value: "Origin")
-            ];
-        }
+        if listed.contains(given): varying + Header(
+            "Access-Control-Allow-Origin",
+            given
+        ) else: varying;
     }
 }
 
 hidden object CorsPreflight does Handling {
-    has origin is string;
+    has allowed is AllowedOrigins;
 
-    CorsPreflight(origin is string) {
-        self.origin = origin;
+    CorsPreflight(allowed is AllowedOrigins) {
+        self.allowed = allowed;
     }
 
     async handling(request is Request, context is HttpRequestContext) is Answering {
-        let allowed = CorsOrigin(allowed: origin, request: request).fields();
-        let asked = request::Head::headers.maybe("Access-Control-Request-Method").text() else "";
-        let fields is @Header = if allowed.size() == 0 || asked == "" {
-            allowed;
+        let asked = request::Head::headers;
+        let marked = allowed.marked(Headers(), request);
+        let method = asked.maybe("Access-Control-Request-Method").text() else "";
+        if method == "" || !marked.has("Access-Control-Allow-Origin") {
+            return Response(status: Status.no_content, headers: marked);
         }
-        else {
-            let requested = request::Head::headers.maybe("Access-Control-Request-Headers")
-                .text() else "";
-            let named is @Header = if requested == "" {
-                [];
-            }
-            else {
-                [Header(name: "Access-Control-Allow-Headers", value: requested)];
-            };
-            allowed + [
-                Header(name: "Access-Control-Allow-Methods", value: asked),
-                Header(name: "Access-Control-Max-Age", value: "600")
-            ] + named;
-        };
-        Response(status: Status.no_content, headers: Headers(fields: fields));
+        let answer = marked +
+            Header("Access-Control-Allow-Methods", method) +
+            Header("Access-Control-Max-Age", "600");
+        let named = asked.maybe("Access-Control-Request-Headers").text() else "";
+        Response(
+            status: Status.no_content,
+            headers: if named == "": answer else: answer + Header(
+                "Access-Control-Allow-Headers",
+                named
+            )
+        );
     }
 }
 
 hidden object CorsMarking does Surrounding {
-    has origin is string;
+    has allowed is AllowedOrigins;
 
-    CorsMarking(origin is string) {
-        self.origin = origin;
+    CorsMarking(allowed is AllowedOrigins) {
+        self.allowed = allowed;
     }
 
     async around(request is WebRequest, inner is async (WebRequest) is Responding) is Responding {
-        let answer = await inner(request);
-        let fields = CorsOrigin(allowed: origin, request: request.request()).fields();
-        if fields.size() == 0 {
-            return answer;
-        }
-        let response = answer.response();
-        let marked = fields.reduce(response::Head::headers) -> headers, field { headers + field; };
+        let response = (await inner(request)).response();
         Response(
             status: response::Head::status,
-            headers: marked,
+            headers: allowed.marked(response::Head::headers, request.request()),
             body: response.body(),
             version: response::Head::version
         );
@@ -263,7 +235,7 @@ object Compression does Surrounding {
     // Compresses replies of at least minimum bytes.
     Compression(minimum is int = 1024) {
         confirm minimum >= 0
-            else throw InvalidCompression.because("the minimum size must not be negative");
+            else throw InvalidArgument.because("the minimum size must not be negative");
         self.minimum = minimum;
         brotli = CompressionCodecs().brotli();
     }
@@ -391,18 +363,6 @@ hidden object CompressionCodecs {
         };
     }
 }
-
-// A negative minimum.
-enum InvalidCompression is Error = (
-    // The invalid minimum size.
-    because(reason is string)
-);
-
-// An empty token.
-enum InvalidBearerAuth is Error = (
-    // The invalid token.
-    because(reason is string)
-);
 
 // Lines written to an Atomic, for the tests below.
 hidden object AroundLines does WritingText {
@@ -579,7 +539,7 @@ async test "bearer authentication lets only the token through" {
         await table.status("/admin/stats", Maybe<string>.none, "Bearer s3cre"),
         "401 Bearer error=\"invalid_token\""
     );
-    test.throws(InvalidBearerAuth) {
+    test.throws(InvalidArgument) {
         BearerAuth(token: "");
     };
 }
@@ -587,7 +547,7 @@ async test "bearer authentication lets only the token through" {
 async test "cors answers preflights and marks replies to its origin" {
     let probe = AroundProbe();
     let routes = WebRoutes(
-        Cors(origin: "https://app.example"),
+        Cors("https://admin.example", "https://app.example"),
         Around(BearerAuth(token: "s3cret")),
         Get(path: "/notes", endpoint: probe.answer),
     );
@@ -636,6 +596,15 @@ async test "cors answers preflights and marks replies to its origin" {
         context
     );
     test.ok(!foreign.response()::Head::headers.has("Access-Control-Allow-Origin"));
+    // A cache must not give this answer to a page of an allowed origin.
+    test.is(foreign.response()::Head::headers.text("Vary"), "Origin");
+    let open = WebRoutes(Cors("*"), Get(path: "/notes", endpoint: probe.answer));
+    let any = (await open.handling(Request(target: RequestTarget("/notes")), context)).response();
+    test.is(any::Head::headers.text("Access-Control-Allow-Origin"), "*");
+    test.ok(!any::Head::headers.has("Vary"));
+    test.throws(InvalidArgument) {
+        Cors();
+    };
 }
 
 // Answers with a long text, a short one, a stream of unknown length, a

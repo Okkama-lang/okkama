@@ -1,7 +1,7 @@
 // #244: web-json-readers; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "web/request" take RequestJson;
+import "web" take RequestJson;
 import "json" take ParsedJson;
 import "math/decimal" take Decimal;
 
