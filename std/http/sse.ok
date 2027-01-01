@@ -13,7 +13,9 @@ module http/sse v1.0.0;
 //         event::Event::data;
 //     }
 //
-// The stream ends when the channel closes. When the client has gone, the channel is closed for its sender.
+// The stream ends when the channel closes. When the client has gone, the channel is closed for its sender: `send` throws
+// ChannelClosed. A sender that nobody waits for, such as a spawned one, takes that itself; otherwise it is a failure that the
+// program ends with.
 //
 // A client that connects again sends `last_id()` as the field Last-Event-ID, after `retry()` when the server gave one.
 

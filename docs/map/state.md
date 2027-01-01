@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## The web server under load (2027-01-01; #1923)
+
+- `bench/soak`: the server and the load (LLM-GUIDE, "Load test"). Found and fixed: #1939 (finished tasks kept), #1940 (a reset connection ended
+  the server), #1941 (no free file ended it). Found and open: #1942 (64 connections by default, the others wait in silence), #1943
+  (failures nobody takes pile up).
+- develop df59594d3, 8 clients, 338,000 requests of 13 kinds in 40 s: no wrong answer, 132.6 MiB from the first window to the last, p50 0.51 and
+  p99 6.5 ms. HTTP/2 was looked at only in memory (`bench/micro/std/http2-server-lifecycle.ok`): nothing stays.
+
 ## A client cannot stop the server (2027-01-01; #1940, #1941)
 
 - #1940: `accepted` (`sparrow-core/src/host/native_network.rs`) takes connections until one is still there: `lost_in_the_queue` names the

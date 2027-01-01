@@ -1,0 +1,107 @@
+module bench/soak/server v1.0.0;
+
+import "web/app" take WebApplication;
+import "web" take EventsReply, Files, Get, JsonReply, Post, TextReply, WebRequest, WebRoutes;
+import "http" take Responding;
+import "http/sse" take ServerEvent;
+import "fs/root" take FileRoot;
+import "json" take Json, JsonField;
+import "async/atomic" take Atomic;
+import "async/channel" take Channel, ChannelClosed, Sending;
+import "time" take Duration, Millisecond, SystemClock;
+import "os/environment" take Environment;
+
+// The server of soak.py: one route for each way a request can use memory. It serves on PORT until SIGTERM.
+
+enum Broken is Error = (on_purpose);
+
+object Ticks {
+    Ticks();
+
+    // The sender is told when the client has gone: nobody waits for this task, so it takes that itself.
+    async run(output is Sending<ServerEvent>, count is int) is int {
+        try {
+            for 1..=count -> tick {
+                await output.send(ServerEvent(tick.string()));
+            }
+            output.close();
+            count;
+        }
+        catch _gone is ChannelClosed {
+            0;
+        }
+    }
+}
+
+object Soak {
+    has seen is Atomic<%string:int>;
+
+    Soak() {
+        let empty is %string:int = [:];
+        seen = Atomic(empty);
+    }
+
+    async plain(request is WebRequest) is Responding { TextReply("hello"); }
+
+    // A new map for each request, and text made of it.
+    async json(request is WebRequest) is Responding {
+        let size = request.query().int("n");
+        let squares is %string:int = (0..size)
+            .reduce([:]) -> made, n { made + ["k" + n.string(): n * n]; };
+        JsonReply(
+            Json(
+                JsonField("size", squares.size()),
+                JsonField("last", squares["k" + (size - 1).string()])
+            )
+        );
+    }
+
+    // State that stays: 1000 keys, written again and again.
+    async count(request is WebRequest) is Responding {
+        let key = request.path().text("key");
+        seen.replace(seen.value() + [key: (seen.value()[key] else 0) + 1]);
+        TextReply(seen.value().size().string());
+    }
+
+    async form(request is WebRequest) is Responding {
+        let form = await request.form(limit: 16384);
+        TextReply(form.text("name") + form.text("message").length().string());
+    }
+
+    async upload(request is WebRequest) is Responding {
+        let bytes = await request.bytes(limit: 1048576);
+        TextReply(bytes.size().string());
+    }
+
+    async events(request is WebRequest) is Responding {
+        let channel is Channel<ServerEvent> = Channel(capacity: 1);
+        spawn Ticks().run(channel.sending(), request.query().int("n"));
+        EventsReply(channel.receiving());
+    }
+
+    // Answers later, so that many requests are open at once.
+    async slow(request is WebRequest) is Responding {
+        await SystemClock().wait(Duration(5 * Millisecond));
+        TextReply("late");
+    }
+
+    async fail(request is WebRequest) is Responding { throw Broken.on_purpose; }
+}
+
+async main() is int {
+    let env = Environment();
+    let soak = Soak();
+    let routes = WebRoutes(
+        Get(path: "/plain", endpoint: soak.plain),
+        Get(path: "/json", endpoint: soak.json),
+        Get(path: "/count/:key", endpoint: soak.count),
+        Get(path: "/events", endpoint: soak.events),
+        Get(path: "/slow", endpoint: soak.slow),
+        Get(path: "/fail", endpoint: soak.fail),
+        Post(path: "/form", endpoint: soak.form),
+        Post(path: "/upload", endpoint: soak.upload),
+        Files(path: "/files", root: FileRoot(env.text("FILES"))),
+    );
+    await WebApplication(routes).listen(env.int("PORT"));
+    0;
+}
