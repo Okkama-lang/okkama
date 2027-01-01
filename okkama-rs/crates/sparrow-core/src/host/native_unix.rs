@@ -3,7 +3,7 @@
 use crate::host::{
     Error,
     {Outcome, ProviderError},
-    native_network::{Busy, NetworkHandle, Stream, Transport, failure, host, interruptible},
+    native_network::{lost_in_the_queue, Busy, NetworkHandle, Stream, Transport, failure, host, interruptible},
     *,
 };
 use okkama_runtime_abi::{Native, NativeFailure};
@@ -276,11 +276,14 @@ impl Heap {
                             let _state = state;
                             let _busy = busy;
                             interruptible(changed, n, async move {
-                                let (socket, _) = socket
-                                    .accept()
-                                    .await
-                                    .map_err(|e| host(n, "Cannot accept Unix connection", e))?;
-                                Ok(NetworkHandle::Stream(Rc::new(Stream::new(socket))))
+                                loop {
+                                    match socket.accept().await {
+                                        Ok((stream, _)) => return Ok(NetworkHandle::Stream(Rc::new(Stream::new(stream)))),
+                                        // #1940: a peer that left before its turn says nothing of the listener.
+                                        Err(e) if lost_in_the_queue(&e) => {}
+                                        Err(e) => return Err(host(n, "Cannot accept Unix connection", e)),
+                                    }
+                                }
                             })
                             .await
                         })?)

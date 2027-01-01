@@ -5,7 +5,8 @@
 //! handshakes are still in flight (#1000, #1021), and drains its request in
 //! flight (#1226). A request still in flight when the drain's ten seconds run
 //! out is cut off, and `listen()` still returns: nothing fails, then or after
-//! `main` returns, with or without a request logger (#1509). Runs
+//! `main` returns, with or without a request logger (#1509). It goes on when a
+//! client resets its connection (#1940) or no file is free for one (#1941). Runs
 //! `tests/signals/serve.ok` with `okkama run`, `tests/signals/fetch.ok` as its
 //! HTTPS client, and `tests/signals/drain.ok` from source and from bytecode, on
 //! the JIT and on the interpreter.
@@ -329,6 +330,78 @@ fn an_https_application_drains_the_request_in_flight_on_sigterm() {
     let ended = app.ended(Duration::from_secs(60));
     assert_eq!(ended.status.code(), Some(0), "{}; stdout: {}; stderr: {}", ended.status, ended.stdout, ended.stderr);
     assert_eq!(ended.stdout, "stopped\n", "{}", ended.stderr);
+}
+
+/// A client that resets its connection at once ends nothing but that connection (#1940): the server answers the next
+/// one. Half of them have sent a request, and over TLS that is no handshake.
+#[test]
+fn a_connection_reset_at_once_does_not_stop_the_server() {
+    for tls in [false, true] {
+        let mut app = App::start(0, tls);
+        for round in 0..400 {
+            // The queue of the port may be full for a moment: the system refuses or ends the connection then.
+            let deadline = Instant::now() + Duration::from_secs(60);
+            let mut peer = loop {
+                if let Ok(peer) = TcpStream::connect(("127.0.0.1", app.port))
+                    && socket2::SockRef::from(&peer).set_linger(Some(Duration::ZERO)).is_ok()
+                {
+                    break peer;
+                }
+                assert!(Instant::now() < deadline, "tls {tls}, round {round}: {}", app.state());
+                sleep(Duration::from_millis(5));
+            };
+            if round % 2 == 1 {
+                let _ = peer.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+            }
+        }
+        // As above: the queue may still be full for the first attempts.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let answer = loop {
+            match if tls { app.fetch("/") } else { app.get("/") }.join().expect("hello thread") {
+                Ok(answer) => break answer,
+                Err(error) => assert!(Instant::now() < deadline, "tls {tls}: {error}; {}", app.state()),
+            }
+            sleep(Duration::from_millis(50));
+        };
+        assert!(answer.trim_end().ends_with("hello"), "{answer}");
+        app.signal("TERM");
+        let ended = app.ended(Duration::from_secs(60));
+        assert_eq!(ended.status.code(), Some(0), "{}; stderr: {}", ended.status, ended.stderr);
+    }
+}
+
+/// A server with no file left for the next connection waits for one (#1941): it keeps the connections it has, and when
+/// some of them have gone it answers again.
+#[test]
+fn a_server_out_of_files_goes_on_when_one_is_free() {
+    let port = free_port();
+    let mut command = Command::new("sh");
+    command.args(["-c", "ulimit -n 64 && exec \"$0\" run \"$1\" \"$2\" 0", tree::OKKAMA])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/signals/serve.ok"))
+        .arg(port.to_string())
+        .env("OKKAMA_STDLIB_DIR", tree::std_dir());
+    let mut app = App::launch(command, port);
+    // Each connection asks and stays open; the first one that gets no answer is the one there is no file for.
+    let mut held: Vec<TcpStream> = Vec::new();
+    loop {
+        assert!(held.len() < 64, "never out of files; {}", app.state());
+        let mut peer = TcpStream::connect(("127.0.0.1", port)).unwrap_or_else(|error| panic!("{error}; {}", app.state()));
+        peer.set_read_timeout(Some(Duration::from_secs(if held.is_empty() { 60 } else { 2 }))).expect("read timeout");
+        let _ = peer.write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        let answered = peer.read(&mut [0; 4096]).is_ok_and(|size| size > 0);
+        held.push(peer);
+        if !answered {
+            break;
+        }
+    }
+    assert!(app.state().contains("running"), "{}", app.state());
+    drop(held);
+    let answer = app.get("/").join().expect("hello thread");
+    let answer = answer.unwrap_or_else(|error| panic!("{error}; {}", app.state()));
+    assert!(answer.ends_with("hello"), "{answer}");
+    app.signal("TERM");
+    let ended = app.ended(Duration::from_secs(60));
+    assert_eq!(ended.status.code(), Some(0), "{}; stderr: {}", ended.status, ended.stderr);
 }
 
 /// SIGTERM while TLS handshakes are in flight (#1000, #1021): one client sends

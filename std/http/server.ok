@@ -608,6 +608,11 @@ hidden object HttpServerPeer {
         }
         catch NetworkError.closed {
             [];
+        }
+        catch NetworkError.exhausted(_) {
+            // No file is free for a connection: the server keeps those it has and tries again in a moment (#1941).
+            await clock.wait(Duration(50 * Millisecond));
+            [];
         };
         if available.size() == 0 {
             return true;
