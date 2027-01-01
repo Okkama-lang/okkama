@@ -159,7 +159,7 @@ object EnvironmentMaybeReader {
         match value {
             case Maybe.some(text) {
                 Maybe.some(try {
-                    Truth(text).bool();
+                    Truth(text).boolean();
                 }
                 catch e is StringsError {
                     throw EnvironmentError.invalid(name, text, "true or false");

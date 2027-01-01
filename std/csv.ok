@@ -478,7 +478,7 @@ object CsvRecord {
             return value == "TRUE";
         }
         try {
-            Truth(value).bool();
+            Truth(value).boolean();
         }
         catch error is StringsError {
             throw CsvError.malformed(self.row(), column, "true or false", value);

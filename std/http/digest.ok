@@ -82,7 +82,7 @@ object DigestAuthorization does Authorization {
         if left == 0
             || reply::Head::status != Status.unauthorized
             || !request.body().replayable()
-            || !SameExchange(reply, request).bool() {
+            || !SameExchange(reply, request).boolean() {
             return reply;
         }
         match DigestOffer(reply::Head::headers).challenge() {
@@ -144,7 +144,7 @@ object DigestAuthorization does Authorization {
         );
         let reply = await origin.response(request + answer.header());
         // After a redirect the answer belongs to another URL than the proof.
-        if !SameExchange(reply, request).bool() {
+        if !SameExchange(reply, request).boolean() {
             return reply;
         }
         let response = reply::Exchange::response;
@@ -197,7 +197,7 @@ hidden object SameExchange {
         self.request = request;
     }
 
-    bool() is bool {
+    boolean() is bool {
         reply::Exchange::history.size() == 0
             && reply::Exchange::request::Head::target.string() == request::Head::target.string();
     }

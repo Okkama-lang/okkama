@@ -396,7 +396,7 @@ object QueryMaybeReader {
     boolean() is Maybe<bool> {
         let text = found else return Maybe<bool>.none;
         try {
-            Maybe.some(Truth(text).bool());
+            Maybe.some(Truth(text).boolean());
         }
         catch _failure is StringsError {
             throw UrlError.wrong_value(name, text, "true or false");

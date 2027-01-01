@@ -397,11 +397,11 @@ object Invocation {
     }
 
     // The value `true` or `false`; CliFailure.mistake when it is neither.
-    bool(name is string) is Maybe<bool> {
+    boolean(name is string) is Maybe<bool> {
         match self.reading(name) {
             case Maybe.some(reading) {
                 Maybe.some(try {
-                    Truth(reading.text()).bool();
+                    Truth(reading.text()).boolean();
                 }
                 catch failure is Error {
                     throw self.refusal(reading, "true or false");
@@ -1378,9 +1378,9 @@ test "a malformed value is refused where it stands" {
         call.float("count");
     };
     test.throws(CliFailure) {
-        call.bool("dry");
+        call.boolean("dry");
     };
-    test.is(tool.invocation(["--dry", "true"]).bool("dry") else false, true);
+    test.is(tool.invocation(["--dry", "true"]).boolean("dry") else false, true);
 }
 
 test "a program refuses a value in the same words" {

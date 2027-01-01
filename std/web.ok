@@ -577,7 +577,7 @@ hidden object RequestValue {
 
     boolean() is bool {
         try {
-            Truth(text).bool();
+            Truth(text).boolean();
         }
         catch failure is StringsError {
             throw RequestMistake(place, name).malformed("true or false");

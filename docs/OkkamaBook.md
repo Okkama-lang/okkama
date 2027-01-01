@@ -5624,7 +5624,7 @@ others and watches a mailbox.
 
 `strings` reads text as the type asked for: `Number("42").int()`,
 `Number("ff").int(16)`, `Number("6/8").rat()`, `Number("1.5e3").float()`,
-`Number("255").byte()` and `Truth("true").bool()`. Nothing is trimmed and a
+`Number("255").byte()` and `Truth("true").boolean()`. Nothing is trimmed and a
 leading `+` is refused; a failure, `StringsError.not_int(text)` for one, carries
 the exact text.
 

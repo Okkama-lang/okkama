@@ -344,7 +344,7 @@ hidden object IniRead {
 
     boolean() is bool {
         try {
-            Truth(text).bool();
+            Truth(text).boolean();
         }
         catch e is StringsError {
             throw IniError.malformed(section, name, "true or false", text);

@@ -16,7 +16,7 @@ main() is int {
     out.writeln(Number("6/8").rat().string()); // reduced: 3/4
     out.writeln(Number("1.25").rat().string()); // exact: 5/4
     out.writeln(Number("200").byte().int().string());
-    out.writeln(Truth("true").bool().string());
+    out.writeln(Truth("true").boolean().string());
 
     // A setting from text, with a fallback when it is not a number.
     for ["8080", " 8080", "80a", ""] -> text {

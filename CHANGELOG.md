@@ -61,6 +61,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **One thing has one name in the whole library (#1892).** Breaking, and only names change:
+
+  | Before | Now |
+  |---|---|
+  | `Invocation.bool(name)` of `cli` | `boolean(name)`, as every other reader |
+  | `Truth(text).bool()` of `strings` | `Truth(text).boolean()` |
+  <!-- #1892 -->
+
 - **Mail with raw letters in its head is read (#1887).** A subject, a name or the name of a file in UTF-8 without encoding, or in the charset of an old program, no
   longer makes the whole message an error. `field.bytes()` has the value as it came, and it is sent on so.
 

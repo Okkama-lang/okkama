@@ -11,7 +11,7 @@ main() is int {
     c = c.same_int("base 0 prefix", Number("0xFF").int(0), 255);
     c = c.same_int("byte base 2", (Number("11111111").byte(2)).int(), 255);
     c = c.same_text("rat", string(Number("6/8").rat()), "3/4");
-    c = c.same_bool("bool true", Truth("true").bool(), true);
+    c = c.same_bool("bool true", Truth("true").boolean(), true);
     c = c.same_float("float", Number("2.5").float(), 2.5);
     c = c.same_float("float with an exponent", Number("25e-1").float(), 2.5);
     c = c.same_float("a printed float", Number(100000000000000000000.0.string()).float(), 100000000000000000000.0);

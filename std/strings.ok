@@ -4,7 +4,7 @@ module strings v2.0.0;
 //
 //     Number("42").int();                                     // 42
 //     Number("1.5e3").float();                                // 1500
-//     Truth("true").bool();                                   // true
+//     Truth("true").boolean();                                   // true
 //     SplitFirst(origin: "name=Ada", separator: "=").left();  // "name"
 //     Formatted("{} of {}", 3, 10).string();                  // "3 of 10"
 //
@@ -137,7 +137,7 @@ object Truth {
     }
 
     // true for "true", false for "false".
-    bool() is bool {
+    boolean() is bool {
         if source == "true" {
             return true;
         }
@@ -535,12 +535,12 @@ test "bytes" {
 }
 
 test "truth values" {
-    test.ok(Truth("true").bool());
-    test.ok(!Truth("false").bool());
+    test.ok(Truth("true").boolean());
+    test.ok(!Truth("false").boolean());
     for ["", "1", "0", "True", "FALSE", " true", "false "] -> text {
         test.is(
             try {
-                Truth(text).bool().string();
+                Truth(text).boolean().string();
             }
             catch StringsError.not_bool(refused) {
                 "not " + refused;

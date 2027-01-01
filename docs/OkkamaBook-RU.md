@@ -5835,7 +5835,7 @@ Multipart("mixed", MimePart("See the menu."), Attachment("menu.pdf", bytes))`
 
 `strings` читает текст как тип, который у него просят: `Number("42").int()`,
 `Number("ff").int(16)`, `Number("6/8").rat()`, `Number("1.5e3").float()`,
-`Number("255").byte()` и `Truth("true").bool()`. Пробелы не обрезаются, ведущий
+`Number("255").byte()` и `Truth("true").boolean()`. Пробелы не обрезаются, ведущий
 `+` отвергается; отказ, например `StringsError.not_int(text)`, хранит
 исходный текст.
 

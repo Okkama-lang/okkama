@@ -24,7 +24,7 @@ object Bench {
         let v = i % 23 + 1;
         let x = v.string();
         let call = command.invocation(["--n", x, "--b", "true", "--n", x]);
-        let result = (call.text("n") else "").length() + call.texts("n").size() + (call.float("n") else 0.0).int() + (if call.bool(
+        let result = (call.text("n") else "").length() + call.texts("n").size() + (call.float("n") else 0.0).int() + (if call.boolean(
             "b"
         ) else false {
             1;

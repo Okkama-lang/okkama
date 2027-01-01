@@ -385,7 +385,7 @@ hidden object SettingRead {
     boolean() is bool {
         let text = self.text();
         try {
-            Truth(text).bool();
+            Truth(text).boolean();
         }
         catch e is StringsError {
             throw self.failure("true or false", text);

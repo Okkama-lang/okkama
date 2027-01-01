@@ -20,7 +20,7 @@ object Bench {
             else {
                 "false";
             }
-        ).bool() {
+        ).boolean() {
             1;
         }
         else {

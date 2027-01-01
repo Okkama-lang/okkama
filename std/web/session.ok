@@ -366,7 +366,7 @@ object SessionMaybeReader {
     boolean() is Maybe<bool> {
         let text = value else return Maybe<bool>.none;
         try {
-            Maybe.some(Truth(text).bool());
+            Maybe.some(Truth(text).boolean());
         }
         catch failure is StringsError {
             throw WebError.session_value(name, "true or false");
