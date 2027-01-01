@@ -32,11 +32,11 @@ const hello = `module smoke v1.0.0;
 
 import "io/stdout" take Stdout, Stderr;
 import "io/stdin" take Stdin;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Second, SystemClock;
 
 async main() is int {
     Stdout().writeln("hello " + (Stdin().line() else ""));
-    await SystemClock().wait(Duration(seconds: 2.rat()));
+    await SystemClock().wait(Duration(2 * Second));
     Stderr().writeln("after");
     3;
 }
