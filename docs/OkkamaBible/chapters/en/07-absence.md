@@ -245,10 +245,10 @@ configuration files, JSON, databases — absence arrives as data, and the
 standard library draws the same line everywhere: **absent is a value,
 malformed is an error.** `Environment.maybe("PORT").int()` is `Maybe.none` when
 the variable is not set and `Maybe.some(8080)` when it holds `8080`; when it
-holds `80a0`, the read throws `EnvironmentError.invalid` naming the variable,
+holds `80a0`, the read throws `EnvironmentError.wrong_value` naming the variable,
 because a value that is there but wrong is not the same fact as a value that is
 not there. `Settings` reads by the same rule: `maybe("server.port").int()` is `Maybe.none`
-for a key that no source has, and `SettingError.malformed`, which names the key
+for a key that no source has, and `SettingError.wrong_value`, which names the key
 and its source, for a value that is not a number.
 The json reader offers both views of a member: `maybe(name)` answers `Maybe`
 and treats an absent key and a `null` alike, while `presence(name)` keeps them
@@ -285,7 +285,7 @@ decides, per setting, what absence means.
   run without it, so absence is an error, thrown with the setting's name.
 
 The `Settings` object knows none of this. It answers `Maybe` for "not there"
-and throws `SettingError.malformed` for "there but not a number", and it leaves
+and throws `SettingError.wrong_value` for "there but not a number", and it leaves
 every decision about absence to its caller. That split — the reader reports,
 the user decides — is the design the standard library's readers follow.
 

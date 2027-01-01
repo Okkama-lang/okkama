@@ -21,7 +21,7 @@ object TomlSettings does SettingSource {
     has text, name is string;
     has table is Maybe<Toml>;
 
-    // The text of a document called name. A mistake in it is SettingError.invalid with the line and the column.
+    // The text of a document called name. A mistake in it is SettingError.malformed with the line and the column.
     TomlSettings(text is string, name is string) {
         self.text = text;
         self.name = name;
@@ -51,7 +51,7 @@ object TomlSettings does SettingSource {
                     ParsedToml(text).root();
                 }
                 catch TomlError.malformed(offset, line, column, message) {
-                    throw SettingError.invalid(name, line, column, message);
+                    throw SettingError.malformed(name, line, column, message);
                 }
                 catch failure is TomlError {
                     throw SettingError.unsupported(
@@ -70,7 +70,7 @@ object JsonSettings does SettingSource {
     has text, name is string;
     has value is Maybe<Json>;
 
-    // The text of a document called name. A mistake in it is SettingError.invalid with the line and the column.
+    // The text of a document called name. A mistake in it is SettingError.malformed with the line and the column.
     JsonSettings(text is string, name is string) {
         self.text = text;
         self.name = name;
@@ -99,11 +99,11 @@ object JsonSettings does SettingSource {
                 try {
                     ParsedJson(text).root();
                 }
-                catch JsonError.invalid(offset, line, column, message) {
-                    throw SettingError.invalid(name, line, column, message);
+                catch JsonError.malformed(offset, line, column, message) {
+                    throw SettingError.malformed(name, line, column, message);
                 }
                 catch JsonError.duplicate_field_at(member, offset, line, column) {
-                    throw SettingError.invalid(name, line, column, "duplicate member " + member);
+                    throw SettingError.malformed(name, line, column, "duplicate member " + member);
                 }
             }
         }
@@ -115,7 +115,7 @@ object IniSettings does SettingSource {
     has text, name is string;
     has ini is Maybe<IniDocument>;
 
-    // The text of a document called name. A mistake in it is SettingError.invalid with the line and the column.
+    // The text of a document called name. A mistake in it is SettingError.malformed with the line and the column.
     IniSettings(text is string, name is string) {
         self.text = text;
         self.name = name;
@@ -157,8 +157,8 @@ object IniSettings does SettingSource {
                 try {
                     ParsedIni(text).root();
                 }
-                catch IniError.invalid(line, column, message) {
-                    throw SettingError.invalid(name, line, column, message);
+                catch IniError.malformed(line, column, message) {
+                    throw SettingError.malformed(name, line, column, message);
                 }
             }
         }
@@ -322,14 +322,14 @@ test "a document that cannot be read names itself and the place" {
         };
     };
     match failure(TomlSettings("a = 1\nb = \n", "app.toml")) {
-        case SettingError.invalid(source, line, column, message) {
+        case SettingError.malformed(source, line, column, message) {
             test.is(source, "app.toml");
             test.is(line, 2);
         }
         else { test.ok(false); }
     }
     match failure(JsonSettings("{\"a\": }", "app.json")) {
-        case SettingError.invalid(source, line, column, message): test.is(source, "app.json");
+        case SettingError.malformed(source, line, column, message): test.is(source, "app.json");
         else { test.ok(false); }
     }
     test.is(
@@ -342,11 +342,11 @@ test "a document that cannot be read names itself and the place" {
     );
     test.is(
         failure(JsonSettings("{\"a\": 1, \"a\": 2}", "app.json")),
-        SettingError.invalid("app.json", 1, 10, "duplicate member a")
+        SettingError.malformed("app.json", 1, 10, "duplicate member a")
     );
     test.is(
         failure(IniSettings("[s", "app.ini")),
-        SettingError.invalid("app.ini", 1, 3, "missing ]")
+        SettingError.malformed("app.ini", 1, 3, "missing ]")
     );
     test.is(
         failure(JsonSettings("[1]", "app.json")),

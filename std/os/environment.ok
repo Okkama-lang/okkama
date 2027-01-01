@@ -56,10 +56,10 @@ object Environment does Membership<string>, Adding<%string:string, Environment>,
         origin[environment_name(name)] else throw EnvironmentError.missing(name);
     }
 
-    // The value of name as an integer; EnvironmentError.invalid when it is not one.
+    // The value of name as an integer; EnvironmentError.wrong_value when it is not one.
     int(name is string) is int { self.maybe(name).int() else throw EnvironmentError.missing(name); }
 
-    // The value of name, `true` or `false`; EnvironmentError.invalid when it is neither.
+    // The value of name, `true` or `false`; EnvironmentError.wrong_value when it is neither.
     boolean(name is string) is bool {
         self.maybe(name).boolean() else throw EnvironmentError.missing(name);
     }
@@ -125,7 +125,7 @@ object Environment does Membership<string>, Adding<%string:string, Environment>,
 }
 
 // A variable that may be absent: the answers are Maybe. A value that is there and is not what was asked for is still
-// EnvironmentError.invalid.
+// EnvironmentError.wrong_value.
 object EnvironmentMaybeReader {
     has name is string;
     has value is Maybe<string>;
@@ -147,7 +147,7 @@ object EnvironmentMaybeReader {
                     Number(text).int();
                 }
                 catch e is StringsError {
-                    throw EnvironmentError.invalid(name, text, "an integer");
+                    throw EnvironmentError.wrong_value(name, "an integer", text);
                 });
             }
             else { Maybe<int>.none; }
@@ -162,7 +162,7 @@ object EnvironmentMaybeReader {
                     Truth(text).boolean();
                 }
                 catch e is StringsError {
-                    throw EnvironmentError.invalid(name, text, "true or false");
+                    throw EnvironmentError.wrong_value(name, "true or false", text);
                 });
             }
             else { Maybe<bool>.none; }
@@ -175,7 +175,7 @@ enum EnvironmentError is Error = (
     // The variable is not set.
     missing(name is string),
     // The value of the variable is not what was asked for: expected says what was.
-    invalid(name is string, value is string, expected is string)
+    wrong_value(name is string, expected is string, value is string)
 );
 
 test "an environment of given variables has only those" {
@@ -231,7 +231,7 @@ test "the values are read by their types" {
             env.int("BAD");
             "?";
         }
-        catch EnvironmentError.invalid(name, value, expected) {
+        catch EnvironmentError.wrong_value(name, expected, value) {
             name + "=" + value + " is not " + expected;
         },
         "BAD=x is not an integer"
@@ -241,7 +241,7 @@ test "the values are read by their types" {
             env.boolean("BAD");
             "?";
         }
-        catch EnvironmentError.invalid(_name, _value, expected) {
+        catch EnvironmentError.wrong_value(_name, expected, _value) {
             expected;
         },
         "true or false"

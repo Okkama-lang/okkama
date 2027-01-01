@@ -596,7 +596,7 @@ needs quoting: the field with a comma, and the field with a quote, whose
 quote doubles. The dialect (separator, quote and line end) is a value. A
 document that is read may end its lines with LF or CRLF; a written one ends
 them with CRLF, as RFC 4180 does, unless the dialect says otherwise. A
-malformed document is refused whole: `CsvError.invalid` names the line, the
+malformed document is refused whole: `CsvError.malformed` names the line, the
 column and the reason, and no record of it is given. `CsvReading` reads a
 file or an upload as it comes, in the same words, with `for` or `for await`;
 it has already given the earlier records when it meets a mistake.

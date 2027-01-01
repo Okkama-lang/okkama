@@ -47,7 +47,7 @@ enum UrlError is Error = (
     // The query has no such parameter.
     missing(name is string),
     // The parameter is not what it was read as.
-    wrong_value(name is string, value is string, expected is string)
+    wrong_value(name is string, expected is string, value is string)
 );
 
 // The part of a URL that a text goes in, which says what may stand there as it is.
@@ -388,7 +388,7 @@ object QueryMaybeReader {
             Maybe.some(Number(text).int());
         }
         catch _failure is StringsError {
-            throw UrlError.wrong_value(name, text, "an integer");
+            throw UrlError.wrong_value(name, "an integer", text);
         }
     }
 
@@ -399,7 +399,7 @@ object QueryMaybeReader {
             Maybe.some(Truth(text).boolean());
         }
         catch _failure is StringsError {
-            throw UrlError.wrong_value(name, text, "true or false");
+            throw UrlError.wrong_value(name, "true or false", text);
         }
     }
 }
@@ -1415,7 +1415,7 @@ test "parameters read like json values" {
         query.int("bad");
         false;
     }
-    catch UrlError.wrong_value(name, value, expected) {
+    catch UrlError.wrong_value(name, expected, value) {
         name == "bad" && value == "x" && expected == "an integer";
     });
     test.throws(UrlError) {

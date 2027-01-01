@@ -3,7 +3,7 @@ module app v1.0.0;
 import "io/stdout" take Stdout;
 import "strings" take Number, StringsError;
 
-enum SettingError is Error = (malformed(name is string, text is string));
+enum SettingError is Error = (wrong_value(name is string, text is string));
 
 // Settings as read from a file: a name and its text, nothing more.
 object Settings {
@@ -21,7 +21,7 @@ object Settings {
             case Maybe.some(raw): Maybe.some(try {
             Number(raw).int();
         } catch failure is StringsError {
-            throw SettingError.malformed(name, raw);
+            throw SettingError.wrong_value(name, raw);
         });
             case Maybe.none: Maybe<int>.none;
         };
@@ -35,7 +35,7 @@ object Server {
 
     port() is int { settings.int("port") else 8080; }
     certificate() is string { match settings.text("certificate") { case Maybe.some(path): "TLS with " + path; case Maybe.none: "plain HTTP"; }; }
-    workers() is int { settings.int("workers") else throw SettingError.malformed("workers", "(missing)"); }
+    workers() is int { settings.int("workers") else throw SettingError.wrong_value("workers", "(missing)"); }
 }
 
 main() is int {
@@ -45,10 +45,10 @@ main() is int {
     let sparse = Server(settings: Settings(entries: ["workers": "2"]));
     out.writeln(sparse.port().string() + ", " + sparse.certificate() + ", " + sparse.workers().string() + " workers");
     let broken = Server(settings: Settings(entries: ["port": "90o0"]));
-    let port = try { broken.port().string(); } catch SettingError.malformed(name, text) { name + " is not a number: " + text; };
+    let port = try { broken.port().string(); } catch SettingError.wrong_value(name, text) { name + " is not a number: " + text; };
     out.writeln(port);
     let lean = Server(settings: Settings(entries: ["port": "80"]));
-    let workers = try { lean.workers().string(); } catch SettingError.malformed(name, text) { name + " " + text; };
+    let workers = try { lean.workers().string(); } catch SettingError.wrong_value(name, text) { name + " " + text; };
     out.writeln(workers);
     0;
 }

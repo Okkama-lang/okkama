@@ -40,7 +40,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "std/db.ok: a reader takes a value that says the same in another type (int a whole decimal, float an integer up to 2^53, boolean 0 or 1, decimal an integer or a text) and refuses the rest with DbError.malformed(column, expected, found). maybe gives none for NULL only; a missing or ambiguous column is an error for every reader."
+    "expected_basis": "std/db.ok: a reader takes a value that says the same in another type (int a whole decimal, float an integer up to 2^53, boolean 0 or 1, decimal an integer or a text) and refuses the rest with DbError.wrong_kind(column, expected, found). maybe gives none for NULL only; a missing or ambiguous column is an error for every reader."
   },
   "status": "mandatory"
 }

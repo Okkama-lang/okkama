@@ -157,112 +157,112 @@ main() is int {
         row.text("nil");
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "nil" && expected == "text" && found == "NULL";
     });
     c = c.ok("int refuses nil", try {
         row.int("nil");
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "nil" && expected == "int" && found == "NULL";
     });
     c = c.ok("int refuses empty", try {
         row.int("empty");
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "empty" && expected == "int" && found == "text";
     });
     c = c.ok("maybe int refuses empty", try {
         row.maybe("empty").int();
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "empty" && expected == "int" && found == "text";
     });
     c = c.ok("int refuses flag", try {
         row.int("flag");
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "flag" && expected == "int" && found == "boolean";
     });
     c = c.ok("maybe int refuses flag", try {
         row.maybe("flag").int();
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "flag" && expected == "int" && found == "boolean";
     });
     c = c.ok("int refuses amount", try {
         row.int("amount");
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "amount" && expected == "int" && found == "decimal";
     });
     c = c.ok("maybe int refuses amount", try {
         row.maybe("amount").int();
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "amount" && expected == "int" && found == "decimal";
     });
     c = c.ok("boolean refuses two", try {
         row.boolean("two");
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "two" && expected == "boolean" && found == "integer";
     });
     c = c.ok("maybe boolean refuses two", try {
         row.maybe("two").boolean();
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "two" && expected == "boolean" && found == "integer";
     });
     c = c.ok("text refuses zero", try {
         row.text("zero");
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "zero" && expected == "text" && found == "integer";
     });
     c = c.ok("maybe text refuses zero", try {
         row.maybe("zero").text();
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "zero" && expected == "text" && found == "integer";
     });
     c = c.ok("float refuses wide", try {
         row.float("wide");
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "wide" && expected == "float" && found == "integer";
     });
     c = c.ok("maybe float refuses wide", try {
         row.maybe("wide").float();
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "wide" && expected == "float" && found == "integer";
     });
     c = c.ok("bytes refuses empty", try {
         row.bytes("empty");
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "empty" && expected == "bytes" && found == "text";
     });
     c = c.ok("maybe bytes refuses empty", try {
         row.maybe("empty").bytes();
         false;
     }
-    catch DbError.malformed(column, expected, found) {
+    catch DbError.wrong_kind(column, expected, found) {
         column == "empty" && expected == "bytes" && found == "text";
     });
     c = c.ok("ambiguous duplicate.int(\"x\")", try {

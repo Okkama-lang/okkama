@@ -398,7 +398,7 @@ environment the same way `tally`'s tests pass prepared sources.
   (environment.maybe("TALLY_TOP").int() else 3)`. Each `else` is the next
   layer down, and the order can be read off the line.
 - A malformed value is not silently skipped. `--top many` is a
-  `CliFailure`, and `TALLY_TOP=many` is an `EnvironmentError.invalid` naming
+  `CliFailure`, and `TALLY_TOP=many` is an `EnvironmentError.wrong_value` naming
   the variable. A layer that is present but wrong is an error, not a reason
   to fall through to the next layer.
 

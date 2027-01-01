@@ -14,7 +14,7 @@ object Outcome {
             let document = ParsedIni(text).root();
             if ParsedIni(document.string()).root() == document { self.shown(document); } else { "written wrong"; }
         }
-        catch IniError.invalid(line, column, message) {
+        catch IniError.malformed(line, column, message) {
             "E " + line.string() + ":" + column.string() + " " + message;
         }
     }

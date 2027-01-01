@@ -26,7 +26,7 @@ main() is int {
     let deep = try {
         ParsedJson(origin: "[[[1]]]", maximum_depth: 2).root().items().size().string();
     }
-    catch JsonError.invalid(_, _, _, _) {
+    catch JsonError.malformed(_, _, _, _) {
         "too deep";
     };
     out.writeln(deep);

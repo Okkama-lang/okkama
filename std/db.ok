@@ -117,7 +117,7 @@ enum DbOperation = (
 // - `over_limit`: more of `what` than `limit`: rows of `all`, values of a
 //   statement, bytes of its SQL.
 // - `missing_column`, `ambiguous_column`: no column, or several, by that name.
-// - `malformed`: the column holds `found` and not what was asked for; NULL is
+// - `wrong_kind`: the column holds `actual` and not what was asked for; NULL is
 //   `found` too, see `Row.maybe`.
 enum DbError is Error = (
     failed(kind is DbFailureKind, operation is DbOperation, code is string, message is string),
@@ -130,7 +130,7 @@ enum DbError is Error = (
     over_limit(limit is int, what is string),
     missing_column(name is string),
     ambiguous_column(name is string),
-    malformed(column is string, expected is string, found is string)
+    wrong_kind(column is string, expected is string, actual is string)
 );
 
 // One value of a database, as it is stored. SQLite has no booleans and keeps
@@ -373,7 +373,7 @@ object Column {
 //
 // A reader takes a value that says the same in another type: `int` a decimal
 // without a fraction, `decimal` an integer or a text, `float` an integer up to
-// 2^53, `boolean` an integer 0 or 1. Everything else is DbError.malformed.
+// 2^53, `boolean` an integer 0 or 1. Everything else is DbError.wrong_kind.
 object Row {
     has schema is DbSchema;
     has page is DbPage;
@@ -1043,7 +1043,7 @@ hidden object DbReading {
 
     hidden malformed(expected is string) is DbError {
         let names = ["NULL", "boolean", "integer", "float", "decimal", "text", "bytes"];
-        DbError.malformed(name, expected, names[page.kind(at)]);
+        DbError.wrong_kind(name, expected, names[page.kind(at)]);
     }
 }
 
@@ -1144,7 +1144,7 @@ test "a row reads its columns by name, and says what it holds instead" {
         catch DbError.missing_column(column) {
             "no " + column;
         }
-        catch DbError.malformed(column, expected, held) {
+        catch DbError.wrong_kind(column, expected, held) {
             column + ": " + expected + " from " + held;
         };
     };

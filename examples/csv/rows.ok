@@ -42,13 +42,13 @@ main() is int {
     try {
         CsvRecords("id,total\n1,ten\n").items()[0].int("total");
     }
-    catch CsvError.malformed(row, column, expected, value) {
+    catch CsvError.wrong_value(row, column, expected, value) {
         out.writeln(Formatted("row {}, {}: expected {}, got {}", row, column, expected, value));
     }
     try {
         CsvRows("a,b\nc,\"d\n").items();
     }
-    catch CsvError.invalid(_offset, line, column, message) {
+    catch CsvError.malformed(_offset, line, column, message) {
         out.writeln(Formatted("{}:{}: {}", line, column, message));
     }
     0;

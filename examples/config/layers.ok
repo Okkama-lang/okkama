@@ -40,7 +40,7 @@ main() is int {
     try {
         Settings(IniSettings("[server\nhost = x\n", "app.ini")).names();
     }
-    catch SettingError.invalid(source, line, column, message) {
+    catch SettingError.malformed(source, line, column, message) {
         out.writeln(source, ":", line, ":", column, ": ", message);
     }
     // A value of another kind names its key and its source.
@@ -49,7 +49,7 @@ main() is int {
             EnvironmentSettings(["APP_PORT": "port"], Environment(values: ["APP_PORT": "many"]))
         ).int("port");
     }
-    catch SettingError.malformed(key, expected, value, source) {
+    catch SettingError.wrong_value(key, expected, value, source) {
         out.writeln(source, ": ", key, ": expected ", expected, ", not ", value);
     }
     0;

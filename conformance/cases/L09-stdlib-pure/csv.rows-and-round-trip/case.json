@@ -41,7 +41,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "RFC 4180 rules as documented in std/csv: comma and double quote by default, a line ends with LF or CRLF, a leading byte order mark is skipped, doubling is the only quote escape, a missing final terminator is accepted, empty input has zero rows, a lone terminator is one empty field; a quoted field that is not closed is CsvError.invalid at its opening quote."
+    "expected_basis": "RFC 4180 rules as documented in std/csv: comma and double quote by default, a line ends with LF or CRLF, a leading byte order mark is skipped, doubling is the only quote escape, a missing final terminator is accepted, empty input has zero rows, a lone terminator is one empty field; a quoted field that is not closed is CsvError.malformed at its opening quote."
   },
   "status": "mandatory"
 }

@@ -107,7 +107,7 @@ object IniSection {
         origin[self.places()[name]]::Entry::value;
     }
 
-    // The value as an int; IniError.malformed when it is not one.
+    // The value as an int; IniError.wrong_value when it is not one.
     int(name is string) is int { IniRead(section: label, name: name, text: self.text(name)).int(); }
 
     // The value as a float.
@@ -141,7 +141,7 @@ object IniSection {
 }
 
 // The reads of an entry that may be absent; see IniSection.maybe. A value that is there and malformed is still
-// IniError.malformed.
+// IniError.wrong_value.
 object IniMaybeReader {
     has section is IniSection;
     has name is string;
@@ -260,20 +260,20 @@ object ParsedIni {
         self.origin = origin;
     }
 
-    // The document; IniError.invalid with the line and the column where the text is wrong first.
+    // The document; IniError.malformed with the line and the column where the text is wrong first.
     root() is IniDocument { IniText(origin).document(); }
 }
 
 // INI that cannot be read as asked. Lines and columns count from 1, columns in characters.
 enum IniError is Error = (
     // The text is not INI, or repeats a name.
-    invalid(line is int, column is int, message is string),
+    malformed(line is int, column is int, reason is string),
     // No section has that name.
     missing_section(name is string),
     // The section has no entry of that name.
     missing(section is string, name is string),
     // The value is not what was asked for: expected says what was.
-    malformed(section is string, name is string, expected is string, value is string),
+    wrong_value(section is string, name is string, expected is string, value is string),
     // Two sections were given one name.
     duplicate_section(name is string),
     // Two entries of a section were given one name.
@@ -329,7 +329,7 @@ hidden object IniRead {
             Number(text).int();
         }
         catch e is StringsError {
-            throw IniError.malformed(section, name, "an integer", text);
+            throw IniError.wrong_value(section, name, "an integer", text);
         }
     }
 
@@ -338,7 +338,7 @@ hidden object IniRead {
             Number(text).float();
         }
         catch e is StringsError {
-            throw IniError.malformed(section, name, "a number", text);
+            throw IniError.wrong_value(section, name, "a number", text);
         }
     }
 
@@ -347,7 +347,7 @@ hidden object IniRead {
             Truth(text).boolean();
         }
         catch e is StringsError {
-            throw IniError.malformed(section, name, "true or false", text);
+            throw IniError.wrong_value(section, name, "true or false", text);
         }
     }
 }
@@ -518,18 +518,18 @@ hidden object IniText {
             match lines[at] {
                 case IniLine.blank {}
                 case IniLine.broken(position, message) {
-                    return IniError.invalid(at + 1, position, message);
+                    return IniError.malformed(at + 1, position, message);
                 }
                 case IniLine.header(name) {
                     if sections.value().has(name) {
-                        return IniError.invalid(at + 1, column, "duplicate INI section");
+                        return IniError.malformed(at + 1, column, "duplicate INI section");
                     }
                     sections.replace(sections.value() + [name: true]);
                     names.replace(nothing);
                 }
                 case IniLine.binding(name, value) {
                     if names.value().has(name) {
-                        return IniError.invalid(at + 1, column, "duplicate INI entry");
+                        return IniError.malformed(at + 1, column, "duplicate INI entry");
                     }
                     // Entries before the first header are a section too.
                     if sections.value().size() == 0 {
@@ -539,7 +539,7 @@ hidden object IniText {
                 }
             }
         }
-        IniError.invalid(1, 1, "not an INI document");
+        IniError.malformed(1, 1, "not an INI document");
     }
 }
 
@@ -903,13 +903,13 @@ test "what is not there or malformed is named" {
         test.throws(IniError) {
             ini.get("server").int("port");
         },
-        IniError.malformed("server", "port", "an integer", "many")
+        IniError.wrong_value("server", "port", "an integer", "many")
     );
     test.is(
         test.throws(IniError) {
             ini.get("server").maybe("port").boolean();
         },
-        IniError.malformed("server", "port", "true or false", "many")
+        IniError.wrong_value("server", "port", "true or false", "many")
     );
 }
 
@@ -963,15 +963,15 @@ test "a failure names the first problem" {
             ParsedIni(text).root();
         };
     };
-    test.is(failure("[s]\r\nx=\""), IniError.invalid(2, 4, "unterminated quoted string"));
-    test.is(failure("[s]\n[t]\n [s]"), IniError.invalid(3, 2, "duplicate INI section"));
-    test.is(failure("[s]\na=1\n b = 2\nb=3\n["), IniError.invalid(4, 1, "duplicate INI entry"));
-    test.is(failure("a=1\n[\"\"]"), IniError.invalid(2, 1, "duplicate INI section"));
-    test.is(failure("[s] x"), IniError.invalid(1, 4, "trailing section material"));
-    test.is(failure("name"), IniError.invalid(1, 5, "missing ="));
+    test.is(failure("[s]\r\nx=\""), IniError.malformed(2, 4, "unterminated quoted string"));
+    test.is(failure("[s]\n[t]\n [s]"), IniError.malformed(3, 2, "duplicate INI section"));
+    test.is(failure("[s]\na=1\n b = 2\nb=3\n["), IniError.malformed(4, 1, "duplicate INI entry"));
+    test.is(failure("a=1\n[\"\"]"), IniError.malformed(2, 1, "duplicate INI section"));
+    test.is(failure("[s] x"), IniError.malformed(1, 4, "trailing section material"));
+    test.is(failure("name"), IniError.malformed(1, 5, "missing ="));
     test.is(
         failure("a = b\u{1}"),
-        IniError.invalid(1, 6, "invalid scalar or raw control character")
+        IniError.malformed(1, 6, "invalid scalar or raw control character")
     );
-    test.is(failure("a = \"\\q\""), IniError.invalid(1, 7, "unknown escape"));
+    test.is(failure("a = \"\\q\""), IniError.malformed(1, 7, "unknown escape"));
 }

@@ -1887,7 +1887,7 @@ object Request does Adding<Header, Request> {
     // The whole body as UTF-8 text, at most limit bytes, 1 MiB unless told.
     async text(limit is int = 1048576) is string { Utf8Decoded(await self.bytes(limit)).string(); }
 
-    // The whole body as JSON, at most limit bytes, 1 MiB unless told. JsonError.invalid says where it is not.
+    // The whole body as JSON, at most limit bytes, 1 MiB unless told. JsonError.malformed says where it is not.
     async json(limit is int = 1048576) is Json { ParsedJson(await self.bytes(limit)).root(); }
 
     // The fields of a form without files, `application/x-www-form-urlencoded`, at most limit bytes, 1 MiB unless told.

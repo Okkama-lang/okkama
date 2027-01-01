@@ -15,7 +15,7 @@ module csv v1.0.0;
 //
 // A text may end its lines with LF or CRLF and begin with a byte order mark, as spreadsheets write it. A field with a
 // comma, a quote or a line end in it stands in quotes, a quote inside it is doubled. Another delimiter or quote is a
-// CsvDialect. Anything else is CsvError.invalid, which says where and why.
+// CsvDialect. Anything else is CsvError.malformed, which says where and why.
 
 import "collections/iteration" take Iterating, Cursor, Batching, IterationEnded;
 import "io/stream" take Reading, AsyncReading, ByteSource;
@@ -118,7 +118,7 @@ object CsvLimits {
 // numbers it: the first is 1, and blank lines count.
 enum CsvError is Error = (
     // The text is not CSV; offset counts its bytes from 0.
-    invalid(offset is int, line is int, column is int, message is string),
+    malformed(offset is int, line is int, column is int, reason is string),
     // A limit of CsvLimits was passed at that line.
     over_limit(line is int, message is string),
     // The table has no such column.
@@ -126,7 +126,7 @@ enum CsvError is Error = (
     // A number or a truth value was asked for, and the field is empty.
     missing(row is int, column is string),
     // The field is not what was asked for: expected says what was.
-    malformed(row is int, column is string, expected is string, value is string),
+    wrong_value(row is int, column is string, expected is string, value is string),
     // A row to write has no fields; the first is 1.
     empty_row(row is int)
 );
@@ -445,7 +445,7 @@ object CsvRecord {
             Number(value).int();
         }
         catch error is StringsError {
-            throw CsvError.malformed(self.row(), column, "an integer", value);
+            throw CsvError.wrong_value(self.row(), column, "an integer", value);
         }
     }
 
@@ -456,7 +456,7 @@ object CsvRecord {
             Number(value).float();
         }
         catch error is StringsError {
-            throw CsvError.malformed(self.row(), column, "a number", value);
+            throw CsvError.wrong_value(self.row(), column, "a number", value);
         }
     }
 
@@ -467,7 +467,7 @@ object CsvRecord {
             Decimal(value);
         }
         catch error is DecimalError {
-            throw CsvError.malformed(self.row(), column, "a number", value);
+            throw CsvError.wrong_value(self.row(), column, "a number", value);
         }
     }
 
@@ -481,7 +481,7 @@ object CsvRecord {
             Truth(value).boolean();
         }
         catch error is StringsError {
-            throw CsvError.malformed(self.row(), column, "true or false", value);
+            throw CsvError.wrong_value(self.row(), column, "true or false", value);
         }
     }
 
@@ -496,7 +496,7 @@ object CsvRecord {
 }
 
 // A field that may be absent: `record.maybe("age").int() else 0`. A value that is there and does not fit is still
-// CsvError.malformed.
+// CsvError.wrong_value.
 object CsvMaybeReader {
     has record is CsvRecord;
     has column is string;
@@ -699,7 +699,7 @@ hidden object CsvFailure {
             CsvError.over_limit(place[1], message);
         }
         else {
-            CsvError.invalid(place[0], place[1], place[2], message);
+            CsvError.malformed(place[0], place[1], place[2], message);
         }
     }
 }
@@ -894,25 +894,25 @@ test "a field that does not fit names its row and column" {
         failure(() is void {
             record.int("n");
         }),
-        CsvError.malformed(3, "n", "an integer", "x").text()
+        CsvError.wrong_value(3, "n", "an integer", "x").text()
     );
     test.is(
         failure(() is void {
             record.float("n");
         }),
-        CsvError.malformed(3, "n", "a number", "x").text()
+        CsvError.wrong_value(3, "n", "a number", "x").text()
     );
     test.is(
         failure(() is void {
             record.number("n");
         }),
-        CsvError.malformed(3, "n", "a number", "x").text()
+        CsvError.wrong_value(3, "n", "a number", "x").text()
     );
     test.is(
         failure(() is void {
             record.boolean("n");
         }),
-        CsvError.malformed(3, "n", "true or false", "x").text()
+        CsvError.wrong_value(3, "n", "true or false", "x").text()
     );
     test.is(
         failure(() is void {
@@ -982,7 +982,7 @@ test "a text that is not CSV says where and why" {
             CsvRows(text).items();
             "read";
         }
-        catch CsvError.invalid(offset, line, column, message) {
+        catch CsvError.malformed(offset, line, column, message) {
             offset.string() + " " + line.string() + ":" + column.string() + " " + message;
         };
     };
@@ -998,7 +998,7 @@ test "a text that is not CSV says where and why" {
         catch error is CsvError {
             error.text();
         },
-        CsvError.invalid(1, 1, 2, "the text is not UTF-8").text()
+        CsvError.malformed(1, 1, 2, "the text is not UTF-8").text()
     );
 }
 
@@ -1139,7 +1139,7 @@ test "a reading gives the records before a mistake, then the mistake, again and 
                 }
                 "read";
             }
-            catch CsvError.invalid(offset, line, column, _message) {
+            catch CsvError.malformed(offset, line, column, _message) {
                 offset.string() + " " + line.string() + ":" + column.string();
             },
             "7 4:2"

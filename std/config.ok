@@ -109,10 +109,10 @@ object Settings does SettingSource {
     // Whether any source has the key, or keys below it.
     has(key is string) is bool { merge.places().has(key) || self.below(key).size() > 0; }
 
-    // The value of key; SettingError.missing when no source has it, SettingError.malformed when it has several values.
+    // The value of key; SettingError.missing when no source has it, SettingError.wrong_value when it has several values.
     text(key is string) is string { self.read(key).text(); }
 
-    // The value as an int; SettingError.malformed names the source of one that is not.
+    // The value as an int; SettingError.wrong_value names the source of one that is not.
     int(key is string) is int { self.read(key).int(); }
 
     // The value as a float.
@@ -203,7 +203,7 @@ object Settings does SettingSource {
 }
 
 // The reads of a setting that may be absent; see Settings.maybe. A value that is there and malformed is still
-// SettingError.malformed.
+// SettingError.wrong_value.
 object SettingMaybeReader {
     has settings is Settings;
     has key is string;
@@ -280,13 +280,13 @@ enum SettingError is Error = (
     // No source has the key.
     missing(key is string),
     // The value is not what was asked for: expected says what was.
-    malformed(key is string, expected is string, value is string, source is string),
+    wrong_value(key is string, expected is string, value is string, source is string),
     // One source gives the key twice.
     duplicate(key is string, source is string),
     // A key is a name or several joined by dots, none empty.
     invalid_key(key is string, source is string),
     // A document cannot be read; line and column count from 1.
-    invalid(source is string, line is int, column is int, message is string),
+    malformed(source is string, line is int, column is int, reason is string),
     // A document holds what is not a setting, such as an array of tables.
     unsupported(key is string, reason is string, source is string)
 );
@@ -393,7 +393,7 @@ hidden object SettingRead {
     }
 
     hidden failure(expected is string, value is string) is SettingError {
-        SettingError.malformed(key, expected, value, setting::Entry::source);
+        SettingError.wrong_value(key, expected, value, setting::Entry::source);
     }
 }
 
@@ -464,7 +464,7 @@ test "a group of settings is read by the rest of the names" {
         test.throws(SettingError) {
             main.int("port");
         },
-        SettingError.malformed("db.main.port", "an integer", "x", "app.toml")
+        SettingError.wrong_value("db.main.port", "an integer", "x", "app.toml")
     );
     test.is(
         test.throws(SettingError) {
@@ -508,25 +508,25 @@ test "a failure names the key and the source" {
         test.throws(SettingError) {
             settings.text("list");
         },
-        SettingError.malformed("list", "one value", "a, b", "app.ini")
+        SettingError.wrong_value("list", "one value", "a, b", "app.ini")
     );
     test.is(
         test.throws(SettingError) {
             settings.boolean("debug");
         },
-        SettingError.malformed("debug", "true or false", "on", "$DEBUG")
+        SettingError.wrong_value("debug", "true or false", "on", "$DEBUG")
     );
     test.is(
         test.throws(SettingError) {
             settings.float("debug");
         },
-        SettingError.malformed("debug", "a number", "on", "$DEBUG")
+        SettingError.wrong_value("debug", "a number", "on", "$DEBUG")
     );
     test.is(
         test.throws(SettingError) {
             settings.maybe("debug").int();
         },
-        SettingError.malformed("debug", "an integer", "on", "$DEBUG")
+        SettingError.wrong_value("debug", "an integer", "on", "$DEBUG")
     );
     test.is(
         test.throws(SettingError) {

@@ -78,6 +78,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   | `TomlMember`, `PlistMember`, `members()` and `members:` of `Toml` and `Plist` | `TomlField`, `PlistField`, `fields()`, `fields:`, as `JsonField` |
   | `duplicate_member` of `JsonError`, `TomlError`, `PlistError`; `duplicate_member_at` | `duplicate_field`, `duplicate_field_at` |
   | `MultipartBody(parts:, source:)` | `random:` |
+  | `invalid(…, message)` of `JsonError`, `CsvError`, `IniError`, `SettingError`; `XmlRpcError.invalid(reason)`: the text is not of this format | `malformed(…, reason)`, as in TOML, XML, CBOR and plists |
+  | `malformed(…, expected, value)` of `CsvError`, `IniError`, `SettingError`; `EnvironmentError.invalid(name, value, expected)`: the value is not what was asked for | `wrong_value(…, expected, value)`, as in XML |
+  | `UrlError.wrong_value(name, value, expected)` | `wrong_value(name, expected, value)` |
+  | `DbError.malformed(column, expected, found)` | `wrong_kind(column, expected, actual)` |
   <!-- #1892 -->
 
 - **Mail with raw letters in its head is read (#1887).** A subject, a name or the name of a file in UTF-8 without encoding, or in the charset of an old program, no

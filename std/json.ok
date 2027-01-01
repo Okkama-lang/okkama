@@ -588,7 +588,7 @@ object JsonField {
     }
 }
 
-// Strict JSON text exposed through root(): JsonError.invalid for a syntax
+// Strict JSON text exposed through root(): JsonError.malformed for a syntax
 // error, JsonError.duplicate_field_at for a repeated member name.
 object ParsedJson {
     has state is JsonParseState;
@@ -601,13 +601,13 @@ object ParsedJson {
 
     // JSON as UTF-8 bytes, as a body or a file gives it: the parser checks the
     // UTF-8 itself, with no text in between. Bytes that are not UTF-8 are
-    // JsonError.invalid where the valid prefix ends.
+    // JsonError.malformed where the valid prefix ends.
     ParsedJson(origin is @byte, maximum_depth is int = 128) {
         confirm maximum_depth > 0 else throw InvalidArgument.because("a document is a value deep");
         state = json_parse_bytes_state(origin, maximum_depth);
     }
 
-    // The parsed value; JsonError.invalid with the line and column when the
+    // The parsed value; JsonError.malformed with the line and column when the
     // text is not JSON.
     root() is Json {
         if json_parse_valid(state) {
@@ -622,7 +622,7 @@ object ParsedJson {
             );
         }
         else {
-            throw JsonError.invalid(
+            throw JsonError.malformed(
                 json_parse_offset(state),
                 json_parse_line(state),
                 json_parse_column(state),
@@ -641,8 +641,8 @@ object ParsedJson {
 //
 // A stream whose first significant byte is "[" is one array; its elements
 // are the items. Each item is parsed whole as ParsedJson parses bytes, so its
-// errors are JsonError.invalid with offsets inside the item; a broken stream
-// is JsonError.invalid at its byte offset in the stream, line and column 0.
+// errors are JsonError.malformed with offsets inside the item; a broken stream
+// is JsonError.malformed at its byte offset in the stream, line and column 0.
 // The items before a mistake are given, then the error is thrown, each time it
 // is asked again. An item may be 16 MiB and 128 levels deep unless told
 // otherwise. The stream is not closed.
@@ -757,7 +757,7 @@ object JsonItems does Batching<Json> {
     hidden done() is bool {
         let broken = json_split_error(state);
         confirm broken == ""
-            else throw JsonError.invalid(json_split_offset(state), 0, 0, broken);
+            else throw JsonError.malformed(json_split_offset(state), 0, 0, broken);
         ended.value();
     }
 
@@ -1091,7 +1091,7 @@ object JsonLocation {
 // - `wrong_kind`: The value at pointer has actual kind instead of expected.
 // - `missing`: No value exists at the RFC 6901 pointer.
 // - `invalid_number`: The number at pointer cannot represent the requested type; spelling and reason explain the refusal.
-// - `invalid`: Invalid JSON text, with zero-based byte offset and one-based line and column, plus a message.
+// - `malformed`: The text is not JSON; offset counts its bytes from 0, line and column count from 1.
 // - `duplicate_field`: Building an object supplied the same member name more than once.
 // - `duplicate_field_at`: Parsing found a repeated name, with its byte offset and one-based line and column.
 enum JsonError is Error = (
@@ -1100,11 +1100,11 @@ enum JsonError is Error = (
         pointer is string
     ),
     invalid_number(pointer is string, spelling is string, reason is string),
-    invalid(
+    malformed(
         offset is int,
         line is int,
         column is int,
-        message is string
+        reason is string
     ),
     duplicate_field(name is string),
     duplicate_field_at(
@@ -1211,7 +1211,7 @@ test "repeated names are rejected when built and when parsed" {
             ParsedJson("[1,").root();
             "";
         }
-        catch JsonError.invalid(_, line, column, _) {
+        catch JsonError.malformed(_, line, column, _) {
             line.string() + ":" + column.string();
         },
         "1:4"
@@ -1221,7 +1221,7 @@ test "repeated names are rejected when built and when parsed" {
             ParsedJson("[[1]]", 1).root();
             "";
         }
-        catch JsonError.invalid(_, _, _, _) {
+        catch JsonError.malformed(_, _, _, _) {
             "deep";
         },
         "deep"
@@ -1899,7 +1899,7 @@ test "json parses from UTF-8 bytes as from text" {
         try {
             ParsedJson(origin: origin, maximum_depth: 2).root().string();
         }
-        catch JsonError.invalid(offset, line, column, message) {
+        catch JsonError.malformed(offset, line, column, message) {
             offset.string() + ":" + line.string() + ":" + column.string() + " " + message;
         }
     };
@@ -1907,7 +1907,7 @@ test "json parses from UTF-8 bytes as from text" {
         try {
             ParsedJson(origin: origin, maximum_depth: 2).root().string();
         }
-        catch JsonError.invalid(offset, line, column, message) {
+        catch JsonError.malformed(offset, line, column, message) {
             offset.string() + ":" + line.string() + ":" + column.string() + " " + message;
         }
     };
@@ -2012,7 +2012,7 @@ async test "items stream from an array or from lines (#136)" {
         for await JsonItems(origin: JsonTestUpload("[1, 2,]")) -> _item {}
         "read";
     }
-    catch JsonError.invalid(offset, _line, _column, message) {
+    catch JsonError.malformed(offset, _line, _column, message) {
         offset.string() + " " + message;
     };
     test.is(broken, "6 a comma before ]");
@@ -2032,7 +2032,7 @@ async test "items stream from an array or from lines (#136)" {
         ) -> _item {}
         "read";
     }
-    catch JsonError.invalid(_offset, _line, _column, message) {
+    catch JsonError.malformed(_offset, _line, _column, message) {
         message;
     };
     test.is(long, "an item longer than 4 bytes");
@@ -2160,7 +2160,7 @@ test "the items before a mistake are given, then the mistake each time (#1778)" 
             try {
                 cut.batch().size().string();
             }
-            catch JsonError.invalid(offset, _line, _column, message) {
+            catch JsonError.malformed(offset, _line, _column, message) {
                 offset.string() + " " + message;
             },
             "6 a comma before ]"

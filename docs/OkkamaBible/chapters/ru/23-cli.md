@@ -401,7 +401,7 @@ Interface Guidelines* дают обычный порядок старшинст�
   `call.int("top") else (environment.maybe("TALLY_TOP").int() else 3)`.
   Каждый `else` — следующий слой вниз, и порядок читается прямо из строки.
 - Испорченное значение не пропускается молча. `--top many` — это
-  `CliFailure`, а `TALLY_TOP=many` — `EnvironmentError.invalid` с именем
+  `CliFailure`, а `TALLY_TOP=many` — `EnvironmentError.wrong_value` с именем
   переменной. Слой, который есть, но неверен, — ошибка, а не повод перейти к
   следующему слою.
 

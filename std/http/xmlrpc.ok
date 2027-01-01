@@ -54,7 +54,7 @@ enum XmlRpcError is Error = (
     // The endpoint answered with a status other than 2xx.
     refused(status is Status),
     // A document that is not XML-RPC.
-    invalid(reason is string),
+    malformed(reason is string),
     // A value read as a kind that it is not; name is that of the member asked for, or "".
     wrong_kind(name is string, expected is XmlRpcKind, actual is XmlRpcKind),
     // A struct has no member, an array or a call no value at the position.
@@ -648,13 +648,13 @@ hidden object XmlRpcText {
             Number(hex).int(16);
         }
         else {
-            throw XmlRpcError.invalid("a reference that XML does not have");
+            throw XmlRpcError.malformed("a reference that XML does not have");
         };
         confirm code <= 1114111 && !(code >= 55296 && code <= 57343)
-            else throw XmlRpcError.invalid("a reference to no character");
+            else throw XmlRpcError.malformed("a reference to no character");
         let character = code.char().string();
         confirm XmlRpcText(character).writable()
-            else throw XmlRpcError.invalid("a reference to no character");
+            else throw XmlRpcError.malformed("a reference to no character");
         character;
     }
 }
@@ -772,16 +772,16 @@ object ParsedXmlRpc {
         self.text = text;
     }
 
-    // A document as bytes, in the charset that its XML declaration names, UTF-8 when it names none; XmlRpcError.invalid
+    // A document as bytes, in the charset that its XML declaration names, UTF-8 when it names none; XmlRpcError.malformed
     // for bytes that are not in it.
     ParsedXmlRpc(bytes is @byte) {
         text = XmlRpcDocument(bytes: bytes, charset: Maybe<string>.none).text();
     }
 
-    // The call that it is; XmlRpcError.invalid when it is not one.
+    // The call that it is; XmlRpcError.malformed when it is not one.
     call() is XmlRpcCall { XmlRpcParsing(text).call(); }
 
-    // The value of the response that it is; XmlRpcError.fault when it is a fault, XmlRpcError.invalid when it is no response.
+    // The value of the response that it is; XmlRpcError.fault when it is a fault, XmlRpcError.malformed when it is no response.
     result() is XmlRpcValue { XmlRpcParsing(text).result(); }
 }
 
@@ -800,7 +800,7 @@ hidden object XmlRpcDocument {
             Charset(charset else self.declared()).decoded(bytes);
         }
         catch _undecoded is EncodingError {
-            throw XmlRpcError.invalid("text that is not in its charset");
+            throw XmlRpcError.malformed("text that is not in its charset");
         }
     }
 
@@ -818,17 +818,17 @@ hidden object XmlRpcParsing {
 
     XmlRpcParsing(text is string) {
         confirm XmlRpcText(text).writable()
-            else throw XmlRpcError.invalid("a character that XML does not have");
+            else throw XmlRpcError.malformed("a character that XML does not have");
         pieces = XmlRpcMarkup(text).plain().split("<");
         confirm self.pieces[0].trim() == ""
-            else throw XmlRpcError.invalid("text before the document");
+            else throw XmlRpcError.malformed("text before the document");
         place = Atomic(1);
     }
 
     call() is XmlRpcCall {
         self.tag("methodCall>");
         let name = self.text("methodName");
-        confirm XmlRpcMethod(name).valid() else throw XmlRpcError.invalid("the name of a method");
+        confirm XmlRpcMethod(name).valid() else throw XmlRpcError.malformed("the name of a method");
         let none_yet is @XmlRpcValue = [];
         let parameters = Atomic(none_yet);
         if self.met("params>") {
@@ -872,21 +872,21 @@ hidden object XmlRpcParsing {
             XmlRpcError.fault(value.int("faultCode"), value.text("faultString"));
         }
         catch _other is XmlRpcError {
-            XmlRpcError.invalid("a fault without its code and text");
+            XmlRpcError.malformed("a fault without its code and text");
         }
     }
 
     hidden value(depth is int) is XmlRpcValue {
-        confirm depth <= 64 else throw XmlRpcError.invalid("values nested more than 64 deep");
+        confirm depth <= 64 else throw XmlRpcError.malformed("values nested more than 64 deep");
         let first = self.piece();
-        confirm first.starts_with("value>") else throw XmlRpcError.invalid("<value> expected");
+        confirm first.starts_with("value>") else throw XmlRpcError.malformed("<value> expected");
         self.pass();
         // A value without a type is a string.
         let content = if self.met("/value>") {
             return XmlRpcValue(XmlRpcText(first.slice(6, first.length())).meant());
         }
         else {
-            confirm first.trim() == "value>" else throw XmlRpcError.invalid("text beside a type");
+            confirm first.trim() == "value>" else throw XmlRpcError.malformed("text beside a type");
             self.content(depth);
         };
         self.tag("/value>");
@@ -895,7 +895,7 @@ hidden object XmlRpcParsing {
 
     hidden content(depth is int) is XmlRpcValue {
         let piece = self.piece();
-        let end = piece.find(">") else throw XmlRpcError.invalid("an unfinished tag");
+        let end = piece.find(">") else throw XmlRpcError.malformed("an unfinished tag");
         match piece.slice(0, end) {
             case "string" { XmlRpcValue(self.text("string")); }
             case "int" { XmlRpcValue(XmlRpcInteger(self.text("int")).value()); }
@@ -905,7 +905,7 @@ hidden object XmlRpcParsing {
                 match self.text("boolean").trim() {
                     case "1": XmlRpcValue(true);
                     case "0": XmlRpcValue(false);
-                    case _: throw XmlRpcError.invalid("a boolean is 0 or 1");
+                    case _: throw XmlRpcError.malformed("a boolean is 0 or 1");
                 }
             }
             case "double" { XmlRpcValue(XmlRpcFloating(self.text("double")).value()); }
@@ -915,12 +915,12 @@ hidden object XmlRpcParsing {
             case "base64" { XmlRpcValue(bytes: self.bytes()); }
             case "nil" {
                 confirm self.text("nil").trim() == ""
-                    else throw XmlRpcError.invalid("nil holds nothing");
+                    else throw XmlRpcError.malformed("nil holds nothing");
                 XmlRpcValue();
             }
             case "array" { self.array(depth); }
             case "struct" { self.structure(depth); }
-            else { throw XmlRpcError.invalid("a value of a type that is not known"); }
+            else { throw XmlRpcError.malformed("a value of a type that is not known"); }
         }
     }
 
@@ -929,7 +929,7 @@ hidden object XmlRpcParsing {
             Base64Decoded(self.text("base64") =~ s/\s+//g).bytes();
         }
         catch _malformed is EncodingError {
-            throw XmlRpcError.invalid("bytes that are not base64");
+            throw XmlRpcError.malformed("bytes that are not base64");
         }
     }
 
@@ -961,7 +961,7 @@ hidden object XmlRpcParsing {
             XmlRpcValue(fields: fields.value());
         }
         catch _twice is InvalidArgument {
-            throw XmlRpcError.invalid("a member given twice");
+            throw XmlRpcError.malformed("a member given twice");
         }
     }
 
@@ -969,7 +969,7 @@ hidden object XmlRpcParsing {
     hidden text(name is string) is string {
         let piece = self.piece();
         confirm piece.starts_with(name + ">")
-            else throw XmlRpcError.invalid("<" + name + "> expected");
+            else throw XmlRpcError.malformed("<" + name + "> expected");
         self.pass();
         self.tag("/" + name + ">");
         XmlRpcText(piece.slice(name.length() + 1, piece.length())).meant();
@@ -977,7 +977,7 @@ hidden object XmlRpcParsing {
 
     hidden piece() is string {
         confirm place.value() < pieces.size()
-            else throw XmlRpcError.invalid("an unfinished document");
+            else throw XmlRpcError.malformed("an unfinished document");
         pieces[place.value()];
     }
 
@@ -985,7 +985,7 @@ hidden object XmlRpcParsing {
 
     // Takes a tag with nothing but space after it.
     hidden tag(tag is string) is void {
-        confirm self.met(tag) else throw XmlRpcError.invalid("<" + tag + " expected");
+        confirm self.met(tag) else throw XmlRpcError.malformed("<" + tag + " expected");
     }
 
     // Takes the tag if it is there.
@@ -1000,7 +1000,7 @@ hidden object XmlRpcParsing {
 
     hidden end() is void {
         confirm place.value() == pieces.size()
-            else throw XmlRpcError.invalid("more than one document");
+            else throw XmlRpcError.malformed("more than one document");
     }
 }
 
@@ -1018,7 +1018,7 @@ hidden object XmlRpcMarkup {
             .replace("\r", "\n") else: origin;
         let body = lines =~ s/^\x{feff}?(?:<\?xml\s[^<>]*\?>)?//;
         let sections = if body.contains("<!"): self.sections(body.split("<!")) else: body;
-        confirm !sections.contains("]]>") else throw XmlRpcError.invalid("]]> outside CDATA");
+        confirm !sections.contains("]]>") else throw XmlRpcError.malformed("]]> outside CDATA");
         let tight = if sections =~ m/<[^<>]*\s\/?>/: sections =~ s/<([^<>\s]+)\s+(\/?)>/<$1$2>/g else: sections;
         if tight.contains("/>"): tight =~ s/<([^<>\/\s]+)\/>/<$1><\/$1>/g else: tight;
     }
@@ -1043,7 +1043,7 @@ hidden object XmlRpcMarkup {
                 part.slice(7, part.length());
             }
             else {
-                throw XmlRpcError.invalid("a document type");
+                throw XmlRpcError.malformed("a document type");
             };
             let close = rest.find(ending.value()) else rest.length();
             if ending.value() == "]]>" {
@@ -1055,7 +1055,7 @@ hidden object XmlRpcMarkup {
             }
         }
         confirm ending.value() == ""
-            else throw XmlRpcError.invalid("an unfinished comment or CDATA");
+            else throw XmlRpcError.malformed("an unfinished comment or CDATA");
         read.value().join("");
     }
 }
@@ -1068,10 +1068,10 @@ hidden object XmlRpcInteger {
     }
 
     value() is int {
-        confirm text =~ m/^\+?(?<digits>-?[0-9]{1,19})$/ else throw XmlRpcError.invalid("an int");
+        confirm text =~ m/^\+?(?<digits>-?[0-9]{1,19})$/ else throw XmlRpcError.malformed("an int");
         let value = Number(digits).int();
         confirm value >= -9223372036854775808 && value <= 9223372036854775807
-            else throw XmlRpcError.invalid("an int of more than 64 bits");
+            else throw XmlRpcError.malformed("an int of more than 64 bits");
         value;
     }
 }
@@ -1086,13 +1086,13 @@ hidden object XmlRpcFloating {
     value() is Decimal {
         confirm text.length() <= 4096
             && text =~ m/^(?<sign>[+-]?)(?<whole>[0-9]*)(?:\.(?<part>[0-9]*))?(?:[eE](?<exponent>[+-]?[0-9]{1,4}))?$/
-            else throw XmlRpcError.invalid("a double");
+            else throw XmlRpcError.malformed("a double");
         let digits = whole + (part else "");
-        confirm digits != "" else throw XmlRpcError.invalid("a double");
+        confirm digits != "" else throw XmlRpcError.malformed("a double");
         let power = Number((exponent else "0").replace("+", "")).int() - (part else "").length();
         let value = Decimal((if sign == "-": "-" else: "") + digits + "e" + power.string());
         confirm XmlRpcDouble(value).fits()
-            else throw XmlRpcError.invalid("a double that no float reaches");
+            else throw XmlRpcError.malformed("a double that no float reaches");
         value;
     }
 }
@@ -1106,7 +1106,7 @@ hidden object XmlRpcMoment {
 
     value() is LocalDateTime {
         confirm text =~ m/^(?<year>[0-9]{4})-?(?<month>[0-9]{2})-?(?<day>[0-9]{2})T(?<hour>[0-9]{2}):(?<minute>[0-9]{2}):(?<second>[0-9]{2})$/
-            else throw XmlRpcError.invalid("a date and time");
+            else throw XmlRpcError.malformed("a date and time");
         try {
             LocalDateTime(
                 date: Date(
@@ -1123,7 +1123,7 @@ hidden object XmlRpcMoment {
             );
         }
         catch _impossible is Error {
-            throw XmlRpcError.invalid("a date and time");
+            throw XmlRpcError.malformed("a date and time");
         }
     }
 }
@@ -1429,7 +1429,7 @@ hidden object XmlRpcRead {
         try {
             self.value().string().replace("<value>", "").replace("</value>", "");
         }
-        catch XmlRpcError.invalid(_) {
+        catch XmlRpcError.malformed(_) {
             "invalid";
         }
     }
@@ -1570,7 +1570,7 @@ test "a call and a response are whole documents" {
         ParsedXmlRpc("<methodResponse><fault><value>4</value></fault></methodResponse>").result();
         false;
     }
-    catch XmlRpcError.invalid(_) {
+    catch XmlRpcError.malformed(_) {
         true;
     });
 }
@@ -1670,7 +1670,7 @@ async test "a client gets the value, the fault or the reason" {
         await XmlRpcClient(origin: site, url: "http://example.test/page").result(XmlRpcCall("m"));
         false;
     }
-    catch XmlRpcError.invalid(_) {
+    catch XmlRpcError.malformed(_) {
         true;
     });
     for ["example.test/rpc", "ftp://example.test/"] -> url {
