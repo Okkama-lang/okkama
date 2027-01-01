@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-249 of 306 non-runtime module files have an explicitly declared measured action.
+245 of 302 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -145,7 +145,6 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/internal/settlement` | — |
 | `http/internal/trailers` | http-trailers-check |
 | `http/internal/unclaimed_response` | http-exchange-decorators |
-| `http/internal/url_origin` | http-exchange-string |
 | `http/internal/websocket_frame` | websocket-frame-bytes, websocket-reading-frame, websocket-messages-accept, websocket-frame-headers |
 | `http/internal/websocket_handshake` | websocket-handshake-pair |
 | `http/internal/websocket_messages` | websocket-messages-accept, websocket-frame-headers |
@@ -291,10 +290,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `toml` | toml-parse, toml-table-scalars, toml-table-lists, toml-temporal, toml-maybe-scalars, toml-values-built, config-document-work |
 | `toml/internal/tree` | — |
 | `unicode` | normalize-nfc, unicode-category, unicode-numeric-value |
-| `url/form` | form-parse, url-form |
-| `url/percent` | percent-encode, percent-decode, url-form |
-| `url/query` | query-parse, form-parse, http-form-parameters, url-query, url-form |
-| `url/value` | url-parts, http-exchange-string, http-robots-allowed, websocket-origin-allowed, http-endpoint-allowed, url-parts-read, url-parts-edit |
+| `url` | percent-encode, percent-decode, query-parse, form-parse, url-parts, http-exchange-string, http-robots-allowed, websocket-origin-allowed, http-endpoint-allowed, http-form-parameters, url-parts-read, url-parts-edit, url-query, url-form, url-parts-changed |
 | `uuid/generation` | uuid5-name, uuid-named, uuid-custom |
 | `uuid/value` | uuid-parse, uuid-custom, uuid-text |
 | `web/app` | — |

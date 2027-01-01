@@ -23655,19 +23655,18 @@ module bible/url v1.0.0;
 
 // A URL taken apart through its view, its query read by name, and a relative
 // reference resolved against it (RFC 3986).
-import "url/value" take ParsedUrl;
-import "url/query" take ParsedQuery;
+import "url" take Url;
 import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    let page = ParsedUrl("https://ada@example.org:8443/docs/guide/intro?lang=en&v=2#start").parts();
-    out.writeln(page::Parts::scheme + " " + (page::Parts::host else "-") + " " + (page::Parts::port else 443).string());
+    let page = Url("https://ada@example.org:8443/docs/guide/intro?lang=en&v=2#start");
+    out.writeln(page::Parts::scheme + " " + (page::Parts::host else "-") + " " + page.port().string());
     out.writeln(page::Parts::path);
-    let query = ParsedQuery(page::Parts::query else "").parameters();
-    out.writeln("lang " + query.text("lang") + ", v " + query.text("v"));
-    out.writeln(page.resolved(ParsedUrl("../api/ref").parts()).string());
-    out.writeln(page.resolved(ParsedUrl("/").parts()).string());
+    let query = page.query();
+    out.writeln("lang " + query.text("lang") + ", v " + query.int("v").string());
+    out.writeln(page.resolved("../api/ref").string());
+    out.writeln(page.resolved("/").string());
     0;
 }
 ```
@@ -23682,11 +23681,15 @@ https://ada@example.org:8443/docs/api/ref
 https://ada@example.org:8443/
 ```
 
-`ParsedUrl(text).parts()` takes a URL apart without changing it, and the
+`Url(text)` is a URL, checked when it is made and kept in one spelling. Its
 parts are read through a view (Section 12.8): `page::Parts::host` is a
-`Maybe<string>`, because a URL may have no host. The query is a separate
-object, read by name. `resolved` follows RFC 3986: `../api/ref` from
-`/docs/guide/intro` climbs out of `guide`, and the authority stays.
+`Maybe<string>`, because a URL may have no host. `port()` is the port to
+connect to, the written one or that of the scheme. `query()` gives the
+parameters, a `UrlQuery` read by name like a json object. `resolved` follows
+RFC 3986: `../api/ref` from `/docs/guide/intro` climbs out of `guide`, and the
+authority stays. A parameter is added with `page + QueryParameter("v", 3)`, and
+`page - "v"` takes every one of that name away; both give another URL. What is
+no URL is `UrlError.malformed`, with the offset and the reason.
 
 ### Bytes: digests and encodings
 
@@ -30201,6 +30204,7 @@ documented.
 | `runtime/number_text` | The native layer under json, plist, strings and toml: the calls those modules make into the host runtime. |
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |
 | `runtime/pem` | The native layer under encoding/pem: the calls those modules make into the host runtime. |
+| `runtime/percent` | The native layer under url: percent-encoding of the components of a URL. |
 | `runtime/postgres` | The native layer under db/internal/postgres: the calls that module makes into the host runtime. |
 | `runtime/process` | The native layer under cli/arguments, logging/logger, os/command, os/process and web/app: the calls those modules make into the host runtime. |
 | `runtime/public_suffix` | The native layer under net/public_suffix: the calls those modules make into the host runtime. |
@@ -30261,15 +30265,6 @@ documented.
 | Module | What it is for |
 |---|---|
 | `time/zone` | Time zones: what the clocks of a place show at a moment, and at which moment they show a time. |
-
-### `url`
-
-| Module | What it is for |
-|---|---|
-| `url/form` | HTML forms as `application/x-www-form-urlencoded`. |
-| `url/percent` | Percent-encoding of URL parts (RFC 3986). |
-| `url/query` | The query of a URL as parameters, read like json. |
-| `url/value` | URLs constructed, transformed and taken apart (RFC 3986). |
 
 ### `uuid`
 
@@ -30343,6 +30338,7 @@ documented.
 | `time` | Dates, times, lengths of time, and the clocks. |
 | `toml` | TOML 1.1, the language of settings files. |
 | `unicode` | What Unicode says about a character, and the normal forms of a text. |
+| `url` | URLs: read, taken apart, put together and changed (RFC 3986), their queries, and percent-encoding. |
 
 # Appendix D. Glossary
 

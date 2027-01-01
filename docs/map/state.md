@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1854 — std `url` (2027-01-01)
+
+- `url` (`Url`, `UrlHost`, `UrlQuery`, `QueryParameter`, `PercentEncoded`, `PercentDecoded`, `PercentNormalized`, `UrlError`) instead of `url/value`,
+  `url/query`, `url/form`, `url/percent`; `http/internal/url_origin` is `Url.origin()`. `Request(url:)` and the shortcuts of `HttpClient` take a `Url` too.
+- `runtime/percent` (`okkama-runtime-core/src/native/percent.rs`, served by `host/native_text.rs`): 567 natives. A host name in ASCII capitals needs no IDNA
+  tables. `uuid` is next in the revision.
+
 ## #1853 — std `unicode` (2027-01-01)
 
 - `unicode` (`UnicodeCharacter`, `UnicodeCategory`, `Normalized`) instead of `unicode/character` and `unicode/normalization`. Its natives answer from

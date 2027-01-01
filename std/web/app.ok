@@ -32,7 +32,7 @@ import "os/signal" take Signal, Interruption;
 import "runtime/process" take prefork_worker, prefork_supervise, prefork_stop;
 import "testing/time" take ManualClock;
 import "time" take Duration, Instant, SystemClock, Timing;
-import "url/value" take ParsedUrl;
+import "url" take Url;
 import "web/around" take Compression;
 import "web/exception" take Exception;
 import "web/internal/request_log" take LoggedExchange, RequestLog;
@@ -156,7 +156,7 @@ object WebApplication does Handling {
         else {
             host.string();
         };
-        let own = ParsedUrl("http://" + literal + ":" + listener.port().string() + "/").parts();
+        let own = Url("http://" + literal + ":" + listener.port().string() + "/");
         HttpServer(
             listener: listener,
             handling: self,
@@ -204,7 +204,7 @@ object WebApplication does Handling {
         else {
             host.string();
         };
-        let own = ParsedUrl("https://" + literal + ":" + listener.port().string() + "/").parts();
+        let own = Url("https://" + literal + ":" + listener.port().string() + "/");
         HttpServer(
             listener: listener,
             handling: self,

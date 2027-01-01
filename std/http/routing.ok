@@ -28,7 +28,7 @@ import "http/exchange" take ExchangeDetails;
 import "error" take InvalidArgument;
 import "collections/sequence" take Sequencing;
 import "collections/ordering" take SortedBy;
-import "url/percent" take PercentDecoded, PercentEncoded, UrlComponent;
+import "url" take PercentDecoded, PercentEncoded, UrlComponent;
 import "runtime/collections" take string_map_snapshot;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
@@ -196,9 +196,7 @@ object RoutePattern {
         let pieces is @string = parts.reduce(start) -> kept, part {
             let text = part::Segment::text;
             if part::Segment::kind == RouteSegmentKind.literal {
-                kept + [
-                    PercentEncoded(origin: text, component: UrlComponent.path_segment).string()
-                ];
+                kept + [PercentEncoded(text, UrlComponent.path_segment).string()];
             }
             else {
                 confirm parameters.has(text)
@@ -220,7 +218,7 @@ object RoutePattern {
                     value.split("/");
                 };
                 kept + values.map() -> segment {
-                    PercentEncoded(origin: segment, component: UrlComponent.path_segment).string();
+                    PercentEncoded(segment, UrlComponent.path_segment).string();
                 };
             }
         };

@@ -9,8 +9,7 @@ import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
 import "time" take Duration;
 import "io/stdout" take Stdout;
-import "url/value" take UrlParts;
-import "url/query" take QueryParameters, QueryParameter, ParsedQuery;
+import "url" take QueryParameter, Url, UrlQuery;
 
 // GET a page and print it as text, decoded by its charset. The page comes
 // from a small server on 127.0.0.1 that this program starts and drains.
@@ -20,7 +19,7 @@ object Greeting does Handling {
     Greeting();
 
     async handling(request is Request, context is HttpRequestContext) is Answering {
-        let query = ParsedQuery(request::Head::target.query() else "").parameters();
+        let query = UrlQuery(request::Head::target.query() else "");
         confirm query.text("q") == "tea & coffee+milk" else panic "query data changed";
         Stdout()
             .writeln(
@@ -35,20 +34,12 @@ object Greeting does Handling {
 
 async main() is int {
     let listener = await TcpListening(port: 0).listener();
-    let base = UrlParts(
-        scheme: "http",
-        host: Maybe.some("127.0.0.1"),
-        port: Maybe.some(listener.port()),
-    );
+    let base = Url(scheme: "http", host: "127.0.0.1", port: listener.port());
     let server = HttpServer(listener: listener, handling: Greeting()).started();
     // A real program writes HttpClient(); this one may reach 127.0.0.1.
     let client = HttpClient(endpoints: LoopbackEndpoints());
 
-    let destination = base.joined("hello")
-        .query_replaced(
-            parameters: QueryParameters(QueryParameter(name: "q", value: "tea & coffee+milk"))
-        );
-    let page = await client.get(destination.string());
+    let page = await client.get(base.joined("hello") + QueryParameter("q", "tea & coffee+milk"));
     if page::Head::status == Status.ok {
         Stdout().writeln(await page.text());
     }

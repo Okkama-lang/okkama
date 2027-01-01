@@ -340,12 +340,7 @@ hidden object CsrfFormToken {
             return "";
         }
         let form = await request.form(65536);
-        if form.membership("csrf") {
-            form.text("csrf");
-        }
-        else {
-            "";
-        }
+        form.maybe("csrf").text() else "";
     }
 }
 

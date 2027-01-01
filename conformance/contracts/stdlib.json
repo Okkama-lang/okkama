@@ -629,6 +629,22 @@
       }
     },
     {
+      "id": "STD.URL",
+      "title": "std url public contract (PercentDecoded, PercentEncoded, PercentNormalized, QueryMaybeReader, QueryParameter, Url, UrlComponent, UrlError, UrlHost, UrlQuery)",
+      "family": "Standard library: url",
+      "spec_refs": [
+        "std/url.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.ARCHIVE.TAR",
       "title": "std archive/tar public contract (ParsedTar, TarArchive, TarFormat, TarReading, TarWriting)",
       "family": "Standard library: archive",
@@ -2778,22 +2794,6 @@
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/internal/unclaimed_response.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.HTTP.INTERNAL.URL_ORIGIN",
-      "title": "std http/internal/url_origin public contract (UrlOrigin)",
-      "family": "Standard library: http",
-      "spec_refs": [
-        "std/http/internal/url_origin.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -5021,6 +5021,23 @@
       "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
     },
     {
+      "id": "STD.RUNTIME.PERCENT",
+      "title": "std runtime/percent public contract (no public declarations)",
+      "family": "Standard library: runtime",
+      "spec_refs": [
+        "std/runtime/percent.ok"
+      ],
+      "status": "informative",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: module owns no public declarations",
+        "invalid": "n/a: module owns no public declarations",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      },
+      "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
+    },
+    {
       "id": "STD.RUNTIME.POSTGRES",
       "title": "std runtime/postgres public contract (no public declarations)",
       "family": "Standard library: runtime",
@@ -5625,70 +5642,6 @@
       "family": "Standard library: toml",
       "spec_refs": [
         "std/toml/internal/tree.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.URL.FORM",
-      "title": "std url/form public contract (FormUrlEncoded, InvalidFormEncoding, ParsedForm)",
-      "family": "Standard library: url",
-      "spec_refs": [
-        "std/url/form.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.URL.PERCENT",
-      "title": "std url/percent public contract (InvalidPercentEncoding, PercentDecoded, PercentEncoded, UrlComponent)",
-      "family": "Standard library: url",
-      "spec_refs": [
-        "std/url/percent.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.URL.QUERY",
-      "title": "std url/query public contract (InvalidQueryEncoding, InvalidQueryValue, MissingQueryParameter, ParameterParsing, ParsedQuery, QueryLimitExceeded, QueryMaybeValue, QueryParameter, QueryParameters)",
-      "family": "Standard library: url",
-      "spec_refs": [
-        "std/url/query.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.URL.VALUE",
-      "title": "std url/value public contract (InvalidUrl, MissingUrlAuthority, MissingUrlPort, ParsedUrl, UrlComponentText, UrlHostIsNotAddress, UrlHostIsNotName, UrlHostKind, UrlParts)",
-      "family": "Standard library: url",
-      "spec_refs": [
-        "std/url/value.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

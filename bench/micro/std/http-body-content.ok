@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "http" take EmptyBody, FormBody, JsonBody;
 import "json" take Json, JsonField;
-import "url/query" take QueryParameters, QueryParameter;
+import "url" take QueryParameter, UrlQuery;
 
 object Sum {
     has total is int;
@@ -34,7 +34,7 @@ object Bench {
             let bytes = await reading.bytes(1);
             reading.close();
             let json = JsonBody(Json(JsonField("n", v))).opening();
-            let form = FormBody(QueryParameters(QueryParameter("n", x))).opening();
+            let form = FormBody(UrlQuery(QueryParameter("n", x))).opening();
             let contribution = contained.size() + bytes.size() + (json.length() else 0) +
                 (form.length() else 0);
             sum = sum.add(contribution);

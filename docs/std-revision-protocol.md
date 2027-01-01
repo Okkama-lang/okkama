@@ -107,7 +107,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `time` | 9 | 2756 | #1850 | done 2027-01-01 |
 | `toml` | 2 | 3131 | #1851 | done 2027-01-01 |
 | `unicode` | 2 | 318 | #1853 | done 2027-01-01 |
-| `url` | 4 | 2964 |  |  |
+| `url` | 4 | 2964 | #1854 | done 2027-01-01 |
 | `uuid` | 2 | 531 |  |  |
 | `web` | 10 | 8218 |  |  |
 | `xml` | 5 | 2015 |  |  |

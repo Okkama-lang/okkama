@@ -25,7 +25,7 @@ import "net/endpoint" take IpEndpoint;
 import "net/tls" take TlsClientPolicy;
 import "testing/time" take ManualClock;
 import "time" take Duration, Instant, SystemClock, Timing;
-import "url/value" take ParsedUrl, UrlParts;
+import "url" take Url;
 
 // The conversations of a client. Every one holds one of connections. An HTTP/1.1 conversation in use, or one still connecting
 // when multiplexing is false (it may become HTTP/1.1), takes another request only when no new connection fits: then the
@@ -84,7 +84,7 @@ object ClientPool does Closing {
         );
     }
 
-    take(key is string, url is UrlParts) is PoolChoice {
+    take(key is string, url is Url) is PoolChoice {
         confirm !self.closed() else throw InvalidState.because("the client is closed");
         let old = shared.value();
         for old -> entry {
@@ -211,12 +211,7 @@ object PoolOperation does Closing {
 
     published(exchange is HttpConversationExchange) is void { held.replace([exchange]); }
 
-    async acquisition(
-        key is string,
-        url is UrlParts,
-        limit is Duration,
-        clock is Timing
-    ) is PoolLease {
+    async acquisition(key is string, url is Url, limit is Duration, clock is Timing) is PoolLease {
         loop {
             confirm !self.closed() && !owner.closed()
                 else throw InvalidState.because("the client is closed");
@@ -458,7 +453,7 @@ object ClientRouting does HttpConversationRouting {
     }
 
     // A new connecting to the server of url, for one opening; ClientError for a URL that the client may not reach.
-    connecting(url is UrlParts) is HttpConversationConnecting {
+    connecting(url is Url) is HttpConversationConnecting {
         match proxying.proxy(url) {
             case Maybe.some(proxy) {
                 HttpSelectedConnecting(
@@ -483,7 +478,7 @@ object ClientRouting does HttpConversationRouting {
     }
 
     // Whether a kept connection may serve url. One to a proxy may: what stands in the URL was checked by connecting.
-    allowed(url is UrlParts, details is ExchangeDetails) is bool {
+    allowed(url is Url, details is ExchangeDetails) is bool {
         match proxying.proxy(url) {
             case Maybe.some(_): true;
             case _: policy::Policy::endpoints.allowed(url, details.remote());
@@ -990,13 +985,13 @@ hidden object ProbeRouting does HttpConversationRouting, HttpConversationConnect
         opened = Atomic(0);
     }
 
-    connecting(url is UrlParts) is HttpConversationConnecting {
+    connecting(url is Url) is HttpConversationConnecting {
         confirm (url::Parts::host else "") != "refused.test"
             else throw ClientError.denied("refused.test");
         self;
     }
 
-    allowed(url is UrlParts, details is ExchangeDetails) is bool { true; }
+    allowed(url is Url, details is ExchangeDetails) is bool { true; }
 
     async acquisition() is HttpConversationAcquisition {
         opened.replace(opened.value() + 1);
@@ -1035,7 +1030,7 @@ hidden object PoolTesting {
     async lease(operation is PoolOperation, host is string) is PoolLease {
         await operation.acquisition(
             host,
-            ParsedUrl("http://" + host + "/").parts(),
+            Url("http://" + host + "/"),
             Duration(seconds: 5.rat()),
             SystemClock()
         );
@@ -1158,7 +1153,7 @@ test "a kept connection is checked against the endpoints, but for one to a proxy
         remote: IpEndpoint("127.0.0.1:3128"),
         version: HttpVersion.http_1_1
     );
-    let url = ParsedUrl("http://site.test/").parts();
+    let url = Url("http://site.test/");
     let tls = TlsClientPolicy(TrustedCertificates());
     let direct = ClientRouting(FixedResolution(), tls, ClientPolicy(), SystemClock());
     test.is(direct.allowed(url, details), false);

@@ -112,7 +112,7 @@ const PURE: &[&str] = &[
     "runtime/collections", "runtime/compression", "runtime/csv", "runtime/db",
     "runtime/debug", "runtime/decimal", "runtime/diff", "runtime/digest", "runtime/hex",
     "runtime/host_crypto", "runtime/hpack", "runtime/html", "runtime/idna",
-    "runtime/json", "runtime/layout", "runtime/math_aggregate", "runtime/net", "runtime/number_text", "runtime/pem",
+    "runtime/json", "runtime/layout", "runtime/math_aggregate", "runtime/net", "runtime/number_text", "runtime/pem", "runtime/percent",
     "runtime/postgres",
     "runtime/public_suffix", "runtime/quoted_printable", "runtime/random_distribution", "runtime/regex",
     "runtime/secret", "runtime/single_byte", "runtime/statistics", "runtime/template", "runtime/testing",
@@ -264,7 +264,7 @@ mod tests {
         let total: usize = counts.values().sum();
         assert_eq!(total, Native::ALL.len());
         // A change to the table changes these counts: review its classification with it.
-        let expected = [((AbiKind::Sync, Transport::Data), 218), ((AbiKind::Sync, Transport::Handle), 294),
+        let expected = [((AbiKind::Sync, Transport::Data), 223), ((AbiKind::Sync, Transport::Handle), 294),
             ((AbiKind::Sync, Transport::Opaque), 6), ((AbiKind::Async, Transport::Data), 6),
             ((AbiKind::Async, Transport::Handle), 38)];
         assert_eq!(counts, expected.into_iter().collect());
@@ -283,7 +283,7 @@ mod tests {
         // #1737: the one native of runtime/html takes and gives text.
         // #1720: the six natives of runtime/digest: 2 use its handle, 4 publish it.
         // #1670: the three prefork natives take and give plain data (one is async), all host.
-        let roles_expected = [(HandleRole::None, 224), (HandleRole::Uses, 211), (HandleRole::Publishes, 103),
+        let roles_expected = [(HandleRole::None, 229), (HandleRole::Uses, 211), (HandleRole::Publishes, 103),
             (HandleRole::Closes, 18)];
         assert_eq!(roles, roles_expected.into_iter().collect());
         // #1180: the four log natives are stdio (log_drain the one async stdio native); rfc3339_text and
@@ -295,8 +295,9 @@ mod tests {
         // #1847: a stub counts in an Atomic and a snapshot is a File, so eight natives fewer.
         // #1849: text is indented by a native too, one more.
         // #1850: text of dates is read and written by four natives of runtime/calendar, and two of zones went.
+        // #1854: five natives of runtime/percent, text in and text or bytes out.
         // #1837: seven steps of a regex fewer, whole texts are one call. #1840: one native of pairs fewer.
-        let effects_expected = [(Effect::Pure, 316), (Effect::Stdio, 7), (Effect::Host, 233)];
+        let effects_expected = [(Effect::Pure, 321), (Effect::Stdio, 7), (Effect::Host, 233)];
         assert_eq!(effects, effects_expected.into_iter().collect());
     }
 

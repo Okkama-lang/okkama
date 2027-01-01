@@ -6,7 +6,7 @@ module mime/internal/parameters v1.0.0;
 import "encoding/charset" take Charset;
 import "encoding/error" take EncodingError;
 import "mime/error" take MimeError;
-import "url/percent" take InvalidPercentEncoding, PercentDecoded, PercentEncoded, UrlComponent;
+import "url" take PercentDecoded, PercentEncoded, UrlError;
 
 // A token of MIME: a type, the name of a parameter, a value without quotes.
 object MimeToken {
@@ -122,10 +122,7 @@ hidden object SplitParameters {
                 parts.followed(written[part + "*"], written[part + "*"]);
             }
             else if written.has(part) {
-                parts.followed(
-                    PercentEncoded(written[part], UrlComponent.data).string(),
-                    written[part]
-                );
+                parts.followed(PercentEncoded(written[part]).string(), written[part]);
             }
             else {
                 parts.ended();
@@ -180,7 +177,7 @@ hidden object ExtendedText {
             catch failure is EncodingError {
                 other;
             }
-            catch failure is InvalidPercentEncoding {
+            catch failure is UrlError {
                 other;
             }
         }
@@ -211,7 +208,7 @@ object WrittenParameters {
             confirm !(value =~ m/[\x{0}-\x{8}\x{a}-\x{1f}\x{7f}]/)
                 else throw MimeError.malformed(what, 0, "a control in the parameter " + name);
             "; " + name + if value =~ m/[^\t\x{20}-\x{7e}]/ {
-                "*=UTF-8''" + PercentEncoded(value, UrlComponent.data).string();
+                "*=UTF-8''" + PercentEncoded(value).string();
             }
             else if MimeToken(value).valid() {
                 "=" + value;

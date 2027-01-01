@@ -1,15 +1,14 @@
 module examples/url/parts v1.0.0;
 
 import "io/stdout" take Stdout;
-import "url/query" take ParsedQuery;
-import "url/value" take InvalidUrl, ParsedUrl, UrlHostKind, UrlParts;
+import "url" take QueryParameter, Url, UrlError, UrlHost;
 
 // Parse a URL into its parts, read the optional ones, resolve links found on
 // a page against it, read its query, and build a new URL from parts.
 
 main() is int {
     let out = Stdout();
-    let page = ParsedUrl("HTTPS://Docs.Example.com:8443/guide/intro.html?lang=en&lang=ru#setup").parts();
+    let page = Url("HTTPS://Docs.Example.com:8443/guide/intro.html?lang=en&lang=ru#setup");
     out.writeln(page.string());
     out.writeln(
         "scheme ",
@@ -17,11 +16,15 @@ main() is int {
         ", host ",
         (page::Parts::host else "-"),
         ", port ",
-        page::Parts::port else 443,
+        page.port(),
         ", path ",
         page::Parts::path
     );
-    out.writeln("named host: ", page.host_kind() == UrlHostKind.name);
+    out.writeln("host: ", match page.host() {
+        case UrlHost.name(name): "the name " + name.unicode();
+        case UrlHost.address(address): "the address " + address.string();
+        else { "none"; }
+    });
     out.writeln("fragment: " + (page::Parts::fragment else "(none)"));
 
     for [
@@ -31,27 +34,20 @@ main() is int {
         "//cdn.example.com/x.js",
         "mailto:team@example.com"
     ] -> link {
-        out.writeln(link, " -> ", page.resolved(ParsedUrl(link).parts()));
+        out.writeln(link, " -> ", page.resolved(link));
     }
 
-    let languages = ParsedQuery(page::Parts::query else "").parameters().list("lang");
+    let languages = page.query().list("lang");
     out.writeln("languages: " + languages.join(", "));
 
-    let api = UrlParts(
-        scheme: "https",
-        userinfo: Maybe<string>.none,
-        host: Maybe.some("API.example.com"),
-        port: Maybe<int>.none,
-        path: "/v1/items",
-        query: Maybe.some("limit=10"),
-        fragment: Maybe<string>.none,
-    );
+    let api = Url(scheme: "https", host: "API.example.com", path: "/v1").joined("items") +
+        QueryParameter("limit", 10);
     out.writeln("built: ", api, ", absolute ", api.absolute());
 
     let broken = try {
-        ParsedUrl("http://exa mple.com/").parts().string();
+        Url("http://exa mple.com/").string();
     }
-    catch InvalidUrl.located(offset, reason) {
+    catch UrlError.malformed(offset, reason) {
         "invalid at " + offset.string() + ": " + reason;
     };
     out.writeln(broken);

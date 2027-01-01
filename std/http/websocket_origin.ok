@@ -13,13 +13,12 @@ module http/websocket_origin v1.0.0;
 
 import "error" take InvalidArgument;
 import "http" take Header, Headers, Request;
-import "http/internal/url_origin" take UrlOrigin;
-import "url/value" take InvalidUrl, ParsedUrl, UrlParts;
+import "url" take Url, UrlError;
 
 // Decides whether a request may open a WebSocket.
 role WebSocketAllowing {
     // Whether request may open one on the server whose address is url.
-    allowed(request is Request, url is UrlParts) is bool;
+    allowed(request is Request, url is Url) is bool;
 }
 
 // Requests from the pages of the server's own site: the same scheme, host and port.
@@ -28,8 +27,8 @@ object SameOriginWebSockets does WebSocketAllowing {
     SameOriginWebSockets();
 
     // Whether request has one Origin, that of url.
-    allowed(request is Request, url is UrlParts) is bool {
-        RequestOrigin(request).site() == Maybe.some(UrlOrigin(url).string());
+    allowed(request is Request, url is Url) is bool {
+        RequestOrigin(request).site() == Maybe.some(url.origin());
     }
 }
 
@@ -54,7 +53,7 @@ object ListedOriginWebSockets does WebSocketAllowing {
     }
 
     // Whether request has one Origin, and it is listed.
-    allowed(request is Request, url is UrlParts) is bool {
+    allowed(request is Request, url is Url) is bool {
         match RequestOrigin(request).site() {
             case Maybe.some(site): sites.contains(site);
             case _: false;
@@ -68,7 +67,7 @@ object AnyOriginWebSockets does WebSocketAllowing {
     AnyOriginWebSockets();
 
     // true.
-    allowed(request is Request, url is UrlParts) is bool { true; }
+    allowed(request is Request, url is Url) is bool { true; }
 }
 
 // The Origin of a request.
@@ -93,10 +92,10 @@ hidden object OriginText {
         self.text = text;
     }
 
-    // In one spelling, with the port.
+    // In one spelling, without the port of its scheme.
     site() is Maybe<string> {
         try {
-            let url = ParsedUrl(text).parts();
+            let url = Url(text);
             let scheme = url::Parts::scheme;
             let written = (scheme == "https" || scheme == "http")
                 && (url::Parts::host else "") != ""
@@ -104,9 +103,9 @@ hidden object OriginText {
                 && url::Parts::path == ""
                 && url::Parts::query == Maybe<string>.none
                 && url::Parts::fragment == Maybe<string>.none;
-            if written: Maybe.some(UrlOrigin(url).string()) else: Maybe<string>.none;
+            if written: Maybe.some(url.origin()) else: Maybe<string>.none;
         }
-        catch _malformed is InvalidUrl {
+        catch _malformed is UrlError {
             Maybe<string>.none;
         };
     }
@@ -122,7 +121,7 @@ hidden object OriginTesting {
         );
     }
 
-    site() is UrlParts { ParsedUrl("https://chat.example.com/socket").parts(); }
+    site() is Url { Url("https://chat.example.com/socket"); }
 }
 
 test "a WebSocket opens only from the server's own site" {

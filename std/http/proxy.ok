@@ -17,7 +17,7 @@ module http/proxy v1.0.0;
 //
 //     object Inside does Proxying {
 //         Inside();
-//         proxy(url is UrlParts) is Maybe<Proxy> {
+//         proxy(url is Url) is Maybe<Proxy> {
 //             if (url::Parts::host else "").ends_with(".internal") { Maybe<Proxy>.none; }
 //             else { Maybe.some(Proxy("http://proxy.internal:3128")); }
 //         }
@@ -30,13 +30,12 @@ import "http" take Headers;
 import "http/auth" take BasicAuthorization;
 import "net/ip" take IpAddress, IpNetwork;
 import "os/environment" take Environment;
-import "url/percent" take PercentDecoded;
-import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
+import "url" take PercentDecoded, Url, UrlHost;
 
 // Chooses the proxy for a URL. A client asks it for every request, so it answers from what it knows.
 role Proxying {
     // The proxy that requests to url go through; none for a connection to the server itself.
-    proxy(url is UrlParts) is Maybe<Proxy>;
+    proxy(url is Url) is Maybe<Proxy>;
 }
 
 // No proxy at all, as a client has it unless told.
@@ -45,12 +44,12 @@ object NoProxy does Proxying {
     NoProxy();
 
     // none.
-    proxy(url is UrlParts) is Maybe<Proxy> { Maybe<Proxy>.none; }
+    proxy(url is Url) is Maybe<Proxy> { Maybe<Proxy>.none; }
 }
 
 // An HTTP proxy, for every URL.
 object Proxy does Proxying {
-    has url is UrlParts;
+    has url is Url;
     has fields is Headers;
 
     // The proxy at url, "http://proxy.internal:3128", with the user name and the password that stand in it, if any.
@@ -73,31 +72,31 @@ object Proxy does Proxying {
     }
 
     // This one.
-    proxy(url is UrlParts) is Maybe<Proxy> { Maybe.some(self); }
+    proxy(url is Url) is Maybe<Proxy> { Maybe.some(self); }
 
     // The fields that the proxy gets with a request: Proxy-Authorization, or none.
     fields() is Headers { fields; }
 
     // Where it is, without a user name and a password.
     shows Proxy {
-        url is UrlParts { url; }
+        url is Url { url; }
     }
 }
 
 // The text of a proxy's URL. What is refused is not shown, since a password may stand in it.
 hidden object ProxyUrl {
-    has url is UrlParts;
+    has url is Url;
 
     ProxyUrl(text is string) {
         let read = try {
-            ParsedUrl(text).parts();
+            Url(text);
         }
         catch e is Error {
             throw InvalidArgument.because("a proxy is an http URL, http://host:port");
         };
         confirm read::Parts::scheme == "http"
             && (read::Parts::host else "") != ""
-            && (read::Parts::port else 80) > 0
+            && read.port() > 0
             && (read::Parts::path == "" || read::Parts::path == "/")
             && read::Parts::query == Maybe<string>.none
             && read::Parts::fragment == Maybe<string>.none
@@ -105,14 +104,14 @@ hidden object ProxyUrl {
         url = read;
     }
 
-    address() is UrlParts {
+    address() is Url {
         if url::Parts::path == "" && url::Parts::userinfo == Maybe<string>.none {
             return url;
         }
-        UrlParts(scheme: "http", host: url::Parts::host, port: url::Parts::port);
+        Url(url.origin());
     }
 
-    without_credentials() is UrlParts {
+    without_credentials() is Url {
         confirm url::Parts::userinfo == Maybe<string>.none
             else throw InvalidArgument.because("the user name of a proxy is given twice");
         self.address();
@@ -162,7 +161,7 @@ object EnvironmentProxy does Proxying {
     }
 
     // The proxy for url; none when no variable names one, or no_proxy has the host.
-    proxy(url is UrlParts) is Maybe<Proxy> {
+    proxy(url is Url) is Maybe<Proxy> {
         let chosen = match url::Parts::scheme {
             case "http": plain;
             case "https": secure;
@@ -174,7 +173,7 @@ object EnvironmentProxy does Proxying {
         chosen;
     }
 
-    hidden direct(url is UrlParts) is bool {
+    hidden direct(url is Url) is bool {
         match direct.find() -> rule { rule.includes(url); } {
             case Maybe.some(_): true;
             case _: false;
@@ -261,28 +260,26 @@ hidden object DirectRule {
     }
 
     // Whether url is reached directly by this rule.
-    includes(url is UrlParts) is bool {
-        let port = url::Parts::port else if url::Parts::scheme == "https" {
-            443;
-        }
-        else {
-            80;
-        };
-        let kind = url.host_kind();
+    includes(url is Url) is bool {
+        let port = url.port();
         match rule {
-            case Direct.everything { true; }
+            case Direct.everything: true;
             case Direct.network(range) {
-                kind == UrlHostKind.address && range.membership(url.host_address());
+                match url.host() {
+                    case UrlHost.address(address): address in range;
+                    else { false; }
+                }
             }
             case Direct.address(host, only) {
-                kind == UrlHostKind.address
-                    && (only else port) == port
-                    && url.host_address().order(host) == Order.equal;
+                (only else port) == port && url.host() == UrlHost.address(host);
             }
             case Direct.name(host, only) {
-                kind == UrlHostKind.name
-                    && (only else port) == port
-                    && ("." + url.host_name().ascii()).ends_with("." + host);
+                match url.host() {
+                    case UrlHost.name(name) {
+                        (only else port) == port && ("." + name.ascii()).ends_with("." + host);
+                    }
+                    else { false; }
+                }
             }
         }
     }
@@ -303,22 +300,21 @@ hidden object DirectText {
         let host = entry =~ s/^\*?\.//;
         // An IPv6 address may come without its brackets.
         let bare = host =~ m/^[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*$/;
-        let url = ParsedUrl("http://" + if bare {
+        let url = Url("http://" + if bare {
             "[" + host + "]";
         }
         else {
             host;
-        }).parts();
+        });
         confirm url::Parts::path == ""
             && url::Parts::query == Maybe<string>.none
             && url::Parts::fragment == Maybe<string>.none
             && url::Parts::userinfo == Maybe<string>.none
             else throw InvalidArgument.because("a host is required");
-        if url.host_kind() == UrlHostKind.address {
-            Direct.address(url.host_address(), url::Parts::port);
-        }
-        else {
-            Direct.name(url.host_name().ascii(), url::Parts::port);
+        match url.host() {
+            case UrlHost.address(address): Direct.address(address, url::Parts::port);
+            case UrlHost.name(name): Direct.name(name.ascii(), url::Parts::port);
+            else { throw InvalidArgument.because("a host is required"); }
         }
     }
 }
@@ -332,7 +328,7 @@ hidden object ProxyTesting {
 
     // Where url goes: the address of the proxy, or "direct".
     route(url is string) is string {
-        match choice.proxy(ParsedUrl(url).parts()) {
+        match choice.proxy(Url(url)) {
             case Maybe.some(proxy): proxy::Proxy::url.string();
             case _: "direct";
         }

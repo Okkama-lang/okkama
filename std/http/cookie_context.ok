@@ -15,7 +15,7 @@ import "http" take Method, MethodName, Request, RequestTargetKind;
 import "http/cookie" take SameSite;
 import "net/endpoint" take HostName;
 import "net/public_suffix" take PublicSuffixList;
-import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
+import "url" take Url, UrlHost;
 
 // Says on whose behalf a request is sent, for a client that keeps cookies.
 role CookieContextualizing {
@@ -34,16 +34,16 @@ object FirstPartyCookies does CookieContextualizing {
 
 // A request as cookies see it.
 object CookieContext {
-    has url is UrlParts;
+    has url is Url;
     has method is Method;
-    has page is Maybe<UrlParts>;
+    has page is Maybe<Url>;
     has top_level is bool;
 
     // The program's own request to url; InvalidArgument unless it is http or https with a host.
     CookieContext(url is string, method is Method = Method.get) {
-        self.url = CookieUrl(ParsedUrl(url).parts()).parts();
+        self.url = CookieUrl(Url(url)).parts();
         self.method = method;
-        page = Maybe<UrlParts>.none;
+        page = Maybe<Url>.none;
         top_level = true;
     }
 
@@ -53,7 +53,7 @@ object CookieContext {
             else throw InvalidArgument.because("cookies need the absolute URL of a request");
         url = CookieUrl(request::Head::target.url()).parts();
         method = request::Head::method;
-        page = Maybe<UrlParts>.none;
+        page = Maybe<Url>.none;
         top_level = true;
     }
 
@@ -63,7 +63,7 @@ object CookieContext {
             else throw InvalidArgument.because("cookies need the absolute URL of a request");
         url = CookieUrl(request::Head::target.url()).parts();
         method = request::Head::method;
-        page = Maybe.some(CookieUrl(ParsedUrl(site).parts()).parts());
+        page = Maybe.some(CookieUrl(Url(site)).parts());
         self.top_level = top_level;
     }
 
@@ -96,7 +96,7 @@ object CookieContext {
 
     // Whether the request goes to the site it belongs to.
     hidden own() is bool {
-        once let same = page == Maybe<UrlParts>.none
+        once let same = page == Maybe<Url>.none
             || CookieSite(url, self.domain()).string() == self.site();
         same;
     }
@@ -109,52 +109,56 @@ object CookieContext {
 
         secure is bool { url::Parts::scheme == "https"; }
 
-        address is bool { url.host_kind() == UrlHostKind.address; }
+        address is bool {
+            match url.host() {
+                case UrlHost.address(_): true;
+                else { false; }
+            }
+        }
     }
 }
 
 // A URL that cookies are kept for.
 hidden object CookieUrl {
-    has url is UrlParts;
+    has url is Url;
 
-    CookieUrl(url is UrlParts) {
+    CookieUrl(url is Url) {
         self.url = url;
     }
 
-    parts() is UrlParts {
-        confirm (url::Parts::scheme == "http" || url::Parts::scheme == "https")
-            && (url::Parts::host else "") != ""
+    parts() is Url {
+        confirm url::Parts::scheme == "http" || url::Parts::scheme == "https"
             else throw InvalidArgument.because("cookies need an http or https URL");
-        let kind = url.host_kind();
-        confirm kind == UrlHostKind.name || kind == UrlHostKind.address
-            else throw InvalidArgument.because("cookies need a host name or an IP address");
-        url;
+        match url.host() {
+            case UrlHost.name(_): url;
+            case UrlHost.address(_): url;
+            else { throw InvalidArgument.because("cookies need a host name or an IP address"); }
+        }
     }
 }
 
 // The host of a URL as cookies compare it: in ASCII, without a dot at the end.
 hidden object CookieHost {
-    has url is UrlParts;
+    has url is Url;
 
-    CookieHost(url is UrlParts) {
+    CookieHost(url is Url) {
         self.url = url;
     }
 
     string() is string {
-        if url.host_kind() == UrlHostKind.address {
-            return url.host_address().string();
+        match url.host() {
+            case UrlHost.address(address): address.string();
+            else { (url::Parts::host else "") =~ s/\.$//; }
         }
-        let name = url.host_name().ascii();
-        if name.ends_with("."): name.slice(0, name.length() - 1) else: name;
     }
 }
 
 // The scheme and the registrable domain of a URL, or its host when that has none.
 hidden object CookieSite {
-    has url is UrlParts;
+    has url is Url;
     has host is string;
 
-    CookieSite(url is UrlParts, host is string) {
+    CookieSite(url is Url, host is string) {
         self.url = url;
         self.host = host;
     }
@@ -162,8 +166,11 @@ hidden object CookieSite {
     string() is string { url::Parts::scheme + "://" + self.owner(); }
 
     hidden owner() is string {
-        if url.host_kind() == UrlHostKind.address {
-            return url::Parts::host else "";
+        match url.host() {
+            case UrlHost.address(_) {
+                return url::Parts::host else "";
+            }
+            else {}
         }
         match PublicSuffixList().registrable(HostName(host)) {
             case Maybe.some(domain): domain.ascii();

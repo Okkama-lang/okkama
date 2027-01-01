@@ -41,11 +41,11 @@ import "net/tcp" take TcpConnecting, TcpListening;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsIdentity, TlsServerPolicy, TlsVersion;
 import "random" take SecureRandom;
 import "time" take Duration, SystemClock, Timing;
-import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
+import "url" take Url, UrlHost;
 
 // Opens connections to one address.
 object WebSocketConnecting {
-    has url is UrlParts;
+    has url is Url;
     has protocols is WebSocketProtocols;
     has headers is Headers;
     has route is HttpEndpointSelection;
@@ -69,7 +69,7 @@ object WebSocketConnecting {
         closing is Duration = Duration(seconds: 5.rat()),
         clock is Timing = SystemClock()
     ) {
-        let parts = ParsedUrl(url).parts();
+        let parts = Url(url);
         self.url = parts;
         self.protocols = protocols;
         self.headers = headers;
@@ -100,7 +100,7 @@ object WebSocketConnecting {
         closing is Duration = Duration(seconds: 5.rat()),
         clock is Timing = SystemClock()
     ) {
-        let parts = ParsedUrl(url).parts();
+        let parts = Url(url);
         self.url = parts;
         self.protocols = protocols;
         self.headers = headers;
@@ -149,9 +149,11 @@ object WebSocketConnecting {
         }
         let secured = await TlsClientHandshake(
             origin: tcp,
-            server: if url.host_kind() == UrlHostKind.name: CertificateIdentity(
-                url.host_name()
-            ) else: CertificateIdentity(url.host_address()),
+            server: match url.host() {
+                case UrlHost.name(name): CertificateIdentity(name);
+                case UrlHost.address(address): CertificateIdentity(address);
+                else { throw ClientError.request("the URL has no host"); }
+            },
             policy: tls,
             clock: clock
         ).connection();
@@ -195,22 +197,16 @@ object WebSocketConnecting {
 
 // The http or https URL of a WebSocket's connection, as endpoints see it.
 hidden object WebSocketTransport {
-    has url is UrlParts;
+    has url is Url;
 
-    WebSocketTransport(url is UrlParts) {
+    WebSocketTransport(url is Url) {
         self.url = url;
     }
 
-    url() is UrlParts {
-        UrlParts(
-            scheme: if url::Parts::scheme == "wss": "https" else: "http",
-            userinfo: Maybe<string>.none,
-            host: url::Parts::host,
-            port: url::Parts::port,
-            path: url::Parts::path,
-            query: url::Parts::query,
-            fragment: Maybe<string>.none
-        );
+    url() is Url {
+        url.scheme_replaced(if url::Parts::scheme == "wss": "https" else: "http")
+            .userinfo_removed()
+            .fragment_removed();
     }
 }
 
@@ -267,7 +263,7 @@ async test "a client talks to a server over loopback and closes" {
     let server = HttpServer(
         listener: listener,
         handling: ShoutingEcho(),
-        url: ParsedUrl("http://" + host + "/").parts()
+        url: Url("http://" + host + "/")
     )
         .started();
     let page = Headers(Header(name: "Origin", value: "http://pages.test"));
@@ -324,7 +320,7 @@ async test "a client speaks TLS to a wss address, and checks the server" {
         tls: TlsServerPolicy(
             identity: TlsIdentity(certificates: WEBSOCKET_TEST_CERTIFICATE, key: WEBSOCKET_TEST_KEY)
         ),
-        url: ParsedUrl("https://" + host + "/").parts()
+        url: Url("https://" + host + "/")
     )
         .started();
     let page = Headers(Header(name: "Origin", value: "http://pages.test"));

@@ -7,7 +7,7 @@ module http/internal/common_fields v1.0.0;
 import "http" take HttpError;
 import "http/internal/optional_space" take OptionalSpace;
 import "strings" take Number;
-import "url/value" take InvalidUrl, UrlParts;
+import "url" take Url, UrlError;
 
 // The values of Content-Length: one length, which may be written several times (RFC 9110 §8.6).
 object ContentLengthField {
@@ -55,7 +55,7 @@ object HostField {
         try {
             self.address();
         }
-        catch e is InvalidUrl {
+        catch e is UrlError {
             throw HttpError.message("the Host field is not a host and a port");
         }
     }
@@ -66,8 +66,7 @@ object HostField {
             let digits = port else "";
             confirm digits == "" || Number(digits).int() <= 65535
                 else throw HttpError.message("the Host field has a port over 65535");
-            let parts = UrlParts(host: Maybe.some(host), port: Maybe<int>.none);
-            confirm (parts::Parts::host else "") != ""
+            confirm (Url(scheme: "", host: host)::Parts::host else "") != ""
                 else throw HttpError.message("the Host field is empty");
             return;
         }

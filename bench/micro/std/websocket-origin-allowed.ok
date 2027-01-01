@@ -5,7 +5,7 @@ import "../support/harness" take Measurement;
 
 import "http/websocket_origin" take SameOriginWebSockets;
 import "http" take Header, Headers, Request;
-import "url/value" take ParsedUrl;
+import "url" take Url;
 
 
 
@@ -17,7 +17,7 @@ object Bench {
         let x = v.string();
         let url = "https://site"+x+".test";
         let request = Request(url:url+"/",headers:Headers(Header("Origin",url)));
-        let contribution = if SameOriginWebSockets().allowed(request,ParsedUrl(url).parts()) { v; } else { 0; };
+        let contribution = if SameOriginWebSockets().allowed(request,Url(url)) { v; } else { 0; };
         self.run(i + 1, n, acc + contribution);
     }
 }

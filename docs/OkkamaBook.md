@@ -5667,25 +5667,27 @@ Offsets count Unicode scalars.
 `upper()` follow Unicode 18.0.0, and `UnicodeCharacter(c)`, with its `name()`,
 `category()` and `number()`, Unicode 17.0.0.
 
-`url/value` parses and builds URLs. `ParsedUrl(source).parts()` parses a URL
-or a relative reference into one `UrlParts`, whose view `Parts` holds `scheme`,
-`userinfo`, `host`, `port`, `path`, `query` and `fragment`. Optional parts are
-`Maybe`, so an absent query is told apart from an empty one.
-`parts.absolute()` tells whether it has a scheme, `base.resolved(reference)`
-resolves by RFC 3986, and `ParsedQuery(text).parameters()` reads a query. A URL
-is also built from its parts, and each change returns a new validated value:
+`url` reads and builds URLs. `Url(text)` is a URL or a relative reference; its
+view `Parts` holds `scheme`, `userinfo`, `host`, `port`, `path`, `query` and
+`fragment`. Optional parts are `Maybe`, so an absent query is told apart from an
+empty one. `url.absolute()` tells whether it has a scheme, `url.port()` is the
+port to connect to, `url.host()` a name or an address, and
+`page.resolved("../faq")` resolves by RFC 3986. `url.query()` reads the
+parameters: `url.query().int("page")`. A URL is also built from its parts, and
+each change gives a new one:
 
-<!-- check: body decl="import \"url/value\" take UrlParts;\nimport \"url/query\" take QueryParameters, QueryParameter;" -->
+<!-- check: body decl="import \"url\" take QueryParameter, Url;" -->
 ```typescript okkama
-let base = UrlParts(scheme: "https", host: Maybe.some("api.example.org"));
-let destination = base.joined("items", "tea/coffee").query_replaced(parameters:
-    QueryParameters(QueryParameter(name: "q", value: "a+b & café")));
+let base = Url(scheme: "https", host: "api.example.org");
+let destination = base.joined("items", "tea/coffee") + QueryParameter("q", "a+b & café");
 // https://api.example.org/items/tea%2Fcoffee?q=a%2Bb%20%26%20caf%C3%A9
 ```
 
 `joined` appends plain text segments and escapes what would change the
-structure; `path_replaced`, `query_replaced`, `query_removed`, `port_replaced`
-and `normalized()` change one part each (`examples/http/client/build_url.ok`
+structure; `+` adds a parameter and `- "q"` takes it away. `path_replaced`,
+`query_replaced`, `port_replaced`, `fragment_removed`, `userinfo_removed` and
+`normalized()` change one part each, and the client takes the URL as it is,
+`client.get(destination)` (`examples/http/client/build_url.ok`
 builds a URL this way). `http/cookie_jar` keeps the cookies
 of `HttpClient(cookies: jar)`; a program may ask a jar what it would send, or
 give it cookies itself:

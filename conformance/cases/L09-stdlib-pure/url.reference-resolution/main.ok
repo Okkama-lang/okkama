@@ -1,23 +1,23 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "url/value" take ParsedUrl;
+import "url" take Url;
 
 main() is int {
     let c = Checks();
-    c = c.same_text("g", ParsedUrl("http://a/b/c/d;p?q").parts().resolved(ParsedUrl("g").parts()).string(), "http://a/b/c/g");
-    c = c.same_text("./g", ParsedUrl("http://a/b/c/d;p?q").parts().resolved(ParsedUrl("./g").parts()).string(), "http://a/b/c/g");
-    c = c.same_text("g/", ParsedUrl("http://a/b/c/d;p?q").parts().resolved(ParsedUrl("g/").parts()).string(), "http://a/b/c/g/");
-    c = c.same_text("/g", ParsedUrl("http://a/b/c/d;p?q").parts().resolved(ParsedUrl("/g").parts()).string(), "http://a/g");
-    c = c.same_text("//g", ParsedUrl("http://a/b/c/d;p?q").parts().resolved(ParsedUrl("//g").parts()).string(), "http://g");
-    c = c.same_text("?y", ParsedUrl("http://a/b/c/d;p?q").parts().resolved(ParsedUrl("?y").parts()).string(), "http://a/b/c/d;p?y");
-    c = c.same_text("g?y", ParsedUrl("http://a/b/c/d;p?q").parts().resolved(ParsedUrl("g?y").parts()).string(), "http://a/b/c/g?y");
-    c = c.same_text("#s", ParsedUrl("http://a/b/c/d;p?q").parts().resolved(ParsedUrl("#s").parts()).string(), "http://a/b/c/d;p?q#s");
-    c = c.same_text("..", ParsedUrl("http://a/b/c/d;p?q").parts().resolved(ParsedUrl("..").parts()).string(), "http://a/b/");
-    c = c.same_text("../g", ParsedUrl("http://a/b/c/d;p?q").parts().resolved(ParsedUrl("../g").parts()).string(), "http://a/b/g");
-    c = c.same_text("../../g", ParsedUrl("http://a/b/c/d;p?q").parts().resolved(ParsedUrl("../../g").parts()).string(), "http://a/g");
-    c = c.same_text("../../../g", ParsedUrl("http://a/b/c/d;p?q").parts().resolved(ParsedUrl("../../../g").parts()).string(), "http://a/g");
-    c = c.same_text("./g/.", ParsedUrl("http://a/b/c/d;p?q").parts().resolved(ParsedUrl("./g/.").parts()).string(), "http://a/b/c/g/");
-    c = c.same_text("g;x=1/../y", ParsedUrl("http://a/b/c/d;p?q").parts().resolved(ParsedUrl("g;x=1/../y").parts()).string(), "http://a/b/c/y");
+    c = c.same_text("g", Url("http://a/b/c/d;p?q").resolved("g").string(), "http://a/b/c/g");
+    c = c.same_text("./g", Url("http://a/b/c/d;p?q").resolved("./g").string(), "http://a/b/c/g");
+    c = c.same_text("g/", Url("http://a/b/c/d;p?q").resolved("g/").string(), "http://a/b/c/g/");
+    c = c.same_text("/g", Url("http://a/b/c/d;p?q").resolved("/g").string(), "http://a/g");
+    c = c.same_text("//g", Url("http://a/b/c/d;p?q").resolved("//g").string(), "http://g");
+    c = c.same_text("?y", Url("http://a/b/c/d;p?q").resolved("?y").string(), "http://a/b/c/d;p?y");
+    c = c.same_text("g?y", Url("http://a/b/c/d;p?q").resolved("g?y").string(), "http://a/b/c/g?y");
+    c = c.same_text("#s", Url("http://a/b/c/d;p?q").resolved("#s").string(), "http://a/b/c/d;p?q#s");
+    c = c.same_text("..", Url("http://a/b/c/d;p?q").resolved("..").string(), "http://a/b/");
+    c = c.same_text("../g", Url("http://a/b/c/d;p?q").resolved("../g").string(), "http://a/b/g");
+    c = c.same_text("../../g", Url("http://a/b/c/d;p?q").resolved("../../g").string(), "http://a/g");
+    c = c.same_text("../../../g", Url("http://a/b/c/d;p?q").resolved("../../../g").string(), "http://a/g");
+    c = c.same_text("./g/.", Url("http://a/b/c/d;p?q").resolved("./g/.").string(), "http://a/b/c/g/");
+    c = c.same_text("g;x=1/../y", Url("http://a/b/c/d;p?q").resolved("g;x=1/../y").string(), "http://a/b/c/y");
     c.done();
 }

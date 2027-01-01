@@ -3,9 +3,9 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
+import "url" take Url;
 import "http/proxy" take EnvironmentProxy, Proxy;
 import "os/environment" take Environment;
-import "url/value" take ParsedUrl, UrlParts;
 
 
 
@@ -15,7 +15,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let value = EnvironmentProxy(Environment(values:["https_proxy":"http://proxy"+x+".test:8080"])).proxy(ParsedUrl("https://site.test/a").parts());
+        let value = EnvironmentProxy(Environment(values:["https_proxy":"http://proxy"+x+".test:8080"])).proxy(Url("https://site.test/a"));
         let proxy = value else Proxy("http://none");
         let contribution = proxy::Proxy::url.string().length();
         self.run(i + 1, n, acc + contribution);

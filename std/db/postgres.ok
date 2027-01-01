@@ -52,9 +52,7 @@ import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsIdentity, TlsServe
     TlsServerPolicy;
 import "testing/time" take ManualClock;
 import "time" take Instant, SystemClock, Timing;
-import "url/percent" take PercentDecoded;
-import "url/query" take ParsedQuery;
-import "url/value" take InvalidUrl, ParsedUrl, UrlHostKind, UrlParts;
+import "url" take PercentDecoded, Url, UrlError, UrlHost;
 
 // The user and, when the server asks for one, the password.
 object PostgresCredentials {
@@ -335,13 +333,13 @@ hidden object PgHostTransport does PostgresTransporting {
 
 // A connection URL: postgres://user:password@host:port/database?sslmode=…
 hidden object PgUrl {
-    has parts is UrlParts;
+    has parts is Url;
 
     PgUrl(url is string) {
         let parsed = try {
-            ParsedUrl(url).parts();
+            Url(url);
         }
-        catch failure is InvalidUrl {
+        catch failure is UrlError {
             throw InvalidArgument.because("invalid PostgreSQL URL");
         };
         let scheme = parsed::Parts::scheme;
@@ -392,16 +390,11 @@ hidden object PgUrl {
     }
 
     transport(clock is Timing) is PostgresTransporting {
-        let port = match parts::Parts::port {
-            case Maybe.some(number) { number; }
-            else { 5432; }
-        };
+        let port = parts::Parts::port else 5432;
         // An address without the brackets that it has in a URL.
-        let host = if parts.host_kind() == UrlHostKind.address {
-            parts.host_address().string();
-        }
-        else {
-            self.decoded(parts::Parts::host else "");
+        let host = match parts.host() {
+            case UrlHost.address(address): address.string();
+            else { parts::Parts::host else ""; }
         };
         let secure = self.mode() != "disable";
         PgHostTransport(
@@ -430,17 +423,13 @@ hidden object PgUrl {
 
     // Every parameter is understood or refused, never ignored.
     hidden parameter(name is string, fallback is string) is string {
-        match parts::Parts::query {
-            case Maybe.some(query) {
-                for query.split("&") -> pair {
-                    let key = pair.split("=")[0];
-                    confirm key == "" || key == "sslmode" || key == "application_name"
-                        else throw InvalidArgument.because("unsupported URL parameter " + key);
-                }
-                ParsedQuery(query).parameters().maybe(name).text() else fallback;
-            }
-            else { fallback; }
+        let query = parts.query();
+        for query.items() -> parameter {
+            let key = parameter::Entry::name;
+            confirm key == "" || key == "sslmode" || key == "application_name"
+                else throw InvalidArgument.because("unsupported URL parameter " + key);
         }
+        query.maybe(name).text() else fallback;
     }
 
     hidden userinfo() is string {
@@ -450,7 +439,7 @@ hidden object PgUrl {
         }
     }
 
-    hidden decoded(text is string) is string { Utf8Decoded(PercentDecoded(text).bytes()).string(); }
+    hidden decoded(text is string) is string { PercentDecoded(text).string(); }
 }
 
 hidden object PgTransportUnpublished {

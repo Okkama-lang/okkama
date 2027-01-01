@@ -5,7 +5,6 @@ import "../support/harness" take Measurement;
 
 import "http" take ByteBody, Method, Request;
 import "encoding/utf" take Utf8Encoded;
-import "url/query" take QueryParameters;
 
 
 

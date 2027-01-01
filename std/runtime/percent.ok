@@ -1,0 +1,38 @@
+module runtime/percent v1.0.0;
+
+// The native layer under url: percent-encoding of the components of a URL.
+// Programs use that module instead; these declarations may change with the
+// runtime.
+//
+// A component is its place in UrlComponent of url. A text that needs no change
+// comes back as it is, without a copy.
+
+// origin as data of component, `%` too.
+native percent_encoded(origin is string, component is int) is string;
+
+// origin, already spelled as component, in its canonical spelling. It fails on
+// a bad escape and on a character that the component does not take.
+native percent_normalized(origin is string, component is int) is string;
+
+// The text that origin stands for; with plus, `+` is a space. It fails on a bad
+// escape and on bytes that are not UTF-8.
+native percent_text(origin is string, plus is bool) is string;
+
+// The bytes that origin stands for. It fails on a bad escape.
+native percent_bytes(origin is string) is @byte;
+
+// Why one of the others failed: the character of origin where it did, and 0 for
+// a bad escape, 1 for a character that the component does not take, 2 for bytes
+// that are not UTF-8. A component of -1 is a text to decode. [] for a good one.
+native percent_fault(origin is string, component is int) is @int;
+
+test "a fault says where it is and what it is" {
+    test.is(percent_fault("/a", 3), []);
+    test.is(percent_fault("/a%2", 3), [2, 0]);
+    test.is(percent_fault("/a b", 3), [2, 1]);
+    test.is(percent_fault("ab%ff", -1), [2, 2]);
+    test.is(percent_encoded("a b", 0), "a%20b");
+    test.is(percent_normalized("%7e%2f", 3), "~%2F");
+    test.is(percent_text("a+b%21", true), "a b!");
+    test.is(percent_bytes("%ff").size(), 1);
+}

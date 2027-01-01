@@ -3,9 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "encoding/utf" take Utf8Encoded;
-import "url/percent" take PercentDecoded;
-import "url/form" take FormUrlEncoded;
-import "url/query" take QueryParameters, QueryParameter, ParameterParsing;
+import "url" take PercentDecoded, QueryParameter, UrlQuery;
 
 // A form body parsed and one encoded (text and bytes); a percent-encoded text decoded.
 object Bench {
@@ -14,9 +12,10 @@ object Bench {
         if i == n { return acc; }
         let v = i % 9 + 1;
         let x = v.string();
-        let query = QueryParameters(QueryParameter(name: "k", value: x + " &"), QueryParameter(name: "on", value: "true"));
-        let parsed = ParameterParsing(Utf8Encoded("a=" + x + "&b=true&a=7").bytes(), true, 10, 100).parameters();
-        let total = parsed.list("a").size() + FormUrlEncoded(query).string().length() + FormUrlEncoded(query).bytes().size()
+        let query = UrlQuery(QueryParameter("k", x + " &"), QueryParameter("on", "true"));
+        let alone = QueryParameter("k", x);
+        let parsed = UrlQuery(form: Utf8Encoded("a=" + x + "&b=true&a=7").bytes(), maximum_items: 10, maximum_size: 100);
+        let total = alone.string().length() + alone.form().length() + parsed.list("a").size() + query.form().length() + Utf8Encoded(query.form()).bytes().size()
             + PercentDecoded("a%20b%2" + x).bytes().size();
         self.run(i + 1, n, acc + total % 7);
     }

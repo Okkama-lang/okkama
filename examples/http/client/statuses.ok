@@ -9,7 +9,7 @@ import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
 import "time" take Duration;
 import "io/stdout" take Stdout;
-import "url/value" take UrlParts;
+import "url" take Url;
 
 // Read a status: compare it with a case, match on it, take its class, its
 // number and its phrase. The server is a small one on 127.0.0.1 that knows
@@ -32,16 +32,12 @@ object NoPages does Handling {
 
 async main() is int {
     let listener = await TcpListening(port: 0).listener();
-    let base = UrlParts(
-        scheme: "http",
-        host: Maybe.some("127.0.0.1"),
-        port: Maybe.some(listener.port()),
-    );
+    let base = Url(scheme: "http", host: "127.0.0.1", port: listener.port());
     let server = HttpServer(listener: listener, handling: NoPages()).started();
     // A real program writes HttpClient(); this one may reach 127.0.0.1.
     let client = HttpClient(endpoints: LoopbackEndpoints());
 
-    let reply = await client.get(base.joined("missing").string());
+    let reply = await client.get(base.joined("missing"));
     let status = reply::Head::status;
     let said = match status {
         case Status.ok { "found it"; }

@@ -23894,19 +23894,18 @@ module bible/url v1.0.0;
 
 // A URL taken apart through its view, its query read by name, and a relative
 // reference resolved against it (RFC 3986).
-import "url/value" take ParsedUrl;
-import "url/query" take ParsedQuery;
+import "url" take Url;
 import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
-    let page = ParsedUrl("https://ada@example.org:8443/docs/guide/intro?lang=en&v=2#start").parts();
-    out.writeln(page::Parts::scheme + " " + (page::Parts::host else "-") + " " + (page::Parts::port else 443).string());
+    let page = Url("https://ada@example.org:8443/docs/guide/intro?lang=en&v=2#start");
+    out.writeln(page::Parts::scheme + " " + (page::Parts::host else "-") + " " + page.port().string());
     out.writeln(page::Parts::path);
-    let query = ParsedQuery(page::Parts::query else "").parameters();
-    out.writeln("lang " + query.text("lang") + ", v " + query.text("v"));
-    out.writeln(page.resolved(ParsedUrl("../api/ref").parts()).string());
-    out.writeln(page.resolved(ParsedUrl("/").parts()).string());
+    let query = page.query();
+    out.writeln("lang " + query.text("lang") + ", v " + query.int("v").string());
+    out.writeln(page.resolved("../api/ref").string());
+    out.writeln(page.resolved("/").string());
     0;
 }
 ```
@@ -23921,11 +23920,15 @@ https://ada@example.org:8443/docs/api/ref
 https://ada@example.org:8443/
 ```
 
-`ParsedUrl(text).parts()` разбирает URL, ничего в нём не меняя, а части
-читаются через представление (раздел 12.8): `page::Parts::host` — это
-`Maybe<string>`, потому что у URL может не быть хоста. Запрос — отдельный
-объект, который читают по имени. `resolved` следует RFC 3986: `../api/ref`
-от `/docs/guide/intro` выходит из `guide`, а authority остаётся.
+`Url(text)` — это URL: он проверяется при создании и хранится в одном
+написании. Его части читаются через представление (раздел 12.8):
+`page::Parts::host` — это `Maybe<string>`, потому что у URL может не быть
+хоста. `port()` — порт, к которому подключаться: написанный или порт схемы.
+`query()` даёт параметры, `UrlQuery`, который читают по имени, как объект json.
+`resolved` следует RFC 3986: `../api/ref` от `/docs/guide/intro` выходит из
+`guide`, а authority остаётся. Параметр добавляет `page + QueryParameter("v", 3)`,
+а `page - "v"` убирает все параметры с этим именем; оба дают другой URL. То, что
+не URL, — это `UrlError.malformed` со смещением и причиной.
 
 ### Байты: дайджесты и кодировки
 
@@ -30481,6 +30484,7 @@ is a role`, раздел 4.7).
 | `runtime/number_text` | The native layer under json, plist, strings and toml: the calls those modules make into the host runtime. |
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |
 | `runtime/pem` | The native layer under encoding/pem: the calls those modules make into the host runtime. |
+| `runtime/percent` | The native layer under url: percent-encoding of the components of a URL. |
 | `runtime/postgres` | The native layer under db/internal/postgres: the calls that module makes into the host runtime. |
 | `runtime/process` | The native layer under cli/arguments, logging/logger, os/command, os/process and web/app: the calls those modules make into the host runtime. |
 | `runtime/public_suffix` | The native layer under net/public_suffix: the calls those modules make into the host runtime. |
@@ -30541,15 +30545,6 @@ is a role`, раздел 4.7).
 | Модуль | Для чего |
 |---|---|
 | `time/zone` | Time zones: what the clocks of a place show at a moment, and at which moment they show a time. |
-
-### `url`
-
-| Модуль | Для чего |
-|---|---|
-| `url/form` | HTML forms as `application/x-www-form-urlencoded`. |
-| `url/percent` | Percent-encoding of URL parts (RFC 3986). |
-| `url/query` | The query of a URL as parameters, read like json. |
-| `url/value` | URLs constructed, transformed and taken apart (RFC 3986). |
 
 ### `uuid`
 
@@ -30623,6 +30618,7 @@ is a role`, раздел 4.7).
 | `time` | Dates, times, lengths of time, and the clocks. |
 | `toml` | TOML 1.1, the language of settings files. |
 | `unicode` | What Unicode says about a character, and the normal forms of a text. |
+| `url` | URLs: read, taken apart, put together and changed (RFC 3986), their queries, and percent-encoding. |
 
 # Приложение D. Глоссарий
 

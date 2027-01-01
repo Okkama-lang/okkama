@@ -34,6 +34,8 @@ pub(crate) mod json;
 pub(crate) mod json_split;
 /// Plain text laid out; Sparrow's text provider calls it where the text is.
 pub mod layout;
+/// Percent-encoding of the components of a URL; the same provider calls it.
+pub mod percent;
 pub(crate) mod math;
 #[cfg(feature = "host")]
 pub(crate) mod net;

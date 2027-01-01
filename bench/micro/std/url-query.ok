@@ -2,19 +2,20 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "url/query" take QueryParameters, QueryParameter;
+import "url" take QueryParameter, UrlQuery;
 
-// Query parameters read: flags, lists, maybe values, membership, the encoded string.
+// UrlQuery parameters read: flags, lists, maybe values, presence, the encoded string.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let v = i % 9 + 1;
         let x = v.string();
-        let query = QueryParameters(QueryParameter(name: "k", value: x), QueryParameter(name: "on", value: "true"),
-            QueryParameter(name: "k", value: "2"));
-        let total = (if query.boolean("on") { 1; } else { 0; }) + query.list("k").size() + (query.maybe("k").int() else 0)
-            + (if query.maybe("on").boolean() else false { 1; } else { 0; }) + (if query.membership("z") { 1; } else { 0; })
+        let query = UrlQuery(QueryParameter("k", x), QueryParameter("on", "true"),
+            QueryParameter("k", "2"));
+        let shorter = query - "on" + QueryParameter("n", v);
+        let total = query.int("k") + shorter.items().size() + (if query.boolean("on") { 1; } else { 0; }) + query.list("k").size() + (query.maybe("k").int() else 0)
+            + (if query.maybe("on").boolean() else false { 1; } else { 0; }) + (if query.has("z") { 1; } else { 0; })
             + query.string().length();
         self.run(i + 1, n, acc + total % 7);
     }

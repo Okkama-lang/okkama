@@ -16,13 +16,13 @@ import "http/exchange" take ClientError;
 import "net/dns" take Resolving;
 import "net/endpoint" take HostEndpoint, IpEndpoint;
 import "net/ip" take IpNetwork;
-import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
+import "url" take Url, UrlHost;
 
 // The caller can inspect both the effective URL and the exact numeric candidate.
 // This capability grants no DNS lookup, socket mutation or implicit redirect.
 role EndpointAllowing {
     // Whether url may be reached at endpoint.
-    allowed(url is UrlParts, endpoint is IpEndpoint) is bool;
+    allowed(url is Url, endpoint is IpEndpoint) is bool;
 }
 
 // Every address.
@@ -31,7 +31,7 @@ object AllEndpoints does EndpointAllowing {
     AllEndpoints();
 
     // true.
-    allowed(url is UrlParts, endpoint is IpEndpoint) is bool { true; }
+    allowed(url is Url, endpoint is IpEndpoint) is bool { true; }
 }
 
 // Global addresses only: no loopback, private or special ranges.
@@ -40,7 +40,7 @@ object PublicEndpoints does EndpointAllowing {
     PublicEndpoints();
 
     // Whether the address is global and nothing else: not loopback, private, multicast or reserved.
-    allowed(url is UrlParts, endpoint is IpEndpoint) is bool {
+    allowed(url is Url, endpoint is IpEndpoint) is bool {
         endpoint.zone() == "" && endpoint.address().global();
     }
 }
@@ -52,7 +52,7 @@ object LoopbackEndpoints does EndpointAllowing {
     LoopbackEndpoints();
 
     // Whether the address is a loopback one.
-    allowed(url is UrlParts, endpoint is IpEndpoint) is bool {
+    allowed(url is Url, endpoint is IpEndpoint) is bool {
         endpoint.zone() == "" && endpoint.address().loopback();
     }
 }
@@ -67,7 +67,7 @@ object ListedNetworks does EndpointAllowing {
     }
 
     // Whether the address is in one of the networks.
-    allowed(url is UrlParts, endpoint is IpEndpoint) is bool {
+    allowed(url is Url, endpoint is IpEndpoint) is bool {
         networks.any() -> network { endpoint.address() in network; };
     }
 }
@@ -76,30 +76,29 @@ object ListedNetworks does EndpointAllowing {
 // addresses. It validates route coordinates eagerly and filters every candidate
 // at lazy startup, retaining exact numeric endpoints for the eventual connector.
 object HttpEndpointSelection {
-    has url is UrlParts;
+    has url is Url;
     has port is int;
     has resolver is Resolving;
     has access is EndpointAllowing;
 
     // The endpoints of url, resolved by resolver and filtered by access;
     // ClientError.request for a URL a client cannot reach.
-    HttpEndpointSelection(url is UrlParts, resolver is Resolving, access is EndpointAllowing) {
+    HttpEndpointSelection(url is Url, resolver is Resolving, access is EndpointAllowing) {
         let scheme = url::Parts::scheme;
         confirm scheme == "http" || scheme == "https"
             else throw ClientError.request("an http or https URL is required");
-        confirm url::Parts::host != Maybe<string>.none
-            else throw ClientError.request("the URL has no host");
+        let found = url.host();
+        confirm found != UrlHost.absent else throw ClientError.request("the URL has no host");
         confirm url::Parts::userinfo == Maybe<string>.none
             else throw ClientError.request("the URL has a user name or a password");
-        let kind = url.host_kind();
-        confirm kind == UrlHostKind.name || kind == UrlHostKind.address
-            else throw ClientError.request("the host is neither a name nor an address");
-        let number = url::Parts::port else if scheme == "https" {
-            443;
-        }
-        else {
-            80;
+        let reached = match found {
+            case UrlHost.name(_): true;
+            case UrlHost.address(_): true;
+            else { false; }
         };
+        confirm reached
+            else throw ClientError.request("the host is neither a name nor an address");
+        let number = url.port();
         confirm number > 0 else throw ClientError.request("port 0");
         self.url = url;
         port = number;
@@ -108,15 +107,16 @@ object HttpEndpointSelection {
     }
 
     // The URL.
-    url() is UrlParts { url; }
+    url() is Url { url; }
 
     // The allowed addresses with the URL's port; ClientError.denied when none.
     async endpoints() is @IpEndpoint {
-        let found = if url.host_kind() == UrlHostKind.address {
-            [IpEndpoint(address: url.host_address(), port: port)];
-        }
-        else {
-            await resolver.addresses(HostEndpoint(host: url.host_name(), port: port));
+        let found = match url.host() {
+            case UrlHost.address(address) { [IpEndpoint(address: address, port: port)]; }
+            case UrlHost.name(name) {
+                await resolver.addresses(HostEndpoint(host: name, port: port));
+            }
+            else { throw ClientError.request("the URL has no host"); }
         };
         confirm found.all() -> endpoint { endpoint.port() == port; }
             else throw ClientError.request("the resolver changed the port");
@@ -127,7 +127,7 @@ object HttpEndpointSelection {
 }
 
 test "explicit empty network selection grants no endpoint" {
-    let url = ParsedUrl("https://example.test/").parts();
+    let url = Url("https://example.test/");
     let endpoint = IpEndpoint("127.0.0.1:443");
     test.ok(AllEndpoints().allowed(url, endpoint));
     test.ok(!ListedNetworks().allowed(url, endpoint));
@@ -135,7 +135,7 @@ test "explicit empty network selection grants no endpoint" {
 }
 
 test "loopback endpoints allow this machine only" {
-    let url = ParsedUrl("http://127.0.0.1:8080/").parts();
+    let url = Url("http://127.0.0.1:8080/");
     let local = LoopbackEndpoints();
     test.is(local.allowed(url, IpEndpoint("127.0.0.1:8080")), true);
     test.is(local.allowed(url, IpEndpoint("127.5.0.9:8080")), true);

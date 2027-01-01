@@ -5,7 +5,7 @@ import "../support/harness" take Measurement;
 
 import "http/internal/proxy_request" take HttpConnectRequest;
 import "http" take Headers;
-import "url/value" take ParsedUrl;
+import "url" take Url;
 
 
 
@@ -15,7 +15,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let value = HttpConnectRequest(ParsedUrl("https://example.test:"+(8000+v).string()).parts(),Headers()).request();
+        let value = HttpConnectRequest(Url("https://example.test:"+(8000+v).string()),Headers()).request();
         let contribution = value::Head::headers.text("Host").length();
         self.run(i + 1, n, acc + contribution);
     }

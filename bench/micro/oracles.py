@@ -1461,7 +1461,7 @@ def _w244_url_parts_read(i):
     x = str(v)
     origin = "https://user@example.org:8443"
     # RFC 3986 section 6.2.2: lower-case host, remove dot segments.
-    return (len("user@example.org:8443") + len("example.org") + len(str(ipaddress.ip_address("10.0.0." + x))) + 1
+    return (len("user@example.org:8443") + len("example.org") + len(str(ipaddress.ip_address("10.0.0." + x))) + 80
             + len(origin + posixpath.normpath("/a/b/../c") + "?q=" + x + "#top"))
 
 
@@ -1477,13 +1477,20 @@ def _w244_url_parts_edit(i):
             + len(origin + "/a/b/../c?" + q + "#top") + len(urljoin(raw, "../z" + x)) + len("a%20b/" + x))
 
 
+def _w244_url_parts_changed(i):
+    """url-parts-changed"""
+    x = str(i % 9 + 1)
+    return (len("http://u" + x + "@example.org:" + x + "/b/" + x + "?q=" + x + "&page=2#f" + x)
+            + len("http://example.org/b/" + x + "?page=2") + 2 + len("http://example.org/b/" + x))
+
+
 def _w244_url_query(i):
     """url-query"""
     from urllib.parse import urlencode
     v = i % 9 + 1
     x = str(v)
     pairs = [("k", x), ("on", "true"), ("k", "2")]
-    return 1 + 2 + v + 1 + 0 + len(urlencode(pairs))
+    return v + 3 + 1 + 2 + v + 1 + 0 + len(urlencode(pairs))
 
 
 def _w244_url_form(i):
@@ -1492,7 +1499,7 @@ def _w244_url_form(i):
     v = i % 9 + 1
     x = str(v)
     form = urlencode([("k", x + " &"), ("on", "true")])
-    return 2 + len(form) + len(form.encode()) + len(unquote_to_bytes("a%20b%2" + x))
+    return 6 + 2 + len(form) + len(form.encode()) + len(unquote_to_bytes("a%20b%2" + x))
 
 
 def _w244_db_statement_values(i):
@@ -2181,6 +2188,7 @@ WORK244 = {
     'uuid-custom': _w244_uuid_custom,
     'uuid-text': _w244_uuid_text,
     'url-parts-read': _w244_url_parts_read,
+    'url-parts-changed': _w244_url_parts_changed,
     'url-parts-edit': _w244_url_parts_edit,
     'url-query': _w244_url_query,
     'url-form': _w244_url_form,

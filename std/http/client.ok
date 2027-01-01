@@ -62,7 +62,6 @@ import "http/internal/client_pool" take ClientDeadline, ClientPool, ClientRoutin
     PooledBody;
 import "http/internal/client_protocols" take HttpClientProtocols;
 import "http/internal/conversation" take HttpConversationExchange, HttpPeerGoneBeforeResponse;
-import "http/internal/url_origin" take UrlOrigin;
 import "http/proxy" take EnvironmentProxy, NoProxy, Proxy, Proxying;
 import "http/redirect" take Redirecting;
 import "io/stream" take AsyncReading, Closing;
@@ -73,8 +72,7 @@ import "net/tls" take TlsClientPolicy;
 import "os/environment" take Environment;
 import "strings" take Number;
 import "time" take Duration, SystemClock, Timing;
-import "url/query" take QueryParameter, QueryParameters;
-import "url/value" take ParsedUrl;
+import "url" take QueryParameter, Url;
 
 // An HTTP client.
 object HttpClient does Exchanging, Closing {
@@ -193,6 +191,47 @@ object HttpClient does Exchanging, Closing {
 
     // PATCH body to url.
     async patch(url is string, body is Content, headers is Headers = Headers()) is ClientResponse {
+        await chain.response(
+            Request(url: url, method: Method.patch, content: body, headers: headers)
+        );
+    }
+
+    // The same for a URL that is read or put together already.
+    async get(url is Url, headers is Headers = Headers()) is ClientResponse {
+        await chain.response(Request(url: url, headers: headers));
+    }
+
+    // The same for a URL that is read or put together already.
+    async head(url is Url, headers is Headers = Headers()) is ClientResponse {
+        await chain.response(Request(url: url, method: Method.head, headers: headers));
+    }
+
+    // The same for a URL that is read or put together already.
+    async options(url is Url, headers is Headers = Headers()) is ClientResponse {
+        await chain.response(Request(url: url, method: Method.options, headers: headers));
+    }
+
+    // The same for a URL that is read or put together already.
+    async delete(url is Url, headers is Headers = Headers()) is ClientResponse {
+        await chain.response(Request(url: url, method: Method.delete, headers: headers));
+    }
+
+    // The same for a URL that is read or put together already.
+    async post(url is Url, body is Content, headers is Headers = Headers()) is ClientResponse {
+        await chain.response(
+            Request(url: url, method: Method.post, content: body, headers: headers)
+        );
+    }
+
+    // The same for a URL that is read or put together already.
+    async put(url is Url, body is Content, headers is Headers = Headers()) is ClientResponse {
+        await chain.response(
+            Request(url: url, method: Method.put, content: body, headers: headers)
+        );
+    }
+
+    // The same for a URL that is read or put together already.
+    async patch(url is Url, body is Content, headers is Headers = Headers()) is ClientResponse {
         await chain.response(
             Request(url: url, method: Method.patch, content: body, headers: headers)
         );
@@ -378,7 +417,7 @@ object HttpTransport does Exchanging, Closing {
         let start = PoolStart(operation: operation, published: published);
         defer await start.close();
         let reserving = operation.acquisition(
-            UrlOrigin(url).string(),
+            url.origin(),
             url,
             policy::Policy::timeouts::Timeouts::connection,
             clock
@@ -469,7 +508,7 @@ async test "unstarted client response cancellation acquires no route or connecti
     );
     let request = Request(
         method: Method.get,
-        target: RequestTarget(url: ParsedUrl("http://example.test/").parts())
+        target: RequestTarget(url: Url("http://example.test/"))
     );
     let waiting = client.response(request);
     waiting.cancel();
@@ -689,21 +728,15 @@ async test "shortcuts and composed requests go out the same way: content, forms,
             Request(
                 url: base + "/search",
                 method: Method.post,
-                content: FormBody(QueryParameters(QueryParameter(name: "q", value: "tea & milk")))
+                content: FormBody(QueryParameter("q", "tea & milk"))
             )
         )
     );
     test.ok(form.lower().contains("\r\ncontent-type: application/x-www-form-urlencoded\r\n"));
     test.ok(form.ends_with("\r\n\r\nq=tea+%26+milk"));
-    let url = ParsedUrl(base + "/search?q=tea")
-        .parts()
-        .query_appended(
-            QueryParameters(
-                QueryParameter(name: "page", value: "2"),
-                QueryParameter(name: "q", value: "a/b é")
-            )
-        )
-        .string();
+    let url = Url(
+        base + "/search?q=tea"
+    ) + QueryParameter("page", 2) + QueryParameter("q", "a/b é");
     let query = await once.heard(spawn send(Request(url: url)));
     test.ok(query.starts_with("GET /search?q=tea&page=2&q=a%2Fb%20%C3%A9 HTTP/1.1\r\n"));
     test.throws(HttpError) {

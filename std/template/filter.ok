@@ -19,7 +19,7 @@ import "error" take InvalidArgument;
 import "html" take EscapedHtml, UnescapedHtml;
 import "json" take Json;
 import "regex" take RegexMatch;
-import "url/percent" take PercentEncoded, UrlComponent;
+import "url" take PercentEncoded;
 
 // A change of a text. It depends only on the text and the arguments.
 role TemplateFilter {
@@ -100,9 +100,7 @@ object UrlFilter does TemplateFilter {
     validate(arguments is @string) is void { NoArguments("url").check(arguments); }
 
     // The encoded text, `/`, `&` and `=` too.
-    apply(value is string, arguments is @string) is string {
-        PercentEncoded(origin: value, component: UrlComponent.data).string();
-    }
+    apply(value is string, arguments is @string) is string { PercentEncoded(value).string(); }
 }
 
 // `json`: a JSON string with its quotes, safe inside a script element too.

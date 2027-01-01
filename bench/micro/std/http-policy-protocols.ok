@@ -12,7 +12,6 @@ import "http/endpoint" take HttpEndpointSelection, ListedNetworks, PublicEndpoin
 import "net/dns" take FixedResolution;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress, IpNetwork;
-import "url/value" take ParsedUrl;
 
 object Bench {
     Bench();

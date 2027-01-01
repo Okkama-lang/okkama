@@ -1,5 +1,12 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A URL is one value, `Url(text)` (#1854, 2027-01-01)
+
+It is checked when it is made; every change gives another `Url`. The transformations keep the semantics of #133, in a shorter form: `url + parameter`,
+`url - "name"`, `port_replaced(int)`, `port_removed()`. The bound of 8192 characters is on reading a text, and the reader may raise it; what a program
+builds from its own values has none, and the limit of 1024 segments is gone. The query is `UrlQuery`, since `db` has a `Query`. Details in
+docs/std-revision-log.md.
+
 ## `Normalized(text)` is NFC (#1853, 2027-01-01)
 
 Another form is named. A character without a number has none (`Maybe<rat>`), which is no error. Details in docs/std-revision-log.md.

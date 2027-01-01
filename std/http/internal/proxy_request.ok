@@ -5,7 +5,7 @@ module http/internal/proxy_request v1.0.0;
 import "http" take Header, Headers, Method, Request, RequestTarget;
 import "http/exchange" take ClientError;
 import "http/internal/client_request" take HttpDirectRequest;
-import "url/value" take ParsedUrl, UrlParts;
+import "url" take Url;
 
 // A request handed to a proxy.
 object HttpForwardRequest {
@@ -34,13 +34,13 @@ object HttpConnectRequest {
     has request is Request;
 
     // CONNECT to the host and port of url, an https one, with the fields of the proxy.
-    HttpConnectRequest(url is UrlParts, fields is Headers) {
+    HttpConnectRequest(url is Url, fields is Headers) {
         confirm url::Parts::scheme == "https" && url::Parts::userinfo == Maybe<string>.none
             else throw ClientError.request("a tunnel leads to an https URL");
-        // Keep host and port structured instead of parsing a synthetic URL twice (#943).
-        let authority = UrlParts(
-            host: Maybe.some(url::Parts::host else ""),
-            port: Maybe.some(url::Parts::port else 443)
+        let authority = Url(
+            scheme: "",
+            host: url::Parts::host else "",
+            port: url.port()
         );
         request = Request(
             method: Method.connect,
@@ -81,17 +81,17 @@ test "a request for a proxy keeps the whole URL and takes the fields of the prox
 
 test "CONNECT names the host and the port, and nothing else of the URL" {
     for ["example.test", "[::1]", "BÜCHER.test"] -> host {
-        let url = ParsedUrl("https://" + host + ":8443/a?q#f").parts();
+        let url = Url("https://" + host + ":8443/a?q#f");
         let request = HttpConnectRequest(url, Headers()).request();
         test.is(request::Head::method, Method.connect);
         test.is(request::Head::target.string(), (url::Parts::host else "") + ":8443");
         test.is(request::Head::headers.text("Host"), request::Head::target.string());
     }
-    let plain = HttpConnectRequest(ParsedUrl("https://example.com/path").parts(), Headers());
+    let plain = HttpConnectRequest(Url("https://example.com/path"), Headers());
     test.is(plain.request()::Head::target.string(), "example.com:443");
     for ["https://user@example.test/", "http://example.test/"] -> url {
         test.throws(ClientError) {
-            HttpConnectRequest(ParsedUrl(url).parts(), Headers());
+            HttpConnectRequest(Url(url), Headers());
         };
     }
 }

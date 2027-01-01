@@ -157,6 +157,10 @@
    [
     "unicode",
     "What Unicode says about a character, and the normal forms of a text."
+   ],
+   [
+    "url",
+    "URLs: read, taken apart, put together and changed (RFC 3986), their queries, and percent-encoding."
    ]
   ],
   "archive": [
@@ -1005,6 +1009,10 @@
     "The native layer under encoding/pem: the calls those modules make into the host runtime."
    ],
    [
+    "runtime/percent",
+    "The native layer under url: percent-encoding of the components of a URL."
+   ],
+   [
     "runtime/postgres",
     "The native layer under db/internal/postgres: the calls that module makes into the host runtime."
    ],
@@ -1153,24 +1161,6 @@
    [
     "time/zone",
     "Time zones: what the clocks of a place show at a moment, and at which moment they show a time."
-   ]
-  ],
-  "url": [
-   [
-    "url/form",
-    "HTML forms as `application/x-www-form-urlencoded`."
-   ],
-   [
-    "url/percent",
-    "Percent-encoding of URL parts (RFC 3986)."
-   ],
-   [
-    "url/query",
-    "The query of a URL as parameters, read like json."
-   ],
-   [
-    "url/value",
-    "URLs constructed, transformed and taken apart (RFC 3986)."
    ]
   ],
   "uuid": [

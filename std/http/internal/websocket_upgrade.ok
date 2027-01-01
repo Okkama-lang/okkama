@@ -15,7 +15,7 @@ import "http/internal/websocket_handshake" take WebSocketClientHandshake;
 import "http/websocket" take WebSocketError, WebSocketProtocols;
 import "io" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
-import "url/value" take ParsedUrl;
+import "url" take Url;
 
 // A connection the server agreed to.
 object WebSocketOpened {
@@ -114,7 +114,7 @@ hidden object OpeningTesting {
     opening() is WebSocketOpening {
         WebSocketOpening(
             WebSocketClientHandshake(
-                url: ParsedUrl("ws://example.test/").parts(),
+                url: Url("ws://example.test/"),
                 protocols: WebSocketProtocols("v1"),
                 headers: Headers(),
                 nonce: AsciiEncoded("the sample nonce").bytes()

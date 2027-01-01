@@ -14,7 +14,7 @@ import "http/proxy" take Proxy;
 import "net/tls" take TlsClientPolicy;
 import "crypto/x509" take TrustedCertificates;
 import "net/dns" take FixedResolution;
-import "url/value" take ParsedUrl;
+import "url" take Url;
 object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }
 object Bench {
     Bench();
@@ -32,7 +32,7 @@ object Bench {
 
         let tls = TlsClientPolicy(TrustedCertificates());
         let policy = ClientPolicy();
-        let selected = HttpSelectedConnecting(ParsedUrl("http://127.0.0.1/"+x).parts(),FixedResolution(),tls,policy,FixedClock());
+        let selected = HttpSelectedConnecting(Url("http://127.0.0.1/"+x),FixedResolution(),tls,policy,FixedClock());
         let proxy = Proxy("http://proxy.test:3128","u"+x,"p");
         let routing = ClientRouting(FixedResolution(),tls,policy,FixedClock(),proxy);
         let proxied = HttpTransport(FixedResolution(),tls,policy,FixedClock(),proxy);

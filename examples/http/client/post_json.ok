@@ -10,7 +10,7 @@ import "json" take Json, JsonField, ParsedJson;
 import "net/tcp" take TcpListening;
 import "time" take Duration;
 import "io/stdout" take Stdout;
-import "url/value" take UrlParts;
+import "url" take Url;
 
 // POST a JSON document and read the JSON the server answers. The server is
 // a small one on 127.0.0.1 that this program starts and drains.
@@ -40,17 +40,13 @@ object Orders does Handling {
 
 async main() is int {
     let listener = await TcpListening(port: 0).listener();
-    let base = UrlParts(
-        scheme: "http",
-        host: Maybe.some("127.0.0.1"),
-        port: Maybe.some(listener.port()),
-    );
+    let base = Url(scheme: "http", host: "127.0.0.1", port: listener.port());
     let server = HttpServer(listener: listener, handling: Orders()).started();
     // A real program writes HttpClient(); this one may reach 127.0.0.1.
     let client = HttpClient(endpoints: LoopbackEndpoints());
 
     let order = Json(JsonField("item", "tea"), JsonField("count", 2));
-    let reply = await client.post(url: base.joined("orders").string(), body: JsonBody(order));
+    let reply = await client.post(url: base.joined("orders"), body: JsonBody(order));
     confirm reply::Head::status == Status.created else panic "order not created";
     let created = await reply.json();
     Stdout().writeln("order ", created.int("id"), " is ", created.text("state"));

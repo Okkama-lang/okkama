@@ -18352,42 +18352,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.HTTP.INTERNAL.URL_ORIGIN",
-   "discrepancies": [],
-   "family": "Standard library: http",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/http/internal/url_origin.ok"
-   ],
-   "status": "mandatory",
-   "title": "std http/internal/url_origin public contract (UrlOrigin)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.HTTP.INTERNAL.WEBSOCKET_FRAME",
    "discrepancies": [],
    "family": "Standard library: http",
@@ -24253,6 +24217,39 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.RUNTIME.PERCENT",
+   "discrepancies": [],
+   "family": "Standard library: runtime",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/runtime/percent.ok"
+   ],
+   "status": "informative",
+   "title": "std runtime/percent public contract (no public declarations)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "normal": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.RUNTIME.POSTGRES",
    "discrepancies": [],
    "family": "Standard library: runtime",
@@ -25979,136 +25976,14 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.URL.FORM",
-   "discrepancies": [],
-   "family": "Standard library: url",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/url/form.ok"
-   ],
-   "status": "mandatory",
-   "title": "std url/form public contract (FormUrlEncoded, InvalidFormEncoding, ParsedForm)"
-  },
-  {
-   "aspects": {
-    "boundary": {
      "cases": [
-      "L09.url.percent-encoding"
-     ],
-     "mandatory_cases": [
-      "L09.url.percent-encoding"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L09.url.percent-encoding"
-     ],
-     "mandatory_cases": [
-      "L09.url.percent-encoding"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.url.percent-encoding"
-     ],
-     "mandatory_cases": [
-      "L09.url.percent-encoding"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.URL.PERCENT",
-   "discrepancies": [],
-   "family": "Standard library: url",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/url/percent.ok"
-   ],
-   "status": "mandatory",
-   "title": "std url/percent public contract (InvalidPercentEncoding, PercentDecoded, PercentEncoded, UrlComponent)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L09.url.query-parameters"
-     ],
-     "mandatory_cases": [
-      "L09.url.query-parameters"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L09.url.query-parameters"
-     ],
-     "mandatory_cases": [
-      "L09.url.query-parameters"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.url.query-parameters"
-     ],
-     "mandatory_cases": [
-      "L09.url.query-parameters"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.URL.QUERY",
-   "discrepancies": [],
-   "family": "Standard library: url",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/url/query.ok"
-   ],
-   "status": "mandatory",
-   "title": "std url/query public contract (InvalidQueryEncoding, InvalidQueryValue, MissingQueryParameter, ParameterParsing, ParsedQuery, QueryLimitExceeded, QueryMaybeValue, QueryParameter, QueryParameters)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
+      "L09.url.percent-encoding",
+      "L09.url.query-parameters",
       "L09.url.reference-resolution"
      ],
      "mandatory_cases": [
+      "L09.url.percent-encoding",
+      "L09.url.query-parameters",
       "L09.url.reference-resolution"
      ],
      "requirement": "required"
@@ -26119,30 +25994,39 @@
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.url.percent-encoding",
+      "L09.url.query-parameters"
+     ],
+     "mandatory_cases": [
+      "L09.url.percent-encoding",
+      "L09.url.query-parameters"
+     ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
+      "L09.url.percent-encoding",
+      "L09.url.query-parameters",
       "L09.url.reference-resolution"
      ],
      "mandatory_cases": [
+      "L09.url.percent-encoding",
+      "L09.url.query-parameters",
       "L09.url.reference-resolution"
      ],
      "requirement": "required"
     }
    },
-   "contract": "STD.URL.VALUE",
+   "contract": "STD.URL",
    "discrepancies": [],
    "family": "Standard library: url",
    "scope": "stdlib",
    "spec_refs": [
-    "std/url/value.ok"
+    "std/url.ok"
    ],
    "status": "mandatory",
-   "title": "std url/value public contract (InvalidUrl, MissingUrlAuthority, MissingUrlPort, ParsedUrl, UrlComponentText, UrlHostIsNotAddress, UrlHostIsNotName, UrlHostKind, UrlParts)"
+   "title": "std url public contract (PercentDecoded, PercentEncoded, PercentNormalized, QueryMaybeReader, QueryParameter, Url, UrlComponent, UrlError, UrlHost, UrlQuery)"
   },
   {
    "aspects": {
@@ -31213,9 +31097,6 @@
    "STD.HTTP.INTERNAL.UNCLAIMED_RESPONSE [normal]",
    "STD.HTTP.INTERNAL.UNCLAIMED_RESPONSE [boundary]",
    "STD.HTTP.INTERNAL.UNCLAIMED_RESPONSE [invalid]",
-   "STD.HTTP.INTERNAL.URL_ORIGIN [normal]",
-   "STD.HTTP.INTERNAL.URL_ORIGIN [boundary]",
-   "STD.HTTP.INTERNAL.URL_ORIGIN [invalid]",
    "STD.HTTP.INTERNAL.WEBSOCKET_FRAME [normal]",
    "STD.HTTP.INTERNAL.WEBSOCKET_FRAME [boundary]",
    "STD.HTTP.INTERNAL.WEBSOCKET_FRAME [invalid]",
@@ -31580,10 +31461,6 @@
    "STD.TOML.INTERNAL.TREE [boundary]",
    "STD.TOML.INTERNAL.TREE [invalid]",
    "STD.UNICODE [invalid]",
-   "STD.URL.FORM [normal]",
-   "STD.URL.FORM [boundary]",
-   "STD.URL.FORM [invalid]",
-   "STD.URL.VALUE [invalid]",
    "STD.UUID.GENERATION [normal]",
    "STD.UUID.GENERATION [boundary]",
    "STD.UUID.GENERATION [invalid]",
@@ -31734,7 +31611,6 @@
    "STD.HTTP.INTERNAL.SETTLEMENT",
    "STD.HTTP.INTERNAL.TRAILERS",
    "STD.HTTP.INTERNAL.UNCLAIMED_RESPONSE",
-   "STD.HTTP.INTERNAL.URL_ORIGIN",
    "STD.HTTP.INTERNAL.WEBSOCKET_FRAME",
    "STD.HTTP.INTERNAL.WEBSOCKET_HANDSHAKE",
    "STD.HTTP.INTERNAL.WEBSOCKET_MESSAGES",
@@ -31853,7 +31729,6 @@
    "STD.TESTING.TIME",
    "STD.TEXT",
    "STD.TOML.INTERNAL.TREE",
-   "STD.URL.FORM",
    "STD.UUID.GENERATION",
    "STD.WEB.APP",
    "STD.WEB.AROUND",
@@ -31875,5 +31750,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "9c840ee734701bc1aec85480325d5e420fdd60e90e5b128d4e940159a3986c79"
+ "suite_tree_sha256": "bd9881fb1d6d98242c400713c688eeb6fbede7d7581e4f88bea565031b897aef"
 }

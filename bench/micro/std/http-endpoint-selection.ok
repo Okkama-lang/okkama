@@ -4,7 +4,7 @@ import "../support/harness" take Measurement;
 import "http/endpoint" take HttpEndpointSelection, ListedNetworks, PublicEndpoints;
 import "net/dns" take FixedResolution;
 import "net/ip" take IpNetwork;
-import "url/value" take ParsedUrl;
+import "url" take Url;
 
 object Sum { has total is int; Sum(:total); add(value is int) is ^Sum { ^total = total + value; } total() is int { total; } }
 
@@ -15,7 +15,7 @@ object Bench {
         for 0..n -> i {
             let v = i % 251 + 1;
             let x = v.string();
-            let url = ParsedUrl("http://127.0.0."+x+":8080/").parts();
+            let url = Url("http://127.0.0."+x+":8080/");
             let access = ListedNetworks(IpNetwork("127.0.0.0/8"));
             let selection = HttpEndpointSelection(url,FixedResolution(),access);
             let endpoints = await selection.endpoints();

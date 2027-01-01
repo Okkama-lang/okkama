@@ -757,12 +757,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "url/percent"
+      "url"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "url/percent:PercentEncoded.new",
-      "url/percent:PercentEncoded.string"
+      "url:PercentEncoded.new",
+      "url:PercentEncoded.string"
     ]
   },
   "percent-decode": {
@@ -771,12 +771,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "url/percent"
+      "url"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "url/percent:PercentDecoded.new",
-      "url/percent:PercentDecoded.string"
+      "url:PercentDecoded.new",
+      "url:PercentDecoded.string"
     ]
   },
   "date-shift": {
@@ -1031,13 +1031,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "url/query"
+      "url"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "url/query:ParsedQuery.new",
-      "url/query:ParsedQuery.parameters",
-      "url/query:QueryParameters.text"
+      "url:UrlQuery.new",
+      "url:UrlQuery.text"
     ]
   },
   "regex-replace": {
@@ -1253,16 +1252,14 @@
     "allocation_sensitive": false,
     "targets": [
       "encoding/utf",
-      "url/form",
-      "url/query"
+      "url"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "encoding/utf:Utf8Encoded.bytes",
       "encoding/utf:Utf8Encoded.new",
-      "url/form:ParsedForm.new",
-      "url/form:ParsedForm.parameters",
-      "url/query:QueryParameters.text"
+      "url:UrlQuery.new",
+      "url:UrlQuery.text"
     ]
   },
   "aes-gcm-round-trip": {
@@ -2117,13 +2114,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "url/value"
+      "url"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "url/value:ParsedUrl.new",
-      "url/value:ParsedUrl.parts",
-      "url/value:UrlParts.string"
+      "url:Url.new",
+      "url:Url.string"
     ]
   },
   "uuid5-name": {
@@ -2889,13 +2885,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "http/internal/url_origin",
-      "url/value"
+      "url"
     ],
     "actions": [
-      "http/internal/url_origin:UrlOrigin.new",
-      "http/internal/url_origin:UrlOrigin.string",
-      "url/value:ParsedUrl.new"
+      "url:Url.new",
+      "url:Url.origin"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3094,13 +3088,12 @@
     "allocation_sensitive": true,
     "targets": [
       "http/robots",
-      "url/value"
+      "url"
     ],
     "actions": [
       "http/robots:RobotsPolicy.allowed",
       "http/robots:RobotsPolicy.new",
-      "url/value:ParsedUrl.new",
-      "url/value:ParsedUrl.parts"
+      "url:Url.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3213,7 +3206,7 @@
     "targets": [
       "http",
       "http/websocket_origin",
-      "url/value"
+      "url"
     ],
     "actions": [
       "http/websocket_origin:SameOriginWebSockets.allowed",
@@ -3221,8 +3214,7 @@
       "http:Request.new",
       "http:Headers.new",
       "http:Header.new",
-      "url/value:ParsedUrl.new",
-      "url/value:ParsedUrl.parts"
+      "url:Url.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -3474,13 +3466,12 @@
       "http/endpoint",
       "net/endpoint",
       "net/ip",
-      "url/value"
+      "url"
     ],
     "actions": [
       "http/endpoint:LoopbackEndpoints.allowed",
       "http/endpoint:LoopbackEndpoints.new",
-      "url/value:ParsedUrl.new",
-      "url/value:ParsedUrl.parts",
+      "url:Url.new",
       "net/endpoint:IpEndpoint.new",
       "net/ip:IpAddress.new"
     ],
@@ -3706,12 +3697,12 @@
     "allocation_sensitive": true,
     "targets": [
       "http",
-      "url/query"
+      "url"
     ],
     "actions": [
       "http:Request.form",
       "http:Request.new",
-      "url/query:QueryParameters.int"
+      "url:UrlQuery.int"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -7342,16 +7333,15 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "url/value"
+      "url"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "url/value:UrlParts.authority",
-      "url/value:UrlParts.host_address",
-      "url/value:UrlParts.host_kind",
-      "url/value:UrlParts.host_name",
-      "url/value:UrlParts.new",
-      "url/value:UrlParts.normalized"
+      "url:Url.authority",
+      "url:Url.host",
+      "url:Url.new",
+      "url:Url.normalized",
+      "url:Url.port"
     ]
   },
   "url-parts-edit": {
@@ -7360,16 +7350,16 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "url/value"
+      "url"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "url/value:UrlComponentText.new",
-      "url/value:UrlComponentText.string",
-      "url/value:UrlParts.joined",
-      "url/value:UrlParts.query_appended",
-      "url/value:UrlParts.query_replaced",
-      "url/value:UrlParts.resolved"
+      "url:PercentNormalized.new",
+      "url:PercentNormalized.string",
+      "url:Url.joined",
+      "url:Url.plus",
+      "url:Url.query_replaced",
+      "url:Url.resolved"
     ]
   },
   "url-query": {
@@ -7378,18 +7368,23 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "url/query"
+      "url"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "url/query:QueryMaybeValue.boolean",
-      "url/query:QueryMaybeValue.int",
-      "url/query:QueryParameters.boolean",
-      "url/query:QueryParameters.list",
-      "url/query:QueryParameters.maybe",
-      "url/query:QueryParameters.membership",
-      "url/query:QueryParameters.new",
-      "url/query:QueryParameters.string"
+      "url:QueryMaybeReader.boolean",
+      "url:QueryMaybeReader.int",
+      "url:QueryParameter.new",
+      "url:UrlQuery.boolean",
+      "url:UrlQuery.has",
+      "url:UrlQuery.int",
+      "url:UrlQuery.items",
+      "url:UrlQuery.list",
+      "url:UrlQuery.maybe",
+      "url:UrlQuery.minus",
+      "url:UrlQuery.new",
+      "url:UrlQuery.plus",
+      "url:UrlQuery.string"
     ]
   },
   "url-form": {
@@ -7398,17 +7393,16 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "url/form",
-      "url/percent",
-      "url/query"
+      "url"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "url/form:FormUrlEncoded.bytes",
-      "url/form:FormUrlEncoded.string",
-      "url/percent:PercentDecoded.bytes",
-      "url/query:ParameterParsing.new",
-      "url/query:ParameterParsing.parameters"
+      "url:PercentDecoded.bytes",
+      "url:QueryParameter.form",
+      "url:QueryParameter.new",
+      "url:QueryParameter.string",
+      "url:UrlQuery.form",
+      "url:UrlQuery.new"
     ]
   },
   "locale-extensions": {
@@ -10360,6 +10354,32 @@
     "actions": [
       "strings:Number.float",
       "strings:Number.new"
+    ]
+  },
+  "url-parts-changed": {
+    "path": "std/url-parts-changed.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "url"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "url:Url.fragment_removed",
+      "url:Url.fragment_replaced",
+      "url:Url.minus",
+      "url:Url.new",
+      "url:Url.path_replaced",
+      "url:Url.plus",
+      "url:Url.port_removed",
+      "url:Url.port_replaced",
+      "url:Url.query",
+      "url:Url.query_removed",
+      "url:Url.scheme_replaced",
+      "url:Url.string",
+      "url:Url.userinfo_removed",
+      "url:Url.userinfo_replaced"
     ]
   }
 }

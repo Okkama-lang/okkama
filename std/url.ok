@@ -1,0 +1,1531 @@
+module url v1.0.0;
+
+// URLs: read, taken apart, put together and changed (RFC 3986), their queries, and percent-encoding.
+//
+//     let page = Url("https://example.org:8443/docs/intro?lang=en&page=2#top");
+//     page::Parts::path;                       // "/docs/intro"
+//     page.port();                             // 8443
+//     page.query().int("page");                // 2
+//     page.resolved("../faq").string();        // "https://example.org:8443/faq"
+//
+//     let api = Url(scheme: "https", host: "api.example.org", path: "/v1");
+//     let found = api.joined("items", "tea/coffee") + QueryParameter("limit", 10);
+//     found.string();                          // "https://api.example.org/v1/items/tea%2Fcoffee?limit=10"
+//
+// A URL is kept in one spelling: the scheme and the host in small letters, escapes in capitals. Two spellings of one URL are
+// equal. Nothing is changed in place: each action that changes a part gives another URL.
+//
+// A form of a page, `application/x-www-form-urlencoded`, is a UrlQuery as well:
+//
+//     let fields = UrlQuery(form: body);
+//     fields.text("name");
+//     fields.form();                           // "name=Ada+Lovelace"
+
+import "cell" take Cell;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "net/endpoint" take HostName;
+import "net/ip" take InvalidAddress, IpAddress;
+import "operators" take Adding, Subtracting;
+import "runtime/net" take ip_format, ip_parse;
+import "runtime/percent" take percent_bytes, percent_encoded, percent_fault, percent_normalized,
+    percent_text;
+import "strings" take Number, StringsError, Truth;
+
+// What is wrong with a URL, a query or an escape, or with a question to one. An offset counts the characters of the text.
+enum UrlError is Error = (
+    // The text is not what it should be.
+    malformed(offset is int, reason is string),
+    // The text is longer than its reader takes.
+    too_large(size is int, limit is int),
+    // The query has more parameters than its reader takes.
+    too_many_items(size is int, limit is int),
+    // The URL has no scheme or no host, and the question needs them.
+    relative(url is string),
+    // The URL names no port, and its scheme has none of its own.
+    no_port(scheme is string),
+    // The query has no such parameter.
+    missing(name is string),
+    // The parameter is not what it was read as.
+    wrong_value(name is string, value is string, expected is string)
+);
+
+// The part of a URL that a text goes in, which says what may stand there as it is.
+//
+// - `data`: a name or a value of a query, and any other text that is to stay one piece.
+// - `userinfo`: what stands before `@`.
+// - `path_segment`: one segment of a path; `/` is escaped.
+// - `path`: a whole path; `/` stays.
+// - `query`: a whole query; `&`, `=`, `/` and `?` stay.
+// - `fragment`: what stands after `#`.
+enum UrlComponent = (data, userinfo, path_segment, path, query, fragment);
+
+// What a URL names as its host.
+//
+// - `absent`: there is no `//`, as in `mailto:ada@example.org` or `/docs`.
+// - `empty`: nothing after `//`, as in `file:///etc/hosts`.
+// - `name`: a name to look up.
+// - `address`: an IP address.
+// - `future`: an address of a later kind, `v1.fe80` of `[v1.fe80]`.
+enum UrlHost = (
+    absent,
+    empty,
+    name(name is HostName),
+    address(address is IpAddress),
+    future(text is string)
+);
+
+// The place of a component in UrlComponent, as the natives take it.
+hidden object ComponentPlace {
+    has component is UrlComponent;
+
+    ComponentPlace(component is UrlComponent) {
+        self.component = component;
+    }
+
+    int() is int {
+        match component {
+            case UrlComponent.data: 0;
+            case UrlComponent.userinfo: 1;
+            case UrlComponent.path_segment: 2;
+            case UrlComponent.path: 3;
+            case UrlComponent.query: 4;
+            case UrlComponent.fragment: 5;
+        }
+    }
+}
+
+hidden const USERINFO = 1;
+
+hidden const SEGMENT = 2;
+
+hidden const PATH = 3;
+
+hidden const QUERY = 4;
+
+hidden const FRAGMENT = 5;
+
+// A text to decode, not a component.
+hidden const DECODED = -1;
+
+// Why a text is not percent-encoded as it should be. It stands at start of the text that the error is about.
+hidden object PercentFault {
+    has text is string;
+    has place, start is int;
+
+    PercentFault(text is string, place is int, start is int) {
+        self.text = text;
+        self.place = place;
+        self.start = start;
+    }
+
+    error() is UrlError {
+        let fault = percent_fault(text, place);
+        UrlError.malformed(start + fault[0], match fault[1] {
+            case 0: "a bad percent escape";
+            case 1: "a character that must be escaped here";
+            else { "bytes that are not UTF-8"; }
+        });
+    }
+}
+
+// A component as it is written in a URL, in its one spelling.
+hidden object ComponentText {
+    has text is string;
+    has place, start is int;
+
+    ComponentText(text is string, place is int, start is int) {
+        self.text = text;
+        self.place = place;
+        self.start = start;
+    }
+
+    string() is string {
+        try {
+            percent_normalized(text, place);
+        }
+        catch _failure is NativeFailure {
+            throw PercentFault(text, place, start).error();
+        }
+    }
+}
+
+// A text written so that it can stand in a URL. `%` is a character like any other, so what is encoded already is encoded again.
+//
+//     PercentEncoded("tea & coffee").string();                       // "tea%20%26%20coffee"
+//     PercentEncoded("a b/c", UrlComponent.path).string();           // "a%20b/c"
+object PercentEncoded {
+    has text is string;
+    has component is UrlComponent;
+
+    // text for component.
+    PercentEncoded(text is string, component is UrlComponent = UrlComponent.data) {
+        self.text = text;
+        self.component = component;
+    }
+
+    // The encoded text.
+    string() is string { percent_encoded(text, ComponentPlace(component).int()); }
+}
+
+// The text that an encoded one stands for. `+` is a plus; UrlQuery(form:) reads it as a space.
+//
+//     PercentDecoded("tea%20%26%20coffee").string();                 // "tea & coffee"
+object PercentDecoded {
+    has text is string;
+
+    // Of text.
+    PercentDecoded(text is string) {
+        self.text = text;
+    }
+
+    // The text; UrlError.malformed for a bad escape and for bytes that are not UTF-8.
+    string() is string {
+        try {
+            percent_text(text, false);
+        }
+        catch _failure is NativeFailure {
+            throw PercentFault(text, DECODED, 0).error();
+        }
+    }
+
+    // The bytes, of any kind; UrlError.malformed for a bad escape.
+    bytes() is @byte {
+        try {
+            percent_bytes(text);
+        }
+        catch _failure is NativeFailure {
+            throw PercentFault(text, DECODED, 0).error();
+        }
+    }
+}
+
+// A part of a URL that is encoded already, in its one spelling: escapes in capitals, none where the character can stand as it is,
+// and letters outside ASCII escaped. Two spellings of one part come out the same.
+//
+//     PercentNormalized("/%7eada/caf\u{e9}", UrlComponent.path).string();    // "/~ada/caf%C3%A9"
+object PercentNormalized {
+    has text is string;
+    has component is UrlComponent;
+
+    // text as component.
+    PercentNormalized(text is string, component is UrlComponent) {
+        self.text = text;
+        self.component = component;
+    }
+
+    // The text; UrlError.malformed for a bad escape and for a character that must be escaped there.
+    string() is string { ComponentText(text, ComponentPlace(component).int(), 0).string(); }
+}
+
+// One parameter of a query: `page=2`, or `debug` alone.
+object QueryParameter {
+    has name is string;
+    has value is Maybe<string>;
+
+    // Its parts.
+    shows Entry {
+        // The name.
+        name is string { name; }
+
+        // The value; none when it is written without `=`.
+        value is Maybe<string> { value; }
+    }
+
+    // A parameter without a value.
+    QueryParameter(name is string) {
+        self.name = name;
+        value = Maybe<string>.none;
+    }
+
+    // A text.
+    QueryParameter(name is string, value is string) {
+        self.name = name;
+        self.value = Maybe.some(value);
+    }
+
+    // An integer.
+    QueryParameter(name is string, value is int) {
+        self.name = name;
+        self.value = Maybe.some(value.string());
+    }
+
+    // true or false.
+    QueryParameter(name is string, value is bool) {
+        self.name = name;
+        self.value = Maybe.some(value.string());
+    }
+
+    // As it stands in a URL: `q=tea%20%26%20coffee`.
+    string() is string {
+        match value {
+            case Maybe.some(given): percent_encoded(name, 0) + "=" + percent_encoded(given, 0);
+            case Maybe.none: percent_encoded(name, 0);
+        }
+    }
+
+    // As a form of a page sends it: `q=tea+%26+coffee`. One without a value gets an empty one.
+    form() is string { self.field(name) + "=" + self.field(value else ""); }
+
+    // Forms differ in three characters: a space is `+`, `*` stays and `~` does not.
+    hidden field(text is string) is string {
+        let written = percent_encoded(text, 0);
+        if written =~ m/^[A-Za-z0-9._-]*$/ {
+            return written;
+        }
+        written.replace("%20", "+").replace("%2A", "*").replace("~", "%7E");
+    }
+}
+
+// The parameters of a URL or the fields of a form, in order. A name may come more than once.
+//
+//     let query = UrlQuery("q=tea&page=2&tag=a&tag=b");
+//     query.text("q");                         // "tea"
+//     query.maybe("limit").int() else 20;      // 20
+//     query.list("tag");                       // ["a", "b"]
+//     (query - "tag" + QueryParameter("page", 3)).string();      // "q=tea&page=2&page=3"
+object UrlQuery does Adding<QueryParameter, UrlQuery>, Subtracting<string, UrlQuery> {
+    has items is @QueryParameter;
+
+    // These parameters.
+    UrlQuery(items is ...QueryParameter) {
+        self.items = items...;
+    }
+
+    // Reads the query of a URL, without its `?`; `+` is a plus. UrlError.malformed for a bad escape.
+    UrlQuery(text is string, maximum_items is int = 10000, maximum_size is int = 1048576) {
+        confirm text.length() <= maximum_size
+            else throw UrlError.too_large(text.length(), maximum_size);
+        items = QueryReading(text: text, form: false, maximum_items: maximum_items).items();
+    }
+
+    // Reads the body of a form, `application/x-www-form-urlencoded`, where `+` is a space.
+    UrlQuery(form is @byte, maximum_items is int = 10000, maximum_size is int = 1048576) {
+        confirm form.size() <= maximum_size
+            else throw UrlError.too_large(form.size(), maximum_size);
+        let text = try {
+            Utf8Decoded(form).string();
+        }
+        catch EncodingError.malformed(_, offset) {
+            throw UrlError.malformed(offset, "bytes that are not UTF-8");
+        };
+        items = QueryReading(text: text, form: true, maximum_items: maximum_items).items();
+    }
+
+    // Every parameter, in order.
+    items() is @QueryParameter { items; }
+
+    // query + QueryParameter("page", 2): with the parameter at the end.
+    plus(parameter is QueryParameter) is UrlQuery { self.holding(items + [parameter]); }
+
+    // query - "page": without every parameter of the name.
+    minus(name is string) is UrlQuery {
+        self.holding(items.filter() -> item { item::Entry::name != name; });
+    }
+
+    hidden holding(others is @QueryParameter) is ^UrlQuery {
+        ^items = others;
+    }
+
+    // Whether a parameter has the name, with a value or without.
+    has(name is string) is bool {
+        for items -> item {
+            return true if item::Entry::name == name;
+        }
+        false;
+    }
+
+    // The first value of the name, "" for one without a value; UrlError.missing when there is none.
+    text(name is string) is string { self.maybe(name).text() else throw UrlError.missing(name); }
+
+    // The first value of the name as an integer; UrlError.wrong_value when it is not one.
+    int(name is string) is int { self.maybe(name).int() else throw UrlError.missing(name); }
+
+    // The first value of the name as true or false; UrlError.wrong_value when it is neither.
+    boolean(name is string) is bool {
+        self.maybe(name).boolean() else throw UrlError.missing(name);
+    }
+
+    // Every value of the name, in order; [] when there is none.
+    list(name is string) is @string {
+        items.filter() -> item { item::Entry::name == name; }
+            .map() -> item { item::Entry::value else ""; };
+    }
+
+    // A parameter that may be absent: query.maybe("page").int() else 1.
+    maybe(name is string) is QueryMaybeReader {
+        for items -> item {
+            return QueryMaybeReader(
+                name: name,
+                found: Maybe.some(item::Entry::value else "")
+            ) if item::Entry::name == name;
+        }
+        QueryMaybeReader(name: name, found: Maybe<string>.none);
+    }
+
+    // As it stands in a URL, without `?`.
+    string() is string { items.map() -> item { item.string(); }.join("&"); }
+
+    // As a form of a page sends it: the body of a request with the type `application/x-www-form-urlencoded`.
+    form() is string { items.map() -> item { item.form(); }.join("&"); }
+}
+
+// Reads a parameter that may be absent. An absent one is none; a value of another kind is UrlError.wrong_value.
+object QueryMaybeReader {
+    has name is string;
+    has found is Maybe<string>;
+
+    // Made by UrlQuery.maybe; not constructed directly.
+    QueryMaybeReader(:name, :found);
+
+    // The value, or none.
+    text() is Maybe<string> { found; }
+
+    // The value as an integer, or none.
+    int() is Maybe<int> {
+        let text = found else return Maybe<int>.none;
+        try {
+            Maybe.some(Number(text).int());
+        }
+        catch _failure is StringsError {
+            throw UrlError.wrong_value(name, text, "an integer");
+        }
+    }
+
+    // The value as true or false, or none.
+    boolean() is Maybe<bool> {
+        let text = found else return Maybe<bool>.none;
+        try {
+            Maybe.some(Truth(text).bool());
+        }
+        catch _failure is StringsError {
+            throw UrlError.wrong_value(name, text, "true or false");
+        }
+    }
+}
+
+// The parameters that a query or a form is written with.
+hidden object QueryReading {
+    has text is string;
+    has form is bool;
+    has maximum_items is int;
+
+    QueryReading(:text, :form, :maximum_items);
+
+    items() is @QueryParameter {
+        if text == "" {
+            return [];
+        }
+        let written = text.split("&");
+        // A form skips what is empty between two `&`.
+        let parts = if form: written.filter() -> part { part != ""; } else: written;
+        confirm parts.size() <= maximum_items
+            else throw UrlError.too_many_items(parts.size(), maximum_items);
+        try {
+            parts.map() -> part {
+                let name = part.split("=")[0];
+                if name.length() < part.length() {
+                    QueryParameter(
+                        percent_text(name, form),
+                        percent_text(part.slice(name.length() + 1, part.length()), form)
+                    );
+                }
+                else {
+                    if form: QueryParameter(percent_text(name, form), "") else: QueryParameter(
+                        percent_text(name, form)
+                    );
+                }
+            };
+        }
+        catch _failure is NativeFailure {
+            // The first fault of the whole text is that of its first bad part.
+            throw PercentFault(text, DECODED, 0).error();
+        }
+    }
+}
+
+// The scheme of a URL in small letters, or "".
+hidden object SchemeText {
+    has text is string;
+
+    SchemeText(text is string) {
+        self.text = text;
+    }
+
+    string() is string {
+        if text == "https" || text == "http" || text == "" {
+            return text;
+        }
+        confirm text =~ m/^[A-Za-z][A-Za-z0-9+.-]*$/
+            else throw UrlError.malformed(0, "a scheme that is not one");
+        text.lower();
+    }
+}
+
+// A host in its one spelling: a name as it goes on the wire, an address as it is written, one of IPv6 in brackets.
+hidden object HostText {
+    has text is string;
+    has start is int;
+
+    HostText(text is string, start is int) {
+        self.text = text;
+        self.start = start;
+    }
+
+    string() is string {
+        if text == "" {
+            return "";
+        }
+        if text.starts_with("[") {
+            return self.literal();
+        }
+        let name = if text.contains("%"): self.decoded() else: text;
+        let address = ip_parse(name);
+        if address.size() > 0 {
+            confirm address.size() == 4
+                else throw UrlError.malformed(start, "an IPv6 address without brackets");
+            return ip_format(address);
+        }
+        try {
+            HostName(name).ascii();
+        }
+        catch _failure is InvalidAddress {
+            throw UrlError.malformed(start, "a host that is not one");
+        }
+    }
+
+    hidden decoded() is string {
+        try {
+            percent_text(text, false);
+        }
+        catch _failure is NativeFailure {
+            throw PercentFault(text, DECODED, start).error();
+        }
+    }
+
+    hidden literal() is string {
+        confirm text.ends_with("]")
+            else throw UrlError.malformed(start, "a bracket that is not closed");
+        let inner = text.slice(1, text.length() - 1);
+        let address = ip_parse(inner);
+        if address.size() == 16 {
+            return "[" + ip_format(address) + "]";
+        }
+        confirm inner =~ m/^[vV][0-9A-Fa-f]+\.[A-Za-z0-9._~!$&'()*+,;=:-]+$/
+            else throw UrlError.malformed(start + 1, "an IPv6 address that is not one");
+        text.lower();
+    }
+}
+
+// A port from its digits; none for no digits.
+hidden object PortText {
+    has digits is Maybe<string>;
+    has start is int;
+
+    PortText(digits is Maybe<string>, start is int) {
+        self.digits = digits;
+        self.start = start;
+    }
+
+    number() is Maybe<int> {
+        let text = digits else return Maybe<int>.none;
+        if text == "" {
+            return Maybe<int>.none;
+        }
+        let number = Number(text).int();
+        confirm number <= 65535 else throw UrlError.malformed(start, "a port over 65535");
+        Maybe.some(number);
+    }
+}
+
+// What stands between `//` and the path: `ada@example.org:8443`.
+hidden object AuthorityText {
+    has userinfo, host is Maybe<string>;
+    has port is Maybe<int>;
+
+    shows Parts {
+        userinfo is Maybe<string> { userinfo; }
+
+        host is Maybe<string> { host; }
+
+        port is Maybe<int> { port; }
+    }
+
+    AuthorityText(text is Maybe<string>, start is int) {
+        match text {
+            case Maybe.some(written) {
+                confirm written =~ m/^(?:(?<info>[^@]*)@)?(?<place>\[[^\]]*\]?|[^:\[]*)(?::(?<digits>[0-9]*))?$/
+                    else throw UrlError.malformed(start, "a host and a port that are not ones");
+                userinfo = match info {
+                    case Maybe.some(given): Maybe.some(
+                        ComponentText(given, USERINFO, start).string()
+                    );
+                    case Maybe.none: info;
+                };
+                let name = place;
+                let before = match info {
+                    case Maybe.some(given): start + given.length() + 1;
+                    case Maybe.none: start;
+                };
+                host = Maybe.some(HostText(name, before).string());
+                let number = PortText(digits, before + name.length() + 1).number();
+                confirm name != "" || number == Maybe<int>.none
+                    else throw UrlError.malformed(before, "a port without a host");
+                port = number;
+            }
+            case Maybe.none {
+                userinfo = Maybe<string>.none;
+                host = Maybe<string>.none;
+                port = Maybe<int>.none;
+            }
+        }
+    }
+}
+
+// A path, in its one spelling already, that can stand after the scheme and the host: otherwise the URL would read as another one.
+hidden object PathPlace {
+    has path, scheme is string;
+    has host is Maybe<string>;
+    has start is int;
+
+    PathPlace(path is string, scheme is string, host is Maybe<string>, start is int) {
+        self.path = path;
+        self.scheme = scheme;
+        self.host = host;
+        self.start = start;
+    }
+
+    string() is string {
+        if path == "" {
+            return path;
+        }
+        if host != Maybe<string>.none {
+            confirm path.starts_with("/")
+                else throw UrlError.malformed(
+                    start,
+                    "a path after a host that does not start with /"
+                );
+            return path;
+        }
+        confirm !path.starts_with("//")
+            else throw UrlError.malformed(start, "a path that starts with // without a host");
+        confirm scheme != "" || !path.split("/")[0].contains(":")
+            else throw UrlError.malformed(start, "a colon in the first segment without a scheme");
+        path;
+    }
+}
+
+// A path without its `.` and `..` segments (RFC 3986, 5.2.4).
+hidden object DotlessPath {
+    has path is string;
+
+    DotlessPath(path is string) {
+        self.path = path;
+    }
+
+    string() is string {
+        if !path.starts_with(".") && !path.contains("/.") {
+            return path;
+        }
+        let rooted = path.starts_with("/");
+        let way = if rooted: path.slice(1, path.length()) else: path =~ s/^(?:\.\.?(?:\/|$))+//;
+        if way == "" && !rooted {
+            return "";
+        }
+        let segments = way.split("/");
+        let count = segments.size();
+        // From the last one: each `..` takes the next segment that is not a dot one.
+        let taken = Cell(0);
+        let kept = (0..count).map() -> index { count - 1 - index; }.filter() -> index {
+            let segment = segments[index];
+            if segment == ".." {
+                taken.replace(taken.value() + 1);
+                false;
+            }
+            else {
+                if segment == "." {
+                    false;
+                }
+                else {
+                    let free = taken.value() == 0;
+                    if !free {
+                        taken.replace(taken.value() - 1);
+                    }
+                    free;
+                }
+            }
+        };
+        let ends = kept.size();
+        let joined = (0..ends).map() -> index { segments[kept[ends - 1 - index]]; }.join("/");
+        let final = segments[count - 1];
+        let open = (final == "." || final == "..") && ends > 0;
+        // A relative path whose first segment was taken starts at the root.
+        let lead = if rooted || ends == 0 || kept[ends - 1] != 0: "/" else: "";
+        lead + joined + if open: "/" else: "";
+    }
+}
+
+// The ports that schemes have of their own.
+hidden const SCHEME_PORTS = ["ftp": 21, "http": 80, "https": 443, "ssh": 22, "ws": 80, "wss": 443];
+
+// A URL, or a reference that is read against one: `../faq`, `?page=2`, `//example.org/a`.
+//
+//     let url = Url("HTTPS://Example.org/%7eada?q=tea#top");
+//     url.string();                            // "https://example.org/~ada?q=tea#top"
+//     url.port();                              // 443
+//     match url.host() {
+//         case UrlHost.name(name): name.unicode();
+//         case UrlHost.address(address): address.string();
+//         else { ""; }
+//     }
+//
+// Text that is no URL is UrlError.malformed, which says where and why. Paths, queries and fragments are given as they stand in a
+// URL, with their escapes; plain text goes in through joined() and QueryParameter, which encode it.
+object Url does Adding<QueryParameter, Url>, Adding<UrlQuery, Url>, Subtracting<string, Url> {
+    has scheme, path is string;
+    has userinfo, host, query, fragment is Maybe<string>;
+    has port is Maybe<int>;
+
+    // The parts as they stand in the URL. One that is not there is none: `/a` has no query, `/a?` an empty one.
+    shows Parts {
+        // `https`, or "" in a reference.
+        scheme is string { scheme; }
+
+        // What stands before `@`.
+        userinfo is Maybe<string> { userinfo; }
+
+        // The host, an IPv6 address in its brackets.
+        host is Maybe<string> { host; }
+
+        // The port that is written.
+        port is Maybe<int> { port; }
+
+        // The path, "" when there is none.
+        path is string { path; }
+
+        // What stands after `?`.
+        query is Maybe<string> { query; }
+
+        // What stands after `#`.
+        fragment is Maybe<string> { fragment; }
+    }
+
+    // Reads a URL or a reference of at most maximum_size characters.
+    Url(text is string, maximum_size is int = 8192) {
+        confirm text.length() <= maximum_size
+            else throw UrlError.too_large(text.length(), maximum_size);
+        // Every text has these parts (RFC 3986, appendix B); each is checked where it is read.
+        confirm text =~ m/^(?:(?<protocol>[^:\/?#]+):)?(?:\/\/(?<place>[^\/?#]*))?(?<road>[^?#]*)(?:\?(?<asked>[^#]*))?(?:#(?<piece>[\s\S]*))?$/
+            else throw UrlError.malformed(0, "not a URL");
+        let name = SchemeText(protocol else "").string();
+        let prefix = if name == "": 0 else: name.length() + 1;
+        let authority = AuthorityText(place, prefix + 2);
+        let start = match place {
+            case Maybe.some(written): prefix + 2 + written.length();
+            case Maybe.none: prefix;
+        };
+        let way = road;
+        scheme = name;
+        userinfo = authority::Parts::userinfo;
+        host = authority::Parts::host;
+        port = authority::Parts::port;
+        path = PathPlace(
+            ComponentText(way, PATH, start).string(),
+            name,
+            authority::Parts::host,
+            start
+        )
+            .string();
+        let after = start + way.length() + 1;
+        query = match asked {
+            case Maybe.some(written): Maybe.some(ComponentText(written, QUERY, after).string());
+            case Maybe.none: asked;
+        };
+        fragment = match piece {
+            case Maybe.some(written) {
+                Maybe.some(
+                    ComponentText(written, FRAGMENT, text.length() - written.length()).string()
+                );
+            }
+            case Maybe.none: piece;
+        };
+    }
+
+    // `scheme://host/path`, with the port of the scheme. host is a name or an address; path is as in a URL.
+    Url(scheme is string, host is string, path is string = "") {
+        let name = SchemeText(scheme).string();
+        let place = Maybe.some(
+            HostText(if ip_parse(host).size() == 16: "[" + host + "]" else: host, 0).string()
+        );
+        self.scheme = name;
+        self.host = place;
+        self.path = PathPlace(ComponentText(path, PATH, 0).string(), name, place, 0).string();
+        port = Maybe<int>.none;
+        userinfo = Maybe<string>.none;
+        query = Maybe<string>.none;
+        fragment = Maybe<string>.none;
+    }
+
+    // `scheme://host:port/path`.
+    Url(scheme is string, host is string, port is int, path is string = "") {
+        let url = Url(scheme: scheme, host: host, path: path).port_replaced(port);
+        self.scheme = url::Parts::scheme;
+        self.host = url::Parts::host;
+        self.path = url::Parts::path;
+        self.port = url::Parts::port;
+        userinfo = Maybe<string>.none;
+        query = Maybe<string>.none;
+        fragment = Maybe<string>.none;
+    }
+
+    // Whether it has a scheme. One without is a reference, to be resolved against a URL.
+    absolute() is bool { scheme != ""; }
+
+    // What its host is.
+    host() is UrlHost {
+        let text = host else return UrlHost.absent;
+        if text == "" {
+            return UrlHost.empty;
+        }
+        if text.starts_with("[") {
+            let inner = text.slice(1, text.length() - 1);
+            return if inner.starts_with("v"): UrlHost.future(inner) else: UrlHost.address(
+                IpAddress(inner)
+            );
+        }
+        let address = ip_parse(text);
+        if address.size() > 0: UrlHost.address(IpAddress(address)) else: UrlHost.name(
+            HostName(text)
+        );
+    }
+
+    // The port to connect to: the one that is written, or else the one of its scheme. UrlError.no_port when there is neither.
+    port() is int { port else SCHEME_PORTS[scheme] else throw UrlError.no_port(scheme); }
+
+    // The parameters after `?`; none when there is no query. UrlError.malformed when they are not UTF-8.
+    query() is UrlQuery {
+        once let parameters = UrlQuery(text: query else "", maximum_size: (query else "").length());
+        parameters;
+    }
+
+    // `user@host:port` as it is written, or "" without a host.
+    authority() is string {
+        let name = host else return "";
+        let place = match port {
+            case Maybe.some(number): name + ":" + number.string();
+            case Maybe.none: name;
+        };
+        match userinfo {
+            case Maybe.some(given): given + "@" + place;
+            case Maybe.none: place;
+        }
+    }
+
+    // `scheme://host`, with the port when it is not the one of the scheme: what browsers call the origin of a page. Two URLs of one
+    // server have the same. UrlError.relative without a scheme or a host.
+    origin() is string {
+        confirm scheme != "" else throw UrlError.relative(self.string());
+        let site = scheme + "://" + (host else throw UrlError.relative(self.string()));
+        match port {
+            case Maybe.some(number) {
+                if (SCHEME_PORTS[scheme] else -1) == number: site else: site + ":" + number.string();
+            }
+            case Maybe.none: site;
+        }
+    }
+
+    // The URL as text.
+    string() is string {
+        once let text = self.text();
+        text;
+    }
+
+    hidden text() is string {
+        let start = if scheme == "": "" else: scheme + ":";
+        let site = if host == Maybe<string>.none: start else: start + "//" + self.authority();
+        let asked = match query {
+            case Maybe.some(written): site + path + "?" + written;
+            case Maybe.none: site + path;
+        };
+        match fragment {
+            case Maybe.some(written): asked + "#" + written;
+            case Maybe.none: asked;
+        }
+    }
+
+    // The URL that a reference on this page leads to: url.resolved("../faq"). Its `.` and `..` segments are gone.
+    // UrlError.relative when this one has no scheme.
+    resolved(reference is string) is Url { self.resolved(Url(reference)); }
+
+    // The same for a reference that is read already.
+    resolved(reference is Url) is ^Url {
+        confirm scheme != "" else throw UrlError.relative(self.string());
+        // What the reference does not say is taken from this URL, from the left.
+        let inside = reference::Parts::scheme == "";
+        let here = inside && reference::Parts::host == Maybe<string>.none;
+        let same = here && reference::Parts::path == "";
+        let protocol = if inside: scheme else: reference::Parts::scheme;
+        let place = if here: host else: reference::Parts::host;
+        let way = if same: path else: DotlessPath(
+            if here: self.beside(reference::Parts::path) else: reference::Parts::path
+        )
+            .string();
+        ^scheme = protocol;
+        ^userinfo = if here: userinfo else: reference::Parts::userinfo;
+        ^host = place;
+        ^port = if here: port else: reference::Parts::port;
+        ^path = PathPlace(way, protocol, place, 0).string();
+        ^query = if same
+            && reference::Parts::query == Maybe<string>.none: query else: reference::Parts::query;
+        ^fragment = reference::Parts::fragment;
+    }
+
+    // A path of a reference in place of the last segment of this path.
+    hidden beside(other is string) is string {
+        if other.starts_with("/") {
+            return other;
+        }
+        if path == "" && host != Maybe<string>.none {
+            return "/" + other;
+        }
+        let segments = path.split("/");
+        path.slice(0, path.length() - segments[segments.size() - 1].length()) + other;
+    }
+
+    // Without the `.` and `..` segments of its path. Those of a reference like `../faq` stay: they say where it leads.
+    normalized() is Url {
+        if !path.starts_with("/") {
+            return self;
+        }
+        self.placed(DotlessPath(path).string());
+    }
+
+    // With plain segments after the path, each encoded: `/`, `?` and `%` inside one are data. Without any it is the same URL.
+    //
+    //     Url("https://example.org/items").joined("tea/coffee").string();      // "https://example.org/items/tea%2Fcoffee"
+    //
+    // A slash at the end of the path is used and not doubled. `.` and `..` stay as they are; resolved() follows links.
+    joined(segments is ...string) is Url {
+        let plain is @string = segments...;
+        if plain.size() == 0 {
+            return self;
+        }
+        let added = plain.map() -> segment { percent_encoded(segment, SEGMENT); }.join("/");
+        if path == "" {
+            if host != Maybe<string>.none {
+                return self.placed("/" + added);
+            }
+            // A colon in the first segment would make a scheme of it.
+            if scheme == "" {
+                let first = percent_encoded(plain[0], SEGMENT);
+                return self.placed(
+                    first.replace(":", "%3A") + added.slice(first.length(), added.length())
+                );
+            }
+            return self.placed(added);
+        }
+        self.placed(path + if path.ends_with("/"): added else: "/" + added);
+    }
+
+    // With another path, given as it stands in a URL.
+    path_replaced(path is string) is Url { self.placed(ComponentText(path, PATH, 0).string()); }
+
+    hidden placed(way is string) is ^Url {
+        ^path = PathPlace(way, scheme, host, 0).string();
+    }
+
+    // url + QueryParameter("page", 2): with the parameter after those that are there.
+    plus(parameter is QueryParameter) is Url { self.asking(parameter.string()); }
+
+    // url + UrlQuery(first, second): with all of them.
+    plus(parameters is UrlQuery) is Url {
+        if parameters.items().size() == 0: self else: self.asking(parameters.string());
+    }
+
+    hidden asking(added is string) is ^Url {
+        let written = query else "";
+        ^query = Maybe.some(if written == "": added else: written + "&" + added);
+    }
+
+    // url - "page": without the parameters of the name; the others stay as they are written. Without any left there is no `?`.
+    minus(name is string) is Url {
+        let asked = query else return self;
+        let written = asked.split("&");
+        let kept = written.filter() -> part { !self.named(part, name); };
+        if kept.size() == written.size() {
+            return self;
+        }
+        if kept.size() == 0: self.query_removed() else: self.asked(kept.join("&"));
+    }
+
+    hidden named(part is string, name is string) is bool {
+        try {
+            percent_text(part.split("=")[0], false) == name;
+        }
+        catch _failure is NativeFailure {
+            false;
+        }
+    }
+
+    hidden asked(written is string) is ^Url {
+        ^query = Maybe.some(written);
+    }
+
+    // With these parameters in place of its own. An empty UrlQuery leaves `?` alone; query_removed() takes it away.
+    query_replaced(query is UrlQuery) is Url { self.asked(query.string()); }
+
+    // Without `?` and what follows it.
+    query_removed() is ^Url {
+        ^query = Maybe<string>.none;
+    }
+
+    // With another fragment, given as it stands in a URL.
+    fragment_replaced(fragment is string) is ^Url {
+        ^fragment = Maybe.some(ComponentText(fragment, FRAGMENT, 0).string());
+    }
+
+    // Without `#` and what follows it.
+    fragment_removed() is ^Url {
+        ^fragment = Maybe<string>.none;
+    }
+
+    // With another scheme: `ws` for `http`.
+    scheme_replaced(scheme is string) is ^Url {
+        let name = SchemeText(scheme).string();
+        ^scheme = name;
+        ^path = PathPlace(path, name, host, 0).string();
+    }
+
+    // With this port written, 0 to 65535. The URL must have a host.
+    port_replaced(port is int) is ^Url {
+        confirm (host else "") != "" else throw UrlError.relative(self.string());
+        confirm port >= 0 && port <= 65535
+            else throw UrlError.malformed(0, "a port outside 0..65535");
+        ^port = Maybe.some(port);
+    }
+
+    // Without a port that is written.
+    port_removed() is ^Url {
+        ^port = Maybe<int>.none;
+    }
+
+    // With another user, given as it stands in a URL: `ada` or `ada:secret`. The URL must have a host.
+    userinfo_replaced(userinfo is string) is ^Url {
+        confirm (host else "") != "" else throw UrlError.relative(self.string());
+        ^userinfo = Maybe.some(ComponentText(userinfo, USERINFO, 0).string());
+    }
+
+    // Without a user and a password, as it may be shown or logged.
+    userinfo_removed() is ^Url {
+        ^userinfo = Maybe<string>.none;
+    }
+}
+
+test "a URL is taken apart, in one spelling" {
+    let url = Url("HTTPS://u%3ap@Example.ORG:8443/%7eada/%2f/caf\u{e9}?q=%2f&\u{e9}#Top");
+    test.is(url::Parts::scheme, "https");
+    test.is(url::Parts::userinfo, Maybe.some("u%3Ap"));
+    test.is(url::Parts::host, Maybe.some("example.org"));
+    test.is(url::Parts::port, Maybe.some(8443));
+    test.is(url::Parts::path, "/~ada/%2F/caf%C3%A9");
+    test.is(url::Parts::query, Maybe.some("q=%2F&%C3%A9"));
+    test.is(url::Parts::fragment, Maybe.some("Top"));
+    test.is(url.string(), "https://u%3Ap@example.org:8443/~ada/%2F/caf%C3%A9?q=%2F&%C3%A9#Top");
+    test.is(url.authority(), "u%3Ap@example.org:8443");
+    test.is(Url(url.string()), url);
+    test.ok(url.absolute());
+}
+
+test "a part that is not there differs from an empty one" {
+    let bare = Url("http://a/b");
+    test.is(bare::Parts::query, Maybe<string>.none);
+    test.is(bare::Parts::fragment, Maybe<string>.none);
+    test.is(Url("http://a/b?#")::Parts::query, Maybe.some(""));
+    test.is(Url("http://a/b?#")::Parts::fragment, Maybe.some(""));
+    test.is(Url("http://a/b?#").string(), "http://a/b?#");
+    test.ok(Url("http://a/b?") != bare);
+    test.is(Url("http://a:/b"), bare);
+    test.is(Url("").string(), "");
+    test.is(Url("//@a")::Parts::userinfo, Maybe.some(""));
+    test.ok(!Url("/a").absolute());
+    test.is(Url("mailto:ada@example.org")::Parts::path, "ada@example.org");
+    test.is(Url("file:///etc/hosts").string(), "file:///etc/hosts");
+}
+
+test "a host is a name, an address, or not there" {
+    let kinds = [
+        "https://B\u{dc}CHER.example/",
+        "http://127.0.0.1/",
+        "http://[2001:DB8::1]/",
+        "http://[V1.Fe80]/",
+        "file:///a",
+        "/a",
+        "http://\u{ff11}\u{ff12}\u{ff17}.\u{ff10}.\u{ff10}.\u{ff11}"
+    ].map() -> text {
+        match Url(text).host() {
+            case UrlHost.absent: "absent";
+            case UrlHost.empty: "empty";
+            case UrlHost.name(name): "name " + name.unicode();
+            case UrlHost.address(address): "address " + address.string();
+            case UrlHost.future(later): "future " + later;
+        }
+    };
+    test.is(
+        kinds,
+        [
+            "name b\u{fc}cher.example",
+            "address 127.0.0.1",
+            "address 2001:db8::1",
+            "future v1.fe80",
+            "empty",
+            "absent",
+            "address 127.0.0.1"
+        ]
+    );
+    test.is(Url("http://%65xample.org")::Parts::host, Maybe.some("example.org"));
+}
+
+test "the port is the written one or the one of the scheme" {
+    test.is(
+        ["http://a", "https://a", "ws://a", "wss://a", "https://a:8443", "ftp://a:"]
+            .map() -> text { Url(text).port(); },
+        [80, 443, 80, 443, 8443, 21]
+    );
+    test.ok(try {
+        Url("urn:a").port();
+        false;
+    }
+    catch UrlError.no_port(scheme) {
+        scheme == "urn";
+    });
+    test.is(Url("https://u@a:443/b?c")::Parts::port, Maybe.some(443));
+    test.is(Url("https://u@a:443/b?c").origin(), "https://a");
+    test.is(Url("http://a:443").origin(), "http://a:443");
+    test.is(Url("http://[::1]:80/x").origin(), "http://[::1]");
+    for ["//a/b", "/b", "urn:a"] -> text {
+        test.throws(UrlError) {
+            Url(text).origin();
+        };
+    }
+}
+
+test "what is wrong has its place in the text" {
+    let found = [
+        "http://a/b%2",
+        "http://a/b c",
+        "http://a/?q=%zz",
+        "http://a/#x#y",
+        "http://\u{e9}%",
+        "1a:b",
+        ":b",
+        "http://a:99999/",
+        "http://a:b/",
+        "http://u@v@w/",
+        "http://::1/",
+        "http://[::1/",
+        "http://[127.0.0.1]/",
+        "http://u@a b/",
+        "http://:80/"
+    ].map() -> text {
+        try {
+            Url(text).string();
+        }
+        catch UrlError.malformed(offset, reason) {
+            offset.string() + " " + reason;
+        };
+    };
+    test.is(
+        found,
+        [
+            "10 a bad percent escape",
+            "10 a character that must be escaped here",
+            "12 a bad percent escape",
+            "11 a character that must be escaped here",
+            "8 a bad percent escape",
+            "0 a scheme that is not one",
+            "0 a colon in the first segment without a scheme",
+            "9 a port over 65535",
+            "7 a host and a port that are not ones",
+            "9 a host that is not one",
+            "7 a host and a port that are not ones",
+            "7 a bracket that is not closed",
+            "8 an IPv6 address that is not one",
+            "9 a host that is not one",
+            "7 a port without a host"
+        ]
+    );
+}
+
+test "a long URL is refused, unless its reader takes it" {
+    let long = "http://a/" + "x".repeat(8183);
+    test.is(Url(long).string().length(), 8192);
+    test.ok(try {
+        Url(long + "x");
+        false;
+    }
+    catch UrlError.too_large(size, limit) {
+        size == 8193 && limit == 8192;
+    });
+    test.is(Url(long + "x", maximum_size: 10000).string().length(), 8193);
+}
+
+test "a URL is put together from its parts" {
+    test.is(Url(scheme: "HTTPS", host: "Example.org").string(), "https://example.org");
+    test.is(
+        Url(scheme: "https", host: "::1", port: 8443, path: "/%7e").string(),
+        "https://[::1]:8443/~"
+    );
+    test.is(Url(scheme: "https", host: "[::1]", path: "/a").string(), "https://[::1]/a");
+    test.is(
+        (Url(scheme: "https", host: "a", path: "/b") + QueryParameter("q", "tea & coffee") +
+            QueryParameter("page", 2) +
+            QueryParameter("all", true) +
+            QueryParameter("debug")).string(),
+        "https://a/b?q=tea%20%26%20coffee&page=2&all=true&debug"
+    );
+    for ["a:80", "u@a", "a/b", "a b", "[a]"] -> host {
+        test.throws(UrlError) {
+            Url(scheme: "https", host: host);
+        };
+    }
+    test.throws(UrlError) {
+        Url(scheme: "https", host: "a", path: "b");
+    };
+    test.throws(UrlError) {
+        Url(scheme: "https", host: "a", port: 65536);
+    };
+}
+
+test "references are resolved as RFC 3986 lists them" {
+    let base = Url("http://a/b/c/d;p?q");
+    let cases = [
+        ["g:h", "g:h"],
+        ["g", "http://a/b/c/g"],
+        ["./g", "http://a/b/c/g"],
+        ["g/", "http://a/b/c/g/"],
+        ["/g", "http://a/g"],
+        ["//g", "http://g"],
+        ["?y", "http://a/b/c/d;p?y"],
+        ["g?y", "http://a/b/c/g?y"],
+        ["#s", "http://a/b/c/d;p?q#s"],
+        ["g#s", "http://a/b/c/g#s"],
+        ["g?y#s", "http://a/b/c/g?y#s"],
+        [";x", "http://a/b/c/;x"],
+        ["g;x", "http://a/b/c/g;x"],
+        ["g;x?y#s", "http://a/b/c/g;x?y#s"],
+        ["", "http://a/b/c/d;p?q"],
+        [".", "http://a/b/c/"],
+        ["./", "http://a/b/c/"],
+        ["..", "http://a/b/"],
+        ["../", "http://a/b/"],
+        ["../g", "http://a/b/g"],
+        ["../..", "http://a/"],
+        ["../../", "http://a/"],
+        ["../../g", "http://a/g"],
+        ["../../../g", "http://a/g"],
+        ["../../../../g", "http://a/g"],
+        ["/./g", "http://a/g"],
+        ["/../g", "http://a/g"],
+        ["g.", "http://a/b/c/g."],
+        [".g", "http://a/b/c/.g"],
+        ["g..", "http://a/b/c/g.."],
+        ["..g", "http://a/b/c/..g"],
+        ["./../g", "http://a/b/g"],
+        ["./g/.", "http://a/b/c/g/"],
+        ["g/./h", "http://a/b/c/g/h"],
+        ["g/../h", "http://a/b/c/h"],
+        ["g;x=1/./y", "http://a/b/c/g;x=1/y"],
+        ["g;x=1/../y", "http://a/b/c/y"],
+        ["g?y/./x", "http://a/b/c/g?y/./x"],
+        ["g?y/../x", "http://a/b/c/g?y/../x"],
+        ["g#s/./x", "http://a/b/c/g#s/./x"],
+        ["g#s/../x", "http://a/b/c/g#s/../x"],
+        ["http:g", "http:g"]
+    ];
+    test.is(
+        cases.map() -> pair { base.resolved(pair[0]).string(); },
+        cases.map() -> pair { pair[1]; }
+    );
+    let page = Url("http://u@a:81/b/c?q#old");
+    test.is(page.resolved("../g/").string(), "http://u@a:81/g/");
+    test.is(page.resolved("?").string(), "http://u@a:81/b/c?");
+    test.is(page.resolved("//v@h:82/x").string(), "http://v@h:82/x");
+    test.is(Url("http://a").resolved("b").string(), "http://a/b");
+    test.is(page.resolved(Url("x")), page.resolved("x"));
+    test.ok(try {
+        Url("/a").resolved("b");
+        false;
+    }
+    catch UrlError.relative(url) {
+        url == "/a";
+    });
+}
+
+test "dot segments go as RFC 3986 takes them out" {
+    let cases = [
+        ["", ""],
+        ["/", "/"],
+        ["/a/b/c/./../../g", "/a/g"],
+        ["mid/content=5/../6", "mid/6"],
+        ["a/b/", "a/b/"],
+        [".", ""],
+        ["..", ""],
+        ["./", ""],
+        ["../..", ""],
+        ["../a", "a"],
+        ["/../a", "/a"],
+        ["a/..", "/"],
+        ["a/../b", "/b"],
+        ["a/.", "a/"],
+        ["/a/b/..", "/a/"],
+        ["/a/b/.", "/a/b/"],
+        ["/a/./b/../../..", "/"],
+        ["/.", "/"],
+        [".a/b./..c", ".a/b./..c"],
+        ["a/.b/c..", "a/.b/c.."],
+        ["//a//./b", "//a//b"],
+        ["/a//../b", "/a/b"],
+        ["/\u{e9}/./\u{fc}/../z", "/\u{e9}/z"]
+    ];
+    test.is(
+        cases.map() -> pair { DotlessPath(pair[0]).string(); },
+        cases.map() -> pair { pair[1]; }
+    );
+    test.is(Url("http://a/b/../c/./?q#f").normalized().string(), "http://a/c/?q#f");
+    test.is(Url("http://a/b//c?q").normalized().string(), "http://a/b//c?q");
+    test.is(Url("../c/./d").normalized().string(), "../c/./d");
+    test.is(DotlessPath("x" + "/..".repeat(3000)).string(), "/");
+}
+
+test "plain segments are joined, each encoded once" {
+    let url = Url("https://u@[::1]:443/root%2f?q#f");
+    test.is(
+        url.joined("a/b", "a b", "caf\u{e9}", "%2F", "?#", "@evil").string(),
+        "https://u@[::1]:443/root%2F/a%2Fb/a%20b/caf%C3%A9/%252F/%3F%23/@evil?q#f"
+    );
+    test.is(url.joined(), url);
+    test.is(Url("").joined("a", "b").string(), "a/b");
+    test.is(Url("").joined("a:b", "c:d").string(), "a%3Ab/c:d");
+    test.is(Url("").joined("", "a").string(), "/a");
+    test.is(Url("http://a").joined("").string(), "http://a/");
+    test.is(Url("//a").joined("b").string(), "//a/b");
+    test.is(Url("/").joined("a").string(), "/a");
+    test.is(Url("a/").joined("b", "").string(), "a/b/");
+    test.is(Url("a//").joined("", "b").string(), "a///b");
+    test.is(Url("a").joined("", "b").string(), "a//b");
+    test.is(Url("a").joined(".", "..").string(), "a/./..");
+    test.is(Url("urn:a").joined("b").string(), "urn:a/b");
+    test.throws(UrlError) {
+        Url("").joined("", "", "evil");
+    };
+}
+
+test "a part is changed and the others stay" {
+    let url = Url("https://u:p@[::1]:8443/old?x=1#top");
+    test.is(
+        url.path_replaced("/%7e/%2f/../end").string(),
+        "https://u:p@[::1]:8443/~/%2F/../end?x=1#top"
+    );
+    test.is(url.path_replaced("").string(), "https://u:p@[::1]:8443?x=1#top");
+    test.is(url.port_replaced(0)::Parts::port, Maybe.some(0));
+    test.is(url.port_removed().string(), "https://u:p@[::1]/old?x=1#top");
+    test.is(
+        url.fragment_replaced("%7e \u{e9}".replace(" ", "")).string(),
+        "https://u:p@[::1]:8443/old?x=1#~%C3%A9"
+    );
+    test.is(url.fragment_removed().string(), "https://u:p@[::1]:8443/old?x=1");
+    test.is(url.userinfo_replaced("ada").authority(), "ada@[::1]:8443");
+    test.is(url.userinfo_removed().string(), "https://[::1]:8443/old?x=1#top");
+    test.is(url.scheme_replaced("WSS").string(), "wss://u:p@[::1]:8443/old?x=1#top");
+    test.is(
+        url.query_replaced(UrlQuery(QueryParameter("q", "a+b"))).string(),
+        "https://u:p@[::1]:8443/old?q=a%2Bb#top"
+    );
+    test.is(url.query_replaced(UrlQuery()).string(), "https://u:p@[::1]:8443/old?#top");
+    test.is(url.query_removed().string(), "https://u:p@[::1]:8443/old#top");
+    test.is(url.string(), "https://u:p@[::1]:8443/old?x=1#top");
+    for ["/%", "/a b", "/a?b", "/a#b", "relative"] -> path {
+        test.throws(UrlError) {
+            let _changed = url.path_replaced(path);
+        };
+    }
+    for ["//evil/x", "a:b"] -> path {
+        test.throws(UrlError) {
+            let _changed = Url("a").path_replaced(path);
+        };
+    }
+    test.throws(UrlError) {
+        let _changed = Url("x:a:b").scheme_replaced("");
+    };
+    test.throws(UrlError) {
+        let _changed = Url("/a").port_replaced(80);
+    };
+    test.throws(UrlError) {
+        let _changed = Url("/a").userinfo_replaced("ada");
+    };
+    for [-1, 65536] -> port {
+        test.throws(UrlError) {
+            let _changed = url.port_replaced(port);
+        };
+    }
+}
+
+test "parameters are added and taken away, and the others stay as they are written" {
+    let url = Url("https://a/b?q=a+b&Q=%2f&flag&q=&z=%ff#top");
+    test.is(
+        (url + QueryParameter("q", "c&d")).string(),
+        "https://a/b?q=a+b&Q=%2F&flag&q=&z=%FF&q=c%26d#top"
+    );
+    test.is((url - "q").string(), "https://a/b?Q=%2F&flag&z=%FF#top");
+    test.is((url - "flag" - "q" - "Q")::Parts::query, Maybe.some("z=%FF"));
+    test.is(url - "none", url);
+    test.is((Url("/b?q=1") - "q").string(), "/b");
+    test.is(
+        (Url("/b?q=1") + UrlQuery(QueryParameter("r"), QueryParameter("s", ""))).string(),
+        "/b?q=1&r&s="
+    );
+    test.is(Url("/b") + UrlQuery(), Url("/b"));
+    test.is((Url("/b?") + QueryParameter("r", 1)).string(), "/b?r=1");
+}
+
+test "parameters read like json values" {
+    let query = Url("/?q=okkama&page=2&tag=a&tag=b&all=true&bad=x&flag").query();
+    test.is(query.text("q"), "okkama");
+    test.is(query.int("page"), 2);
+    test.ok(query.boolean("all"));
+    test.is(query.list("tag"), ["a", "b"]);
+    test.is(query.list("none"), []);
+    let limit is QueryMaybeReader = query.maybe("limit");
+    test.is(limit.int() else 20, 20);
+    test.is(query.maybe("limit").boolean() else true, true);
+    test.is(query.maybe("q").text(), Maybe.some("okkama"));
+    test.ok(query.has("flag") && !query.has("limit"));
+    test.is(query.text("flag"), "");
+    test.is(query.items()[6]::Entry::value, Maybe<string>.none);
+    test.is(query.items()[6]::Entry::name, "flag");
+    test.is(Url("/").query().items().size(), 0);
+    test.ok(try {
+        query.text("limit");
+        false;
+    }
+    catch UrlError.missing(name) {
+        name == "limit";
+    });
+    test.ok(try {
+        query.int("bad");
+        false;
+    }
+    catch UrlError.wrong_value(name, value, expected) {
+        name == "bad" && value == "x" && expected == "an integer";
+    });
+    test.throws(UrlError) {
+        query.maybe("bad").boolean();
+    };
+}
+
+test "a query is written as it was read" {
+    test.is(UrlQuery("a&a=&a=1&&b=%26%3d+").string(), "a&a=&a=1&&b=%26%3D%2B");
+    test.is(UrlQuery("a=1=2").text("a"), "1=2");
+    test.is((UrlQuery("a=1&b=2&a=3") - "a" + QueryParameter("c", false)).string(), "b=2&c=false");
+    test.is(UrlQuery().string(), "");
+    test.is(UrlQuery(""), UrlQuery());
+}
+
+test "a form has its own spelling" {
+    let form = UrlQuery(form: Utf8Encoded("q=tea+%26+coffee&&empty=&bare&x=%2B").bytes());
+    test.is(form.text("q"), "tea & coffee");
+    test.is(form.items().size(), 4);
+    test.is(form.text("x"), "+");
+    test.is(form.form(), "q=tea+%26+coffee&empty=&bare=&x=%2B");
+    test.is(UrlQuery(QueryParameter("a*~ ", "\u{e9}")).form(), "a*%7E+=%C3%A9");
+    test.is(UrlQuery(QueryParameter("a*~ ")).string(), "a%2A~%20");
+}
+
+test "a bad query says where, and a long one is refused" {
+    let faults = ["a=1&b=%4", "a=\u{e9}&b=%ff", "%zz=1"].map() -> text {
+        try {
+            UrlQuery(text).string();
+        }
+        catch UrlError.malformed(offset, reason) {
+            offset.string() + " " + reason;
+        };
+    };
+    test.is(
+        faults,
+        ["6 a bad percent escape", "6 bytes that are not UTF-8", "0 a bad percent escape"]
+    );
+    test.ok(try {
+        UrlQuery(form: [byte(97), byte(255)]);
+        false;
+    }
+    catch UrlError.malformed(offset, _) {
+        offset == 1;
+    });
+    test.is(UrlQuery("a&b", maximum_items: 2).items().size(), 2);
+    test.ok(try {
+        UrlQuery("a&b&c", maximum_items: 2);
+        false;
+    }
+    catch UrlError.too_many_items(size, limit) {
+        size == 3 && limit == 2;
+    });
+    test.throws(UrlError) {
+        UrlQuery("abc", maximum_size: 2);
+    };
+    test.throws(UrlError) {
+        UrlQuery(form: Utf8Encoded("abc").bytes(), maximum_size: 2);
+    };
+}
+
+test "encoding keeps what its component may hold" {
+    let text = "AZaz09-._~!$&'()*+,;=:@/?#%[] \u{e9}";
+    test.is(
+        [
+            UrlComponent.data,
+            UrlComponent.userinfo,
+            UrlComponent.path_segment,
+            UrlComponent.path,
+            UrlComponent.query,
+            UrlComponent.fragment
+        ]
+            .map() -> component { PercentEncoded(text, component).string(); },
+        [
+            "AZaz09-._~%21%24%26%27%28%29%2A%2B%2C%3B%3D%3A%40%2F%3F%23%25%5B%5D%20%C3%A9",
+            "AZaz09-._~!$&'()*+,;=:%40%2F%3F%23%25%5B%5D%20%C3%A9",
+            "AZaz09-._~!$&'()*+,;=:@%2F%3F%23%25%5B%5D%20%C3%A9",
+            "AZaz09-._~!$&'()*+,;=:@/%3F%23%25%5B%5D%20%C3%A9",
+            "AZaz09-._~!$&'()*+,;=:@/?%23%25%5B%5D%20%C3%A9",
+            "AZaz09-._~!$&'()*+,;=:@/?%23%25%5B%5D%20%C3%A9"
+        ]
+    );
+    test.is(PercentEncoded("a b").string(), "a%20b");
+    test.is(PercentDecoded(PercentEncoded(text).string()).string(), text);
+}
+
+test "decoding happens once and says where it fails" {
+    test.is(PercentDecoded("%252F+").string(), "%2F+");
+    test.is(PercentDecoded("\u{e9}t%C3%A9%21").string(), "\u{e9}t\u{e9}!");
+    test.is(PercentDecoded("a%ff").bytes(), [byte(97), byte(255)]);
+    test.ok(try {
+        PercentDecoded("ab%41c%4").bytes();
+        false;
+    }
+    catch UrlError.malformed(offset, _) {
+        offset == 6;
+    });
+    test.ok(try {
+        PercentDecoded("ab%41%ff").string();
+        false;
+    }
+    catch UrlError.malformed(offset, reason) {
+        offset == 5 && reason == "bytes that are not UTF-8";
+    });
+}
+
+test "two spellings of a part are one" {
+    test.is(PercentNormalized("/%7e/%2f/\u{e9}", UrlComponent.path).string(), "/~/%2F/%C3%A9");
+    test.is(PercentNormalized("a=b&c", UrlComponent.query).string(), "a=b&c");
+    test.throws(UrlError) {
+        PercentNormalized("a b", UrlComponent.path).string();
+    };
+}

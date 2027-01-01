@@ -25,7 +25,7 @@ import "mime/types" take MediaIdentifying, MediaTypes;
 import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
 import "http/conditional" take ByteRange, ByteRanges, EntityTag, Preconditions;
-import "url/percent" take PercentDecoded, PercentEncoded, UrlComponent;
+import "url" take PercentDecoded, PercentEncoded;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "encoding/hex" take HexEncoded;
 import "html" take EscapedHtml;
@@ -536,7 +536,7 @@ object StaticFiles does Handling {
     // An HTML listing of directory.
     hidden listing(directory is RootedEntry, request is Request) is Response {
         let rows = directory.names(policy::Settings::names).map() -> name {
-            let href = PercentEncoded(origin: name, component: UrlComponent.data).string();
+            let href = PercentEncoded(name).string();
             "<li><a href=\"./" + EscapedHtml(href).string() + "\">" +
                 EscapedHtml(origin: name, quotes: false).string() + "</a></li>";
         };

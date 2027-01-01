@@ -28,7 +28,7 @@ module http v1.0.0;
 // same type and subtype, with the content's parameters. It gets the length as Content-Length when the body knows it and
 // the fields frame it neither by Content-Length nor by Transfer-Encoding. A body of unknown length gets no length: the
 // connection frames it for its protocol. A message made from a BodyOpening keeps its fields as given. Making a message
-// reads, opens and closes nothing. Query parameters belong to the URL (UrlParts.query_appended), credentials to the
+// reads, opens and closes nothing. UrlQuery parameters belong to the URL (url + QueryParameter("page", 2)), credentials to the
 // client (http/auth).
 //
 // # Fields
@@ -66,10 +66,7 @@ module http v1.0.0;
 // for before the end are InvalidState.
 
 import "io" take ReadUntilEnd;
-import "url/value" take UrlParts, UrlComponentText, ParsedUrl, InvalidUrl;
-import "url/percent" take UrlComponent;
-import "url/query" take QueryParameters, QueryParameter;
-import "url/form" take FormUrlEncoded, ParsedForm;
+import "url" take PercentNormalized, QueryParameter, Url, UrlComponent, UrlError, UrlQuery;
 import "strings" take SplitFirst, Number, StringsError;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "json" take Json, JsonField, ParsedJson;
@@ -984,7 +981,7 @@ enum RequestTargetKind = (origin, absolute, authority, asterisk);
 //     target.path();                                              // "/search"
 //     target.query() else "";                                     // "q=okkama"
 //
-//     RequestTarget(url: ParsedUrl("http://example.com/").parts());   // to a proxy
+//     RequestTarget(url: Url("http://example.com/"));   // to a proxy
 //     RequestTarget("example.com:443", Method.connect);
 //     RequestTarget("*", Method.options);
 //
@@ -994,7 +991,7 @@ object RequestTarget {
     has kind is RequestTargetKind;
     has path, text is string;
     has query is Maybe<string>;
-    has parts is @UrlParts;
+    has parts is @Url;
 
     // text as the target of method; HttpError.target for text that is not one, or longer than 8192.
     RequestTarget(text is string, method is Method = Method.get) {
@@ -1067,7 +1064,7 @@ object RequestTarget {
     }
 
     // An http or https URL, without user or fragment; or, for CONNECT, a host and port without a scheme.
-    RequestTarget(url is UrlParts) {
+    RequestTarget(url is Url) {
         let tunnel = url::Parts::scheme == "" && url::Parts::host != Maybe<string>.none;
         let checked = if tunnel {
             TargetAuthority(url).parts();
@@ -1110,14 +1107,14 @@ object RequestTarget {
     }
 
     // The absolute URL.
-    url() is UrlParts {
+    url() is Url {
         confirm kind == RequestTargetKind.absolute
             else throw HttpError.target_kind(RequestTargetKind.absolute, kind);
         parts[0];
     }
 
     // The host and port of CONNECT.
-    authority() is UrlParts {
+    authority() is Url {
         confirm kind == RequestTargetKind.authority
             else throw HttpError.target_kind(RequestTargetKind.authority, kind);
         parts[0];
@@ -1149,11 +1146,11 @@ hidden object TargetText {
         self.text = text;
     }
 
-    parts() is UrlParts {
+    parts() is Url {
         try {
-            ParsedUrl(text).parts();
+            Url(text);
         }
-        catch failure is InvalidUrl {
+        catch failure is UrlError {
             throw HttpError.target("invalid target URL coordinates");
         }
     }
@@ -1163,7 +1160,7 @@ hidden object TargetText {
 hidden object TargetParts {
     has path is string;
     has query is Maybe<string>;
-    has parts is @UrlParts;
+    has parts is @Url;
 
     TargetParts(path is string, query is Maybe<string>) {
         self.path = path;
@@ -1171,7 +1168,7 @@ hidden object TargetParts {
         parts = [];
     }
 
-    TargetParts(url is UrlParts) {
+    TargetParts(url is Url) {
         path = url::Parts::path;
         query = url::Parts::query;
         parts = [url];
@@ -1189,7 +1186,7 @@ hidden object TargetParts {
 
         query is Maybe<string> { query; }
 
-        parts is @UrlParts { parts; }
+        parts is @Url { parts; }
     }
 }
 
@@ -1208,9 +1205,9 @@ hidden object TargetPath {
             return origin;
         }
         try {
-            UrlComponentText(origin: origin, component: UrlComponent.path).string();
+            PercentNormalized(origin, UrlComponent.path).string();
         }
-        catch failure is InvalidUrl {
+        catch failure is UrlError {
             throw HttpError.target("invalid origin path");
         }
     }
@@ -1231,11 +1228,9 @@ hidden object TargetQuery {
                     return origin;
                 }
                 try {
-                    Maybe.some(
-                        UrlComponentText(origin: given, component: UrlComponent.query).string()
-                    );
+                    Maybe.some(PercentNormalized(given, UrlComponent.query).string());
                 }
-                catch failure is InvalidUrl {
+                catch failure is UrlError {
                     throw HttpError.target("invalid origin query");
                 }
             }
@@ -1246,13 +1241,13 @@ hidden object TargetQuery {
 
 // The URL of an absolute target.
 hidden object TargetUrl {
-    has origin is UrlParts;
+    has origin is Url;
 
-    TargetUrl(origin is UrlParts) {
+    TargetUrl(origin is Url) {
         self.origin = origin;
     }
 
-    parts() is UrlParts {
+    parts() is Url {
         confirm origin::Parts::scheme == "http" || origin::Parts::scheme == "https"
             else throw HttpError.target("HTTP absolute URL required");
         confirm (origin::Parts::host else "") != ""
@@ -1264,15 +1259,15 @@ hidden object TargetUrl {
     }
 }
 
-// The host and the port of a CONNECT target alone, as the parts of ParsedUrl("//" + text).
+// The host and the port of a CONNECT target alone, as Url("//" + text) has them.
 hidden object TargetAuthority {
-    has origin is UrlParts;
+    has origin is Url;
 
-    TargetAuthority(origin is UrlParts) {
+    TargetAuthority(origin is Url) {
         self.origin = origin;
     }
 
-    parts() is UrlParts {
+    parts() is Url {
         confirm origin::Parts::scheme == ""
             && origin::Parts::path == ""
             && origin::Parts::query == Maybe<string>.none
@@ -1437,21 +1432,25 @@ object BytesBody does Content {
     opening() is BodyOpening { ByteBody(bytes); }
 }
 
-// An HTML form as a body, `application/x-www-form-urlencoded` (url/form:
-// spaces as `+`, the rest percent-encoded).
+// A form of a page as a body, `application/x-www-form-urlencoded`: FormBody(QueryParameter("name", "Ada")).
 object FormBody does Content {
-    has fields is QueryParameters;
+    has fields is UrlQuery;
 
     // fields, in order; a name may repeat.
-    FormBody(fields is QueryParameters) {
+    FormBody(fields is UrlQuery) {
         self.fields = fields;
+    }
+
+    // The same, one argument per field.
+    FormBody(fields is ...QueryParameter) {
+        self.fields = UrlQuery(fields...);
     }
 
     // `application/x-www-form-urlencoded`.
     media_type() is string { "application/x-www-form-urlencoded"; }
 
     // The body to send.
-    opening() is BodyOpening { ByteBody(FormUrlEncoded(fields).bytes()); }
+    opening() is BodyOpening { ByteBody(Utf8Encoded(fields.form()).bytes()); }
 }
 
 // A body with no bytes.
@@ -1701,7 +1700,7 @@ object RequestHead {
         headers is Headers = Headers(),
         version is HttpVersion = HttpVersion.http_1_1
     ) {
-        target = RequestTarget(url: ParsedUrl(url).parts());
+        target = RequestTarget(url: Url(url));
         confirm method != Method.connect
             else throw HttpError.message("method does not permit target form");
         self.method = method;
@@ -1753,6 +1752,23 @@ object Request does Adding<Header, Request> {
         self.body = body;
     }
 
+    // The same for a URL that is read or put together already.
+    Request(
+        url is Url,
+        method is Method = Method.get,
+        headers is Headers = Headers(),
+        body is BodyOpening = EmptyBody(),
+        version is HttpVersion = HttpVersion.http_1_1
+    ) {
+        head = RequestHead(
+            target: RequestTarget(url),
+            method: method,
+            headers: headers,
+            version: version
+        );
+        self.body = body;
+    }
+
     // A request for target; HttpError.message when the target does not suit the method.
     Request(
         target is RequestTarget,
@@ -1800,6 +1816,25 @@ object Request does Adding<Header, Request> {
         let opening = content.opening();
         head = RequestHead(
             url: url,
+            method: method,
+            headers: ContentFields(origin: headers, media_type: content.media_type(), body: opening)
+                .headers(),
+            version: version
+        );
+        body = opening;
+    }
+
+    // The same for a URL that is read or put together already.
+    Request(
+        url is Url,
+        method is Method,
+        content is Content,
+        headers is Headers = Headers(),
+        version is HttpVersion = HttpVersion.http_1_1
+    ) {
+        let opening = content.opening();
+        head = RequestHead(
+            target: RequestTarget(url),
             method: method,
             headers: ContentFields(origin: headers, media_type: content.media_type(), body: opening)
                 .headers(),
@@ -1860,10 +1895,9 @@ object Request does Adding<Header, Request> {
     async json(limit is int = 1048576) is Json { ParsedJson(await self.bytes(limit)).root(); }
 
     // The fields of a form without files, `application/x-www-form-urlencoded`, at most limit bytes, 1 MiB unless told.
-    // InvalidFormEncoding of url/form says where the body is not one. A form with files is a MultipartForm of http/form.
-    async form(limit is int = 1048576) is QueryParameters {
-        ParsedForm(origin: await self.bytes(limit), maximum_parameters: 10000, maximum_bytes: limit)
-            .parameters();
+    // UrlError.malformed says where the body is not one. A form with files is a MultipartForm of http/form.
+    async form(limit is int = 1048576) is UrlQuery {
+        UrlQuery(form: await self.bytes(limit), maximum_size: limit);
     }
 
     hidden async streamed(input is BodyReading, limit is int) is @byte {
@@ -1913,7 +1947,7 @@ role Upgrading {
 // A connection a server gives away: the request that asked for it, the server's own URL, and the bytes from here on.
 object UpgradedConnection {
     has request is Request;
-    has site is UrlParts;
+    has site is Url;
     has input is AsyncReading;
     has output is AsyncWriting;
     has owner is Closing;
@@ -1921,7 +1955,7 @@ object UpgradedConnection {
     // request came over owner, whose bytes are input and output; input starts after the request.
     UpgradedConnection(
         request is Request,
-        site is UrlParts,
+        site is Url,
         input is AsyncReading,
         output is AsyncWriting,
         owner is Closing
@@ -1937,7 +1971,7 @@ object UpgradedConnection {
     shows Connection {
         request is Request { request; }
 
-        site is UrlParts { site; }
+        site is Url { site; }
 
         input is AsyncReading { input; }
 
@@ -2607,9 +2641,9 @@ async test "a request from a head and content gets its Content-Type and Content-
         url: "https://example.com/search",
         method: Method.post,
         content: FormBody(
-            QueryParameters(
-                QueryParameter(name: "q", value: "tea & milk"),
-                QueryParameter(name: "q", value: "*~")
+            UrlQuery(
+                QueryParameter("q", "tea & milk"),
+                QueryParameter("q", "*~")
             )
         )
     );
@@ -2926,7 +2960,7 @@ async test "a response leaves the connection to HTTP, an upgrade takes it" {
             await protocol.upgraded(
                 UpgradedConnection(
                     request: Request(url: "http://example.test/echo"),
-                    site: ParsedUrl("http://example.test/").parts(),
+                    site: Url("http://example.test/"),
                     input: input,
                     output: output,
                     owner: input

@@ -6,7 +6,7 @@
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.URL.VALUE",
+      "contract": "STD.URL",
       "aspects": [
         "normal",
         "boundary"
@@ -32,7 +32,7 @@
     }
   },
   "spec_refs": [
-    "std/url/value.ok",
+    "std/url.ok",
     "RFC 3986 section 5.4"
   ],
   "budget": {

@@ -61,6 +61,48 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **A URL is one value, `Url`, with its query, its host and its port (#1854).** The module `url` takes the place of `url/value`, `url/query`,
+  `url/form` and `url/percent` with their nine error enums. `Request(url:)` and `client.get(…)` take a `Url` as it is.
+
+  ```okkama
+  import "url" take QueryParameter, Url;
+
+  let page = Url("https://example.org/docs/intro?lang=en&page=2");
+  page.query().int("page");                     // 2
+  page.port();                                  // 443
+  page.resolved("../faq").string();             // "https://example.org/faq"
+
+  let api = Url(scheme: "https", host: "api.example.org", path: "/v1");
+  await client.get(api.joined("items", "tea/coffee") + QueryParameter("limit", 10));
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `import "url/value"`, `"url/query"`, `"url/form"`, `"url/percent"` | `import "url"` |
+  | `ParsedUrl(text).parts()`, `UrlParts` | `Url(text)`, `Url` |
+  | `UrlParts(scheme: "https", host: Maybe.some("a"), port: Maybe.some(8443), path: "/b")` | `Url(scheme: "https", host: "a", port: 8443, path: "/b")` |
+  | `page.resolved(ParsedUrl("../c").parts())` | `page.resolved("../c")` |
+  | `ParsedQuery(url::Parts::query else "").parameters()`, `QueryParameters` | `url.query()`, `UrlQuery(text)`, `UrlQuery(first, second)` |
+  | `query.entries()`, `query.membership("q")`, `parameter.name()`, `.value()`, `.assigned()` | `query.items()`, `query.has("q")`, `parameter::Entry::name`, `::value` (a `Maybe`) |
+  | `url.query_appended(QueryParameters(QueryParameter(name: "page", value: "2")))` | `url + QueryParameter("page", 2)` |
+  | – | `url - "page"`, `query + parameter`, `query - "page"` |
+  | `url.port_replaced(port: Maybe.some(80))`, `port_replaced(port: Maybe<int>.none)` | `url.port_replaced(80)`, `url.port_removed()` |
+  | a new `UrlParts` with every part but one | `scheme_replaced`, `fragment_replaced`, `fragment_removed`, `userinfo_replaced`, `userinfo_removed` |
+  | `url.host_kind()`, `host_name()`, `host_address()`, `UrlHostKind` | `match url.host() { case UrlHost.name(name): …; case UrlHost.address(address): …; else { … } }` |
+  | `url::Parts::port else if url::Parts::scheme == "https" { 443; } else { 80; }` | `url.port()` |
+  | `UrlOrigin(url).string()` of `http/internal/url_origin` | `url.origin()`, without the port of the scheme |
+  | `FormUrlEncoded(parameters).string()`, `ParsedForm(body).parameters()` | `query.form()`, `UrlQuery(form: body)` |
+  | `FormBody(QueryParameters(QueryParameter(name: "q", value: "tea")))` | `FormBody(QueryParameter("q", "tea"))` |
+  | `PercentEncoded(origin: text, component: UrlComponent.data)` | `PercentEncoded(text)`, `PercentEncoded(text, component)` |
+  | `UrlComponentText(origin: text, component: component)` | `PercentNormalized(text, component)` |
+  | `InvalidUrl.located`, `InvalidPercentEncoding.at`, `InvalidQueryEncoding.located`, `InvalidFormEncoding.at` | `UrlError.malformed(offset, reason)` |
+  | `MissingQueryParameter.name`, `InvalidQueryValue.named`, `QueryLimitExceeded.kind` | `UrlError.missing`, `wrong_value`, `too_large`, `too_many_items` |
+  | `MissingUrlAuthority`, `MissingUrlPort`, `UrlHostIsNotName`, `UrlHostIsNotAddress` | `UrlHost.absent`; `UrlError.relative`, `no_port` |
+  | `maximum_parameters:`, `maximum_bytes:` | `maximum_items:`, `maximum_size:` |
+
+  A URL is read four times faster, a link resolved eight times, a query read five times, text encoded seventeen times. `normalized()` leaves a reference
+  such as `../faq` as it is: it used to become `faq`, which leads elsewhere. The bound of 8192 characters is on the text that is read, `maximum_size:`.
+
 - **Unicode is one module, and a text that is normal already costs nothing to normalize (#1853).** NFC is the form unless another is named, and the
   number of a character is exact.
 

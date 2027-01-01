@@ -436,6 +436,13 @@ pub(crate) fn hostname_ascii(source: &str) -> Result<String, ()> {
     if plain_hostname(source) {
         return Ok(source.to_string());
     }
+    // UTS #46 maps the capitals of ASCII to small letters; such a name needs no table either.
+    if source.is_ascii() {
+        let small = source.to_ascii_lowercase();
+        if plain_hostname(&small) {
+            return Ok(small);
+        }
+    }
     mapped_hostname(source)
 }
 
@@ -647,6 +654,9 @@ mod tests {
         }
         for name in ["Example.org", "xn--wgv71a.example", "bücher.example"] {
             assert!(!plain_hostname(name), "{name}");
+        }
+        for name in ["Example.ORG", "A.B-C.", "XN--wgv71a.example", "A_b", "-A"] {
+            assert_eq!(hostname_ascii(name), mapped_hostname(name), "{name}");
         }
     }
 

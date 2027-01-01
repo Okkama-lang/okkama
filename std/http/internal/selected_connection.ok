@@ -30,11 +30,11 @@ import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsIdentity, TlsServe
     TlsServerPolicy, TlsVersion;
 import "testing/time" take ManualClock;
 import "time" take Duration, Instant, SystemClock, Timing;
-import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
+import "url" take Url, UrlHost;
 
 // Opens a connection to the server of a URL, or to a proxy for it, and speaks what ALPN selected or the version for http.
 object HttpSelectedConnecting does HttpConversationConnecting {
-    has url is UrlParts;
+    has url is Url;
     has route is HttpEndpointSelection;
     has policy is TlsClientPolicy;
     has client is ClientPolicy;
@@ -43,7 +43,7 @@ object HttpSelectedConnecting does HttpConversationConnecting {
 
     // To the server of url. ClientError.request for a URL that a client cannot reach.
     HttpSelectedConnecting(
-        url is UrlParts,
+        url is Url,
         resolver is Resolving,
         policy is TlsClientPolicy,
         client is ClientPolicy,
@@ -60,7 +60,7 @@ object HttpSelectedConnecting does HttpConversationConnecting {
 
     // The same through proxy, whose own address may be any.
     HttpSelectedConnecting(
-        url is UrlParts,
+        url is Url,
         proxy is Proxy,
         resolver is Resolving,
         policy is TlsClientPolicy,
@@ -139,24 +139,21 @@ object HttpSelectedConnecting does HttpConversationConnecting {
 
 // The address that stands in a URL for a proxy, which the client can still check.
 hidden object ProxiedAddress {
-    has url is UrlParts;
+    has url is Url;
     has client is ClientPolicy;
 
-    ProxiedAddress(url is UrlParts, client is ClientPolicy) {
+    ProxiedAddress(url is Url, client is ClientPolicy) {
         self.url = url;
         self.client = client;
     }
 
     check() is void {
-        if url.host_kind() == UrlHostKind.address {
-            let port = url::Parts::port else if url::Parts::scheme == "https" {
-                443;
+        match url.host() {
+            case UrlHost.address(address) {
+                confirm client::Policy::endpoints.allowed(url, IpEndpoint(address, url.port()))
+                    else throw ClientError.denied(url::Parts::host else "");
             }
-            else {
-                80;
-            };
-            confirm client::Policy::endpoints.allowed(url, IpEndpoint(url.host_address(), port))
-                else throw ClientError.denied(url::Parts::host else "");
+            else {}
         }
     }
 }
@@ -164,7 +161,7 @@ hidden object ProxiedAddress {
 // A conversation over a TCP connection already open, as after CONNECT.
 object HttpConversationAdopting does HttpConversationConnecting {
     has tcp is TcpConnection;
-    has target is UrlParts;
+    has target is Url;
     has policy is TlsClientPolicy;
     has limits is HttpLimits;
     has clock is Timing;
@@ -173,7 +170,7 @@ object HttpConversationAdopting does HttpConversationConnecting {
     // Adopts tcp for target, adding TLS when target is https.
     HttpConversationAdopting(
         tcp is TcpConnection,
-        target is UrlParts,
+        target is Url,
         policy is TlsClientPolicy,
         client is ClientPolicy,
         clock is Timing
@@ -204,11 +201,10 @@ object HttpConversationAdopting does HttpConversationConnecting {
             published.set();
             return plain;
         }
-        let identity = if target.host_kind() == UrlHostKind.name {
-            CertificateIdentity(target.host_name());
-        }
-        else {
-            CertificateIdentity(target.host_address());
+        let identity = match target.host() {
+            case UrlHost.name(name): CertificateIdentity(name);
+            case UrlHost.address(address): CertificateIdentity(address);
+            else { throw ClientError.request("the URL has no host"); }
         };
         let tls = await TlsClientHandshake(
             origin: tcp,
@@ -261,7 +257,7 @@ object HttpConversationAdopting does HttpConversationConnecting {
 hidden object SelectedTesting {
     SelectedTesting();
 
-    url(port is int) is UrlParts { ParsedUrl("http://127.0.0.1:" + port.string() + "/").parts(); }
+    url(port is int) is Url { Url("http://127.0.0.1:" + port.string() + "/"); }
 
     // A client that reaches this machine.
     client() is ClientPolicy { ClientPolicy(endpoints: LoopbackEndpoints()); }
@@ -313,7 +309,7 @@ async test "an adopted connection speaks HTTP/2 on prior knowledge, without wait
     defer wire.close();
     let acquired = await HttpConversationAdopting(
         tcp: tcp,
-        target: ParsedUrl("http://127.0.0.1/").parts(),
+        target: Url("http://127.0.0.1/"),
         policy: testing.tls(),
         client: testing.prior_knowledge(),
         clock: SystemClock()
@@ -437,7 +433,7 @@ async test "a certificate's dates are checked on the clock the connection is giv
     let serving = spawn serve();
     let outcome = try {
         let acquired = await HttpSelectedConnecting(
-            url: ParsedUrl("https://127.0.0.1:" + listener.port().string() + "/").parts(),
+            url: Url("https://127.0.0.1:" + listener.port().string() + "/"),
             resolver: FixedResolution(),
             policy: TlsClientPolicy(
                 trust: TrustedCertificates(SELECTED_TEST_CA),
@@ -520,7 +516,7 @@ async test "TLS through a proxy's tunnel is with the server that the URL names" 
     let serve is async () is string = SelectedTunnelProxy(listener).serve;
     let serving = spawn serve();
     let acquired = await HttpSelectedConnecting(
-        url: ParsedUrl("https://localhost/").parts(),
+        url: Url("https://localhost/"),
         proxy: through,
         resolver: FixedResolution(),
         policy: policy,
@@ -536,7 +532,7 @@ async test "TLS through a proxy's tunnel is with the server that the URL names" 
     let again = spawn serve();
     test.throws(CertificateError) {
         await HttpSelectedConnecting(
-            url: ParsedUrl("https://other.test/").parts(),
+            url: Url("https://other.test/"),
             proxy: through,
             resolver: FixedResolution(),
             policy: policy,

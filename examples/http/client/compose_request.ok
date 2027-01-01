@@ -2,8 +2,7 @@ module examples/http/client/compose_request v1.0.0;
 
 import "http" take FormBody, Header, Headers, JsonBody, Method, MethodName, Request, RequestHead;
 import "json" take Json, JsonField;
-import "url/value" take ParsedUrl;
-import "url/query" take QueryParameters, QueryParameter;
+import "url" take QueryParameter, Url;
 import "io/stdout" take Stdout;
 
 // A request is made from parts, without I/O: a head (method, URL, fields) and
@@ -13,12 +12,10 @@ import "io/stdout" take Stdout;
 // parameters go into the URL first.
 main() is int {
     let out = Stdout();
-    let url = ParsedUrl("https://api.example.com/orders?shop=1").parts().query_appended(
-        QueryParameters(QueryParameter(name: "notify", value: "a&b"))
-    ).string();
+    let url = Url("https://api.example.com/orders?shop=1") + QueryParameter("notify", "a&b");
     let head = RequestHead(
         method: Method.post,
-        url: url,
+        url: url.string(),
         headers: Headers(Header(name: "Accept", value: "application/json"))
     );
     let order = Request(
@@ -33,7 +30,7 @@ main() is int {
     let search = Request(
         url: "https://example.com/search",
         method: Method.post,
-        content: FormBody(QueryParameters(QueryParameter(name: "q", value: "green tea")))
+        content: FormBody(QueryParameter("q", "green tea"))
     );
     out.writeln(MethodName(search::Head::method), " ", search::Head::target.string());
     for search::Head::headers.items() -> field {

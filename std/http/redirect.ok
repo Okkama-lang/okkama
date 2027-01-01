@@ -20,10 +20,9 @@ import "http" take BodyOpening, EmptyBody, Header, Headers, HttpVersion, Method,
     Request, RequestTarget, RequestTargetKind, Response, Status, StatusCode, TextBody;
 import "http/exchange" take ClientError, ClientResponse, ExchangeDetails, ExchangeHop, Exchanging;
 import "http/internal/unclaimed_response" take UnclaimedResponse;
-import "http/internal/url_origin" take UrlOrigin;
 import "net/endpoint" take IpEndpoint;
 import "strings" take Number;
-import "url/value" take InvalidUrl, ParsedUrl, UrlParts;
+import "url" take Url, UrlError;
 
 // A client that follows redirects.
 object Redirecting does Exchanging {
@@ -124,16 +123,15 @@ hidden object RedirectState {
 }
 
 hidden object RedirectDestination {
-    has url is UrlParts;
+    has url is Url;
 
-    RedirectDestination(base is UrlParts, location is string, https_downgrade is bool) {
-        let resolved = try {
-            base.resolved(ParsedUrl(location).parts());
+    RedirectDestination(base is Url, location is string, https_downgrade is bool) {
+        let parts = try {
+            base.resolved(location);
         }
-        catch e is InvalidUrl {
+        catch e is UrlError {
             throw ClientError.redirect("the Location is not a URL");
         };
-        let parts = resolved;
         confirm parts::Parts::scheme == "http" || parts::Parts::scheme == "https"
             else throw ClientError.redirect("the Location is not http or https");
         confirm parts::Parts::host != Maybe<string>.none
@@ -143,24 +141,16 @@ hidden object RedirectDestination {
             || base::Parts::scheme != "https"
             || parts::Parts::scheme != "http"
             else throw ClientError.redirect("from https to http");
-        url = UrlParts(
-            scheme: parts::Parts::scheme,
-            userinfo: parts::Parts::userinfo,
-            host: parts::Parts::host,
-            port: parts::Parts::port,
-            path: parts::Parts::path,
-            query: parts::Parts::query,
-            fragment: Maybe<string>.none,
-        );
+        url = parts.fragment_removed();
     }
 
-    url() is UrlParts { url; }
+    url() is Url { url; }
 }
 
 hidden object RedirectRequest {
     has request is Request;
 
-    RedirectRequest(origin is Request, destination is UrlParts, status is Status) {
+    RedirectRequest(origin is Request, destination is Url, status is Status) {
         let method = origin::Head::method;
         let rewritten = (status == Status.see_other && method != Method.head)
             || ((status in [Status.moved_permanently, Status.found])
@@ -187,8 +177,7 @@ hidden object RedirectRequest {
         else {
             without_host;
         };
-        let fields = if UrlOrigin(origin::Head::target.url()).string() != UrlOrigin(destination)
-            .string() {
+        let fields = if origin::Head::target.url().origin() != destination.origin() {
             payload_fields - "Authorization" - "Cookie" - "Proxy-Authorization";
         }
         else {

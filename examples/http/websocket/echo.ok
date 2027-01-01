@@ -9,7 +9,7 @@ import "http/websocket_server" take WebSocketUpgrade;
 import "http/websocket_client" take WebSocketConnecting;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
-import "url/value" take ParsedUrl;
+import "url" take Url;
 import "time" take Duration;
 import "io/stdout" take Stdout;
 
@@ -41,11 +41,7 @@ async main() is int {
     let out = Stdout();
     let listener = await TcpListening(port: 0).listener();
     let site = "http://127.0.0.1:" + listener.port().string();
-    let server = HttpServer(
-        listener: listener,
-        handling: Shouting(),
-        url: ParsedUrl(site + "/").parts()
-    )
+    let server = HttpServer(listener: listener, handling: Shouting(), url: Url(site + "/"))
         .started();
 
     let connection = await WebSocketConnecting(

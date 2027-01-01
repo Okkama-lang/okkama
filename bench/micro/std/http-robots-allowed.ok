@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/robots" take RobotsPolicy;
-import "url/value" take ParsedUrl;
+import "url" take Url;
 
 
 
@@ -15,8 +15,8 @@ object Bench {
         let v = i % 251 + 1;
         let x = v.string();
         let value = RobotsPolicy(text: "User-agent: *\nDisallow: /private\nAllow: /private/public\n", agent: "bot");
-        let yes = value.allowed(ParsedUrl("https://example.test/private/public/"+x).parts());
-        let no = value.allowed(ParsedUrl("https://example.test/private/"+x).parts());
+        let yes = value.allowed(Url("https://example.test/private/public/"+x));
+        let no = value.allowed(Url("https://example.test/private/"+x));
         let contribution = if yes && !no { v; } else { 999; };
         self.run(i + 1, n, acc + contribution);
     }

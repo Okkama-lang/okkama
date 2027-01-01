@@ -8,12 +8,12 @@ module http/internal/client_request v1.0.0;
 import "http" take BodyOpening, ByteBody, ByteBodyInput, Header, Headers, HttpVersion, Method,
     OneShotBody, Request, RequestTarget, RequestTargetKind, StreamBodyReading;
 import "http/exchange" take ClientError;
-import "url/value" take ParsedUrl, UrlParts;
+import "url" take Url;
 
 // Prepare an ordinary direct request before DNS or socket effects. CONNECT and
 // OPTIONS * require separate explicitly routed consumers.
 object HttpDirectRequest {
-    has url is UrlParts;
+    has url is Url;
     has request is Request;
 
     // origin to send directly.
@@ -55,7 +55,7 @@ object HttpDirectRequest {
     }
 
     // The URL it goes to.
-    url() is UrlParts { url; }
+    url() is Url { url; }
 
     // The request with its Host; ClientError.request when it is not a direct
     // HTTP/1.1 request.
@@ -90,7 +90,7 @@ hidden object Http1OutgoingFraming {
 test "direct route adds Host and a slash without adding optional client features" {
     let request = Request(
         method: Method.get,
-        target: RequestTarget(url: ParsedUrl("http://example.test").parts())
+        target: RequestTarget(url: Url("http://example.test"))
     );
     let wire = HttpDirectRequest(request).request();
     test.ok(wire::Head::target.string() == "/"

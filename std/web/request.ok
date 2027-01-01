@@ -25,8 +25,7 @@ import "http/routing" take RoutePattern;
 import "error" take InvalidArgument;
 import "strings" take Number, Truth, StringsError;
 
-import "url/query" take QueryParameters, QueryLimitExceeded;
-import "url/form" take ParsedForm, InvalidFormEncoding;
+import "url" take UrlError, UrlQuery;
 import "json" take Json, JsonKind, JsonKindName, JsonLocation, JsonMaybeReader, ParsedJson,
     JsonError;
 import "math/decimal" take Decimal;
@@ -99,7 +98,7 @@ object WebRequest {
     // it yourself before it reaches a store with 64-bit integers, such as SQLite.
     path() is RequestValues { PathValues(details.parameters()); }
 
-    // Query parameters: request.query().maybe("page").int() else 1.
+    // UrlQuery parameters: request.query().maybe("page").int() else 1.
     query() is RequestValues { QueryValues(self.parameters()); }
 
     // Header fields, by case-insensitive name:
@@ -109,16 +108,16 @@ object WebRequest {
     // Cookies (#206): request.cookies().text("sid").
     cookies() is RequestValues { CookieValues(Cookies(origin)); }
 
-    // Query decoded the way browsers and URLSearchParams encode it
+    // UrlQuery decoded the way browsers and URLSearchParams encode it
     // (application/x-www-form-urlencoded: "+" is a space). The raw RFC 3986
     // query stays available through request().target().query(). It is decoded
     // once per request, however many parameters an endpoint reads (#75).
-    parameters() is QueryParameters {
+    parameters() is UrlQuery {
         once let parameters = self.decoded_query();
         parameters;
     }
 
-    hidden decoded_query() is QueryParameters {
+    hidden decoded_query() is UrlQuery {
         let kind = origin::Head::target.kind();
         let raw is Maybe<string> = if kind == RequestTargetKind.origin {
             origin::Head::target.query();
@@ -133,13 +132,10 @@ object WebRequest {
             }
         };
         try {
-            ParsedForm(Utf8Encoded(raw else "").bytes()).parameters();
+            UrlQuery(form: Utf8Encoded(raw else "").bytes());
         }
-        catch failure is InvalidFormEncoding {
+        catch failure is UrlError {
             throw Exception.status(400, "invalid query: " + failure.text());
-        }
-        catch failure is QueryLimitExceeded {
-            throw Exception.status(400, failure.text());
         }
     }
 
@@ -194,21 +190,17 @@ object WebRequest {
 
     // Requires application/x-www-form-urlencoded. A body over limit bytes is a
     // 413, and a form of more than 10000 fields a 400 (#1651).
-    async form(limit is int) is QueryParameters {
+    async form(limit is int) is UrlQuery {
         self.media("form");
         let content = await self.bytes(limit);
         try {
-            ParsedForm(origin: content, maximum_parameters: 10000, maximum_bytes: limit)
-                .parameters();
+            UrlQuery(form: content, maximum_size: limit);
         }
-        catch failure is InvalidFormEncoding {
-            throw Exception.status(400, failure.text());
+        catch UrlError.too_many_items(_, maximum) {
+            throw Exception.status(400, "form has more than " + maximum.string() + " fields");
         }
-        catch QueryLimitExceeded.kind(kind) {
-            if kind == "bytes" {
-                throw Exception.status(413, "form body exceeds " + limit.string() + " bytes");
-            }
-            throw Exception.status(400, "form has more than 10000 fields");
+        catch failure is UrlError {
+            throw Exception.status(400, "invalid form: " + failure.text());
         }
     }
 
@@ -399,9 +391,9 @@ hidden object PathValues does RequestValues {
 }
 
 hidden object QueryValues does RequestValues {
-    has parameters is QueryParameters;
+    has parameters is UrlQuery;
 
-    QueryValues(parameters is QueryParameters) {
+    QueryValues(parameters is UrlQuery) {
         self.parameters = parameters;
     }
 

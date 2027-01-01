@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 import "http" take HttpError, Method, RequestTarget;
-import "url/value" take ParsedUrl;
+import "url" take Url;
 
 object Bench {
     Bench();
@@ -15,7 +15,7 @@ object Bench {
         let v = i % 251 + 1;
         let x = v.string();
         let origin = RequestTarget(path: "/" + x, query: Maybe<string>.none);
-        let absolute = RequestTarget(url: ParsedUrl("http://example.test/" + x).parts());
+        let absolute = RequestTarget(url: Url("http://example.test/" + x));
         let authority = RequestTarget("example.test:80", Method.connect);
         let star = RequestTarget("*", Method.options);
         let e0 = try {

@@ -1,17 +1,17 @@
 // Deterministic composite iteration; see oracles.py for the independent checksum.
-// ParsedUrl.new(origin is string) is ParsedUrl
+// Url.new(text is string) is Url
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "url/value" take ParsedUrl, UrlParts;
+import "url" take Url;
 
 
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let contribution = ParsedUrl("https://example.com/a/" + i.string() + "?x=1").parts().string().length();
+        let contribution = Url("https://example.com/a/" + i.string() + "?x=1").string().length();
         self.run(i + 1, n, acc + contribution % 7);
     }
 }

@@ -12,7 +12,7 @@ import "error" take InvalidArgument;
 import "http" take Header, Headers, HttpVersion, Method, Request, RequestTarget, RequestTargetKind,
     Response, Status, TextBody;
 import "http/websocket" take WebSocketError, WebSocketProtocols;
-import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
+import "url" take Url, UrlHost;
 
 // What a server answers to a key: it shows that the server knows the protocol. SHA-1 is part of the protocol and protects
 // nothing.
@@ -58,7 +58,7 @@ object WebSocketClientHandshake {
     // Asks url, ws or wss, for a connection that speaks one of protocols; nonce is 16 random bytes. InvalidArgument for a URL
     // that cannot be asked, and for a field of headers that the handshake writes itself.
     WebSocketClientHandshake(
-        url is UrlParts,
+        url is Url,
         protocols is WebSocketProtocols,
         headers is Headers,
         nonce is @byte
@@ -66,9 +66,12 @@ object WebSocketClientHandshake {
         let scheme = url::Parts::scheme;
         confirm scheme == "ws" || scheme == "wss"
             else throw InvalidArgument.because("a WebSocket URL begins with ws or wss");
-        let kind = if url::Parts::host == Maybe<string>.none: UrlHostKind.empty else: url.host_kind();
-        confirm kind == UrlHostKind.name || kind == UrlHostKind.address
-            else throw InvalidArgument.because("the URL has no host");
+        let reached = match url.host() {
+            case UrlHost.name(_): true;
+            case UrlHost.address(_): true;
+            else { false; }
+        };
+        confirm reached else throw InvalidArgument.because("the URL has no host");
         confirm url::Parts::userinfo == Maybe<string>.none
             else throw InvalidArgument.because("the URL has a user name or a password");
         confirm url::Parts::fragment == Maybe<string>.none
@@ -246,7 +249,7 @@ hidden object HandshakeTesting {
 
     client(url is string, headers is Headers = Headers()) is WebSocketClientHandshake {
         WebSocketClientHandshake(
-            url: ParsedUrl(url).parts(),
+            url: Url(url),
             protocols: WebSocketProtocols("v2", "v1"),
             headers: headers,
             nonce: AsciiEncoded("the sample nonce").bytes()

@@ -7,7 +7,7 @@ import "encoding/utf" take Utf8Encoded;
 import "http" take Header, Headers;
 import "http/internal/websocket_handshake" take WebSocketClientHandshake, WebSocketServerHandshake;
 import "http/websocket" take WebSocketProtocols;
-import "url/value" take ParsedUrl;
+import "url" take Url;
 
 object Bench {
     Bench();
@@ -15,7 +15,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let url = ParsedUrl("ws://example.test/"+x).parts();
+        let url = Url("ws://example.test/"+x);
         let client = WebSocketClientHandshake(url,WebSocketProtocols("p"+x),Headers(Header("Origin","http://example.test")),Utf8Encoded("the sample nonce").bytes());
         let server = WebSocketServerHandshake(client.request(),WebSocketProtocols("p"+x));
         let refused = match server.refusal() { case Maybe.some(_): 1000; case _: 0; };

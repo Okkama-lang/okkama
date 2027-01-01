@@ -605,11 +605,15 @@ it has already given the earlier records when it meets a mistake.
 
 {{example:22-url}}
 
-`ParsedUrl(text).parts()` takes a URL apart without changing it, and the
+`Url(text)` is a URL, checked when it is made and kept in one spelling. Its
 parts are read through a view (Section 12.8): `page::Parts::host` is a
-`Maybe<string>`, because a URL may have no host. The query is a separate
-object, read by name. `resolved` follows RFC 3986: `../api/ref` from
-`/docs/guide/intro` climbs out of `guide`, and the authority stays.
+`Maybe<string>`, because a URL may have no host. `port()` is the port to
+connect to, the written one or that of the scheme. `query()` gives the
+parameters, a `UrlQuery` read by name like a json object. `resolved` follows
+RFC 3986: `../api/ref` from `/docs/guide/intro` climbs out of `guide`, and the
+authority stays. A parameter is added with `page + QueryParameter("v", 3)`, and
+`page - "v"` takes every one of that name away; both give another URL. What is
+no URL is `UrlError.malformed`, with the offset and the reason.
 
 ### Bytes: digests and encodings
 

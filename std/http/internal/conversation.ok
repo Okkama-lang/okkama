@@ -16,7 +16,7 @@ import "io/stream" take Closing;
 import "net/endpoint" take IpEndpoint;
 import "net/failure" take NetworkError;
 import "net/tls" take TlsError;
-import "url/value" take UrlParts;
+import "url" take Url;
 
 // The connection was over before a byte of an answer; `unprocessed` when the server said that it did not read the request
 // (RFC 9113 §8.7).
@@ -83,9 +83,9 @@ role HttpConversationConnecting {
 // How a pool reaches origins: directly or through a proxy.
 role HttpConversationRouting {
     // How to reach url.
-    connecting(url is UrlParts) is HttpConversationConnecting;
+    connecting(url is Url) is HttpConversationConnecting;
     // Whether a connection with details may serve url.
-    allowed(url is UrlParts, details is ExchangeDetails) is bool;
+    allowed(url is Url, details is ExchangeDetails) is bool;
 }
 
 // A new conversation and how it connected.

@@ -82,9 +82,6 @@ operators/Subtracting
 size/Sizing
 time/Timing
 time/zone/TimeZone
-url/query/ParameterParsing
-url/query/QueryMaybeValue
-url/value/UrlComponentText
 uuid/value/Uuid
 xml/internal/events/XmlEvents
 xml/internal/events/XmlTokens

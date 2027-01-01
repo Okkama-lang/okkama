@@ -13,13 +13,13 @@ import "http/internal/http1_output" take Http1Message;
 import "http/internal/proxy_request" take HttpConnectRequest;
 import "io" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
-import "url/value" take ParsedUrl, UrlParts;
+import "url" take Url;
 
 // A tunnel to a server over the connection to a proxy.
 object HttpProxyTunnel {
     has input is AsyncReading;
     has output is AsyncWriting;
-    has url is UrlParts;
+    has url is Url;
     has fields is Headers;
     has limits is HttpLimits;
 
@@ -27,7 +27,7 @@ object HttpProxyTunnel {
     HttpProxyTunnel(
         input is AsyncReading,
         output is AsyncWriting,
-        url is UrlParts,
+        url is Url,
         fields is Headers = Headers(),
         limits is HttpLimits = HttpLimits()
     ) {
@@ -90,7 +90,7 @@ hidden object TunnelTesting {
         await HttpProxyTunnel(
             input: input,
             output: output,
-            url: ParsedUrl("https://example.test:8443/").parts(),
+            url: Url("https://example.test:8443/"),
             fields: Headers(Header(name: "Proxy-Authorization", value: "Basic dGVzdA=="))
         )
             .ready();

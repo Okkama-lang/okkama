@@ -5,7 +5,7 @@ import "../support/harness" take Measurement;
 
 import "http/internal/proxy_tunnel" take HttpProxyTunnel;
 import "http" take ByteBodyInput;
-import "url/value" take ParsedUrl;
+import "url" take Url;
 import "encoding/utf" take Utf8Encoded;
 import "async/atomic" take Atomic;
 import "io/stream" take AsyncWriting, ByteSource;
@@ -23,7 +23,7 @@ object Bench {
             let x = v.string();
             let input = ByteBodyInput(Utf8Encoded("HTTP/1.1 200 Connection established\r\n\r\n").bytes());
             let sink = Sink();
-            let target = ParsedUrl("https://site"+x+".test:443").parts();
+            let target = Url("https://site"+x+".test:443");
             let ready = await HttpProxyTunnel(input,sink,target).ready();
             let contribution = if ready { sink.checksum(); } else { 0; };
             input.close();

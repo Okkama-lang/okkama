@@ -5880,26 +5880,27 @@ quoted-printable, ASCII и Latin-1 устроены так же: `…Encoded`/`�
 `upper()` следуют Unicode 18.0.0, а `UnicodeCharacter(c)` с его `name()`,
 `category()` и `number()` — Unicode 17.0.0.
 
-`url/value` разбирает и строит URL. `ParsedUrl(source).parts()` разбирает URL
-или относительную ссылку в один `UrlParts`, чьё представление `Parts` держит `scheme`,
-`userinfo`, `host`, `port`, `path`, `query` и `fragment`. Необязательные части —
-`Maybe`, так что отсутствующий query отличается от пустого.
-`parts.absolute()` говорит, есть ли схема, `base.resolved(reference)`
-разрешает ссылку по RFC 3986, а `ParsedQuery(text).parameters()` читает query.
-URL строится и из частей, и каждое изменение возвращает новое проверенное
-значение:
+`url` читает и строит URL. `Url(text)` — это URL или относительная ссылка; его
+представление `Parts` держит `scheme`, `userinfo`, `host`, `port`, `path`, `query`
+и `fragment`. Необязательные части — `Maybe`, так что отсутствующий query
+отличается от пустого. `url.absolute()` говорит, есть ли схема, `url.port()` —
+порт, к которому подключаться, `url.host()` — имя или адрес, а
+`page.resolved("../faq")` разрешает ссылку по RFC 3986. `url.query()` читает
+параметры: `url.query().int("page")`. URL строится и из частей, и каждое
+изменение даёт новый:
 
-<!-- check: body decl="import \"url/value\" take UrlParts;\nimport \"url/query\" take QueryParameters, QueryParameter;" -->
+<!-- check: body decl="import \"url\" take QueryParameter, Url;" -->
 ```typescript okkama
-let base = UrlParts(scheme: "https", host: Maybe.some("api.example.org"));
-let destination = base.joined("items", "tea/coffee").query_replaced(parameters:
-    QueryParameters(QueryParameter(name: "q", value: "a+b & café")));
+let base = Url(scheme: "https", host: "api.example.org");
+let destination = base.joined("items", "tea/coffee") + QueryParameter("q", "a+b & café");
 // https://api.example.org/items/tea%2Fcoffee?q=a%2Bb%20%26%20caf%C3%A9
 ```
 
 `joined` добавляет сегменты обычного текста и кодирует то, что изменило бы
-структуру; `path_replaced`, `query_replaced`, `query_removed`, `port_replaced` и
-`normalized()` меняют по одной части (так строит URL
+структуру; `+` добавляет параметр, `- "q"` убирает его. `path_replaced`,
+`query_replaced`, `port_replaced`, `fragment_removed`, `userinfo_removed` и
+`normalized()` меняют по одной части, а клиент берёт URL как есть,
+`client.get(destination)` (так строит URL
 `examples/http/client/build_url.ok`). `http/cookie_jar` хранит cookies для
 `HttpClient(cookies: jar)`; программа может и спросить у него, что он отправил бы,
 и положить cookies сама:

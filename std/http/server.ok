@@ -70,7 +70,7 @@ import "net/ip" take IpAddress;
 import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening;
 import "net/tls" take TlsConnection, TlsError, TlsIdentity, TlsServerHandshake, TlsServerPolicy;
 import "time" take Duration, SystemClock, Timing;
-import "url/value" take ParsedUrl, UrlParts;
+import "url" take Url;
 
 // An HTTP server on one listener.
 object HttpServer does Closing {
@@ -99,7 +99,7 @@ object HttpServer does Closing {
     HttpServer(
         listener is TcpListener,
         handling is Handling,
-        url is UrlParts,
+        url is Url,
         policy is ServerPolicy = ServerPolicy(),
         clock is Timing = SystemClock()
     ) {
@@ -137,7 +137,7 @@ object HttpServer does Closing {
     HttpServer(
         listener is TcpListener,
         handling is Handling,
-        url is UrlParts,
+        url is Url,
         tls is TlsServerPolicy,
         policy is ServerPolicy = ServerPolicy(),
         clock is Timing = SystemClock()
@@ -206,7 +206,7 @@ hidden object HttpServerState {
     has policy is ServerPolicy;
     has clock is Timing;
     // The server's own URL, or nothing.
-    has sites is @UrlParts;
+    has sites is @Url;
     has tls is @TlsServerPolicy;
     // Peers live on persistent lists, so taking or retiring one costs the same
     // however many there are; finished peers leave the list once they
@@ -225,7 +225,7 @@ hidden object HttpServerState {
         handling is Handling,
         policy is ServerPolicy,
         clock is Timing,
-        sites is @UrlParts,
+        sites is @Url,
         tls is @TlsServerPolicy
     ) {
         let scheme = if tls.size() == 0: "http" else: "https";
@@ -470,7 +470,7 @@ hidden object HttpServerPeer {
     // failure to read.
     has quiet is Atomic<bool>;
     has cancelled is Cancellation;
-    has sites is @UrlParts;
+    has sites is @Url;
     has tls is @TlsServerPolicy;
     has sent, departed is Atomic<bool>;
     // 0 reading a head, 1 handling its request, 2 writing the response.
@@ -490,7 +490,7 @@ hidden object HttpServerPeer {
         handling is Handling,
         policy is ServerPolicy,
         clock is Timing,
-        sites is @UrlParts,
+        sites is @Url,
         tls is @TlsServerPolicy
     ) {
         self.made = made;
@@ -1605,20 +1605,20 @@ async test "a server checks its URL and starts once" {
         HttpServer(
             listener: listener,
             handling: EchoApplication(),
-            url: ParsedUrl("https://example.test/").parts()
+            url: Url("https://example.test/")
         );
     };
     test.throws(InvalidArgument) {
         HttpServer(
             listener: listener,
             handling: EchoApplication(),
-            url: ParsedUrl("http://user@example.test/").parts()
+            url: Url("http://user@example.test/")
         );
     };
     let server = HttpServer(
         listener: listener,
         handling: EchoApplication(),
-        url: ParsedUrl("http://example.test/").parts()
+        url: Url("http://example.test/")
     )
         .started();
     test.throws(InvalidState) {

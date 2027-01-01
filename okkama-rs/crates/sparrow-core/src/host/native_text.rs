@@ -2,8 +2,8 @@
 use crate::host::*;
 use num_bigint::BigInt;
 use okkama_runtime_core::data;
-use okkama_runtime_core::native::{layout, unicode};
-use okkama_runtime_abi::Native;
+use okkama_runtime_core::native::{layout, percent, unicode};
+use okkama_runtime_abi::{Native, NativeFailure};
 
 pub(crate) fn handles(native: Native) -> bool {
     use Native::*;
@@ -24,6 +24,11 @@ pub(crate) fn handles(native: Native) -> bool {
             | LayoutDedented
             | LayoutWrapped
             | LayoutShortened
+            | PercentPercentEncoded
+            | PercentPercentNormalized
+            | PercentPercentText
+            | PercentPercentBytes
+            | PercentPercentFault
     )
 }
 fn failed(native: Native) -> Error {
@@ -36,6 +41,19 @@ impl Heap {
     }
     pub(crate) fn native_byte_array(&mut self, bytes: Vec<u8>) -> Result<Slot, Error> {
         self.allocate_bytes(&bytes)
+    }
+    /// A failure of `runtime/percent`; `percent_fault` says where it is.
+    fn percent_failure(&mut self, native: Native) -> Result<Outcome, Error> {
+        let payload = self.native_failure_new(NativeFailure {
+            domain: "core.percent".into(),
+            code: "invalid_input".into(),
+            operation: native.symbol().into(),
+            message: "not percent-encoded as it should be".into(),
+        })?;
+        self.failure_new(FailureKind::Native(payload)).map(Outcome::Failure)
+    }
+    fn percent_component(&self, value: Slot) -> Result<Option<percent::Component>, Error> {
+        Ok(percent::Component::new(self.int64(value)?.unwrap_or(-1)))
     }
     pub(crate) fn native_text(&mut self, native: Native, args: &[Slot]) -> Result<Outcome, Error> {
         use Native::*;
@@ -91,6 +109,45 @@ impl Heap {
                 let width = self.int64(args[1])?.unwrap_or(i64::MAX);
                 let text = layout::shortened(self.text(args[0])?, width, self.text(args[2])?);
                 self.allocate_text(text).map(Outcome::Value)
+            }
+            PercentPercentEncoded => {
+                let component = self.percent_component(args[1])?.ok_or_else(|| failed(native))?;
+                match percent::encoded(self.text(args[0])?, component) {
+                    Some(text) => self.allocate_text(text).map(Outcome::Value),
+                    None => Ok(Outcome::Value(args[0])),
+                }
+            }
+            PercentPercentNormalized => {
+                let component = self.percent_component(args[1])?.ok_or_else(|| failed(native))?;
+                match percent::normalized(self.text(args[0])?, component) {
+                    Ok(Some(text)) => self.allocate_text(text).map(Outcome::Value),
+                    Ok(None) => Ok(Outcome::Value(args[0])),
+                    Err(_) => self.percent_failure(native),
+                }
+            }
+            PercentPercentText => match percent::decoded_text(self.text(args[0])?, args[1].bits != 0) {
+                Ok(Some(text)) => self.allocate_text(text).map(Outcome::Value),
+                Ok(None) => Ok(Outcome::Value(args[0])),
+                Err(_) => self.percent_failure(native),
+            },
+            PercentPercentBytes => {
+                let text = self.text(args[0])?;
+                match percent::decoded(text, false).map(|read| read.unwrap_or_else(|| text.as_bytes().to_vec())) {
+                    Ok(bytes) => self.native_byte_array(bytes).map(Outcome::Value),
+                    Err(_) => self.percent_failure(native),
+                }
+            }
+            PercentPercentFault => {
+                let text = self.text(args[0])?;
+                let fault = match self.percent_component(args[1])? {
+                    Some(component) => percent::normalized(text, component).err(),
+                    None => percent::decoded_text(text, false).err(),
+                };
+                let parts = fault.map_or(Vec::new(), |fault| {
+                    let (offset, reason) = fault.parts();
+                    vec![Slot::small(offset as i64), Slot::small(reason)]
+                });
+                self.allocate_array(parts).map(Outcome::Value)
             }
             NumberTextIntParse | NumberTextIntParseValid => {
                 let parsed = self

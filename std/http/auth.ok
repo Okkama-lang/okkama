@@ -37,9 +37,8 @@ import "error" take InvalidArgument;
 import "http" take Header, Headers, HttpError, HttpVersion, Request, RequestTargetKind, Response,
     Status;
 import "http/exchange" take ClientError, ClientResponse, ExchangeDetails, Exchanging;
-import "http/internal/url_origin" take UrlOrigin;
 import "net/endpoint" take IpEndpoint;
-import "url/value" take ParsedUrl, UrlParts;
+import "url" take Url;
 
 // A way to send a request with credentials. Authorizing asks it for every request inside the scope.
 role Authorization {
@@ -175,7 +174,7 @@ hidden object CredentialScope {
 
     CredentialScope(text is string) {
         let url = try {
-            ParsedUrl(text).parts();
+            Url(text);
         }
         catch e is Error {
             throw InvalidArgument.because("the scope of credentials is an https URL");
@@ -188,7 +187,7 @@ hidden object CredentialScope {
             else throw InvalidArgument.because(
                 "the scope of credentials is an https URL without a query and a fragment"
             );
-        key = UrlOrigin(url).string();
+        key = url.origin();
         path = ScopePath(url).string();
     }
 
@@ -197,7 +196,7 @@ hidden object CredentialScope {
         confirm request::Head::target.kind() == RequestTargetKind.absolute
             else throw ClientError.request("an absolute http or https URL is required");
         let url = request::Head::target.url();
-        if UrlOrigin(url).string() != key {
+        if url.origin() != key {
             return false;
         }
         // Servers do not agree whether an escaped separator divides a path, so such a path is in no scope.
@@ -217,9 +216,9 @@ hidden object CredentialScope {
 
 // The path of url without `.` and `..`, `/` for none.
 hidden object ScopePath {
-    has url is UrlParts;
+    has url is Url;
 
-    ScopePath(url is UrlParts) {
+    ScopePath(url is Url) {
         self.url = url;
     }
 

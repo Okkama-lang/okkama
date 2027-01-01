@@ -25,8 +25,7 @@ import "net/endpoint" take IpEndpoint;
 import "runtime/collections" take string_star_match;
 import "strings" take Number;
 import "time" take Duration;
-import "url/percent" take UrlComponent;
-import "url/value" take InvalidUrl, ParsedUrl, UrlComponentText, UrlParts;
+import "url" take PercentNormalized, Url, UrlComponent, UrlError;
 
 // Why the robots.txt of a site is not known.
 enum RobotsError is Error = (
@@ -53,15 +52,11 @@ hidden object RobotsRule {
     has path is string;
     has weight is int;
 
-    // InvalidUrl for a path that is not one.
+    // UrlError for a path that is not one.
     RobotsRule(permits is bool, origin is string) {
         let complete = origin.ends_with("$");
         let body = if complete: origin.slice(0, origin.length() - 1) else: origin;
-        let canonical = UrlComponentText(
-            origin: body.replace("$", "%24"),
-            component: UrlComponent.query
-        )
-            .string();
+        let canonical = PercentNormalized(body.replace("$", "%24"), UrlComponent.query).string();
         self.permits = permits;
         whole = complete;
         path = canonical;
@@ -113,16 +108,16 @@ object RobotsPolicy {
     // Whether the crawler may fetch url. InvalidArgument when it is not an absolute http or https URL.
     allowed(url is string) is bool {
         let parts = try {
-            ParsedUrl(url).parts();
+            Url(url);
         }
-        catch _malformed is InvalidUrl {
+        catch _malformed is UrlError {
             throw InvalidArgument.because("robots.txt is asked about an http or https URL");
         };
         self.allowed(parts);
     }
 
     // The same.
-    allowed(url is UrlParts) is bool {
+    allowed(url is Url) is bool {
         let scheme = url::Parts::scheme;
         confirm scheme == "http" || scheme == "https"
             else throw InvalidArgument.because("robots.txt is asked about an http or https URL");
@@ -241,7 +236,7 @@ hidden object RobotsReading {
                     common.replace(common.value() + [rule]);
                 }
             }
-            catch _malformed is InvalidUrl {}
+            catch _malformed is UrlError {}
         }
     }
 
@@ -271,13 +266,13 @@ hidden object RobotsReading {
 
     hidden sitemap(value is string) is void {
         try {
-            let url = ParsedUrl(value).parts();
+            let url = Url(value);
             if (url::Parts::scheme == "http" || url::Parts::scheme == "https")
                 && url::Parts::host != Maybe<string>.none {
                 sitemaps.replace(sitemaps.value() + [url.string()]);
             }
         }
-        catch _malformed is InvalidUrl {}
+        catch _malformed is UrlError {}
     }
 }
 
@@ -304,9 +299,9 @@ object FetchedRobots {
         headers is Headers = Headers()
     ) {
         let parts = try {
-            ParsedUrl(site).parts();
+            Url(site);
         }
-        catch _malformed is InvalidUrl {
+        catch _malformed is UrlError {
             throw InvalidArgument.because("the site is an http or https URL");
         };
         let scheme = parts::Parts::scheme;
@@ -317,12 +312,7 @@ object FetchedRobots {
         request = Request(
             method: Method.get,
             target: RequestTarget(
-                url: UrlParts(
-                    scheme: scheme,
-                    host: parts::Parts::host,
-                    port: parts::Parts::port,
-                    path: "/robots.txt"
-                )
+                url: parts.resolved("/robots.txt").userinfo_removed()
             ),
             headers: if headers.has("User-Agent"): headers else: headers + Header(
                 name: "User-Agent",

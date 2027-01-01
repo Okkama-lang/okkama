@@ -2,9 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "url/value" take ParsedUrl, UrlComponentText;
-import "url/percent" take UrlComponent;
-import "url/query" take QueryParameters, QueryParameter;
+import "url" take PercentNormalized, QueryParameter, Url, UrlComponent, UrlQuery;
 
 // URL parts joined, given a query (appended and replaced), resolved; a component text checked.
 object Bench {
@@ -13,12 +11,12 @@ object Bench {
         if i == n { return acc; }
         let v = i % 9 + 1;
         let x = v.string();
-        let base = ParsedUrl("https://user@Example.org:8443/a/b/../c?q=" + x + "#top").parts();
-        let query = QueryParameters(QueryParameter(name: "k", value: x), QueryParameter(name: "on", value: "true"),
-            QueryParameter(name: "k", value: "2"));
-        let total = base.joined("d", "e" + x).string().length() + base.query_appended(query).string().length()
-            + base.query_replaced(query).string().length() + base.resolved(ParsedUrl("../z" + x).parts()).string().length()
-            + UrlComponentText("a%20b/" + x, UrlComponent.path).string().length();
+        let base = Url("https://user@Example.org:8443/a/b/../c?q=" + x + "#top");
+        let query = UrlQuery(QueryParameter("k", x), QueryParameter("on", "true"),
+            QueryParameter("k", "2"));
+        let total = base.joined("d", "e" + x).string().length() + (base + query).string().length()
+            + base.query_replaced(query).string().length() + base.resolved("../z" + x).string().length()
+            + PercentNormalized("a%20b/" + x, UrlComponent.path).string().length();
         self.run(i + 1, n, acc + total % 7);
     }
 }

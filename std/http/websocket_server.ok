@@ -45,7 +45,7 @@ import "io" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/endpoint" take IpEndpoint;
 import "time" take Duration, SystemClock, Timing;
-import "url/value" take ParsedUrl;
+import "url" take Url;
 
 // The answer that turns a request into a WebSocket connection and gives it to an application.
 object WebSocketUpgrade does Answering, Upgrading {
@@ -294,7 +294,7 @@ hidden object UpgradeTestExchange {
         await upgrade.upgraded(
             UpgradedConnection(
                 request: Request(head: head),
-                site: ParsedUrl("http://example.test/").parts(),
+                site: Url("http://example.test/"),
                 input: WebSocketPrefixedInput(input, arriving.kept()),
                 output: output,
                 owner: input

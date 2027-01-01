@@ -14,7 +14,7 @@ import "http" take BodyOpening, BodyReading, ByteBodyInput, Header, Headers, One
 import "http/auth" take AuthenticationChallenge, AuthenticationChallenges;
 import "http/exchange" take ClientError;
 import "unicode" take Normalized;
-import "url/percent" take PercentEncoded, UrlComponent;
+import "url" take PercentEncoded;
 
 // A challenge that can be answered, with a count of the answers.
 object DigestChallenge {
@@ -253,7 +253,7 @@ hidden object DigestName {
     parameter() is string {
         if text =~ m/[^\x{0}-\x{7f}]/ {
             "username*=UTF-8''" +
-                PercentEncoded(origin: text, component: UrlComponent.data).string();
+                PercentEncoded(text).string();
         }
         else {
             "username=" + DigestQuoted(text).string();

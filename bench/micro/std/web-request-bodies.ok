@@ -6,9 +6,9 @@ import "http/exchange" take ExchangeDetails;
 import "http" take FormBody, HttpVersion, JsonBody, Method, Request;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
+import "url" take QueryParameter;
 import "web/request" take WebRequest;
 import "json" take Json, JsonField;
-import "url/query" take QueryParameter, QueryParameters;
 object Context { Context(); value() is HttpRequestContext {
     HttpRequestContext(details:ExchangeDetails(local: IpEndpoint("127.0.0.1:80"), remote: IpEndpoint("127.0.0.1:50000"), version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());
 } }
@@ -25,7 +25,7 @@ object Bench {
             let bytes = await request.bytes(128);
             let text = await request.text(128);
             let json = await request.json(128);
-            let form = WebRequest(Request(url:"http://example.test/",method:Method.post,content:FormBody(QueryParameters(QueryParameter("n",x)))),Context().value());
+            let form = WebRequest(Request(url:"http://example.test/",method:Method.post,content:FormBody(QueryParameter("n",x))),Context().value());
             let fields = await form.form(128);
             let direct_bytes = await request.request().bytes(128);
             let direct_text = await request.request().text(128);

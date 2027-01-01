@@ -8,6 +8,55 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `url`: #1854. Done 2027-01-01
+
+**What was wrong.** Four modules. A URL was `ParsedUrl(text).parts()`, its query a text to hand to another parser, its host four actions with four errors.
+Building took a `Maybe` for each part. Nine error enums. The port of `https` was written out in six modules of `http`. A URL was checked and written anew two
+or three times to be read once.
+
+**API.** The table is in the changelog. `url`: `Url`, `UrlHost`, `UrlComponent`, `UrlQuery`, `QueryParameter`, `QueryMaybeReader`, `PercentEncoded`,
+`PercentDecoded`, `PercentNormalized`, `UrlError`. `http`: `Request(url:)`, `get`, `post` and the other shortcuts of `HttpClient` take a `Url` as well as a
+text; `FormBody` takes parameters one by one.
+
+**Behaves differently.**
+- Everything is checked in the constructor; there is no object that fails later. `query()` may still fail: a query need not be UTF-8.
+- The bound of 8192 characters is on the text that is read (`maximum_size:`). A URL that is put together has none. No limit of 1024 segments.
+- `normalized()` leaves a reference like `../faq` alone; it used to cut it to `faq`, which leads elsewhere.
+- A port without a host (`http://:80/`) is refused. `Url(scheme:, host:)` takes `::1` without brackets.
+- Offsets of a bad escape are of its `%`, in characters, in every reader. Bytes that are not UTF-8 in `PercentDecoded.string()` are `UrlError`, not `EncodingError`.
+- The key of a pool of connections and of a scope has no default port: `https://example.org`, as browsers write an origin.
+- A form of more than 10000 fields and a bad one are 400 in `web/request`, as before; the text of the second says `invalid form`.
+
+**Speed**, ns; Python is `urllib.parse`.
+
+| | Before | Now | Python |
+|---|---|---|---|
+| `https://example.org/a/b?q=1` read | 4471 | 1022 | 1886 |
+| a URL with every part, a host in capitals | 7439 | 1350 | 2219 |
+| `../c?x=1` read | 1285 | 426 | |
+| a link resolved | 8039 | 926 | 2384 |
+| two segments joined | 3975 | 213 | |
+| a query of two, an integer read | 2081 | 367 | 1268 |
+| a query of four with escapes | 4721 | 698 | 3403 |
+| a query of two written | 1096 | 243 | 1757 |
+| 20 characters encoded | 1339 | 77 | 783 |
+| a form of three fields read | 4818 | 651 | |
+| `Request(url:)` | 4589 | 1218 | |
+
+**How.** One regex divides the text (RFC 3986, appendix B), each part is judged by the native `percent_normalized`, which gives the same string back when it is
+canonical. The natives fail without a place; `percent_fault` finds it afterwards, so the good path pays nothing. Changes are successors of the object
+(`^path = …`), so nothing is read again. The host is kept as text, and `host()` makes the name or the address when asked. IDNA lowers ASCII capitals without
+its tables: 1319 ns to 55.
+
+**Decided.**
+- `UrlQuery`, not `Query`: a web application imports `db` beside it.
+- `+` in the query of a URL is a plus, in a form a space: `UrlQuery(text)` and `UrlQuery(form: bytes)`. `web` reads queries as forms, as browsers write them.
+- `url - "page"` keeps the other parameters as they are written; reading and writing them would make `%2B` of a `+` that a server takes for a space.
+- No part is given as `Maybe`: there are `port_replaced(int)` and `port_removed()`. `Url(scheme:, host:, port:, path:)`, the rest by `+` and the changes.
+- `port()` is the port to connect to, `Parts::port` the one that is written.
+
+**Left.** The client still reads a URL more than once on its way (`http`).
+
 ## `unicode`: #1853. Done 2027-01-01
 
 **What was wrong.** Two modules for three objects, and the form named at every normalization. An error where absence is an answer, and a float for 1/3. Categories
