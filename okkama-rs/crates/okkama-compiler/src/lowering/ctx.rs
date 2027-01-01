@@ -1679,6 +1679,20 @@ impl<'r, 'a> Ctx<'r, 'a> {
 
     // ----- сборка модуля -----
 
+    /// See [`super::sort_keys`].
+    fn order_keys(&self, object: &Instance) -> Vec<ir::OrderKey> {
+        // The layout of a variant's case has no declaration.
+        let Some(declared) = self.reg.objects.get(object.decl.0) else { return Vec::new() };
+        super::sort_keys::sort_keys(object.decl, declared)
+            .into_iter()
+            .map(|(name, descending)| {
+                let field = object.fields.iter().position(|(field, ..)| field == name);
+                field.map(|field| ir::OrderKey { field, descending })
+            })
+            .collect::<Option<_>>()
+            .unwrap_or_default()
+    }
+
     pub fn module(
         &self,
         program: &ast::Program,
@@ -1714,6 +1728,7 @@ impl<'r, 'a> Ctx<'r, 'a> {
                     })
                     .collect(),
                 destroy: object.destroy,
+                order: self.order_keys(object),
                 builtin: object.decl == self.reg.system.native_failure
                     || object.decl == self.reg.system.cancelled,
                 span: object.span,

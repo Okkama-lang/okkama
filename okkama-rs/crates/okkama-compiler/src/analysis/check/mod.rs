@@ -28,6 +28,7 @@ mod membership;
 mod regex;
 mod selection; // #1599
 mod stmt;
+pub(crate) use stmt::strip_grouping;
 mod variants;
 
 use std::collections::HashMap;

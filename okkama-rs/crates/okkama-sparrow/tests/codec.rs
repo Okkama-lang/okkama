@@ -3,7 +3,7 @@ mod common;
 use common::*;
 use okkama_sparrow::{
     BitOp, CapDecl, CapRef, CatchKind, Cmp, Constant, EnumDecl, EnumRef, FuncRef, FutOp, Handler, Instruction as I,
-    Intrinsic, ObjectDecl, ObjectRef, Program, RoleDecl, RoleMethod, RoleRef, Target, TrapCode, Type, TypeRef, Witness,
+    Intrinsic, ObjectDecl, ObjectRef, OrderKey, Program, RoleDecl, RoleMethod, RoleRef, Target, TrapCode, Type, TypeRef, Witness,
     assemble, decode, disassemble, encode,
 };
 
@@ -67,6 +67,7 @@ fn everything() -> Program {
         fields: vec![("why".into(), TypeRef(2))],
         does: vec![Witness { role: RoleRef(0), slots: vec![FuncRef(2)] }],
         destroy: Some(FuncRef(5)),
+        order: vec![OrderKey { field: 0, descending: true }, OrderKey { field: 0, descending: false }],
         builtin: false,
     }];
     program.handles = vec!["FileState".into()];
@@ -153,7 +154,7 @@ fn decoding_rejects_malformed_files() {
     assert!(decode(&old).unwrap_err().to_string().contains("unsupported SPB version 8"));
     // #1061: a file of the 0.6.0–0.6.4 format is refused by its version, not by an opcode.
     old[5] = 16;
-    assert!(decode(&old).unwrap_err().to_string().contains("unsupported SPB version 16 (this VM reads SPB 24; rebuild the program)"));
+    assert!(decode(&old).unwrap_err().to_string().contains("unsupported SPB version 16 (this VM reads SPB 25; rebuild the program)"));
     // #1402: a file of the 0.6.7–0.7.8 format, without the stub sites, is refused by its version too.
     old[5] = 19;
     assert!(decode(&old).unwrap_err().to_string().contains("unsupported SPB version 19"));

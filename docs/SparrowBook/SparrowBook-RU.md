@@ -5,7 +5,7 @@ Sparrow — байткод Okkama: его пишет `okkama build`, а рант
 Sparrow (`sparrow`, `okkama exec`; его текущая версия — Tweed) проверяет его и исполняет
 машинным кодом или на своём интерпретаторе (глава 17). Книга учит текстовой форме
 байткода — ассемблеру Sparrow (`.spa`) — настолько, чтобы читать то, что выдаёт
-компилятор, и писать программы вручную. Описана версия SPB 24, формат Okkama
+компилятор, и писать программы вручную. Описана версия SPB 25, формат Okkama
 0.13.
 
 Все примеры лежат в [examples/](examples/); при сборке книги каждый из них
@@ -62,7 +62,7 @@ got 300`). `run` и `test` принимают ещё бюджеты (`--max-step
 
 ```text
 ; Hello from Sparrow assembly: a native writes the UTF-8 bytes of a string.
-sparrow 24
+sparrow 25
 module "hello" "1.0.0"
 type t0 int
 type t1 str
@@ -104,12 +104,12 @@ Hello, Sparrow!
 ## 3. Устройство файла
 
 ```text
-sparrow 24                      ; версия формата
+sparrow 25                      ; версия формата
 module "name" "version"         ; имя и версия модуля (можно "")
 type t0 …                       ; таблица типов по порядку
 enum enum0 "Name" ["a", "b"]    ; enum и его варианты
 role role0 "Name" [builtin] { method "m" [t…] -> t… … }
-object obj0 "Name" [builtin] { field "f" t… … does role0 [f…] destroy f… }
+object obj0 "Name" [builtin] { field "f" t… … does role0 [f…] destroy f… order 0 }
 variant variant0 "Name" { case "c" obj1 … }  ; enum с полезной нагрузкой (глава 9)
 handle "Name"                   ; непрозрачные типы хоста (handle)
 cap cap0 "Name" obj0 { field "f" f… }
@@ -119,6 +119,11 @@ entry f3                        ; main программы
 tests { test "name" f5 … }      ; или тестовый профиль
 unimplemented "app.ok" 12       ; место заглушки `...` в исходнике (#1402)
 ```
+
+`order N [descending]` у объекта называет поле, которое сравнивает его действие
+`order`, от первого к последнему (#1932). Компилятор пишет эти строки, когда
+действие больше ничего не делает. Сортировка тогда сравнивает поля сама и
+действие не вызывает.
 
 Константа модуля (`const`, #153) — это global: его читает `global.get`, а
 строит первое чтение. Константа, чьё значение — простые данные (скаляры,
@@ -199,7 +204,7 @@ function f2 "Lab.total" {
 
 ```text
 ; 30! with a loop: exact integers grow into BigInt transparently.
-sparrow 24
+sparrow 25
 module "factorial" "1.0.0"
 type t0 int
 type t1 bool
@@ -270,7 +275,7 @@ outside signed-64 range`), счётчик сдвига — в 0..63, а сдви
 
 ```text
 ; Fibonacci with edge moves: the jump back writes both loop registers at once.
-sparrow 24
+sparrow 25
 module "fibonacci" "1.0.0"
 type t0 int
 type t1 bool
@@ -324,7 +329,7 @@ $ sparrow run fibonacci.spb; echo $?
 ```text
 ; Objects, a role with two implementations, dispatch through role slots and
 ; a successor (a changed copy of an immutable object).
-sparrow 24
+sparrow 25
 module "shapes" "1.0.0"
 type t0 int
 type t1 object obj0
@@ -414,7 +419,7 @@ $ sparrow run shapes.spb; echo $?
 ```text
 ; Arrays are built through a linear builder; `arr.lookup` and `map.lookup`
 ; branch on whether the element exists.
-sparrow 24
+sparrow 25
 module "collections" "1.0.0"
 type t0 int
 type t1 array t0
@@ -488,7 +493,7 @@ $ sparrow run collections.spb; echo $?
 ```text
 ; A closure value: `fn.closure` fills the leading parameters of its function
 ; with captures; `call.fn` passes the rest.
-sparrow 24
+sparrow 25
 module "closures" "1.0.0"
 type t0 int
 type t1 fn [t0] -> t0
@@ -533,7 +538,7 @@ $ sparrow run closures.spb; echo $?
 ```text
 ; Throwing and catching: an object that does the builtin Error role is
 ; thrown; a handler range sends failures to a `catch`, which matches the type.
-sparrow 24
+sparrow 25
 module "errors" "1.0.0"
 type t0 int
 type t1 str
@@ -621,7 +626,7 @@ sparrow: Sparrow assembly line 0: Sparrow @main instruction 2: register r2 may b
 ; Ownership regions: an object with `destroy` is tracked and adopted by the
 ; region of its scope; leaving the region runs `destroy`, on the failure path
 ; too (`region.unwind`).
-sparrow 24
+sparrow 25
 module "resources" "1.0.0"
 type t0 int
 type t1 str
@@ -695,7 +700,7 @@ closing data.txt
 ```text
 ; Async functions: a call makes a cold future, `await` runs it to its value,
 ; `fut.spawn` starts one now so it runs while the caller goes on.
-sparrow 24
+sparrow 25
 module "tasks" "1.0.0"
 type t0 int
 type t1 future t0
@@ -743,7 +748,7 @@ async.
 ```text
 ; A test profile: `tests` lists parameterless functions; `sparrow test` runs
 ; each on a fresh runtime and reports it. A failure fails the test.
-sparrow 24
+sparrow 25
 module "testing" "1.0.0"
 type t0 int
 type t1 bool

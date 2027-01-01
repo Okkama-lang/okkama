@@ -148,6 +148,9 @@ fn check_tables(program: &Program) -> Result<(), VerifyError> {
         if let Some(destroy) = object.destroy {
             check_function_ref(program, destroy.0)?;
         }
+        if let Some(key) = object.order.iter().find(|key| key.field as usize >= object.fields.len()) {
+            return Err(program_error(format!("object {} is ordered by missing field {}", object.name, key.field)));
+        }
     }
     // Случай варианта — свой объект раскладки (#290): существующий, не
     // встроенный, без `destroy`, не общий с другим случаем.

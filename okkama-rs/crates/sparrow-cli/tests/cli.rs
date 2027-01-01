@@ -268,7 +268,7 @@ fn check_refuses_intrinsics_against_their_runtime_contract() {
     );
     program.types.extend([Type::Object(ObjectRef(0)), Type::Bool]);
     program.functions[0].registers = vec![TypeRef(0), TypeRef(1), TypeRef(2)];
-    program.objects = vec![ObjectDecl { name: "Atomic".into(), fields: vec![], does: vec![], destroy: None, builtin: false }];
+    program.objects = vec![ObjectDecl { name: "Atomic".into(), fields: vec![], does: vec![], destroy: None, order: vec![], builtin: false }];
     program.functions.push(Function {
         symbol: "Atomic.closed".into(),
         is_async: false,
@@ -403,6 +403,7 @@ fn stats_attribute_allocations_to_sites_and_kinds() {
             fields: vec![("x".into(), TypeRef(0))],
             does: Vec::new(),
             destroy: None,
+            order: vec![],
             builtin: false,
         }],
         functions: vec![Function {

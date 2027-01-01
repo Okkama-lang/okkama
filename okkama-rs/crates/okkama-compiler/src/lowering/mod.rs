@@ -15,6 +15,7 @@ mod futures;
 pub(crate) mod intrinsics;
 mod modules;
 mod natives;
+mod sort_keys;
 pub mod std_paths;
 
 pub use folders::{NameKind, Names, folder_names};

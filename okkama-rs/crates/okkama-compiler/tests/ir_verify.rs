@@ -630,6 +630,7 @@ fn variant_module() -> Module {
         fields,
         does: Vec::new(),
         destroy: None,
+        order: vec![],
         builtin: false,
         span: Span::empty(0),
     };

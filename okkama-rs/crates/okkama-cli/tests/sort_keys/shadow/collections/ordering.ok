@@ -1,0 +1,10 @@
+module collections/ordering;
+import "compare" take Comparing, Order;
+// Mine: a greater ranking comes first.
+object Ranked does Comparing<Ranked> {
+    has origin is string; has ranking is int;
+    Ranked(:origin, :ranking);
+    order(other is Ranked) is Order { other.rank().order(ranking); }
+    rank() is int { ranking; }
+    string() is string { origin + ranking.string(); }
+}

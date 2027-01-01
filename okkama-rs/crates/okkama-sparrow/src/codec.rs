@@ -4,7 +4,7 @@
 use crate::operand::Operand;
 use crate::{
     CapDecl, CapRef, Data, EnumDecl, EnumRef, FuncRef, Function, GlobalDecl, Handler, Instruction, Intrinsic, ObjectDecl,
-    ObjectRef, Program, Register, RoleDecl, RoleMethod, RoleRef, Target, Type, TypeRef, VariantDecl, VariantRef,
+    ObjectRef, OrderKey, Program, Register, RoleDecl, RoleMethod, RoleRef, Target, Type, TypeRef, VariantDecl, VariantRef,
     Witness,
 };
 use std::fmt;
@@ -24,7 +24,8 @@ pub const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024;
 /// 21 — `mbuilder.insert` (165, #1569).
 /// 22 — `int.div` (166, #1686).
 /// 23 adds str.fn format on the main-based branch. 24 combines both (#1811).
-pub const VERSION: u16 = 24;
+/// 25: an object carries the fields its `order` compares (#1932; no new instruction).
+pub const VERSION: u16 = 25;
 const MAGIC: &[u8; 4] = b"SPRW";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -433,6 +434,11 @@ pub fn encode(program: &Program) -> Result<Vec<u8>, CodecError> {
             witness.slots.encode(&mut writer);
         }
         object.destroy.encode(&mut writer);
+        writer.number(object.order.len() as u64);
+        for key in &object.order {
+            writer.number(u64::from(key.field));
+            writer.byte(u8::from(key.descending));
+        }
         writer.byte(u8::from(object.builtin));
     }
     writer.number(program.variants.len() as u64);
@@ -567,11 +573,18 @@ pub fn decode(bytes: &[u8]) -> Result<Program, CodecError> {
                 slots: Vec::<FuncRef>::decode(&mut reader)?,
             });
         }
+        let destroy = Option::<FuncRef>::decode(&mut reader)?;
+        let keys = reader.count_of::<OrderKey>()?;
+        let mut order = Vec::with_capacity(keys);
+        for _ in 0..keys {
+            order.push(OrderKey { field: u32::decode(&mut reader)?, descending: bool::decode(&mut reader)? });
+        }
         objects.push(ObjectDecl {
             name,
             fields,
             does,
-            destroy: Option::<FuncRef>::decode(&mut reader)?,
+            destroy,
+            order,
             builtin: bool::decode(&mut reader)?,
         });
     }
@@ -690,7 +703,7 @@ mod tests {
     /// record the new pair here.
     #[test]
     fn the_instruction_set_is_pinned_to_the_version() {
-        assert_eq!((VERSION, instruction_set_fingerprint()), (24, 6109039365644643543), "the instruction set changed: bump VERSION");
+        assert_eq!((VERSION, instruction_set_fingerprint()), (25, 6109039365644643543), "the instruction set changed: bump VERSION");
     }
 
     fn reader(bytes: &[u8]) -> Reader<'_> {

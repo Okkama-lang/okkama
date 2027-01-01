@@ -13,7 +13,7 @@ mod registers;
 use crate::{ir, source::Span};
 use okkama_sparrow::{
     BitOp, CapDecl, CapRef, CatchKind, Cmp, Constant, Data, Dst, EnumDecl, EnumRef, FuncRef, FutOp, Function,
-    Handler, Instruction as I, Intrinsic, ObjectDecl, ObjectRef, Program, Register, RoleDecl, RoleMethod,
+    Handler, Instruction as I, Intrinsic, ObjectDecl, ObjectRef, OrderKey, Program, Register, RoleDecl, RoleMethod,
     GlobalDecl, RoleRef, StrFn, Target, TrapCode, Type, TypeRef, VariantDecl, VariantRef, Witness,
 };
 use std::{collections::HashMap, fmt};
@@ -765,6 +765,11 @@ pub fn generate(module: &ir::Module) -> Result<Program, GenerateError> {
                 })
                 .collect(),
             destroy: object.destroy.map(|destroy| FuncRef(destroy.0 as u32)),
+            order: object
+                .order
+                .iter()
+                .map(|key| OrderKey { field: key.field as u32, descending: key.descending })
+                .collect(),
             builtin: object.builtin,
         })
         .collect();

@@ -263,6 +263,7 @@ fn object(o: &ObjectDecl, maps: &Maps) -> ObjectDecl {
             slots: w.slots.iter().map(|f| func(*f, maps)).collect(),
         }).collect(),
         destroy: o.destroy.map(|f| func(f, maps)),
+        order: o.order.clone(),
         builtin: o.builtin,
     }
 }

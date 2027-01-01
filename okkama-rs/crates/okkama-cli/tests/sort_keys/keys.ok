@@ -1,0 +1,102 @@
+module app;
+
+// Objects whose `order` is read as sort keys, and ones whose `order` only
+// looks like it. Each is sorted, and must come out as its `order` says.
+import "collections/ordering" take SortedBy;
+import "compare" take Comparing, Descending, Keys, Order;
+import "io/stdout" take Stdout;
+
+object Rising does Comparing<Rising> {
+    has level is int;
+    Rising(level is int) { self.level = level; }
+    level() is int { return self.level; }
+    order(other is Rising) is Order { (self.level).order(other.level()); }
+}
+
+object Falling does Comparing<Falling> {
+    has level is int;
+    Falling(level is int) { self.level = level; }
+    level() is int { level; }
+    order(other is Falling) is Order { return other.level().order(level); }
+}
+
+object Card does Comparing<Card> {
+    has name is string;
+    has level is Falling;
+    has suit is char;
+    Card(:name, :level, :suit);
+    name() is string { name; }
+    level() is Falling { level; }
+    suit() is char { suit; }
+    order(other is Card) is Order {
+        let by_level = level.order(other.level());
+        if by_level == Order.equal {
+            let by_suit = other.suit().order(suit);
+            if by_suit == Order.equal { name.order(other.name()); } else { by_suit; }
+        }
+        else {
+            by_level;
+        }
+    }
+}
+
+// The getter gives something else than the field.
+object Twisted does Comparing<Twisted> {
+    has level is int;
+    Twisted(level is int) { self.level = level; }
+    level() is int { 0 - level; }
+    real() is int { level; }
+    order(other is Twisted) is Order { level.order(0 - other.level()); }
+}
+
+// The getter gives another field.
+object Crossed does Comparing<Crossed> {
+    has level is int;
+    has limit is int;
+    Crossed(:level, :limit);
+    level() is int { level; }
+    order(other is Crossed) is Order { limit.order(other.level()); }
+}
+
+// The second key decides when the first ones differ, not when they are equal.
+object Odd does Comparing<Odd> {
+    has first is int;
+    has second is int;
+    Odd(:first, :second);
+    first() is int { first; }
+    second() is int { second; }
+    order(other is Odd) is Order {
+        let found = first.order(other.first());
+        if found == Order.less { second.order(other.second()); } else { found; }
+    }
+}
+
+// Two actions `order`: the one of the role is not the only one.
+object Overloaded does Comparing<Overloaded> {
+    has level is int;
+    Overloaded(level is int) { self.level = level; }
+    level() is int { level; }
+    order(other is Overloaded) is Order { level.order(other.level()); }
+    order(other is int) is Order { level.order(other); }
+}
+
+main() is int {
+    let out = Stdout();
+    out.writeln([3, 1, 2].map() -> n { Rising(n); }.ordering().map() -> item { item.level().string(); }.join(" "));
+    out.writeln([3, 1, 2].map() -> n { Falling(n); }.ordering().map() -> item { item.level().string(); }.join(" "));
+    let cards = [
+        Card(name: "b", level: Falling(1), suit: 'x'),
+        Card(name: "a", level: Falling(1), suit: 'x'),
+        Card(name: "c", level: Falling(1), suit: 'z'),
+        Card(name: "d", level: Falling(2), suit: 'a'),
+    ];
+    out.writeln(cards.ordering().map() -> card { card.name(); }.join(" "));
+    out.writeln([3, 1, 2].map() -> n { Twisted(n); }.ordering().map() -> item { item.real().string(); }.join(" "));
+    out.writeln([Crossed(level: 1, limit: 5), Crossed(level: 2, limit: 1)].ordering().map() -> item { item.level().string(); }.join(" "));
+    out.writeln([Odd(first: 1, second: 2), Odd(first: 2, second: 1)].ordering().map() -> item { item.first().string(); }.join(" "));
+    out.writeln([3, 1, 2].map() -> n { Overloaded(n); }.ordering().map() -> item { item.level().string(); }.join(" "));
+    out.writeln(SortedBy(cards, (card is Card) is Keys<char, Descending<string>> {
+        Keys(card.suit(), Descending(card.name()));
+    }).map() -> card { card.name(); }.join(" "));
+    0;
+}

@@ -238,6 +238,10 @@ impl Display for Module {
                 write_symbol(f, self, destroy.0)?;
                 writeln!(f)?;
             }
+            for key in &object.order {
+                let name = object.fields.get(key.field).map_or("<invalid>", |field| &field.name);
+                writeln!(f, "    order by {name}{}", if key.descending { " descending" } else { "" })?;
+            }
             writeln!(f, "}}")?;
         }
         for function in &self.functions {

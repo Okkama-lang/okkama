@@ -14,7 +14,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   time. Decimal rounding stays exact. The editor understands expressions
   inside substitutions. Double quotes, raw fences and runtime patterns with
   `Formatted` retain their meanings.
-- SPB 24 combines whole division and string formatting. Rebuild existing `.spb` files.
+- SPB 25 adds string formatting and the fields an object is ordered by (#1811, #1932). Rebuild existing `.spb` files.
 
 - **Breaking (#1807)** Declare a view (formerly “capability”) with `shows` instead of `cap` in both positions.
   Change only the declaration keyword. Types, acquisition and reads still use
@@ -2467,6 +2467,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- Sorting respects the `order` of a project's own `Ranked` in its own module `collections/ordering`; it was taken for the one of std and
+  sorted by its key (#1932). The compiler now reads from `order` itself which fields it compares. So an object of yours whose `order` is
+  `level.order(other.level())`, the same the other way round, or two fields one after the other as in `Keys`, is sorted without a call for
+  every comparison: 4000 objects by an int take 51 µs instead of 830.
 - A log file that rotates goes on after a write or a rotation failed. The first error was thrown at every later record, so a disk
   that was full for a second ended the log until the program was started again (#1786).
 - `QueuedLogs` and `SyslogLogs` go on after a record that was not delivered: it is counted in `dropped()`, and the next one is sent.

@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1932, #1908, #1918 — sorting reads `order`, not names (2027-01-01)
+
+- `okkama-compiler/src/lowering/sort_keys.rs` finds the fields an `order` compares; `ir::Object::order` and `okkama_sparrow::ObjectDecl::order`
+  (SPB 25) carry them; `key_parts` in `sparrow-core/src/intrinsics.rs` follows them. `okkama ir` shows `order by FIELD [descending]`.
+- Tests: `okkama-cli/tests/sort_keys.rs`, `t/op/sort-keys.ok`, `keys_follow_the_fields_objects_are_ordered_by`.
+- Still known by name: the runtime's own objects (`OBJECTS` in `lowering/intrinsics.rs`, `group_decl`, `channel_decl`), also when they are a project's (#1935).
+
 ## #1930 — a duration is a number times a unit (2027-01-01)
 
 - `std/time.ok`: constants `Nanosecond`, `Microsecond`, `Millisecond`, `Second`, `Minute`, `Hour`, `Day`; `Duration` holds `nanoseconds is int` and not seconds as a rat. The whole
@@ -411,7 +418,7 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   one `SelectionCursor` and a rule for each kind. `SortedBy` natively: `sparrow-core/src/intrinsics.rs` `ranked_order`,
   `sort_ranked`. Tests: `t/op/sort-keys.ok`.
 - `compare` (#1707): `std/compare.ok` `Descending`, `Keys`; sorted natively: `sparrow-core/src/intrinsics.rs` `key_parts`,
-  `sort_keyed`, which know both by name and field names. Tests: `t/op/sort-keys.ok`. Benchmark `compare-keys`.
+  `sort_keyed`, which know both by the fields the compiler recorded (#1932). Tests: `t/op/sort-keys.ok`. Benchmark `compare-keys`.
 - `compression` (#1708): `std/compression.ok` (`Coding`, `CodedReading`, `CodedWriting`, `CompressionError`) and the five
   formats over `std/compression/internal/codec.ok`; `okkama-runtime-core/src/native/compression.rs` (zlib-rs inflates,
   miniz_oxide deflates) and `compression/zstd_codec.rs`. Benchmarks `compressed-reading`, `compression-*`.

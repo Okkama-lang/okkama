@@ -4,7 +4,7 @@
 //! инструкций (`12:`) проверяются при разборе.
 use crate::operand::Operand;
 use crate::{
-    CapDecl, Data, EnumDecl, FuncRef, Function, GlobalDecl, Handler, Instruction, Intrinsic, ObjectDecl, ObjectRef, Program,
+    CapDecl, Data, EnumDecl, FuncRef, Function, GlobalDecl, Handler, Instruction, Intrinsic, ObjectDecl, ObjectRef, OrderKey, Program,
     Register, RoleDecl, RoleMethod, RoleRef, Target, Type, TypeRef, Witness,
 };
 use std::fmt;
@@ -245,6 +245,9 @@ pub fn disassemble(program: &Program) -> String {
             out.push_str("    destroy ");
             destroy.print(&mut out);
             out.push('\n');
+        }
+        for key in &object.order {
+            out.push_str(&format!("    order {}{}\n", key.field, if key.descending { " descending" } else { "" }));
         }
         out.push_str("}\n");
     }
@@ -757,6 +760,7 @@ impl Parser<'_> {
                         fields: Vec::new(),
                         does: Vec::new(),
                         destroy: None,
+                        order: Vec::new(),
                         builtin,
                     };
                     loop {
@@ -770,6 +774,11 @@ impl Parser<'_> {
                             });
                         } else if self.eat_ident("destroy") {
                             object.destroy = Some(FuncRef::parse(self)?);
+                        } else if self.eat_ident("order") {
+                            object.order.push(OrderKey {
+                                field: u32::parse(self)?,
+                                descending: self.eat_ident("descending"),
+                            });
                         } else {
                             break;
                         }

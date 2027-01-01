@@ -1,0 +1,7 @@
+module app;
+import "collections/ordering" take Ranked;
+import "io/stdout" take Stdout;
+main() is int {
+    Stdout().writeln([Ranked(origin: "a", ranking: 1), Ranked(origin: "b", ranking: 3), Ranked(origin: "c", ranking: 2)].ordering().map() -> r { r.string(); }.join(" "));
+    0;
+}

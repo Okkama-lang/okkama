@@ -8,7 +8,8 @@ import "tap" take Tap;
 import "collections/ordering" take SortedBy, Ranked;
 import "compare" take Comparing, Descending, Keys, Order;
 
-// The same key, compared by an action.
+// The same key, compared by an action: its order is written so that the
+// runtime has to call it (#1932).
 object Own<K: Comparing<K>> does Comparing<Own<K>> {
     has key is K;
 
@@ -19,7 +20,24 @@ object Own<K: Comparing<K>> does Comparing<Own<K>> {
     }
 
     order(other is Own<K>) is Order {
-        key.order(other.key());
+        let found = key.order(other.key());
+        found;
+    }
+}
+
+// The same key in an object of the program, which the runtime compares
+// without calling order (#1932).
+object Told<K: Comparing<K>> does Comparing<Told<K>> {
+    has key is K;
+
+    Told(:key);
+
+    key() is K {
+        key;
+    }
+
+    order(other is Told<K>) is Order {
+        other.key().order(key);
     }
 }
 
@@ -78,7 +96,7 @@ object Chosen {
 }
 
 main() is int {
-    let t = Tap(25);
+    let t = Tap(27);
     let spread = (0..500).map() -> n {
         (n * 7919) % 97 - 40;
     };
@@ -190,6 +208,18 @@ main() is int {
             Keys(n % 5, Descending(Own(key: n % 11)));
         }).agree(),
         "a second key that orders itself, descending"
+    );
+    t = t.ok(
+        Both(keys: spread.map() -> n {
+            Told(key: n);
+        }).agree(),
+        "an object of the program, the greatest first"
+    );
+    t = t.ok(
+        Both(keys: spread.map() -> n {
+            Keys(Told(key: (n % 5).string()), Descending(Told(key: n % 11)));
+        }).agree(),
+        "objects of the program inside Keys and Descending"
     );
     let plain = [Keys(2, 'a'), Keys(1, 'b'), Keys(1, 'a')].ordering().map() -> keys {
         keys.first().string() + keys.second().string();

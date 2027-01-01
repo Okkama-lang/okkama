@@ -364,6 +364,9 @@ pub struct Object {
     pub does: Vec<Witness>,
     /// Функция `destroy`: `[destroy C]`, `(self) -> void` (§7).
     pub destroy: Option<FuncId>,
+    /// The fields its `order` action compares, when it does nothing else (#1932): sorting then compares them
+    /// without calling it. Empty for every other object.
+    pub order: Vec<OrderKey>,
     /// Системный объект рантайма (`NativeFailure`, §9): значения создаёт
     /// только рантайм, класс даёт backend; actions — чтения полей.
     pub builtin: bool,
@@ -377,6 +380,14 @@ impl Object {
     pub fn is_native_failure(&self) -> bool {
         self.builtin && self.name == "NativeFailure"
     }
+}
+
+/// One field an object is ordered by (#1932).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OrderKey {
+    pub field: usize,
+    /// The greatest value comes first.
+    pub descending: bool,
 }
 
 /// Реализация роли объектом: функция для каждого слота роли по порядку.

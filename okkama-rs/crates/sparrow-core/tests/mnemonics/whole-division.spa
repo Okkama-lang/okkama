@@ -1,5 +1,5 @@
 ; `int.div` on both engines (#1686): truncation toward zero, inline and big operands.
-sparrow 24
+sparrow 25
 module "mnemonics-whole-division" "1.0.0"
 type t0 int
 type t1 str

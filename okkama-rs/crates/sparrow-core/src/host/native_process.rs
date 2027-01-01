@@ -440,6 +440,7 @@ mod tests {
                     .collect(),
                 does: vec![],
                 destroy: None,
+                order: vec![],
                 builtin: true,
             }],
             ..Program::default()

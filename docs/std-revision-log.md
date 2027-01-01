@@ -3738,8 +3738,8 @@ binary search 237 instead of 215.
 - `Union` and the other sets of two sets are views and have no `+`: gather them first, `OrderedSet(either) + x`.
 - `Deque` keeps `prefix` and `suffix`: `+` would not say which end. `List` has no index on purpose, and `Deque.item` walks.
 - A heap is its sorted beginning and a leftist tree of what was added later: draining runs no comparison.
-- Keys of `SortedBy` with a natural order are compared by the runtime (`intrinsics.rs` `ranked_order`, which knows
-  `Ranked` by its name and its field `ranking`: rename both together).
+- Keys of `SortedBy` with a natural order are compared by the runtime (`intrinsics.rs` `key_parts`; since #1932 by
+  the fields the compiler reads from `order`, so names are free to change).
 - `Chained` takes its parts one by one and `Flattened` a collection of them: `@@T` cannot be unpacked into `...Iterating<T>`.
 - A view never reads past the last item it gives (#1700) and takes every position of its source once (#1704).
 

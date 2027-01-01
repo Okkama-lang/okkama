@@ -4,7 +4,7 @@ Sparrow is the bytecode of Okkama: `okkama build` writes it,
 the Sparrow runtime (`sparrow`, `okkama exec`; its current version is Tweed) verifies it
 and runs it, as machine code or on its interpreter (chapter 17). This book teaches its
 text form, Sparrow assembly (`.spa`), well enough to read what the compiler produces
-and to write programs by hand. It describes SPB version 24, the format of Okkama
+and to write programs by hand. It describes SPB version 25, the format of Okkama
 0.13.
 
 Every example lives in [examples/](examples/) and is assembled, checked and
@@ -74,12 +74,12 @@ result. Comments start with `;`.
 ## 3. The shape of a file
 
 ```text
-sparrow 24                      ; format version
+sparrow 25                      ; format version
 module "name" "version"         ; the module's name and version (may be "")
 type t0 …                       ; the type table, in order
 enum enum0 "Name" ["a", "b"]    ; enums with their cases
 role role0 "Name" [builtin] { method "m" [t…] -> t… … }
-object obj0 "Name" [builtin] { field "f" t… … does role0 [f…] destroy f… }
+object obj0 "Name" [builtin] { field "f" t… … does role0 [f…] destroy f… order 0 }
 variant variant0 "Name" { case "c" obj1 … }  ; an enum with payloads (chapter 9)
 handle "Name"                   ; opaque host types (handles)
 cap cap0 "Name" obj0 { field "f" f… }
@@ -89,6 +89,11 @@ entry f3                        ; the program's main
 tests { test "name" f5 … }      ; or a test profile
 unimplemented "app.ok" 12       ; a `...` stub site of the source (#1402)
 ```
+
+`order N [descending]` in an object names a field that its `order` action
+compares, first to last (#1932). The compiler writes it when the action does
+nothing else. Sorting then compares the fields itself and does not call the
+action.
 
 A module constant (`const`, #153) is a global: `global.get` reads it, and
 the first read builds it. A constant whose value is plain data — scalars,

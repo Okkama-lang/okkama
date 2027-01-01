@@ -1,5 +1,12 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## Sort keys come from the body of `order` (#1932, 2027-01-01)
+
+- The compiler recognises two bodies, a field against the same field of the other object and the two-key form of `Keys.order`, and records
+  the fields. The runtime knows no object of std by its name for this, and an object of a program gets the same speed.
+- A body that is not one of these is called for every comparison. An optimisation that depends on the name of an object or of a hidden field
+  is not allowed: a project may have a module with the path of a std one, and a rename switches the optimisation off without a failing test.
+
 ## A duration is a number times a unit (#1930, the owner, 2027-01-01)
 
 - `time` has the constants `Nanosecond` … `Day`, whole nanoseconds, and `Duration(nanoseconds)` takes an int or a rat. The constants are ints because `int * rat` is
@@ -588,9 +595,8 @@ drains what it waits for.
 - `OrderedSet` and `Frequencies` need a T that can be a map key; `LinearSet` and `LinearFrequencies` take any T with
   equality. A quietly linear set was the slowest thing in `collections`.
 - A view takes each position of its source once and never reads past the last item it gives (#1700, #1704).
-- The runtime knows `collections.ordering::Ranked` by name and compares its natural keys itself; since #1707 also
-  `compare::Descending` and `compare::Keys`, nested in any way up to eight natural keys (`key_parts` in `intrinsics.rs`).
-  Their field names are part of that: rename them there too. One key with an `order` of its own, and the actions run.
+- The runtime compares the natural keys of `Ranked`, `Descending` and `Keys` itself (#1707), nested in any way up to eight of them
+  (`key_parts` in `intrinsics.rs`). One key with an `order` of its own, and the actions run. Since #1932 no name is part of that.
 
 ## A slice of a buffer is a view from a quarter of its room (#1703, 2026-12-25)
 

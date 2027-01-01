@@ -46,7 +46,7 @@ pub(super) fn literal_condition(expr: &ast::Expr) -> Option<bool> {
     }
 }
 
-pub(super) fn strip_grouping(expr: &ast::Expr) -> &ast::Expr {
+pub(crate) fn strip_grouping(expr: &ast::Expr) -> &ast::Expr {
     match &expr.kind {
         ast::ExprKind::Grouping(inner) => strip_grouping(inner),
         _ => expr,

@@ -561,8 +561,19 @@ pub struct ObjectDecl {
     pub fields: Vec<(String, TypeRef)>,
     pub does: Vec<Witness>,
     pub destroy: Option<FuncRef>,
+    /// The fields the object's `order` compares, first to last, when it does nothing else (#1932): a sort may
+    /// compare them itself. Empty when `order` has to be called.
+    pub order: Vec<OrderKey>,
     /// Системный объект рантайма (`NativeFailure`, `Cancelled`).
     pub builtin: bool,
+}
+
+/// One field an object is ordered by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OrderKey {
+    pub field: u32,
+    /// The greatest value comes first.
+    pub descending: bool,
 }
 
 impl ObjectDecl {

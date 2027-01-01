@@ -1174,12 +1174,13 @@ struct KeyPart {
     descending: bool,
 }
 
-/// How many natural keys one element may be sorted by without its `order` action.
+/// How many natural keys one element may be sorted by without its `order` action, and how deep they may lie.
 const KEY_PARTS: usize = 8;
 
-/// The natural keys that decide the order of `element`, first to last, when the objects of std it is made of compare
-/// nothing else (#1702, #1707): the key of a `Ranked`, the reverse of a `Descending`, the two of a `Keys`. Sorting by
-/// them then runs no action for a comparison. None when a key has an order of its own.
+/// The natural keys that decide the order of `element`, first to last, when the `order` of its object, and of the
+/// objects it is ordered by, only compares fields ([`okkama_sparrow::ObjectDecl::order`], #1932): a `Ranked` with its
+/// key, a `Descending`, a `Keys`, an object of the program's own. Sorting by them then runs no action for a comparison.
+/// None when a key has an order of its own.
 fn key_parts(program: &okkama_sparrow::Program, element: okkama_sparrow::TypeRef) -> Option<Vec<KeyPart>> {
     fn collect(
         program: &okkama_sparrow::Program,
@@ -1194,22 +1195,18 @@ fn key_parts(program: &okkama_sparrow::Program, element: okkama_sparrow::TypeRef
         }
         let Type::Object(object) = program.ty(ty)? else { return None };
         let declared = &program.objects[object.0 as usize];
-        let mut inner = |index: usize, descending: bool| {
-            path.push(index);
-            let found = collect(program, declared.fields[index].1, path, descending, parts);
-            path.pop();
-            found
-        };
-        let fields: Vec<&str> = declared.fields.iter().map(|(name, _)| name.as_str()).collect();
-        match (declared.name.split('<').next()?, &fields[..]) {
-            ("collections.ordering::Ranked", ["origin", "ranking"]) => inner(1, descending),
-            ("compare::Descending", ["key"]) => inner(0, !descending),
-            ("compare::Keys", ["first", "second"]) => {
-                inner(0, descending)?;
-                inner(1, descending)
-            }
-            _ => None,
+        // An object may be ordered by a field of its own type.
+        if declared.order.is_empty() || path.len() == KEY_PARTS {
+            return None;
         }
+        for key in &declared.order {
+            let index = key.field as usize;
+            path.push(index);
+            let found = collect(program, declared.fields[index].1, path, descending != key.descending, parts);
+            path.pop();
+            found?;
+        }
+        Some(())
     }
     let mut parts = Vec::new();
     collect(program, element, &mut Vec::new(), false, &mut parts)?;
@@ -1443,13 +1440,29 @@ mod sort_tests {
         }
     }
 
+    /// #1932: the keys follow what the program says of each object, however deep, and not the objects' names.
+    #[test]
+    fn keys_follow_the_fields_objects_are_ordered_by() {
+        use super::{KeyPart, NaturalOrder, key_parts};
+        let program = okkama_sparrow::assemble(
+            "sparrow 25\nmodule \"keys\" \"1.0.0\"\ntype t0 int\ntype t1 str\ntype t2 object obj0\ntype t3 object obj1\ntype t4 object obj2\ntype t5 object obj3\nobject obj0 \"Pair\" {\n field \"note\" t1\n field \"name\" t1\n field \"level\" t0\n order 2 descending\n order 1\n}\nobject obj1 \"Turned\" {\n field \"pair\" t2\n order 0 descending\n}\nobject obj2 \"compare::Descending<int>\" {\n field \"key\" t0\n}\nobject obj3 \"Chain\" {\n field \"next\" t5\n order 0\n}\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\nentry f0\n",
+        )
+        .unwrap();
+        let part = |path: &[usize], order, descending| KeyPart { path: path.to_vec(), order, descending };
+        let keys = |ty| key_parts(&program, okkama_sparrow::TypeRef(ty));
+        assert_eq!(keys(2), Some(vec![part(&[2], NaturalOrder::Int, true), part(&[1], NaturalOrder::Str, false)]));
+        assert_eq!(keys(3), Some(vec![part(&[0, 2], NaturalOrder::Int, false), part(&[0, 1], NaturalOrder::Str, true)]));
+        assert_eq!(keys(4), None, "an object with a name of std that says nothing");
+        assert_eq!(keys(5), None, "an object ordered by one of its own type");
+    }
+
     /// #1150: small ints sort by their tagged words, with or without big ones among them: the same order as their
     /// values, negatives, duplicates and the small range's ends included.
     #[test]
     fn ints_sort_in_value_order_small_or_big() {
         use crate::word;
         let program = okkama_sparrow::assemble(
-            "sparrow 24\nmodule \"sort\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\nentry f0\n",
+            "sparrow 25\nmodule \"sort\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\nentry f0\n",
         )
         .unwrap();
         let mut runtime = crate::runtime::Runtime::new(crate::program::Loaded::new(program)).unwrap();
