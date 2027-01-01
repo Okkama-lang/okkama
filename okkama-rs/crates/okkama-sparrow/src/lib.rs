@@ -11,6 +11,7 @@
 
 pub mod layout;
 pub mod session;
+pub mod stops;
 
 mod asm;
 mod codec;

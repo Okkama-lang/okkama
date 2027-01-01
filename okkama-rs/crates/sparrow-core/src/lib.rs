@@ -224,8 +224,25 @@ pub fn run_held(
         let program = decode_runtime(&bytes).map_err(|e| Error(e.to_string()))?;
         let mut runtime = configured_runtime(program, arguments, false, worker_command, limits)?;
         runtime.use_engine(Engine::Interpreter);
-        runtime.hold(hold);
+        runtime.hold(Box::new(hold));
         Ok(execute(&mut runtime).map_err(|failure| *failure))
+    })
+}
+
+/// `run_test_report_with` under a debugger (#1866), as [`run_held`].
+#[cfg(not(target_family = "wasm"))]
+pub fn run_tests_held(
+    bytes: Vec<u8>,
+    plan: test_report::TestPlan,
+    progress: Option<Box<dyn std::io::Write + Send>>,
+    worker_command: Vec<std::ffi::OsString>,
+    limits: budget::Limits,
+    hold: debug::Hold,
+) -> Result<test_report::TestReport, Error> {
+    on_vm_thread(move || {
+        let program = decode_runtime(&bytes).map_err(|e| Error(e.to_string()))?;
+        let setup = TestSetup { engine: Some(Engine::Interpreter), hold: Some(Box::new(hold)).into(), ..TestSetup::default() };
+        test_profile(program, plan, progress, worker_command, &limits, &setup)
     })
 }
 
@@ -402,7 +419,13 @@ pub fn run_tests_embedded(bytes: Vec<u8>, embedding: Embedding, plan: test_repor
     on_vm_thread(move || {
         let program = decode_runtime(&bytes).map_err(|e| Error(e.to_string()))?;
         let Embedding { arguments: _, stdin, limits, pieces: streamed, batching } = embedding;
-        let setup = TestSetup { engine: Some(Engine::Interpreter), stdin, emulated_workers: true };
+        let setup = TestSetup {
+            engine: Some(Engine::Interpreter),
+            stdin,
+            emulated_workers: true,
+            #[cfg(not(target_family = "wasm"))]
+            hold: Default::default(),
+        };
         let (report, output) = Receiver::receive(&Receiver::new(streamed, batching), || {
             // A line at a time: the report is written in fragments, and each write is a piece the page receives.
             test_profile(program, plan, Some(Box::new(std::io::LineWriter::new(stdout::Buffered))), Vec::new(), &limits, &setup)
@@ -418,6 +441,9 @@ struct TestSetup {
     stdin: Option<Vec<u8>>,
     /// Workers emulated in this instance (#1127).
     emulated_workers: bool,
+    /// A debugger's hold, which goes from test to test (#1866).
+    #[cfg(not(target_family = "wasm"))]
+    hold: std::cell::RefCell<Option<Box<debug::Hold>>>,
 }
 
 /// The natives of an SPB program, each once, in the ABI's order (#1125, #1135).
@@ -804,7 +830,13 @@ fn test_program(
             host.test_failures = Some(Vec::new());
             host.test_cases = test_report::SubCaseState::new(only);
         }
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(hold) = setup.hold.take() {
+            runtime.hold(hold);
+        }
         let outcome = runtime.run_function(function.0 as usize, stack_bytes());
+        #[cfg(not(target_family = "wasm"))]
+        setup.hold.replace(runtime.release());
         // `SPARROW_CORE_STATS` counts each test's runtime as well (#555).
         if let Some(report) = runtime.stats_report() {
             eprint!("{report}");

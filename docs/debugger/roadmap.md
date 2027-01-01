@@ -30,7 +30,7 @@ work on the same day: the tickets move to the milestone v0.13 one at a time. Unt
 
 **Done.** #1862, the programs and their stops. #1863, the build for a debugger: an instruction before each statement says where to stop. #1864, the
 variables: for each instruction the names it sees, their types and their registers. #1865, the session: a run
-stops at a statement, answers questions there, goes on and ends.
+stops at a statement, answers questions there, goes on and ends. #1866: breakpoints on lines, and steps into, over and out.
 
 **Answers to the questions of [Architecture](architecture.md) §8.** Two specialized interpreter paths and a debug profile. Source launch only. All tasks of
 one runtime stop together. Private fields are shown; a computed projection is not run and shows "not evaluated". Input comes from a file or is

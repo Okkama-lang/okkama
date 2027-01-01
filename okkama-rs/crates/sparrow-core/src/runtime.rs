@@ -356,10 +356,17 @@ impl Runtime {
 
     /// #1865: a debugger holds this run, which is on the interpreter without tiers.
     #[cfg(not(target_family = "wasm"))]
-    pub(crate) fn hold(&mut self, hold: crate::debug::Hold) {
+    pub(crate) fn hold(&mut self, hold: Box<crate::debug::Hold>) {
         let interp = self.interp.as_ref().expect("the interpreter").ptr();
         // SAFETY: a live interpreter, and nothing runs yet.
-        unsafe { (*interp).hold = Some(Box::new(hold)) };
+        unsafe { (*interp).hold = Some(hold) };
+    }
+
+    /// The debugger's hold, for another run.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn release(&mut self) -> Option<Box<crate::debug::Hold>> {
+        // SAFETY: as for `hold`; the run is over.
+        self.interp.as_ref().and_then(|interp| unsafe { (*interp.ptr()).hold.take() })
     }
 
     /// A new closure of `closure`'s function over the same captures (`worker.bind`).

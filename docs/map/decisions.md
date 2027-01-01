@@ -38,6 +38,11 @@ every command, so the rest is lowered too and then dropped. A file without `main
 - One `okkama` with both loops, no second build for the debugger (#1865): it costs 52 KB.
 - Only the VM thread reads the runtime, and only while it is stopped. An order names the stop it speaks of; one for another stop is refused.
 - A debugger that goes away ends the run, as an interrupt does.
+- Steps go by lines (#1866). A breakpoint on a line is at the first statement that begins there, in every function made from it; a line
+  where nothing begins gives its breakpoint to the next statement of the same block, and to no other action.
+- A step that leaves an action stops in the middle of the caller's line only when the program still says something there (`does_something`): a `let`
+  does not. What the action left behind is destroyed without a stop, unless the step goes into it.
+- A source that is not shown (std) has no stops. A step over the last line of an action called back by one ends at the next call of it.
 - P0 keeps the metadata in memory. Attach, several processes, JIT and recording are in the Backlog.
 
 ## `run` and `build` leave out the imports of tests (#1934, 2027-01-01)

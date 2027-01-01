@@ -17,6 +17,7 @@ use crate::syntax::print::{Format, PrintOptions, print_program, tokens_json, tok
 use crate::syntax::{self, ParseMode, ParseOptions, ast, lexer, prune};
 use okkama_runtime_core::lines;
 
+pub mod debugger;
 pub mod locations;
 pub mod regex;
 pub mod trace;

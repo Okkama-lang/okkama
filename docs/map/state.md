@@ -56,7 +56,7 @@
 
 ## #1859 — the debugger: the plan and the expected stops (2027-01-01)
 
-- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. Next ticket: #1866.
+- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. Next ticket: #1868.
 - #1862: `okkama-cli/tests/debugger/`, a program with named lines and a `.steps` file for each case: what a user does, where the program stops, the stack
   and the variables. The format stands in `tests/debugger.rs`, which keeps the files sound and runs the programs with and without passes. The
   speed before any change is in `okkama-docs/benchmarks/debugger-baseline-2027-01-01.json`.
@@ -70,11 +70,17 @@
   type of each. `BodyLowerer::see` (`lowering/body/visible.rs`) writes a `Binding` into `module.debug.bindings` for each new name or value, and the
   builder puts `InstKind::Scope` before the next instruction of each block. A call of `see` belongs after every change of `vars`, `scopes` or
   `self_value`. Tests: `tests/debugger/variables.ok` names what each line sees, and each stop of the `.steps` files finds its variables.
-- #1865, the session: `sparrow_core::debug::session(places, paused)` gives a `Session` for the debugger's thread and a `Hold` for `run_held`. The run
-  stops only at places (`Function::points`), when `pause` was called; breakpoints and steps are #1866. `Session::ask` runs a function on the VM
+- #1865, the session: `sparrow_core::debug::session(stops, paused)` gives a `Session` for the debugger's thread and a `Hold` for `run_held`. The run
+  stops only at places (`Function::points`) and where a step comes back to (#1866). `Session::ask` runs a function on the VM
   thread while the run is stopped; what a stop shows of the values (#1868) goes into `Stopped`. `interp::run<HELD>` is compiled twice; the held
   one publishes `pc` at each instruction, because a `destroy` runs inside an instruction that no call published. Not in the WASM build.
   Tests: `okkama-cli/tests/debugger_session.rs`. A run that waits for input or a timer stops only when it comes to a place (#1867).
+- #1866, breakpoints and steps: `commands::debugger::Debugged` (compiler) works out for each shown function its `okkama_sparrow::stops::Stops`, resolves
+  a breakpoint on a line (`At`, or `Nowhere` with the reason), and names the actions and lines of a stack. `Session::breakpoints` replaces the whole
+  set while the program runs; `Session::go(number, Way::{On, Into, Over, Out})`. The step itself lives in `Hold` (`looks`, `left`, `parks`, `arrive`), so the VM
+  thread asks nobody on the way. `run_tests_held` is `run -t` under a debugger. Tests: `okkama-cli/tests/debugger.rs` runs the `.steps` files,
+  `debugger_session.rs` has steps on one line, destructors, failures, tasks. Left to #1876: a step out of a task that the scheduler
+  resumed ends at the next shown place, whichever task has it.
 - Measured for #1865 (release, macOS arm64): `okkama` 25,609,120 → 25,661,152 bytes (+0.2%), the machine code of the ordinary loop is the same but
   for one `nop` after its end.
 

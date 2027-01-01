@@ -434,6 +434,14 @@ impl Interp {
         }
     }
 
+    /// Tell the debugger, if there is one, that activations were left ([`crate::debug::Hold::left`]).
+    #[cfg(not(target_family = "wasm"))]
+    fn left(&mut self, back: bool) {
+        if let Some(hold) = &mut self.hold {
+            hold.left(self.activations.len(), self.activations.last().map(|below| below.function), back);
+        }
+    }
+
     /// Leave every activation above `base`.
     fn pop_to(&mut self, base: usize) {
         while self.activations.len() > base {
@@ -903,10 +911,14 @@ fn unwind(ctx: *mut Ctx, interp: *mut Interp, base: usize, pc: usize) -> bool {
             unsafe { *regs.add(handler.failure.0 as usize) = (*ctx).failure };
             it!().activations[index].pc = target.pc;
             it!().activations[index].waiting = Waiting::No;
+            #[cfg(not(target_family = "wasm"))]
+            it!().left(false);
             return true;
         }
     }
     it!().pop_to(base);
+    #[cfg(not(target_family = "wasm"))]
+    it!().left(false);
     false
 }
 
@@ -928,7 +940,9 @@ fn held(ctx: *mut Ctx, interp: *mut Interp) -> bool {
     // SAFETY: as for `run`; the hold runs no code of the program, so nothing else reaches the interpreter meanwhile.
     let Interp { activations, hold, .. } = unsafe { &mut *interp };
     let frames = || activations.iter().rev().map(|at| crate::debug::Frame { function: at.function, pc: at.pc }).collect();
-    if hold.as_mut().expect("a debugger").arrive(frames) == crate::debug::After::Go {
+    let at = activations.last().expect("an activation");
+    let at = crate::debug::Frame { function: at.function, pc: at.pc };
+    if hold.as_mut().expect("a debugger").arrive(at, activations.len(), frames) == crate::debug::After::Go {
         return false;
     }
     let (runtime, _) = unsafe { parts(ctx) };
@@ -1033,6 +1047,10 @@ fn run<const HELD: bool>(ctx: *mut Ctx, interp: *mut Interp, base: usize, start:
                     }
                 }
                 crate::tasks::set(this, crate::tasks::RESUME, pc as u64 + 1);
+                #[cfg(not(target_family = "wasm"))]
+                if HELD && let Some(hold) = &mut it!().hold {
+                    hold.parks(base + 1, this);
+                }
                 it!().pop_to(base);
                 return 1;
             }
@@ -1208,7 +1226,8 @@ fn run<const HELD: bool>(ctx: *mut Ctx, interp: *mut Interp, base: usize, start:
         if HELD {
             // A `destroy` or a callback runs inside an instruction that no call published.
             it!().activations.last_mut().expect("an activation").pc = pc as u32;
-            if it!().hold.as_ref().is_some_and(|hold| hold.is_place(function, pc)) && held(ctx, interp) {
+            let depth = it!().activations.len();
+            if it!().hold.as_mut().is_some_and(|hold| hold.looks(function, pc, depth, this)) && held(ctx, interp) {
                 fail!();
             }
         }
@@ -1563,10 +1582,18 @@ fn run<const HELD: bool>(ctx: *mut Ctx, interp: *mut Interp, base: usize, start:
                     // An async body's outcome is reserved; `run_body` settles its Future (#587). It is the base.
                     crate::tasks::rt_complete(ctx, this, value);
                     it!().pop_to(base);
+                    #[cfg(not(target_family = "wasm"))]
+                    if HELD {
+                        it!().left(true);
+                    }
                     return 0;
                 }
                 let activation = it!().activations.pop().expect("an activation");
                 it!().stack.pop(activation.mark, activation.count);
+                #[cfg(not(target_family = "wasm"))]
+                if HELD {
+                    it!().left(true);
+                }
                 if it!().activations.len() == base {
                     return value;
                 }

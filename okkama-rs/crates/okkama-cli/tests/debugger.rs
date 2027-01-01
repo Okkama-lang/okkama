@@ -16,12 +16,14 @@
 //! has something left to do with the result, and at the next statement otherwise. A breakpoint on the way is the reason of the stop;
 //! it is reached where its line begins, not by a return into the middle of it.
 //!
-//! The stops are written by hand from the meaning of the program. These tests keep the files sound; the
-//! debugger runs them as its parts arrive (#1866, #1868, #1870). `points.ok` belongs to `debugger_points.rs`.
+//! The stops are written by hand from the meaning of the program. These tests keep the files sound and run them in the
+//! debugger, as far as it has come: the stops (#1866), and next the values (#1868) and the command (#1870). `points.ok` belongs to `debugger_points.rs`.
 mod tree;
 
 use okkama_compiler::ir::{self, BindingRole};
+use okkama_compiler::commands::debugger::{Breakpoint, Debugged};
 use okkama_compiler::lowering::{LoadedModule, ModuleLoader};
+use sparrow_core::debug::{Reason, Way, session};
 use okkama_compiler::{SourceFile, commands};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -223,6 +225,82 @@ fn every_stop_finds_its_variables() {
             assert!(right, "{}: {line:?} {values:?} shows {shown:?}", case.name);
         }
     }
+}
+
+/// A debugger stops where the scripts say, for the reason they give and with the stack they show (#1866).
+#[test]
+fn the_debugger_stops_where_the_scripts_say() {
+    let mut differ = Vec::new();
+    for case in cases() {
+        let tests = case.command.contains(&"-t");
+        let text = |file: &str| std::fs::read_to_string(case.dir.join(file)).unwrap();
+        let sources = [SourceFile::new(case.root.clone(), text(&case.root)).unwrap()];
+        let (module, _) = commands::lower_debug(&sources, tests, &mut |tests| Files { case: &case, tests }).unwrap_or_else(|report| panic!("{}: {}", case.name, report.text));
+        let bytes = okkama_sparrow::encode(&okkama_compiler::codegen::sparrow::generate(&module).unwrap()).unwrap();
+        let debugged = Debugged::new(&module, |source| case.dir.join(source.name()).is_file());
+        let (session, hold) = session(debugged.stops(), false);
+        // The run starts with the first `run`.
+        let mut start = Some(hold);
+        let mut run = None;
+        let (mut set, mut at): (BTreeMap<&Line, Vec<(u32, u32)>>, _) = (BTreeMap::new(), 0);
+        for step in &case.steps {
+            let (action, end) = match step {
+                Step::Break(place) => {
+                    let line = marks(&text(&place.0))[&place.1] as u32;
+                    let Breakpoint::At { line: found, places } = debugged.breakpoint(&place.0, line) else { panic!("{}: {place:?}", case.name) };
+                    assert_eq!(found, line, "{}: {place:?}", case.name);
+                    set.insert(place, places);
+                    session.breakpoints(set.values().flatten().copied().collect());
+                    continue;
+                }
+                Step::Clear(place) => {
+                    set.remove(place);
+                    session.breakpoints(set.values().flatten().copied().collect());
+                    continue;
+                }
+                Step::Go(action, end) => (action, end),
+            };
+            if let Some(hold) = start.take() {
+                let bytes = bytes.clone();
+                run = Some(std::thread::spawn(move || match tests {
+                    true => sparrow_core::run_tests_held(bytes, Default::default(), None, Vec::new(), Default::default(), hold).map(|report| i64::from(!report.passed())),
+                    false => sparrow_core::run_held(bytes, Vec::new(), Vec::new(), Default::default(), hold).unwrap().map_err(|(error, _)| error),
+                }));
+            } else {
+                let way = match action.as_str() {
+                    "into" => Way::Into,
+                    "over" => Way::Over,
+                    "out" => Way::Out,
+                    _ => Way::On,
+                };
+                session.go(at, way).unwrap();
+            }
+            let found = session.stop().map(|stop| {
+                at = stop.number;
+                let inner = stop.frames[0];
+                let func = ir::FuncId(inner.function as usize);
+                let frames: Vec<String> = stop.frames.iter().filter(|frame| !debugged.stops()[frame.function as usize].places.is_empty())
+                    .map(|frame| debugged.name(frame.function))
+                    .collect();
+                (stop.reason, module.source_of(func).unwrap().name().to_string(), debugged.line(inner.function, inner.pc, true).unwrap(), frames)
+            });
+            let expected = match end {
+                End::Exit(_) => None,
+                End::Stop { breakpoint, line, frames, .. } => {
+                    let reason = if *breakpoint { Reason::Breakpoint } else { Reason::Step };
+                    Some((reason, line.0.clone(), marks(&text(&line.0))[&line.1] as u32, frames.clone()))
+                }
+            };
+            if found != expected {
+                differ.push(format!("{}: {action} -> {end:?}\n  found {found:?}", case.name));
+                break;
+            }
+            if let End::Exit(status) = end {
+                assert_eq!(run.take().unwrap().join().unwrap().unwrap(), i64::from(*status), "{}", case.name);
+            }
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
 }
 
 /// The programs do the same in the build for a debugger, on the interpreter, as in an ordinary one.
