@@ -580,8 +580,8 @@ may live under `pkg/`. Steps run in declaration order. They are trusted
 build code, with no sandbox.
 
 `blade generate` runs only generation; `blade build`, `blade run`,
-`blade test` and `blade check` generate first. Test and check accept an app
-name or `--all`, like build; test runs `okkama run -t` on the entry files.
+`blade test` and `blade check` generate first. Check accepts an app name or
+`--all`, like build; test runs the tests of the whole project (§15.1).
 The compiler and LSP see the outputs as ordinary source modules.
 Dependencies' hooks are not run: published packages ship generated files.
 

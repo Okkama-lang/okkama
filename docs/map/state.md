@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## #1676 — `blade test` for the whole project (2027-01-01)
+
+- `blade/src/suite.rs`: files of the project → modules (`units`) → one `okkama run -t` each (`run`), the total read from its lines. `project::test` generates,
+  checks dependencies and builds native packages first. Tests: `blade/tests/suite.rs`.
+- The sentences about `blade test` in `docs/agents` (workflow 6-7, layout 7, design 9) and in `AGENTS.md` say so.
+
 ## #1886 — older charsets (2027-01-01)
 
 - The second pass of the std revision has begun: its table is at the end of `docs/std-revision-protocol.md`.
@@ -241,8 +247,7 @@ for checks, performance measurements and the known locale test on the older bran
 ## #1789 — `okkama agents`: design v0.7, layout v0.5, evaluate v0.3.0 (2026-12-27)
 
 `docs/agents/{design,layout,evaluate}.md` have the SHA-256 the ticket gives; no code of the command changed. Tests in
-`okkama-cli/tests/agents.rs`: what the short views say, and the contrasts compiled and run. When #1676 lands, look again at the
-sentences about `blade test` in `workflow.md` 6-7, in `design.md` section 9 and in `layout.md` section 7. Experiments with models
+`okkama-cli/tests/agents.rs`: what the short views say, and the contrasts compiled and run. Experiments with models
 are the owner's.
 
 ## 0.12.8: fix release (2027-01-01; #1832, #1839, #1841, #1845, #1848, #1855, #1856, #1882, #1883)

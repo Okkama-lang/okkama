@@ -28,7 +28,7 @@ A trivial edit needs only the workflow. `okkama agents evaluate` is only for an 
 2. `okkama fmt -w FILE.ok`.
 3. `okkama lint FILE.ok`, then fix what it reports.
 4. `okkama run -t FILE.ok` for every module that has tests: it runs the named file's tests, not those of the
-   modules it imports, and neither does `blade test`.
+   modules it imports. In a Blade project `blade test` runs every test of the project.
 
 ## Before you deliver
 

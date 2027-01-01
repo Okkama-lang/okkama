@@ -6,6 +6,7 @@ pub mod lock;
 pub mod manifest;
 mod native;
 pub mod project;
+pub mod suite;
 mod supervise;
 mod toolchain;
 pub mod version;
@@ -34,7 +35,11 @@ USAGE:
     blade remove NAME                drop a dependency (from [dependencies] and
                                      every app) and what only it needed
     blade generate                   run code generators declared by [[generate]]
-    blade test [APP|--all]           generate, then run entry tests (okkama run -t)
+    blade test [APP|--all]           generate, then run every test of the project,
+                                     the files found under its root, one module
+                                     after another (okkama run -t); with APP,
+                                     only those of the modules the app imports
+                                     and of the suites that import them
     blade check [APP|--all]          generate, then check entry modules
     blade build [APP|--all]          compile the project as [build] says, or
                                      the app APP, or each app on its own
@@ -85,6 +90,15 @@ APP is the name exactly as declared, a project-relative path.
     env = {}
     [apps.\"cmd/web\".dependencies]  # its own; one version of a package
                                    # serves the whole project
+Tests are found without a list: every .ok file with a test or a checked
+documentation example, each module once however many import it. Files that
+nothing imports and that declare the module of a file beside them are tested as
+part of it. Hidden directories, target/, pkg/ and nested packages are not
+searched. A failure does not stop the rest; the exit status is 1 when a test
+failed or a module did not run, 4 when there are no tests.
+    [test]
+    exclude = [\"tests/broken/**\"]  # globs of files that are not tests
+
 Project-level code generation (also with apps), before build/run/test/check:
     [[generate]]
     inputs = [\"data/**/*.txt\"]  # relative globs; no .. or absolute paths
@@ -137,9 +151,12 @@ struct CommandGenerate {
     args: Vec<String>,
 }
 
-struct CommandVerify {
+struct CommandTest {
     args: Vec<String>,
-    tests: bool,
+}
+
+struct CommandCheck {
+    args: Vec<String>,
 }
 
 struct CommandRun {
@@ -342,9 +359,36 @@ impl Command for CommandGenerate {
     }
 }
 
-impl Command for CommandVerify {
+impl Command for CommandTest {
     fn execute(&self) -> ExitCode {
-        let Ok((which, [])) = selection(&self.args) else { return failure("usage: blade test|check [APP|--all]"); };
+        let Ok((which, [])) = selection(&self.args) else { return failure("usage: blade test [APP|--all]"); };
+        let apps = match project_root().and_then(|root| project::Apps::read(&root)) {
+            Ok(apps) => apps, Err(error) => return failure(&error),
+        };
+        // The suite is the project's, so it needs no app named; an app narrows it.
+        let only = match &which {
+            project::Selection::App(_) => match apps.select(&which) {
+                Ok(programs) => Some(programs[0]), Err(error) => return failure(&error),
+            },
+            _ => None,
+        };
+        match project::test(&apps, only) {
+            Ok(Some(summary)) => {
+                print!("{}", summary.text());
+                if summary.failures.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(1) }
+            }
+            Ok(None) => {
+                eprintln!("blade: no tests: no module has a test or a checked documentation example");
+                ExitCode::from(4)
+            }
+            Err(error) => failure(&error),
+        }
+    }
+}
+
+impl Command for CommandCheck {
+    fn execute(&self) -> ExitCode {
+        let Ok((which, [])) = selection(&self.args) else { return failure("usage: blade check [APP|--all]"); };
         let apps = match project_root().and_then(|root| project::Apps::read(&root)) {
             Ok(apps) => apps, Err(error) => return failure(&error),
         };
@@ -352,7 +396,7 @@ impl Command for CommandVerify {
             Ok(programs) => programs, Err(error) => return failure(&error),
         };
         for program in programs {
-            if let Err(error) = project::verify(program, self.tests) { return failure(&error); }
+            if let Err(error) = project::check(program) { return failure(&error); }
         }
         ExitCode::SUCCESS
     }
@@ -492,8 +536,8 @@ impl Cli {
             Some("remove")                        => Box::new(CommandRemove { args }),
             Some("update")                        => Box::new(CommandUpdate { args }),
             Some("generate")                      => Box::new(CommandGenerate { args }),
-            Some("test")                          => Box::new(CommandVerify { args, tests: true }),
-            Some("check")                         => Box::new(CommandVerify { args, tests: false }),
+            Some("test")                          => Box::new(CommandTest { args }),
+            Some("check")                         => Box::new(CommandCheck { args }),
             Some("build")                         => Box::new(CommandBuild { args }),
             Some("run")                           => Box::new(CommandRun { args }),
             Some("--help" | "-h" | "help") | None => Box::new(CommandUsage::new(false)),

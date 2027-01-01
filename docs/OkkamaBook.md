@@ -4316,6 +4316,41 @@ okkama run -t --filter parse path/to/module.ok
 `--filter TEXT` runs only the tests whose names contain TEXT, literally and
 case-sensitively; repeated, the tests that contain any of the texts.
 
+In a Blade project `blade test` runs every test of the project, and
+there is no list of files to keep. It looks through the `.ok` files under the
+project's root and runs each module that has a test or a checked documentation
+example, once, however many modules import it. The files of one module run
+together: those of an entry, and a file that nothing imports with the module it
+declares beside it, so a `value_test.ok` can test what `value.ok` hides. A
+failure does not stop the other modules; the last lines name every test that
+failed:
+
+```text
+=== MODULE src/main.ok
+=== RUN   entry
+--- PASS: entry
+PASS
+=== MODULE src/inner/value.ok
+=== RUN   inner
+--- FAIL: inner
+    expected 0, got 42
+FAIL
+
+FAIL: 1 failure, 2 tests in 2 modules
+    src/inner/value.ok: inner
+```
+
+The status is 1 when a test failed or a module did not run, and 4 when the
+project has no tests. `blade test APP` runs the tests of the modules that one app
+imports, and of the suites that import those modules. Hidden directories,
+`target/`, `pkg/` and directories with a `blade.toml` of their own are not
+searched. Files that are broken on purpose are left out in `blade.toml`:
+
+```toml
+[test]
+exclude = ["tests/broken/**"]
+```
+
 `--report human|json|junit` picks how the run is reported. `human`, the
 default, shows each test as it runs (`=== RUN`, then `--- PASS`, `--- FAIL`
 with its failed checks, or `--- SKIP` with its reason) and the verdict. `json`
@@ -4936,8 +4971,8 @@ may live under `pkg/`. Steps run in declaration order. They are trusted
 build code, with no sandbox.
 
 `blade generate` runs only generation; `blade build`, `blade run`,
-`blade test` and `blade check` generate first. Test and check accept an app
-name or `--all`, like build; test runs `okkama run -t` on the entry files.
+`blade test` and `blade check` generate first. Check accepts an app name or
+`--all`, like build; test runs the tests of the whole project (see `okkama run -t` above).
 The compiler and LSP see the outputs as ordinary source modules.
 Dependencies' hooks are not run: published packages ship generated files.
 

@@ -70,6 +70,8 @@ pub fn check_distinct<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<()
 pub struct Manifest {
     /// Project-level code generation, in declaration order.
     pub generate: Vec<Generate>,
+    /// `[test] exclude`: globs of files that `blade test` leaves alone (#1676).
+    pub test_exclude: Vec<String>,
     /// `[module] name`.
     pub name: Option<String>,
     /// `[module] version`.
@@ -147,6 +149,22 @@ impl Manifest {
             }
         }
 
+        if let Some(test) = table.get("test") {
+            let test = test.as_table().ok_or("[test] must be a table")?;
+            if let Some(key) = test.keys().find(|key| *key != "exclude") {
+                return Err(format!("unknown key \"{key}\" in [test] (known: exclude)"));
+            }
+            if let Some(globs) = test.get("exclude") {
+                for glob in globs.as_array().ok_or("[test] exclude must be a list of globs")? {
+                    let glob = glob.as_str().ok_or("[test] exclude must be a list of globs")?;
+                    if !generation_path(glob) {
+                        return Err(format!("[test] exclude: invalid relative glob \"{glob}\" (no .. or absolute paths)"));
+                    }
+                    crate::generate::check_glob(glob).map_err(|error| format!("[test] exclude: {error}"))?;
+                    manifest.test_exclude.push(glob.to_string());
+                }
+            }
+        }
         if let Some(module) = table.get("module") {
             let module = module.as_table().ok_or("[module] must be a table")?;
             manifest.name = string_field(module, "module", "name")?;

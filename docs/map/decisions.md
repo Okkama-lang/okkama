@@ -1,5 +1,11 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## The suite belongs to the project (#1676, 2027-01-01)
+
+- `blade test` needs no app and no list: modules are found as the build finds them. A file that cannot be parsed is run, so it fails instead of vanishing.
+- A file that nothing imports joins the module it declares in its directory; an import through a folder (`"DIR/*"`) does not make a file a module of its own.
+- An app narrows the suite to the modules it reaches, and to the modules no app reaches that import one of them. `okkama run -t` keeps its scope: the named files.
+
 ## The name of a charset means what it says (#1886, 2027-01-01)
 
 - `iso-8859-1` is not read as windows-1252, nor `iso-8859-9` as windows-1254, although the web does it. The other tables follow the Encoding Standard.

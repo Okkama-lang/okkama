@@ -408,9 +408,9 @@ compare three places for the harness: next to the check, in a neighbouring file
 of the joint build and in a separate test module. Moving it to another file of
 one module may make reading easier and leave the dependencies of the build as
 they were: `blade check` and `blade build` still need every import of every file
-in `entry`. A file of the module that is named only on the command line of
-`okkama run -t` is outside that build, but then `blade test` does not run it
-either.
+in `entry`. A file of the module that is not in `entry` and that nothing imports
+is outside that build, and `blade test` still runs it together with the module it
+declares.
 
 The role determines the behaviour of a `fake`. A fixture sets the conditions, and
 the check states what a particular scenario expects. If a shared substitute
@@ -433,12 +433,12 @@ only that there is a result is weaker. For the riskiest replacement, check that
 the former breakage is still detected. When you apply both guides, use AD-09.
 
 Establish which modules the installed test tool visits. A file named in
-`okkama run -t` and a module imported by it have different test scopes. For
-`blade test`, check the installed version, selected applications and actual
-test list. Compare that list with the project suites, including imported and
-standalone modules. Cover any missing modules in the normal project command
-and CI, grouping the files of each build module together. Avoid duplicate runs
-when discovery already covers them. See `okkama agents workflow`.
+`okkama run -t` and a module imported by it have different test scopes.
+`blade test` runs every module of the project once, imported and standalone ones
+included, with the files of each module together; `blade test APP` covers the
+modules of one application. Compare the list of tests it prints before and after
+the move, and check what `[test] exclude` in `blade.toml` leaves out. See
+`okkama agents workflow`.
 
 ### Checklist PL-07 · The boundary of test code
 

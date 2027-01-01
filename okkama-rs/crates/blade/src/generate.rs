@@ -83,8 +83,12 @@ pub fn accepts_input(step: &Generate, file: &str) -> bool {
     crate::manifest::generation_path(file)
         && !parts[..parts.len().saturating_sub(1)].iter().any(|p| p.starts_with('.'))
         && !matches!(parts.first(), Some(&"target" | &"pkg"))
-        && step.inputs.iter().any(|pattern| matches(
-            &pattern.split('/').filter(|p| *p != ".").collect::<Vec<_>>(), &parts))
+        && step.inputs.iter().any(|pattern| accepts(pattern, file))
+}
+
+/// Whether the glob `pattern` names `file`, both relative to the package root.
+pub(crate) fn accepts(pattern: &str, file: &str) -> bool {
+    matches(&pattern.split('/').filter(|p| *p != ".").collect::<Vec<_>>(), &file.split('/').collect::<Vec<_>>())
 }
 
 fn files(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<(), String> {

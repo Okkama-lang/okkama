@@ -2302,6 +2302,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- **Breaking (#1676)** `blade test` runs every test of the project, not only those of the entry module: each module with a
+  `test` or a checked documentation example once, the imported ones and those that nothing imports too. The files of one
+  module run together, a failure does not stop the rest, and the last lines name what failed. Exit status 1: a test failed
+  or a module did not run; 4: the project has no tests. A project with several apps needs no name; `blade test APP` runs the
+  tests of the modules that the app imports and of the suites that import those. `[test] exclude` in `blade.toml` lists
+  files that are not tests. Native packages of the project are built and loaded for the tests.
 - `okkama fmt` and editor formatting keep short single-expression actions,
   computed fields, collection blocks and braced match arms on one line
   (#1812, #1806). The 100-column limit includes indentation and punctuation.

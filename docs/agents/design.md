@@ -631,8 +631,8 @@ project's normal means. Make sure no experimental changes got into the delivery.
 Do not widen a public contract for the sake of testing.
 
 In Okkama, `okkama run -t FILE.ok` runs only the tests of the files named on the
-command line. Tests of imported modules need a run of their own; `okkama agents
-workflow` shows the project-wide loop.
+command line. `blade test` runs those of the whole project, imported modules
+included; see `okkama agents workflow`.
 
 **Match the evidence to the claim.** Rejection of one call proves that this
 call is unavailable through this type in this build. Another path may exist.

@@ -118,7 +118,7 @@ and `module shop/cart v1.0.0;` is an error there.
 | Command | Does |
 |---|---|
 | `blade check [APP\|--all]` | run the `[[generate]]` steps (they may write files), then check the entry module and what it imports |
-| `blade test [APP\|--all]` | run the `[[generate]]` steps, then the tests of the entry module's files only |
+| `blade test [APP\|--all]` | run the `[[generate]]` steps, then every test of the project (section 7) |
 | `blade build`, `blade run [-- ARGS…]` | compile to `target/`, run |
 | `blade generate` | run the `[[generate]]` steps alone |
 | `blade add`, `blade sync`, `blade update` | dependencies, installed into `pkg/` |
@@ -132,31 +132,22 @@ A file in a subdirectory imports another directory from the project root, the di
 
 ## 7. All the tests of a project
 
-`blade test` does not run the tests of imported modules, so a project needs one command that does. Put this script
-into the repository (as `test.sh`), run it from the project root, and use it in CI:
+`blade test` runs them: it finds every `.ok` file of the project with a `test` or a checked documentation example and
+runs each module once, the entry's, the imported ones and those that nothing imports. There is no list to keep.
 
-```sh
-#!/bin/sh
-# The tests of the entry, then of every other module under src/.
-# List the other files of the entry module here too: they cannot run alone.
-status=0
-blade test || status=1
-for file in $(find src -name '*.ok' ! -path src/main.ok | sort); do
-    if output=$(okkama run -t "$file" 2>&1); then
-        printf '== %s\n%s\n' "$file" "$output"
-    else
-        case $output in
-            *"Test run requires at least one test"*) ;;
-            *) printf '== %s\n%s\n' "$file" "$output"; status=1 ;;
-        esac
-    fi
-done
-exit $status
-```
+- The files of one module run together: those of an entry, and a file that nothing imports with the module it declares
+  beside it. So `src/cart_test.ok` with `module shop/cart;` tests the hidden declarations of `src/cart.ok`.
+- `=== MODULE FILES` stands before the tests of each module; the last lines give the total and name every failed test.
+  Exit status: 0 passed, 1 a test failed or a module did not run, 4 the project has no tests, 2 a wrong command or
+  `blade.toml`.
+- `blade test APP` is narrower: the modules that the app imports, and the suites that import one of them. `--all` is the
+  same as no name.
+- Not searched: hidden directories, `target/`, `pkg/`, directories with their own `blade.toml`. Leave files that are
+  broken on purpose out with `[test]` and `exclude = ["tests/broken/**"]` in `blade.toml`.
 
-With `[apps.…]` use `blade test --all` and leave out each entry file. `blade test` itself fails when the entry has
-no test, so keep one there. After moving code or tests, compare the `=== RUN` names before and after: a test that
-silently stopped running looks like a passing one.
+A project with a script that ran `okkama run -t` on each file: run both once, compare the `=== RUN` names, then use
+`blade test` alone, in CI too. After moving code or tests, compare those names again. `okkama run -t FILE…` stays the way
+to run the tests of the named files only.
 
 ## 8. Looking things up
 

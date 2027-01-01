@@ -535,15 +535,45 @@ pub fn generate(project: &Project) -> Result<(), String> {
     crate::generate::run(&project.root, &project.cache_path(), &steps)
 }
 
-/// Generate before checking or running tests of the selected entry modules.
-pub fn verify(project: &Project, tests: bool) -> Result<(), String> {
+/// Generate, then check the entry module.
+pub fn check(project: &Project) -> Result<(), String> {
     check_installed(project)?;
     generate(project)?;
-    let mut command = Command::new(okkama());
-    command.current_dir(&project.root).arg(if tests { "run" } else { "check" });
-    if tests { command.arg("-t"); }
-    let status = command.args(&project.entry).status().map_err(|error| error.to_string())?;
-    if status.success() { Ok(()) } else { Err(format!("{} failed ({status})", if tests { "test" } else { "check" })) }
+    let status = Command::new(okkama()).current_dir(&project.root).arg("check").args(&project.entry).status()
+        .map_err(|error| error.to_string())?;
+    if status.success() { Ok(()) } else { Err(format!("check failed ({status})")) }
+}
+
+/// Generate, then run the tests of the whole project, or with `only` those of one of its apps (#1676). `None`: there
+/// are no tests to run.
+pub fn test(apps: &Apps, only: Option<&Project>) -> Result<Option<crate::suite::Summary>, String> {
+    let root = &apps.programs[0].root;
+    for project in only.map_or_else(|| apps.programs.iter().collect(), |project| vec![project]) {
+        check_installed(project)?;
+        check_entry(project)?;
+    }
+    generate(&apps.programs[0])?;
+    let units = crate::suite::units(root, &apps.programs, only)?;
+    if units.is_empty() {
+        return Ok(None);
+    }
+    let libraries = match only.and_then(|project| project.dependencies.as_ref()) {
+        None => crate::native::build(root)?,
+        Some(names) => crate::native::build_only(root, Some(&with_their_own(root, names)?))?,
+    };
+    crate::suite::run(root, &units, &libraries).map(Some)
+}
+
+/// The installed packages `names` and those they depend on.
+fn with_their_own(root: &Path, names: &[String]) -> Result<std::collections::BTreeSet<String>, String> {
+    let mut all = std::collections::BTreeSet::new();
+    let mut next = names.to_vec();
+    while let Some(name) = next.pop() {
+        if all.insert(name.clone()) {
+            next.extend(Manifest::read_package(&root.join(PKG).join(&name))?.dependencies.into_keys());
+        }
+    }
+    Ok(all)
 }
 
 /// The packages the last build of `project` read: the `pkg/NAME/…` files its map lists.
@@ -558,13 +588,19 @@ fn packages_read(project: &Project) -> Result<std::collections::BTreeSet<String>
         .collect())
 }
 
-fn build_bytecode(project: &Project, force: bool) -> Result<bool, String> {
-    check_installed(project)?;
+/// The files of the root module are there.
+fn check_entry(project: &Project) -> Result<(), String> {
     for file in &project.entry {
         if !project.root.join(file).is_file() {
             return Err(format!("[{}] entry \"{file}\" does not exist", project.section()));
         }
     }
+    Ok(())
+}
+
+fn build_bytecode(project: &Project, force: bool) -> Result<bool, String> {
+    check_installed(project)?;
+    check_entry(project)?;
     // Taken before the build: a source or the toolchain changed while it runs
     // makes the next run build again.
     let probe = toolchain::Probe::start(&okkama(), &project.root, &project.cache_path());
