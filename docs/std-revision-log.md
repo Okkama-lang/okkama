@@ -8,6 +8,46 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `plist`: #1834. Done 2027-01-01
+
+**What was wrong.** Three modules, nine value objects, two roles and a protocol of printing for what is one tree; twelve error enums. None of it
+looked like `json` and `cbor`. A dictionary of more than 1024 members could be read from a file and not through `get`. A moment with a fraction
+of a second could neither be written to the binary form nor read from it, and `clock.instant()` always has one. Reading the binary form
+searched all objects for the end of each.
+
+**API.** One module, one value `Plist`, one error `PlistError`, `ParsedPlist(bytes or text).root()`, `xml()` and `binary()`. The table is in the
+changelog.
+
+**Behaves differently.**
+- XML is written with the DOCTYPE, a tab for each level and a line for each element, as `plutil` writes it.
+- A date loses its fraction of a second in XML and is the nearest float in the binary form, instead of being refused.
+- The limits are 16 MiB, 1048576 values and 128 levels, as in `cbor`, instead of 1 MiB, 4096 and 64. The names of members are not counted.
+  Writing has no limits: the value is there already.
+- Equal texts and integers are one object in the binary form, and its numbers are as narrow as they can be.
+- A hexadecimal `<integer>` is read. The DOCTYPE is skipped and not compared with Apple's; a DTD inside the document is refused.
+- Binary objects may overlap, which no reader forbids.
+
+**Speed.** µs, best of 5; `info` is a small settings file, `big` has 600 dictionaries of five members.
+
+| | Before | Now | Python `plistlib` |
+|---|---|---|---|
+| read `info`, XML | 54 | 17 | 50 |
+| read `info`, binary | 29 | 6 | 20 |
+| write `info`, XML | 126 | 10 | 27 |
+| write `info`, binary | 77 | 33 | 44 |
+| read `big`, XML | 10400 | 3070 | 8100 |
+| read `big`, binary | 31700 | 780 | 1960 |
+| write `big`, XML | 20200 | 1940 | 4370 |
+| write `big`, binary | 15100 | 3750 | 4980 |
+
+**Decided.**
+- The reader of XML is its own, over bytes, and no longer the one of `xml`: a property list has nine elements and no attributes.
+- No `null` and no conversion between integers and floats: the format has neither.
+- `PlistUid` is an object, because `Plist(7)` is an integer.
+- The tree and the places are in `plist/internal/tree`: a public constructor cannot name a hidden type.
+
+**Checked** against `plutil` and `plistlib`: 300 random values in both forms, and 4800 damaged files, which are read or are a `PlistError`.
+
 ## `parallel`: #1833. Done 2027-01-01
 
 **What was wrong.** The items went in batches, and a batch took as long as its slowest item. A worker decoded, verified and checked the whole

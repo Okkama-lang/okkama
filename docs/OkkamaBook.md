@@ -5202,13 +5202,14 @@ keep what was written: `date::Calendar::year`, `time::Clock::second` (60
 stays 60) and `offset::Offset::known` (`-00:00` is not UTC).
 `examples/toml/` shows a whole document walked.
 
-`plist` reads and writes Apple property lists, XML or binary.
-`ParsedPlist(bytes).root()` is the root `PlistValue`, whose `kind()` tells
-which value it is: `PlistString(…).string()`, `PlistInteger.integer()`
-(an `int`), `PlistReal.float()`, `PlistBoolean.bool()`, `PlistData.bytes()`,
-`PlistDate.instant()`, `PlistUid.number()`, `PlistArray.values()` and
-`PlistDictionary.value(name)`. `EncodedPlist(origin:, format:).bytes()`
-writes one.
+`plist` reads and writes Apple property lists, XML or binary. A value is a
+`Plist`, used as `Json` is: `ParsedPlist(bytes).root()` tells the form by
+itself, `info.text("CFBundleIdentifier")`, `info.get("Window").int("Width")`
+and `info.maybe("LSUIElement").boolean() else false` read it, and
+`Plist(PlistMember("Width", 800))` builds one. Besides the kinds of JSON it
+has `bytes`, `date` and `uid`; it has no null, and an integer is not a float.
+`xml()` writes the text that Apple's tools write, `binary()` the bytes.
+What does not fit is a `PlistError`.
 
 `xml` builds XML 1.0 and writes it; it does not parse.
 `XmlElement(name: XmlName(…), attributes: […], children: […])` takes

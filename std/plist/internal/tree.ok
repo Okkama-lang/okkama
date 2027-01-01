@@ -1,0 +1,37 @@
+module plist/internal/tree v1.0.0;
+
+// What a Plist holds, and where in its document it was found. Internal to plist; programs do not import it.
+
+import "time/clock" take Instant;
+
+// The value itself. A dictionary keeps its members in order, and the place of each name among them.
+enum PlistNode = (
+    // true or false.
+    boolean(value is bool),
+    // An integer.
+    int(value is int),
+    // A float.
+    float(value is float),
+    // A text.
+    text(value is string),
+    // Bytes.
+    bytes(value is @byte),
+    // A moment.
+    date(value is Instant),
+    // The number of a UID.
+    uid(value is int),
+    // An array.
+    array(items is @PlistNode),
+    // A dictionary.
+    dictionary(names is @string, values is @PlistNode, places is %string:int)
+);
+
+// The way from the root of the document to a value, spelled only when it is asked for.
+enum PlistPlace = (
+    // The whole document.
+    root,
+    // A member of a dictionary.
+    member(above is PlistPlace, name is string),
+    // An item of an array.
+    item(above is PlistPlace, index is int)
+);

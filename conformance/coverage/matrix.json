@@ -22677,15 +22677,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.PLIST.PARSE",
+   "contract": "STD.PLIST",
    "discrepancies": [],
    "family": "Standard library: plist",
    "scope": "stdlib",
    "spec_refs": [
-    "std/plist/parse.ok"
+    "std/plist.ok"
    ],
    "status": "mandatory",
-   "title": "std plist/parse public contract (InvalidPlist, InvalidPlistLimits, ParsedPlist, PlistXmlSource, PlistXmlText, PlistXmlToken)"
+   "title": "std plist public contract (ParsedPlist, Plist, PlistError, PlistKind, PlistMaybeReader, PlistMember, PlistUid)"
   },
   {
    "aspects": {
@@ -22713,51 +22713,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.PLIST.VALUE",
+   "contract": "STD.PLIST.INTERNAL.TREE",
    "discrepancies": [],
    "family": "Standard library: plist",
    "scope": "stdlib",
    "spec_refs": [
-    "std/plist/value.ok"
+    "std/plist/internal/tree.ok"
    ],
    "status": "mandatory",
-   "title": "std plist/value public contract (DuplicatePlistMember, InvalidPlistContainerLimit, InvalidPlistContainerSize, InvalidPlistUid, MissingPlistMember, PlistArray, PlistBoolean, PlistContainerLimitExceeded, PlistData, PlistDate, PlistDictionary, PlistInteger, PlistKind, PlistKindMismatch, PlistMaybeReader, PlistMember, PlistReal, PlistString, PlistUid, PlistValue, PlistWriting)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.PLIST.WRITE",
-   "discrepancies": [],
-   "family": "Standard library: plist",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/plist/write.ok"
-   ],
-   "status": "mandatory",
-   "title": "std plist/write public contract (EncodedPlist, InvalidPlistPrintProtocol, InvalidPlistWriteLimits, InvalidPlistWriteSource, PlistFormat, PlistWriteLimitExceeded, UnsupportedPlistValue)"
+   "title": "std plist/internal/tree public contract (PlistNode, PlistPlace)"
   },
   {
    "aspects": {
@@ -32693,15 +32657,12 @@
    "STD.PARALLEL.MAP [normal]",
    "STD.PARALLEL.MAP [boundary]",
    "STD.PARALLEL.MAP [invalid]",
-   "STD.PLIST.PARSE [normal]",
-   "STD.PLIST.PARSE [boundary]",
-   "STD.PLIST.PARSE [invalid]",
-   "STD.PLIST.VALUE [normal]",
-   "STD.PLIST.VALUE [boundary]",
-   "STD.PLIST.VALUE [invalid]",
-   "STD.PLIST.WRITE [normal]",
-   "STD.PLIST.WRITE [boundary]",
-   "STD.PLIST.WRITE [invalid]",
+   "STD.PLIST [normal]",
+   "STD.PLIST [boundary]",
+   "STD.PLIST [invalid]",
+   "STD.PLIST.INTERNAL.TREE [normal]",
+   "STD.PLIST.INTERNAL.TREE [boundary]",
+   "STD.PLIST.INTERNAL.TREE [invalid]",
    "STD.RANDOM.DISTRIBUTION [normal]",
    "STD.RANDOM.DISTRIBUTION [boundary]",
    "STD.RANDOM.DISTRIBUTION [invalid]",
@@ -33067,9 +33028,8 @@
    "STD.OS.PORT",
    "STD.OS.STORAGE",
    "STD.PARALLEL.MAP",
-   "STD.PLIST.PARSE",
-   "STD.PLIST.VALUE",
-   "STD.PLIST.WRITE",
+   "STD.PLIST",
+   "STD.PLIST.INTERNAL.TREE",
    "STD.RANDOM.DISTRIBUTION",
    "STD.REGEX.ESCAPE",
    "STD.REGEX.MATCH",
@@ -33125,5 +33085,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "fde2e41890b9a3e3aacd4987a0a44c1e4d8b1c018a5f8996abed664ae50b5f79"
+ "suite_tree_sha256": "6637f4276afac43491368bbdcee39da105d7c51c48b966d6ca595add3d420858"
 }

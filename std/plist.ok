@@ -1,0 +1,2105 @@
+module plist v1.0.0;
+
+import "cell" take Cell;
+import "encoding/base64" take Base64Decoded, Base64Encoded;
+import "encoding/error" take EncodingError;
+import "encoding/binary" take FloatBytes, IntegerBytes, Signedness;
+import "encoding/utf" take Utf16Decoded, Utf16Encoded, Utf8Encoded;
+import "error" take InvalidArgument;
+import "async/atomic" take Atomic;
+import "io" take ByteBuffer;
+import "math/decimal" take Decimal;
+import "operators" take Adding, Subtracting;
+import "plist/internal/tree" take PlistNode, PlistPlace;
+import "runtime/bytes" take bytes_find, bytes_float, bytes_integer, bytes_text, bytes_utf8_invalid;
+import "runtime/number_text" take float_parse, float_parse_valid, int_parse, int_parse_valid;
+import "time/clock" take Instant;
+import "time/duration" take Duration;
+import "time/rfc3339" take Rfc3339;
+
+// Property lists, the settings files of Apple's systems, as XML or binary.
+//
+// ```okkama,run
+// import "io/stdout" take Stdout;
+// let info = Plist(
+//     PlistMember("CFBundleIdentifier", "org.okkama.demo"),
+//     PlistMember("CFBundleVersion", 42),
+//     PlistMember("Tags", ["new", "vip"]),
+// );
+// let read = ParsedPlist(info.binary()).root();
+// Stdout().writeln(read.text("CFBundleIdentifier"), " ", read.int("CFBundleVersion").string());
+// Stdout().writeln(read.maybe("LSUIElement").boolean() else false);
+// Stdout().write(Plist(["new", "vip"]).xml());
+// ```
+// ```output
+// org.okkama.demo 42
+// false
+// <?xml version="1.0" encoding="UTF-8"?>
+// <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+// <plist version="1.0">
+// <array>
+// 	<string>new</string>
+// 	<string>vip</string>
+// </array>
+// </plist>
+// ```
+//
+// One value, Plist, is read from either form or built in code. It is true or false, an integer, a float, a text, bytes,
+// a date, an array, a dictionary, or a UID, the reference of a keyed archive. There is no null: what has no value is
+// not there, and maybe(name) reads it.
+//
+// A read never converts: an integer is not a float. It names the place of a value that does not fit, as an RFC 6901
+// pointer. Reading is bounded: 16 MiB, 1048576 values and 128 levels unless told otherwise.
+
+// Which kind of value a Plist is.
+//
+// - `boolean_value`: true or false.
+// - `int_value`: An integer.
+// - `float_value`: A float, `<real>` in XML.
+// - `text_value`: A text, `<string>` in XML.
+// - `bytes_value`: Bytes, `<data>` in XML.
+// - `date_value`: A moment.
+// - `uid_value`: A UID, in the binary form only.
+// - `array_value`: An array.
+// - `dictionary_value`: A dictionary.
+enum PlistKind = (
+    boolean_value,
+    int_value,
+    float_value,
+    text_value,
+    bytes_value,
+    date_value,
+    uid_value,
+    array_value,
+    dictionary_value
+);
+
+// One property list value, read or built: read it without casts, write it in one call.
+//
+// ```okkama
+// let window = Plist(PlistMember("Width", 800), PlistMember("Height", 600));
+// let info = Plist(PlistMember("Window", window));
+// let width = info.get("Window").int("Width");
+// let wider = info + PlistMember("Window", window + PlistMember("Width", 1024));
+// ```
+object Plist does Adding<PlistMember, Plist>, Subtracting<string, Plist> {
+    has node is PlistNode;
+    has place is PlistPlace;
+
+    // The tree under any Plist, for building arrays and dictionaries of them.
+    shows Tree {
+        // The immutable value; Plists share it.
+        node is PlistNode { node; }
+    }
+
+    // true or false.
+    Plist(value is bool) {
+        node = PlistNode.boolean(value);
+        place = PlistPlace.root;
+    }
+
+    // An integer of any size. The binary form has room for 128 bits.
+    Plist(value is int) {
+        node = PlistNode.int(value);
+        place = PlistPlace.root;
+    }
+
+    // A float.
+    Plist(value is float) {
+        node = PlistNode.float(value);
+        place = PlistPlace.root;
+    }
+
+    // A text.
+    Plist(value is string) {
+        node = PlistNode.text(value);
+        place = PlistPlace.root;
+    }
+
+    // Bytes.
+    Plist(value is @byte) {
+        node = PlistNode.bytes(value);
+        place = PlistPlace.root;
+    }
+
+    // A moment. XML keeps its whole seconds, the binary form the nearest float.
+    Plist(value is Instant) {
+        node = PlistNode.date(value);
+        place = PlistPlace.root;
+    }
+
+    // A reference of a keyed archive.
+    Plist(value is PlistUid) {
+        node = PlistNode.uid(value::Number::value);
+        place = PlistPlace.root;
+    }
+
+    // An array. Plist(items: []) is the empty one.
+    Plist(items is @Plist) {
+        node = PlistNode.array(items.map() -> item { item::Tree::node; });
+        place = PlistPlace.root;
+    }
+
+    // An array of texts: Plist(["new", "vip"]).
+    Plist(strings is @string) {
+        node = PlistNode.array(strings.map() -> value { PlistNode.text(value); });
+        place = PlistPlace.root;
+    }
+
+    // An array of integers.
+    Plist(ints is @int) {
+        node = PlistNode.array(ints.map() -> value { PlistNode.int(value); });
+        place = PlistPlace.root;
+    }
+
+    // An array of floats.
+    Plist(floats is @float) {
+        node = PlistNode.array(floats.map() -> value { PlistNode.float(value); });
+        place = PlistPlace.root;
+    }
+
+    // An array of true and false.
+    Plist(booleans is @bool) {
+        node = PlistNode.array(booleans.map() -> value { PlistNode.boolean(value); });
+        place = PlistPlace.root;
+    }
+
+    // A dictionary of these members in this order; a repeated name is PlistError.duplicate_member. Plist(members: [])
+    // is the empty one.
+    Plist(members is @PlistMember) {
+        node = PlistDictionaryNode(members).node();
+        place = PlistPlace.root;
+    }
+
+    // A dictionary written out member by member: Plist(PlistMember("id", 7), PlistMember("state", "new")).
+    Plist(members is ...PlistMember) {
+        let all is @PlistMember = members...;
+        node = PlistDictionaryNode(all).node();
+        place = PlistPlace.root;
+    }
+
+    // A value found at a place of its document, as ParsedPlist and the reads make it.
+    Plist(:node, :place);
+
+    // Which kind of value this is.
+    kind() is PlistKind {
+        match node {
+            case PlistNode.boolean(_): PlistKind.boolean_value;
+            case PlistNode.int(_): PlistKind.int_value;
+            case PlistNode.float(_): PlistKind.float_value;
+            case PlistNode.text(_): PlistKind.text_value;
+            case PlistNode.bytes(_): PlistKind.bytes_value;
+            case PlistNode.date(_): PlistKind.date_value;
+            case PlistNode.uid(_): PlistKind.uid_value;
+            case PlistNode.array(_): PlistKind.array_value;
+            case PlistNode.dictionary(_, _, _): PlistKind.dictionary_value;
+        }
+    }
+
+    // The place of this value in the document it was read from, as an RFC 6901 pointer: "" for the root.
+    pointer() is string { self.spelled(place); }
+
+    // This true or false.
+    boolean() is bool {
+        match node {
+            case PlistNode.boolean(value): value;
+            else { throw self.wrong(PlistKind.boolean_value); }
+        }
+    }
+
+    // This integer.
+    int() is int {
+        match node {
+            case PlistNode.int(value): value;
+            else { throw self.wrong(PlistKind.int_value); }
+        }
+    }
+
+    // This float.
+    float() is float {
+        match node {
+            case PlistNode.float(value): value;
+            else { throw self.wrong(PlistKind.float_value); }
+        }
+    }
+
+    // This text.
+    text() is string {
+        match node {
+            case PlistNode.text(value): value;
+            else { throw self.wrong(PlistKind.text_value); }
+        }
+    }
+
+    // These bytes.
+    bytes() is @byte {
+        match node {
+            case PlistNode.bytes(value): value;
+            else { throw self.wrong(PlistKind.bytes_value); }
+        }
+    }
+
+    // This moment.
+    date() is Instant {
+        match node {
+            case PlistNode.date(value): value;
+            else { throw self.wrong(PlistKind.date_value); }
+        }
+    }
+
+    // The number of this UID.
+    uid() is int {
+        match node {
+            case PlistNode.uid(value): value;
+            else { throw self.wrong(PlistKind.uid_value); }
+        }
+    }
+
+    // How many items this array has, or members this dictionary.
+    size() is int {
+        match node {
+            case PlistNode.array(items): items.size();
+            case PlistNode.dictionary(names, _, _): names.size();
+            else { throw self.wrong(PlistKind.array_value); }
+        }
+    }
+
+    // The array item at index; PlistError.missing past the end.
+    at(index is int) is Plist {
+        match node {
+            case PlistNode.array(items) {
+                let here = PlistPlace.item(place, index);
+                confirm index >= 0 && index < items.size()
+                    else throw PlistError.missing(self.spelled(here));
+                Plist(node: items[index], place: here);
+            }
+            else { throw self.wrong(PlistKind.array_value); }
+        }
+    }
+
+    // The items of this array.
+    items() is @Plist {
+        match node {
+            case PlistNode.array(items) {
+                (0..items.size())
+                    .map() -> index {
+                        Plist(node: items[index], place: PlistPlace.item(place, index));
+                    };
+            }
+            else { throw self.wrong(PlistKind.array_value); }
+        }
+    }
+
+    // The names of this dictionary's members, in order.
+    names() is @string {
+        match node {
+            case PlistNode.dictionary(names, _, _): names;
+            else { throw self.wrong(PlistKind.dictionary_value); }
+        }
+    }
+
+    // The values of this dictionary's members, in order.
+    values() is @Plist {
+        match node {
+            case PlistNode.dictionary(names, values, _) {
+                (0..names.size())
+                    .map() -> index {
+                        Plist(node: values[index], place: PlistPlace.member(place, names[index]));
+                    };
+            }
+            else { throw self.wrong(PlistKind.dictionary_value); }
+        }
+    }
+
+    // This dictionary's members, in order.
+    members() is @PlistMember {
+        let names = self.names();
+        let values = self.values();
+        (0..names.size()).map() -> index { PlistMember(names[index], values[index]); };
+    }
+
+    // This dictionary with the member: a new one is the last, one of the same name is replaced in its place.
+    plus(other is PlistMember) is Plist {
+        let name = other::Entry::name;
+        let value = other::Entry::value::Tree::node;
+        match node {
+            case PlistNode.dictionary(names, values, places) {
+                let found = places[name] else -1;
+                if found < 0 {
+                    return Plist(
+                        node: PlistNode.dictionary(
+                            names + [name],
+                            values + [value],
+                            places + [name: names.size()]
+                        ),
+                        place: PlistPlace.root
+                    );
+                }
+                let changed is @PlistNode = (0..values.size()).map() -> index {
+                    if index == found: value else: values[index];
+                };
+                Plist(
+                    node: PlistNode.dictionary(names, changed, places),
+                    place: PlistPlace.root
+                );
+            }
+            else { throw self.wrong(PlistKind.dictionary_value); }
+        }
+    }
+
+    // This dictionary without the member called name; the same when it has none.
+    minus(name is string) is Plist {
+        let kept = self.members().filter() -> member { member::Entry::name != name; };
+        Plist(members: kept);
+    }
+
+    // Whether this dictionary has the member.
+    has(name is string) is bool {
+        match node {
+            case PlistNode.dictionary(_, _, places): places.has(name);
+            else { throw self.wrong(PlistKind.dictionary_value); }
+        }
+    }
+
+    // The member called name; PlistError.missing when there is none.
+    get(name is string) is Plist {
+        Plist(node: self.member(name), place: PlistPlace.member(place, name));
+    }
+
+    // A member that may be absent: its reads give Maybe, so a fallback is `info.maybe("Hidden").boolean() else false`.
+    // A member of another kind is still PlistError.wrong_kind.
+    maybe(name is string) is PlistMaybeReader {
+        PlistMaybeReader(
+            found: if self.has(name): Maybe.some(self.get(name)) else: Maybe<Plist>.none
+        );
+    }
+
+    // The member as true or false.
+    boolean(name is string) is bool {
+        match self.member(name) {
+            case PlistNode.boolean(value): value;
+            else { self.get(name).boolean(); }
+        }
+    }
+
+    // The member as an integer.
+    int(name is string) is int {
+        match self.member(name) {
+            case PlistNode.int(value): value;
+            else { self.get(name).int(); }
+        }
+    }
+
+    // The member as a float.
+    float(name is string) is float {
+        match self.member(name) {
+            case PlistNode.float(value): value;
+            else { self.get(name).float(); }
+        }
+    }
+
+    // The member as a text.
+    text(name is string) is string {
+        match self.member(name) {
+            case PlistNode.text(value): value;
+            else { self.get(name).text(); }
+        }
+    }
+
+    // The member as bytes.
+    bytes(name is string) is @byte {
+        match self.member(name) {
+            case PlistNode.bytes(value): value;
+            else { self.get(name).bytes(); }
+        }
+    }
+
+    // The member as a moment.
+    date(name is string) is Instant {
+        match self.member(name) {
+            case PlistNode.date(value): value;
+            else { self.get(name).date(); }
+        }
+    }
+
+    // The member's array items: `info.list("Documents").map() -> document { document.text("Name"); }`.
+    list(name is string) is @Plist { self.get(name).items(); }
+
+    // The XML form, as Apple's tools write it: a tab for each level. A UID, a character XML does not allow and a date
+    // outside the years 1 to 9999 are PlistError.unrepresentable.
+    xml() is string {
+        let pieces = PlistXmlText();
+        pieces.document(node);
+        pieces.text();
+    }
+
+    // The binary form, bplist00. An integer of more than 128 bits is PlistError.unrepresentable.
+    binary() is @byte {
+        let objects = PlistBinaryText();
+        objects.document(node);
+    }
+
+    hidden member(name is string) is PlistNode {
+        match node {
+            case PlistNode.dictionary(_, values, places) {
+                let index = places[name] else throw PlistError.missing(
+                    self.spelled(PlistPlace.member(place, name))
+                );
+                values[index];
+            }
+            else { throw self.wrong(PlistKind.dictionary_value); }
+        }
+    }
+
+    hidden spelled(at is PlistPlace) is string {
+        match at {
+            case PlistPlace.root: "";
+            case PlistPlace.member(above, name) {
+                self.spelled(above) + "/" + name.replace("~", "~0").replace("/", "~1");
+            }
+            case PlistPlace.item(above, index): self.spelled(above) + "/" + index.string();
+        }
+    }
+
+    hidden wrong(expected is PlistKind) is PlistError {
+        PlistError.wrong_kind(self.pointer(), expected, self.kind());
+    }
+}
+
+// A dictionary member: a name and its value.
+object PlistMember {
+    has name is string;
+    has value is Plist;
+
+    // What Plist builds a dictionary of.
+    shows Entry {
+        // The name.
+        name is string { name; }
+
+        // The value.
+        value is Plist { value; }
+    }
+
+    // A member of any value.
+    PlistMember(name is string, value is Plist) {
+        self.name = name;
+        self.value = value;
+    }
+
+    // A text.
+    PlistMember(name is string, value is string) {
+        self.name = name;
+        self.value = Plist(value);
+    }
+
+    // An integer.
+    PlistMember(name is string, value is int) {
+        self.name = name;
+        self.value = Plist(value);
+    }
+
+    // A float.
+    PlistMember(name is string, value is float) {
+        self.name = name;
+        self.value = Plist(value);
+    }
+
+    // true or false.
+    PlistMember(name is string, value is bool) {
+        self.name = name;
+        self.value = Plist(value);
+    }
+
+    // Bytes.
+    PlistMember(name is string, value is @byte) {
+        self.name = name;
+        self.value = Plist(value);
+    }
+
+    // A moment.
+    PlistMember(name is string, value is Instant) {
+        self.name = name;
+        self.value = Plist(value);
+    }
+
+    // An array: PlistMember("Documents", items: [first, second]).
+    PlistMember(name is string, items is @Plist) {
+        self.name = name;
+        self.value = Plist(items: items);
+    }
+
+    // An array of texts: PlistMember("Tags", ["new", "vip"]).
+    PlistMember(name is string, strings is @string) {
+        self.name = name;
+        self.value = Plist(strings: strings);
+    }
+
+    // An array of integers.
+    PlistMember(name is string, ints is @int) {
+        self.name = name;
+        self.value = Plist(ints: ints);
+    }
+}
+
+// A UID, the reference of a keyed archive to one of its objects: Plist(PlistUid(7)). Only the binary form has it.
+object PlistUid {
+    has value is int;
+
+    // What Plist keeps.
+    shows Number {
+        // The number.
+        value is int { value; }
+    }
+
+    // The number 0 or more, at most 128 bits.
+    PlistUid(value is int) {
+        confirm value >= 0 && value < 2.pow(128)
+            else throw InvalidArgument.because("a UID is 0 or more and has at most 128 bits");
+        self.value = value;
+    }
+}
+
+hidden object PlistDictionaryNode {
+    has names is @string;
+    has values is @PlistNode;
+
+    PlistDictionaryNode(members is @PlistMember) {
+        names = members.map() -> member { member::Entry::name; };
+        values = members.map() -> member { member::Entry::value::Tree::node; };
+    }
+
+    PlistDictionaryNode(:names, :values);
+
+    node() is PlistNode {
+        let nothing is %string:int = [:];
+        let places = (0..names.size()).reduce(nothing) -> known, index {
+            confirm !known.has(names[index])
+                else throw PlistError.duplicate_member(names[index]);
+            known + [names[index]: index];
+        };
+        PlistNode.dictionary(names, values, places);
+    }
+}
+
+// The reads of a member that may be absent; see Plist.maybe.
+object PlistMaybeReader {
+    has found is Maybe<Plist>;
+
+    // Made by Plist.maybe; not constructed directly.
+    PlistMaybeReader(:found);
+
+    // Whether the member is there.
+    present() is bool {
+        match found {
+            case Maybe.some(_value): true;
+            case Maybe.none: false;
+        }
+    }
+
+    // The member of any kind, or none.
+    node() is Maybe<Plist> { found; }
+
+    // The member as true or false, or none.
+    boolean() is Maybe<bool> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.boolean());
+            case Maybe.none: Maybe<bool>.none;
+        }
+    }
+
+    // The member as an integer, or none.
+    int() is Maybe<int> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.int());
+            case Maybe.none: Maybe<int>.none;
+        }
+    }
+
+    // The member as a float, or none.
+    float() is Maybe<float> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.float());
+            case Maybe.none: Maybe<float>.none;
+        }
+    }
+
+    // The member as a text, or none.
+    text() is Maybe<string> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.text());
+            case Maybe.none: Maybe<string>.none;
+        }
+    }
+
+    // The member as bytes, or none.
+    bytes() is Maybe<@byte> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.bytes());
+            case Maybe.none: Maybe<@byte>.none;
+        }
+    }
+
+    // The member as a moment, or none.
+    date() is Maybe<Instant> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.date());
+            case Maybe.none: Maybe<Instant>.none;
+        }
+    }
+
+    // The member's array items, or none.
+    list() is Maybe<@Plist> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.items());
+            case Maybe.none: Maybe<@Plist>.none;
+        }
+    }
+}
+
+// Why a property list was not read or written, or a value is not what was asked for. Offsets count bytes, pointers are
+// RFC 6901.
+//
+// - `malformed`: The bytes are no property list.
+// - `too_large`: There are more bytes than maximum_size.
+// - `too_many_items`: There are more values than maximum_items; a value that a binary list refers to twice counts
+//   twice.
+// - `too_deep`: Arrays and dictionaries are nested deeper than maximum_depth.
+// - `wrong_kind`: The value is of another kind than the read.
+// - `missing`: There is no such member or item.
+// - `duplicate_member`: Two members of one dictionary have this name.
+// - `unrepresentable`: The form has no way to write this value.
+enum PlistError is Error = (
+    malformed(offset is int, reason is string),
+    too_large(size is int, limit is int),
+    too_many_items(offset is int, limit is int),
+    too_deep(offset is int, limit is int),
+    wrong_kind(pointer is string, expected is PlistKind, actual is PlistKind),
+    missing(pointer is string),
+    duplicate_member(name is string),
+    unrepresentable(reason is string)
+);
+
+// A property list read from its bytes, which tell whether they are XML or binary.
+//
+// ```okkama
+// let info = ParsedPlist("<plist><dict><key>Width</key><integer>800</integer></dict></plist>").root();
+// let width = info.int("Width");
+// let small = ParsedPlist(info.binary(), maximum_depth: 8, maximum_items: 1000, maximum_size: 65536);
+// ```
+object ParsedPlist {
+    has origin is @byte;
+    has maximum_depth, maximum_items, maximum_size is int;
+
+    // Reads origin within these limits.
+    ParsedPlist(
+        origin is @byte,
+        maximum_depth is int = 128,
+        maximum_items is int = 1048576,
+        maximum_size is int = 16777216
+    ) {
+        confirm maximum_depth > 0 && maximum_items > 0 && maximum_size > 0
+            else throw InvalidArgument.because("the limits of a property list are positive");
+        self.origin = origin;
+        self.maximum_depth = maximum_depth;
+        self.maximum_items = maximum_items;
+        self.maximum_size = maximum_size;
+    }
+
+    // Reads the XML form from a text.
+    ParsedPlist(
+        origin is string,
+        maximum_depth is int = 128,
+        maximum_items is int = 1048576,
+        maximum_size is int = 16777216
+    ) {
+        confirm maximum_depth > 0 && maximum_items > 0 && maximum_size > 0
+            else throw InvalidArgument.because("the limits of a property list are positive");
+        self.origin = Utf8Encoded(origin).bytes();
+        self.maximum_depth = maximum_depth;
+        self.maximum_items = maximum_items;
+        self.maximum_size = maximum_size;
+    }
+
+    // Its value.
+    root() is Plist {
+        confirm origin.size() <= maximum_size
+            else throw PlistError.too_large(origin.size(), maximum_size);
+        let node = if origin.size() >= 6
+            && origin.slice(0, 6) == @byte(98, 112, 108, 105, 115, 116) {
+            PlistBinaryReader(origin, maximum_depth, maximum_items).document();
+        }
+        else {
+            PlistXmlReader(origin, maximum_depth, maximum_items).document();
+        };
+        Plist(:node, place: PlistPlace.root);
+    }
+}
+
+// The XML form, read byte by byte: the few elements a property list has, with the text, references, comments and
+// CDATA sections of any XML. There is no DTD: an external one is never fetched, and one in the document is refused.
+hidden object PlistXmlReader {
+    has origin is @byte;
+    has size, maximum_depth, maximum_items is int;
+    has position, items is Atomic<int>;
+
+    PlistXmlReader(origin is @byte, maximum_depth is int, maximum_items is int) {
+        self.origin = origin;
+        size = origin.size();
+        self.maximum_depth = maximum_depth;
+        self.maximum_items = maximum_items;
+        position = Atomic(0);
+        items = Atomic(0);
+    }
+
+    document() is PlistNode {
+        if self.word(0, @byte(239, 187, 191)) {
+            position.replace(3);
+        }
+        self.blank();
+        if self.word(position.value(), @byte(60, 33, 68, 79, 67, 84, 89, 80, 69)) {
+            let start = position.value();
+            let end = self.find(@byte(62), start, "an unterminated DOCTYPE");
+            let subset = bytes_find(origin, @byte(91), start);
+            confirm subset < 0 || subset > end
+                else throw PlistError.malformed(start, "a DTD inside the document");
+            position.replace(end + 1);
+            self.blank();
+        }
+        let start = position.value();
+        confirm self.opening() == "plist" && self.code(position.value() - 2) != 47
+            else throw PlistError.malformed(start, "expected <plist>");
+        self.blank();
+        let value = self.value(1);
+        self.blank();
+        self.closing(start);
+        self.blank();
+        confirm position.value() == size
+            else throw PlistError.malformed(position.value(), "something after </plist>");
+        value;
+    }
+
+    hidden value(depth is int) is PlistNode {
+        let start = position.value();
+        let name = self.opening();
+        confirm items.value() < maximum_items
+            else throw PlistError.too_many_items(start, maximum_items);
+        items.replace(items.value() + 1);
+        let empty = self.code(position.value() - 2) == 47;
+        match name {
+            case "string": PlistNode.text(self.content(start, empty));
+            case "integer": PlistNode.int(self.integer(start, empty));
+            case "true", "false" {
+                confirm empty || self.content(start, false) == ""
+                    else throw PlistError.malformed(start, "<" + name + "> has content");
+                PlistNode.boolean(name == "true");
+            }
+            case "dict": self.dictionary(start, depth, empty);
+            case "array": self.array(start, depth, empty);
+            case "real": PlistNode.float(self.real(start, empty));
+            case "data": PlistNode.bytes(self.data(start, empty));
+            case "date": PlistNode.date(self.date(start, empty));
+            else { throw PlistError.malformed(start, "no property list has <" + name + ">"); }
+        }
+    }
+
+    hidden array(start is int, depth is int, empty is bool) is PlistNode {
+        confirm depth <= maximum_depth else throw PlistError.too_deep(start, maximum_depth);
+        let no_values is @PlistNode = [];
+        let values = Cell(no_values);
+        if !empty {
+            loop {
+                self.blank();
+                last if self.code(position.value() + 1) == 47;
+                values.replace(values.value() + [self.value(depth + 1)]);
+            }
+            self.closing(start);
+        }
+        PlistNode.array(values.value());
+    }
+
+    hidden dictionary(start is int, depth is int, empty is bool) is PlistNode {
+        confirm depth <= maximum_depth else throw PlistError.too_deep(start, maximum_depth);
+        let names = Cell(@string());
+        let no_values is @PlistNode = [];
+        let values = Cell(no_values);
+        let nothing is %string:int = [:];
+        let places = Cell(nothing);
+        if !empty {
+            loop {
+                self.blank();
+                let at = position.value();
+                last if self.code(at + 1) == 47;
+                confirm self.opening() == "key"
+                    else throw PlistError.malformed(at, "expected <key>");
+                let name = self.content(at, self.code(position.value() - 2) == 47);
+                confirm !places.value().has(name) else throw PlistError.duplicate_member(name);
+                places.replace(places.value() + [name: names.value().size()]);
+                names.replace(names.value() + [name]);
+                self.blank();
+                values.replace(values.value() + [self.value(depth + 1)]);
+            }
+            self.closing(start);
+        }
+        PlistNode.dictionary(names.value(), values.value(), places.value());
+    }
+
+    hidden integer(start is int, empty is bool) is int {
+        let from = position.value();
+        let written = self.content(start, empty).trim();
+        confirm written.length() <= 4096
+            else throw PlistError.malformed(from, "an integer of more than 4096 characters");
+        let plain = if written.starts_with("+"): written.slice(1, written.length()) else: written;
+        let radix = if plain.contains("x") || plain.contains("X"): 0 else: 10;
+        confirm int_parse_valid(plain, radix) && !written.starts_with("+-")
+            else throw PlistError.malformed(from, "not an integer");
+        int_parse(plain, radix);
+    }
+
+    hidden real(start is int, empty is bool) is float {
+        let from = position.value();
+        let written = self.content(start, empty).trim();
+        confirm written.length() <= 4096
+            else throw PlistError.malformed(from, "a real of more than 4096 characters");
+        let plain = if written.starts_with("+"): written.slice(1, written.length()) else: written;
+        if float_parse_valid(plain) {
+            return float_parse(plain);
+        }
+        let exact = try {
+            Decimal(plain);
+        }
+        catch failure is Error {
+            throw PlistError.malformed(from, "not a real");
+        };
+        confirm !written.starts_with("+-") else throw PlistError.malformed(from, "not a real");
+        let exponent = exact::Parts::exponent;
+        confirm exponent >= -8192 && exponent <= 400
+            else throw PlistError.malformed(from, "a real outside a float");
+        exact.float();
+    }
+
+    hidden data(start is int, empty is bool) is @byte {
+        let from = position.value();
+        let written = self.content(start, empty);
+        let plain = written.replace("\n", "").replace("\t", "").replace(" ", "").replace("\r", "");
+        try {
+            Base64Decoded(plain).bytes();
+        }
+        catch failure is Error {
+            throw PlistError.malformed(from, "not Base64");
+        }
+    }
+
+    hidden date(start is int, empty is bool) is Instant {
+        let from = position.value();
+        let written = self.content(start, empty).trim();
+        try {
+            confirm written.ends_with("Z")
+                else throw PlistError.malformed(from, "a date ends with Z");
+            Rfc3339(written).instant();
+        }
+        catch failure is PlistError {
+            throw failure;
+        }
+        catch failure is Error {
+            throw PlistError.malformed(from, "not a date like 2026-11-13T10:00:00Z");
+        }
+    }
+
+    // ---- markup ----
+
+    hidden code(at is int) is int {
+        if at < size: origin[at].int() else: -1;
+    }
+
+    hidden word(at is int, word is @byte) is bool {
+        at + word.size() <= size && origin.slice(at, at + word.size()) == word;
+    }
+
+    hidden find(pattern is @byte, from is int, reason is string) is int {
+        let found = bytes_find(origin, pattern, from);
+        confirm found >= 0 else throw PlistError.malformed(from, reason);
+        found;
+    }
+
+    hidden space(code is int) is bool { code == 32 || code == 9 || code == 10 || code == 13; }
+
+    // Past white space, comments and processing instructions.
+    hidden blank() is void {
+        loop {
+            let start = position.value();
+            let end = self.solid(start);
+            position.replace(end);
+            last if self.code(end) != 60;
+            let second = self.code(end + 1);
+            if second == 63 {
+                position.replace(
+                    self.find(@byte(63, 62), end + 2, "an unterminated processing instruction") + 2
+                );
+            }
+            else if second == 33 && self.code(end + 2) == 45 {
+                position.replace(self.comment(end));
+            }
+            else {
+                last;
+            }
+        }
+    }
+
+    hidden solid(from is int) is int {
+        for from..size -> at {
+            if !self.space(origin[at].int()) {
+                return at;
+            }
+        }
+        size;
+    }
+
+    // Where the comment that begins at start ends.
+    hidden comment(start is int) is int {
+        confirm self.code(start + 3) == 45 else throw PlistError.malformed(start, "not a comment");
+        let end = self.find(@byte(45, 45), start + 4, "an unterminated comment");
+        confirm self.code(end + 2) == 62
+            else throw PlistError.malformed(end, "-- inside a comment");
+        end + 3;
+    }
+
+    // The name of the start tag here; the position is then after it. An element with nothing inside ends with "/>".
+    hidden opening() is string {
+        let start = position.value();
+        confirm self.code(start) == 60
+            else throw PlistError.malformed(start, "expected an element");
+        let end = self.name_end(start + 1);
+        confirm end > start + 1 else throw PlistError.malformed(start, "expected an element");
+        let name = bytes_text(origin, start + 1, end);
+        if self.code(end) == 62 {
+            position.replace(end + 1);
+            return name;
+        }
+        if name == "plist" {
+            position.replace(self.find(@byte(62), end, "an unterminated tag") + 1);
+            return name;
+        }
+        let after = self.solid(end);
+        let close = if self.code(after) == 47: after + 1 else: after;
+        confirm self.code(close) == 62
+            else throw PlistError.malformed(after, "<" + name + "> takes no attributes");
+        position.replace(close + 1);
+        name;
+    }
+
+    hidden name_end(from is int) is int {
+        for from..size -> at {
+            let code = origin[at].int();
+            if code < 97 || code > 122 {
+                return at;
+            }
+        }
+        size;
+    }
+
+    // Past the end tag of the element that begins at start.
+    hidden closing(start is int) is void {
+        let at = position.value();
+        confirm self.code(at) == 60 && self.code(at + 1) == 47
+            else throw PlistError.malformed(at, "expected an end tag");
+        let end = self.name_end(at + 2);
+        let length = end - at - 2;
+        let same = length == self.name_end(start + 1) - start - 1
+            && (0..length).all() -> index { origin[at + 2 + index] == origin[start + 1 + index]; };
+        confirm same else throw PlistError.malformed(at, "another end tag than expected");
+        let after = self.solid(end);
+        confirm self.code(after) == 62
+            else throw PlistError.malformed(at, "an unterminated end tag");
+        position.replace(after + 1);
+    }
+
+    // The text of the element that begins at start, and past its end tag.
+    hidden content(start is int, empty is bool) is string {
+        if empty {
+            return "";
+        }
+        let from = position.value();
+        let end = self.plain(from);
+        if self.code(end) == 60 && self.code(end + 1) == 47 {
+            position.replace(end);
+            self.closing(start);
+            return self.utf8(from, end);
+        }
+        let pieces = Cell(@string());
+        loop {
+            let at = position.value();
+            let stop = self.plain(at);
+            if stop > at {
+                pieces.replace(pieces.value() + [self.utf8(at, stop)]);
+            }
+            let code = self.code(stop);
+            if code == 60 {
+                let second = self.code(stop + 1);
+                if second == 47 {
+                    position.replace(stop);
+                    last;
+                }
+                if second == 33 && self.code(stop + 2) == 45 {
+                    position.replace(self.comment(stop));
+                }
+                else if self.word(stop, @byte(60, 33, 91, 67, 68, 65, 84, 65, 91)) {
+                    let close = self.find(
+                        @byte(93, 93, 62),
+                        stop + 9,
+                        "an unterminated CDATA section"
+                    );
+                    self.allowed(stop + 9, close);
+                    pieces.replace(pieces.value() +
+                        [self.utf8(stop + 9, close).replace("\r\n", "\n").replace("\r", "\n")]);
+                    position.replace(close + 3);
+                }
+                else if second == 63 {
+                    position.replace(self.find(
+                        @byte(63, 62),
+                        stop + 2,
+                        "an unterminated processing instruction"
+                    ) + 2);
+                }
+                else {
+                    throw PlistError.malformed(stop, "an element inside a text");
+                }
+            }
+            else if code == 38 {
+                pieces.replace(pieces.value() + [self.reference(stop)]);
+            }
+            else if code == 13 {
+                // A line ends with LF alone, as XML 1.0 2.11 has it.
+                pieces.replace(pieces.value() + ["\n"]);
+                position.replace(if self.code(stop + 1) == 10: stop + 2 else: stop + 1);
+            }
+            else {
+                throw PlistError.malformed(
+                    stop,
+                    if code < 0: "an unterminated element" else: "a character XML does not allow"
+                );
+            }
+        }
+        self.closing(start);
+        pieces.value().join("");
+    }
+
+    // Where a run of characters that stand for themselves ends.
+    hidden plain(from is int) is int {
+        for from..size -> at {
+            let code = origin[at].int();
+            if code < 32 {
+                if code != 10 && code != 9 {
+                    return at;
+                }
+            }
+            else if code == 60 || code == 38 || (code == 239 && self.noncharacter(at)) {
+                return at;
+            }
+        }
+        size;
+    }
+
+    // Whether U+FFFE or U+FFFF is at `at`.
+    hidden noncharacter(at is int) is bool { self.code(at + 1) == 191 && self.code(at + 2) >= 190; }
+
+    hidden allowed(from is int, to is int) is void {
+        for from..to -> at {
+            let code = origin[at].int();
+            confirm code >= 32 || code == 10 || code == 9 || code == 13
+                else throw PlistError.malformed(at, "a character XML does not allow");
+            confirm code != 239 || !self.noncharacter(at)
+                else throw PlistError.malformed(at, "a character XML does not allow");
+        }
+    }
+
+    hidden utf8(from is int, to is int) is string {
+        try {
+            bytes_text(origin, from, to);
+        }
+        catch failure is NativeFailure {
+            throw PlistError.malformed(from + bytes_utf8_invalid(origin, from, to), "not UTF-8");
+        }
+    }
+
+    // What the reference at start stands for, and past it.
+    hidden reference(start is int) is string {
+        let end = self.find(@byte(59), start, "an unterminated reference");
+        confirm end - start <= 16 else throw PlistError.malformed(start, "an unknown reference");
+        let name = self.utf8(start + 1, end);
+        position.replace(end + 1);
+        match name {
+            case "amp": "&";
+            case "lt": "<";
+            case "gt": ">";
+            case "quot": "\"";
+            case "apos": "'";
+            else {
+                confirm name.starts_with("#")
+                    else throw PlistError.malformed(start, "an unknown reference");
+                let hex = name.starts_with("#x");
+                let digits = name.slice(if hex: 2 else: 1, name.length());
+                let radix = if hex: 16 else: 10;
+                confirm !digits.starts_with("-") && int_parse_valid(digits, radix)
+                    else throw PlistError.malformed(start, "an unknown reference");
+                let code = int_parse(digits, radix);
+                confirm PlistXmlCharacter(code).allowed()
+                    else throw PlistError.malformed(start, "a character XML does not allow");
+                code.char().string();
+            }
+        }
+    }
+}
+
+hidden object PlistXmlCharacter {
+    has code is int;
+
+    PlistXmlCharacter(code is int) {
+        self.code = code;
+    }
+
+    allowed() is bool {
+        code == 9
+            || code == 10
+            || code == 13
+            || (code >= 32 && code <= 55295)
+            || (code >= 57344 && code <= 65533)
+            || (code >= 65536 && code <= 1114111);
+    }
+}
+
+// Apple's XML form, written piece by piece.
+hidden object PlistXmlText {
+    has pieces is ByteBuffer;
+
+    PlistXmlText() {
+        pieces = ByteBuffer();
+    }
+
+    text() is string {
+        let bytes = pieces.content();
+        bytes_text(bytes, 0, bytes.size());
+    }
+
+    document(node is PlistNode) is void {
+        pieces <- "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" <- "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" " <- "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n";
+        self.value(node, "");
+        pieces <- "</plist>\n";
+    }
+
+    hidden value(node is PlistNode, indentation is string) is void {
+        match node {
+            case PlistNode.text(value) {
+                pieces <- (indentation + "<string>" + self.escaped(value) + "</string>\n");
+            }
+            case PlistNode.int(value) {
+                pieces <- (indentation + "<integer>" + value.string() + "</integer>\n");
+            }
+            case PlistNode.boolean(value) {
+                pieces <- (indentation + (if value: "<true/>\n" else: "<false/>\n"));
+            }
+            case PlistNode.float(value) {
+                pieces <- (indentation + "<real>" + value.string() + "</real>\n");
+            }
+            case PlistNode.dictionary(names, values, _) {
+                if names.size() == 0 {
+                    pieces <- (indentation + "<dict/>\n");
+                    return;
+                }
+                let inner = indentation + "\t";
+                pieces <- (indentation + "<dict>\n");
+                for 0..names.size() -> index {
+                    pieces <- (inner + "<key>" + self.escaped(names[index]) + "</key>\n");
+                    self.value(values[index], inner);
+                }
+                pieces <- (indentation + "</dict>\n");
+            }
+            case PlistNode.array(items) {
+                if items.size() == 0 {
+                    pieces <- (indentation + "<array/>\n");
+                    return;
+                }
+                let inner = indentation + "\t";
+                pieces <- (indentation + "<array>\n");
+                for items -> item {
+                    self.value(item, inner);
+                }
+                pieces <- (indentation + "</array>\n");
+            }
+            case PlistNode.bytes(value) {
+                pieces <- (indentation + "<data>" + Base64Encoded(value).string() + "</data>\n");
+            }
+            case PlistNode.date(value) {
+                let exact = value.unix_duration()::Span::seconds;
+                let seconds = if exact.int().rat() > exact: exact.int() - 1 else: exact.int();
+                confirm seconds >= -62135596800 && seconds < 253402300800
+                    else throw PlistError.unrepresentable("a date outside the years 1 to 9999");
+                let whole = Instant(Duration(seconds: seconds.rat()));
+                pieces <- (indentation + "<date>" + whole.string() + "</date>\n");
+            }
+            case PlistNode.uid(_) { throw PlistError.unrepresentable("XML has no UID"); }
+        }
+    }
+
+    hidden escaped(value is string) is string {
+        let bad = value =~ m/[^\t\n\r\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/;
+        confirm !bad
+            else throw PlistError.unrepresentable("XML does not allow a character of this text");
+        if value =~ m/[&<>\r]/ {
+            return value.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\r", "&#13;");
+        }
+        value;
+    }
+}
+
+// The binary form: a header, the objects, a table of where each begins, and a trailer. Objects refer to one another by
+// their numbers in the table.
+hidden object PlistBinaryReader {
+    has origin is @byte;
+    has offsets is @int;
+    has top, table, width, maximum_depth, maximum_items is int;
+    has items is Atomic<int>;
+
+    PlistBinaryReader(origin is @byte, maximum_depth is int, maximum_items is int) {
+        confirm origin.size() >= 40 else throw PlistError.malformed(origin.size(), "truncated");
+        confirm origin[6].int() == 48
+            else throw PlistError.malformed(6, "another version than bplist0");
+        let trailer = origin.size() - 32;
+        let size = origin[trailer + 6].int();
+        let reference = origin[trailer + 7].int();
+        confirm size >= 1 && size <= 8 && reference >= 1 && reference <= 8
+            else throw PlistError.malformed(trailer + 6, "numbers of 1 to 8 bytes expected");
+        let number = PlistBinaryNumber(origin);
+        let count = number.at(trailer + 8, 8);
+        let first = number.at(trailer + 16, 8);
+        let start = number.at(trailer + 24, 8);
+        confirm start >= 9 && count > 0 && start + count * size <= trailer
+            else throw PlistError.malformed(
+                trailer + 8,
+                "the table of objects is outside the file"
+            );
+        confirm first < count else throw PlistError.malformed(trailer + 16, "no such object");
+        self.origin = origin;
+        offsets = (0..count).map() -> index { number.at(start + index * size, size); };
+        top = first;
+        table = start;
+        width = reference;
+        self.maximum_depth = maximum_depth;
+        self.maximum_items = maximum_items;
+        items = Atomic(0);
+    }
+
+    document() is PlistNode { self.value(top, 1); }
+
+    hidden value(number is int, depth is int) is PlistNode {
+        let start = self.offset(number);
+        confirm items.value() < maximum_items
+            else throw PlistError.too_many_items(start, maximum_items);
+        items.replace(items.value() + 1);
+        let marker = origin[start].int();
+        match marker >> 4 {
+            case 5, 6: PlistNode.text(self.text(start));
+            case 1 {
+                confirm marker <= 20 else throw self.unknown(start);
+                PlistNode.int(self.integer(start + 1, 1 << (marker - 16), marker >= 19));
+            }
+            case 0 {
+                confirm marker == 8 || marker == 9 else throw self.unknown(start);
+                PlistNode.boolean(marker == 9);
+            }
+            case 2 {
+                confirm marker == 34 || marker == 35 else throw self.unknown(start);
+                PlistNode.float(self.float(start + 1, 1 << (marker - 32)));
+            }
+            case 3 {
+                confirm marker == 51 else throw self.unknown(start);
+                // Seconds since 2001; an Instant has whole nanoseconds.
+                let seconds = self.float(start + 1, 8).rat() + 978307200.rat();
+                let nanoseconds = (seconds * 1000000000.rat()).int();
+                PlistNode.date(Instant(Duration(seconds: rat(nanoseconds, 1000000000))));
+            }
+            case 4 {
+                let from = self.first(start);
+                PlistNode.bytes(origin.slice(from, self.end(from, self.length(start), 1)));
+            }
+            case 8: PlistNode.uid(self.integer(start + 1, marker - 127, false));
+            case 10: self.array(start, depth);
+            case 13: self.dictionary(start, depth);
+            else { throw self.unknown(start); }
+        }
+    }
+
+    hidden array(start is int, depth is int) is PlistNode {
+        confirm depth <= maximum_depth else throw PlistError.too_deep(start, maximum_depth);
+        let count = self.length(start);
+        let from = self.first(start);
+        self.end(from, count, width);
+        PlistNode.array(
+            (0..count)
+                .map() -> index { self.value(self.number(from + index * width, width), depth + 1); }
+        );
+    }
+
+    hidden dictionary(start is int, depth is int) is PlistNode {
+        confirm depth <= maximum_depth else throw PlistError.too_deep(start, maximum_depth);
+        let count = self.length(start);
+        let from = self.first(start);
+        self.end(from, count, 2 * width);
+        let names is @string = (0..count).map() -> index {
+            let at = self.offset(self.number(from + index * width, width));
+            let kind = origin[at].int() >> 4;
+            confirm kind == 5 || kind == 6
+                else throw PlistError.malformed(at, "the name of a member is no text");
+            self.text(at);
+        };
+        let values is @PlistNode = (0..count)
+            .map() -> index {
+                self.value(self.number(from + (count + index) * width, width), depth + 1);
+            };
+        PlistDictionaryNode(:names, :values).node();
+    }
+
+    hidden text(start is int) is string {
+        let count = self.length(start);
+        let from = self.first(start);
+        if origin[start].int() < 96 {
+            let end = self.end(from, count, 1);
+            confirm !(from..end).any() -> at { origin[at].int() > 127; }
+                else throw PlistError.malformed(start, "a text that is not ASCII");
+            return bytes_text(origin, from, end);
+        }
+        let units = origin.slice(from, self.end(from, count, 2));
+        try {
+            Utf16Decoded(units).string();
+        }
+        catch failure is EncodingError {
+            throw PlistError.malformed(start, "a text that is not UTF-16");
+        }
+    }
+
+    hidden float(from is int, size is int) is float {
+        try {
+            bytes_float(origin, from, self.end(from, 1, size), true);
+        }
+        catch failure is NativeFailure {
+            throw PlistError.malformed(from, "an infinity or a NaN is not a float");
+        }
+    }
+
+    hidden integer(from is int, size is int, signed is bool) is int {
+        let end = self.end(from, 1, size);
+        if size <= 8 {
+            return PlistBinaryNumber(origin).at(from, size, signed);
+        }
+        let high = PlistBinaryNumber(origin).at(from, size - 8, signed);
+        high * 18446744073709551616 + PlistBinaryNumber(origin).at(end - 8, 8);
+    }
+
+    // How many items, members, bytes or units the object at start has: up to 14 in its first byte, more in an integer
+    // after it.
+    hidden length(start is int) is int {
+        let small = origin[start].int() & 15;
+        if small < 15 {
+            return small;
+        }
+        self.end(start + 1, 1, 1);
+        let marker = origin[start + 1].int();
+        confirm marker >= 16 && marker <= 19
+            else throw PlistError.malformed(start + 1, "the length is no integer");
+        self.number(start + 2, 1 << (marker - 16));
+    }
+
+    // Where its content begins.
+    hidden first(start is int) is int {
+        if origin[start].int() & 15 < 15 {
+            return start + 1;
+        }
+        start + 2 + (1 << (origin[start + 1].int() - 16));
+    }
+
+    // Where count things of size bytes from `from` end, before the table.
+    hidden end(from is int, count is int, size is int) is int {
+        let end = from + count * size;
+        confirm end <= table else throw PlistError.malformed(from, "an object past the last one");
+        end;
+    }
+
+    hidden number(from is int, size is int) is int {
+        self.end(from, 1, size);
+        PlistBinaryNumber(origin).at(from, size);
+    }
+
+    hidden offset(number is int) is int {
+        confirm number < offsets.size()
+            else throw PlistError.malformed(table, "no such object: " + number.string());
+        let offset = offsets[number];
+        confirm offset >= 8 && offset < table
+            else throw PlistError.malformed(table, "an object outside the file");
+        offset;
+    }
+
+    hidden unknown(start is int) is PlistError {
+        PlistError.malformed(
+            start,
+            "no property list has the object " + origin[start].int().string()
+        );
+    }
+}
+
+// Big-endian integers of 1 to 8 bytes.
+hidden object PlistBinaryNumber {
+    has origin is @byte;
+
+    PlistBinaryNumber(origin is @byte) {
+        self.origin = origin;
+    }
+
+    at(from is int, size is int, signed is bool = false) is int {
+        if size == 8 && !signed {
+            return bytes_integer(origin, from, from + 4, false, true) * 4294967296 +
+                bytes_integer(origin, from + 4, from + 8, false, true);
+        }
+        bytes_integer(origin, from, from + size, signed, true);
+    }
+}
+
+// The objects of the binary form. Equal texts and integers are one object, as are the two truths. An array or a
+// dictionary refers to others by numbers as wide as the count of all objects needs, so it is written last; until then
+// container number n is known as -1 - n.
+hidden object PlistBinaryText {
+    has output is ByteBuffer;
+    has offsets is Atomic<@int>;
+    has containers is Atomic<@PlistContainer>;
+    has texts is Atomic<%string:int>;
+    has ints is Atomic<%int:int>;
+    has truths is Atomic<@int>;
+
+    PlistBinaryText() {
+        output = ByteBuffer("bplist00");
+        offsets = Atomic(@int());
+        let no_containers is @PlistContainer = [];
+        containers = Atomic(no_containers);
+        let no_texts is %string:int = [:];
+        texts = Atomic(no_texts);
+        let no_ints is %int:int = [:];
+        ints = Atomic(no_ints);
+        truths = Atomic([-1, -1]);
+    }
+
+    document(node is PlistNode) is @byte {
+        let top = self.value(node);
+        let scalars = offsets.value().size();
+        let containers = self.containers.value();
+        let count = scalars + containers.size();
+        let reference = PlistBinaryWidth(count - 1).bytes();
+        for containers -> container {
+            self.begin(container::Parts::marker, container::Parts::count);
+            for container::Parts::numbers -> number {
+                output <- IntegerBytes(if number < 0: scalars - 1 - number else: number, reference);
+            }
+        }
+        let table = output.size();
+        let size = PlistBinaryWidth(table).bytes();
+        for offsets.value() -> offset {
+            output <- IntegerBytes(offset, size);
+        }
+        output <- @byte(
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+        ) <- IntegerBytes(size, 1) <- IntegerBytes(
+            reference,
+            1
+        ) <- IntegerBytes(count, 8) <- IntegerBytes(
+            if top < 0: scalars - 1 - top else: top,
+            8
+        ) <- IntegerBytes(table, 8);
+        output.content();
+    }
+
+    hidden value(node is PlistNode) is int {
+        match node {
+            case PlistNode.text(value): self.text(value);
+            case PlistNode.int(value) {
+                let known = ints.value()[value] else -1;
+                if known >= 0 {
+                    return known;
+                }
+                let number = self.integer(value);
+                ints.replace(ints.value() + [value: number]);
+                number;
+            }
+            case PlistNode.boolean(value) {
+                let index = if value: 1 else: 0;
+                let known = truths.value()[index];
+                if known >= 0 {
+                    return known;
+                }
+                let number = self.begin(if value: 9 else: 8);
+                truths.replace(
+                    if value: [truths.value()[0], number] else: [number, truths.value()[1]]
+                );
+                number;
+            }
+            case PlistNode.float(value) {
+                let number = self.begin(35);
+                output <- FloatBytes(value);
+                number;
+            }
+            case PlistNode.dictionary(names, values, _) {
+                let keys is @int = names.map() -> name { self.text(name); };
+                let content is @int = values.map() -> value { self.value(value); };
+                self.container(PlistContainer(208, names.size(), keys + content));
+            }
+            case PlistNode.array(items) {
+                let content is @int = items.map() -> item { self.value(item); };
+                self.container(PlistContainer(160, items.size(), content));
+            }
+            case PlistNode.bytes(value) {
+                let number = self.begin(64, value.size());
+                output <- value;
+                number;
+            }
+            case PlistNode.date(value) {
+                let seconds = value.unix_duration()::Span::seconds - 978307200.rat();
+                let number = self.begin(51);
+                output <- FloatBytes(seconds.float());
+                number;
+            }
+            case PlistNode.uid(value) {
+                let size = PlistBinaryWidth(value).bytes();
+                let number = self.begin(127 + size);
+                output <- IntegerBytes(value, size);
+                number;
+            }
+        }
+    }
+
+    hidden text(value is string) is int {
+        let known = texts.value()[value] else -1;
+        if known >= 0 {
+            return known;
+        }
+        let plain = Utf8Encoded(value).bytes();
+        let number = if plain.size() == value.length() {
+            let number = self.begin(80, plain.size());
+            output <- plain;
+            number;
+        }
+        else {
+            let units = Utf16Encoded(value).bytes();
+            let number = self.begin(96, (units.size() / 2).int());
+            output <- units;
+            number;
+        };
+        texts.replace(texts.value() + [value: number]);
+        number;
+    }
+
+    hidden integer(value is int) is int {
+        if value < 0 || value >= 4294967296 {
+            let wide = value < -9223372036854775808 || value > 9223372036854775807;
+            let size = if wide: 16 else: 8;
+            let number = self.begin(if wide: 20 else: 19);
+            output <- try {
+                IntegerBytes(value, size, Signedness.signed).bytes();
+            }
+            catch failure is InvalidArgument {
+                throw PlistError.unrepresentable("an integer of more than 128 bits");
+            };
+            return number;
+        }
+        let number = self.begin(if value < 256: 16 else: if value < 65536: 17 else: 18);
+        output <- IntegerBytes(value, if value < 256: 1 else: if value < 65536: 2 else: 4);
+        number;
+    }
+
+    hidden container(value is PlistContainer) is int {
+        let number = -1 - containers.value().size();
+        containers.replace(containers.value() + [value]);
+        number;
+    }
+
+    // Begins an object of one byte; its number.
+    hidden begin(marker is int) is int {
+        let number = offsets.value().size();
+        offsets.replace(offsets.value() + [output.size()]);
+        output <- [marker.byte()];
+        number;
+    }
+
+    // Begins an object of a length; its number.
+    hidden begin(marker is int, count is int) is int {
+        if count < 15 {
+            return self.begin(marker + count);
+        }
+        let number = self.begin(marker + 15);
+        let power = if count < 256: 0 else: if count < 65536: 1 else: if count < 4294967296: 2 else: 3;
+        output <- [(16 + power).byte()] <- IntegerBytes(count, 1 << power);
+        number;
+    }
+}
+
+// An array or a dictionary that waits for the numbers of all objects.
+hidden object PlistContainer {
+    has marker, count is int;
+    has numbers is @int;
+
+    shows Parts {
+        marker is int { marker; }
+
+        count is int { count; }
+
+        numbers is @int { numbers; }
+    }
+
+    PlistContainer(marker is int, count is int, numbers is @int) {
+        self.marker = marker;
+        self.count = count;
+        self.numbers = numbers;
+    }
+}
+
+// How many bytes a number that is not negative needs.
+hidden object PlistBinaryWidth {
+    has value is int;
+
+    PlistBinaryWidth(value is int) {
+        self.value = value;
+    }
+
+    bytes() is int { (1..16).find() -> size { value < 256.pow(size); } else 16; }
+}
+
+// An XML property list with this inside.
+hidden object PlistTestXml {
+    has content is string;
+
+    PlistTestXml(content is string) {
+        self.content = content;
+    }
+
+    root() is Plist {
+        ParsedPlist("<?xml version=\"1.0\"?>\n<plist version=\"1.0\">" + content + "</plist>")
+            .root();
+    }
+
+    // The reason and the offset after <plist version="1.0"> of the refusal.
+    refusal() is string {
+        try {
+            self.root();
+            "read";
+        }
+        catch PlistError.malformed(offset, reason) {
+            (offset - 43).string() + ": " + reason;
+        }
+    }
+}
+
+// A binary property list of these objects, whose first is the root.
+hidden object PlistTestBinary {
+    has objects is @ByteBuffer;
+
+    PlistTestBinary(objects is ...@byte) {
+        let all is @@byte = objects...;
+        self.objects = all.map() -> bytes { ByteBuffer(bytes); };
+    }
+
+    bytes() is @byte {
+        let output = ByteBuffer("bplist00");
+        let offsets is @int = objects.map() -> each {
+            let at = output.size();
+            output <- each.content();
+            at;
+        };
+        let table = output.size();
+        for offsets -> offset {
+            output <- [offset.byte()];
+        }
+        output <- @byte(0, 0, 0, 0, 0, 0, 1, 1) <- IntegerBytes(offsets.size(), 8) <- IntegerBytes(
+            0,
+            8
+        ) <- IntegerBytes(table, 8);
+        output.content();
+    }
+}
+
+test "a dictionary reads by name" {
+    let info = PlistTestXml("<dict><key>CFBundleIdentifier</key><string>org.okkama.demo</string>" +
+        "<key>CFBundleVersion</key><integer>42</integer><key>Scale</key><real>1.5</real>" +
+        "<key>LSUIElement</key><true/><key>Icon</key><data>AQ\n\tID</data>" +
+        "<key>Built</key><date>2026-11-13T10:00:00Z</date>" +
+        "<key>Tags</key><array><string>a</string><string>b</string></array>" +
+        "<key>Window</key><dict><key>Width</key><integer>800</integer></dict></dict>").root();
+    test.is(info.text("CFBundleIdentifier"), "org.okkama.demo");
+    test.is(info.int("CFBundleVersion"), 42);
+    test.is(info.float("Scale"), 1.5);
+    test.ok(info.boolean("LSUIElement"));
+    test.is(info.bytes("Icon"), @byte(1, 2, 3));
+    test.is(info.date("Built").string(), "2026-11-13T10:00:00Z");
+    test.is(info.list("Tags").map() -> tag { tag.text(); }, ["a", "b"]);
+    test.is(info.get("Window").int("Width"), 800);
+    test.is(info.size(), 8);
+    test.is(
+        info.names().join(" "),
+        "CFBundleIdentifier CFBundleVersion Scale LSUIElement Icon Built Tags Window"
+    );
+    test.is(info.values()[1].int(), 42);
+}
+
+test "a member that may be absent" {
+    let info = Plist(
+        PlistMember("a", true),
+        PlistMember("b", 1),
+        PlistMember("c", 2.5),
+        PlistMember("d", "text"),
+        PlistMember("e", @byte(7)),
+        PlistMember("f", Instant(Duration(seconds: 5.rat()))),
+        PlistMember("g", [1, 2])
+    );
+    test.is(info.maybe("a").boolean() else false, true);
+    test.is(info.maybe("b").int() else 0, 1);
+    test.is(info.maybe("c").float() else 0.0, 2.5);
+    test.is(info.maybe("d").text() else "", "text");
+    test.is(info.maybe("e").bytes() else [], @byte(7));
+    test.is((info.maybe("g").list() else []).size(), 2);
+    test.ok(info.maybe("f").present());
+    test.ok(info.maybe("f").date() != Maybe<Instant>.none);
+    test.ok(info.maybe("f").node() != Maybe<Plist>.none);
+    let absent is PlistMaybeReader = info.maybe("x");
+    test.ok(!absent.present());
+    test.is(info.maybe("x").boolean() else false, false);
+    test.is(info.maybe("x").int() else 9, 9);
+    test.is(info.maybe("x").text() else "none", "none");
+    test.throws(PlistError) {
+        info.maybe("d").int();
+    };
+    test.throws(PlistError) {
+        Plist(1).maybe("x");
+    };
+}
+
+test "a value that does not fit says where it is" {
+    let info = Plist(
+        PlistMember("Documents", items: [Plist(PlistMember("a/b~c", "x"))]),
+        PlistMember("n", 1)
+    );
+    let said = try {
+        info.list("Documents")[0].int("a/b~c");
+        "read";
+    }
+    catch PlistError.wrong_kind(pointer, expected, actual) {
+        confirm expected == PlistKind.int_value && actual == PlistKind.text_value
+            else panic "other kinds";
+        pointer;
+    };
+    test.is(said, "/Documents/0/a~1b~0c");
+    let absent = try {
+        info.get("Documents").at(0).get("z");
+        "read";
+    }
+    catch PlistError.missing(pointer) {
+        pointer;
+    };
+    test.is(absent, "/Documents/0/z");
+    test.is(info.get("Documents").items()[0].get("a/b~c").pointer(), "/Documents/0/a~1b~0c");
+    test.is(info.pointer(), "");
+    test.throws(PlistError) {
+        info.get("Documents").at(1);
+    };
+    // An integer is not a float, and a float is no integer.
+    test.throws(PlistError) {
+        info.float("n");
+    };
+    test.throws(PlistError) {
+        info.names()[0];
+        info.get("n").names();
+    };
+}
+
+test "each value knows its kind" {
+    let values = [
+        Plist(true),
+        Plist(1),
+        Plist(1.5),
+        Plist("a"),
+        Plist(@byte(1)),
+        Plist(Instant(Duration(seconds: 0.rat()))),
+        Plist(PlistUid(7)),
+        Plist([1.5]),
+        Plist([true, false]),
+        Plist(items: []),
+        Plist(members: [])
+    ];
+    let kinds = [
+        PlistKind.boolean_value,
+        PlistKind.int_value,
+        PlistKind.float_value,
+        PlistKind.text_value,
+        PlistKind.bytes_value,
+        PlistKind.date_value,
+        PlistKind.uid_value,
+        PlistKind.array_value,
+        PlistKind.array_value,
+        PlistKind.array_value,
+        PlistKind.dictionary_value
+    ];
+    for 0..values.size() -> index {
+        test.ok(values[index].kind() == kinds[index]);
+    }
+    test.is(values[6].uid(), 7);
+    test.is(values[9].size(), 0);
+    test.throws(InvalidArgument) {
+        PlistUid(-1);
+    };
+    test.throws(InvalidArgument) {
+        PlistUid(2.pow(128));
+    };
+}
+
+test "a dictionary changes by member and keeps its order" {
+    let window = Plist(PlistMember("Width", 800), PlistMember("Height", 600));
+    let wider = window + PlistMember("Width", 1024) + PlistMember("Title", "Main");
+    test.is(wider.names(), ["Width", "Height", "Title"]);
+    test.is(wider.int("Width"), 1024);
+    test.is(window.int("Width"), 800);
+    let less = wider - "Width" - "Nothing";
+    test.is(less.names(), ["Height", "Title"]);
+    test.is(less.int("Height"), 600);
+    test.is(Plist(members: wider.members()).text("Title"), "Main");
+    test.throws(PlistError) {
+        Plist(PlistMember("a", 1), PlistMember("a", 2));
+    };
+}
+
+test "both forms keep every value" {
+    let ints = [
+        0,
+        1,
+        255,
+        256,
+        65535,
+        65536,
+        4294967295,
+        4294967296,
+        9223372036854775807,
+        9223372036854775808,
+        -1,
+        -9223372036854775808,
+        -9223372036854775809,
+        2.pow(127) - 1,
+        -(2.pow(127))
+    ];
+    let words = ["", "fourteen bytes", "fifteen  bytes.", "чай & <b> 😀", "a\r\nb\tc", "]]>"];
+    let origin = Plist(
+        PlistMember("ints", ints),
+        PlistMember("floats", Plist([0.0, -1.5, 1e-5, 1e300, 0.1])),
+        PlistMember("words", words),
+        PlistMember("bytes", (0..300).map() -> index { (index % 256).byte(); }),
+        PlistMember("truths", Plist([true, false, true])),
+        PlistMember("moment", Instant(Duration(seconds: -62135596800.rat()))),
+        PlistMember("empty", Plist(items: [Plist(items: []), Plist(members: [])]))
+    );
+    for [ParsedPlist(origin.xml()).root(), ParsedPlist(origin.binary()).root()] -> read {
+        test.is(read.list("ints").map() -> value { value.int(); }, ints);
+        test.is(
+            read.list("floats").map() -> value { value.float(); },
+            [0.0, -1.5, 1e-5, 1e300, 0.1]
+        );
+        test.is(read.list("words").map() -> value { value.text(); }, words);
+        test.is(read.bytes("bytes").size(), 300);
+        test.is(read.bytes("bytes")[299].int(), 43);
+        test.is(read.list("truths").map() -> value { value.boolean(); }, [true, false, true]);
+        test.is(read.date("moment").string(), "0001-01-01T00:00:00Z");
+        test.is(read.xml(), origin.xml());
+        test.is(read.binary(), origin.binary());
+    }
+}
+
+test "what a form cannot hold is refused" {
+    test.is(ParsedPlist(Plist(PlistUid(2.pow(128) - 1)).binary()).root().uid(), 2.pow(128) - 1);
+    test.throws(PlistError) {
+        Plist(PlistUid(1)).xml();
+    };
+    test.throws(PlistError) {
+        Plist("a\u{1}b").xml();
+    };
+    test.is(ParsedPlist(Plist("a\u{1}b").binary()).root().text(), "a\u{1}b");
+    test.throws(PlistError) {
+        Plist(2.pow(127)).binary();
+    };
+    test.is(ParsedPlist(Plist(2.pow(127)).xml()).root().int(), 2.pow(127));
+    test.throws(PlistError) {
+        Plist(Instant(Duration(seconds: -62135596801.rat()))).xml();
+    };
+}
+
+test "a moment of now is written: whole seconds in XML, the nearest float in the binary form" {
+    let moment = Instant(Duration(seconds: rat(1794564000123456789, 1000000000)));
+    test.is(ParsedPlist(Plist(moment).xml()).root().date().string(), "2026-11-13T10:00:00Z");
+    let read = ParsedPlist(Plist(moment).binary()).root().date();
+    let apart = (read - moment).nanoseconds();
+    test.ok(apart > -1000 && apart < 1000);
+    let early = Instant(Duration(seconds: rat(-1, 2)));
+    test.is(ParsedPlist(Plist(early).xml()).root().date().string(), "1969-12-31T23:59:59Z");
+}
+
+test "the XML form reads references, CDATA, comments and line ends" {
+    test.is(
+        PlistTestXml(
+            "<!-- a --> <string>a &amp; b &lt;&gt;&quot;&apos;&#65;&#x42;<!-- c --><![CDATA[<i>&amp;\r\n]]><?p?>\r\nend\rx</string>\n"
+        )
+            .root()
+            .text(),
+        "a & b <>\"'AB<i>&amp;\n\nend\nx"
+    );
+    test.is(PlistTestXml("<string/>").root().text(), "");
+    test.is(PlistTestXml("<integer> +0x1F\n</integer>").root().int(), 31);
+    test.is(PlistTestXml("<integer>-12</integer >").root().int(), -12);
+    test.is(PlistTestXml("<real>+2.25E2</real>").root().float(), 225.0);
+    test.is(PlistTestXml("<real>-7</real>").root().float(), -7.0);
+    test.is(PlistTestXml("<true></true>").root().boolean(), true);
+    test.is(PlistTestXml("<dict/>").root().size(), 0);
+    test.is(PlistTestXml("<array></array>").root().size(), 0);
+    let mark = @byte(239, 187, 191) +
+        Utf8Encoded(Plist("a").xml().replace("\n", "\r\n")).bytes();
+    test.is(ParsedPlist(mark).root().text(), "a");
+}
+
+test "what is no XML property list is refused with its offset" {
+    let wrong = [
+        ["<integer>1 2</integer>", "9: not an integer"],
+        ["<integer>+-1</integer>", "9: not an integer"],
+        ["<integer/>", "10: not an integer"],
+        ["<real>1e1x</real>", "6: not a real"],
+        ["<real>1e9999</real>", "6: a real outside a float"],
+        ["<date>2026-11-13</date>", "6: a date ends with Z"],
+        ["<date>2026-13-13T00:00:00Z</date>", "6: not a date like 2026-11-13T10:00:00Z"],
+        ["<data>A</data>", "6: not Base64"],
+        ["<true>x</true>", "0: <true> has content"],
+        ["<text>x</text>", "0: no property list has <text>"],
+        ["<string a=\"1\">x</string>", "8: <string> takes no attributes"],
+        ["<string>a<b/></string>", "9: an element inside a text"],
+        ["<string>&no;</string>", "8: an unknown reference"],
+        ["<string>&#1;</string>", "8: a character XML does not allow"],
+        ["<string>&#-5;</string>", "8: an unknown reference"],
+        ["<string>\u{1}</string>", "8: a character XML does not allow"],
+        ["<string>\u{FFFF}</string>", "8: a character XML does not allow"],
+        ["<string>a</strong>", "9: another end tag than expected"],
+        ["<array>x</array>", "7: expected an element"],
+        ["<dict><string>a</string></dict>", "6: expected <key>"],
+        ["<dict><key>a</key></dict>", "18: expected an element"],
+        ["<true/><true/>", "7: expected an end tag"],
+        ["<!-- a -- b --><true/>", "7: -- inside a comment"],
+        ["", "0: expected an element"]
+    ];
+    for wrong -> pair {
+        test.is(PlistTestXml(pair[0]).refusal(), pair[1]);
+    }
+    for [
+        "",
+        "x",
+        "<plist>",
+        "<plist/>",
+        "<plist><true/></plist>x",
+        "<dict/>",
+        "<!DOCTYPE plist [<!ENTITY a \"b\">]><plist><true/></plist>"
+    ] -> text {
+        test.throws(PlistError) {
+            ParsedPlist(text).root();
+        };
+    }
+    test.throws(PlistError) {
+        let latin = Utf8Encoded("<plist><string>").bytes() +
+            @byte(233) +
+            Utf8Encoded("</string></plist>").bytes();
+        ParsedPlist(latin).root();
+    };
+    test.throws(PlistError) {
+        PlistTestXml("<dict><key>a</key><true/><key>a</key><true/></dict>").root();
+    };
+}
+
+test "a binary list whose objects are wrong is refused" {
+    test.is(ParsedPlist(PlistTestBinary(@byte(9)).bytes()).root().boolean(), true);
+    test.is(ParsedPlist(PlistTestBinary(@byte(34, 63, 192, 0, 0)).bytes()).root().float(), 1.5);
+    // A date between two nanoseconds.
+    test.is(
+        ParsedPlist(PlistTestBinary(@byte(51, 63, 191, 154, 221, 55, 193, 17, 98)).bytes())
+            .root()
+            .date()
+            .string(),
+        "2001-01-01T00:00:00.123456789Z"
+    );
+    for [
+        PlistTestBinary(@byte(0)),
+        PlistTestBinary(@byte(21)),
+        PlistTestBinary(@byte(19, 1)),
+        PlistTestBinary(@byte(85, 65)),
+        PlistTestBinary(@byte(81, 200)),
+        PlistTestBinary(@byte(97, 216, 0)),
+        PlistTestBinary(@byte(95, 80)),
+        PlistTestBinary(@byte(35, 127, 240, 0, 0, 0, 0, 0, 0)),
+        PlistTestBinary(@byte(161, 9), @byte(9)),
+        PlistTestBinary(@byte(209, 1, 1), @byte(9)),
+        PlistTestBinary(@byte(210, 1, 1, 2, 2), @byte(81, 65), @byte(9)),
+        PlistTestBinary(@byte(240))
+    ] -> wrong {
+        test.throws(PlistError) {
+            ParsedPlist(wrong.bytes()).root();
+        };
+    }
+    let good = Plist("a").binary();
+    for 0..good.size() -> size {
+        test.throws(PlistError) {
+            ParsedPlist(good.slice(0, size)).root();
+        };
+    }
+}
+
+test "a list that contains itself, and one that grows by references, stop at the limits" {
+    let deep = try {
+        ParsedPlist(PlistTestBinary(@byte(161, 0)).bytes()).root();
+        -1;
+    }
+    catch PlistError.too_deep(_, limit) {
+        limit;
+    };
+    test.is(deep, 128);
+    // Four levels of five references each: 781 values of 5 objects.
+    let levels = PlistTestBinary(
+        @byte(165, 1, 1, 1, 1, 1),
+        @byte(165, 2, 2, 2, 2, 2),
+        @byte(165, 3, 3, 3, 3, 3),
+        @byte(165, 4, 4, 4, 4, 4),
+        @byte(9)
+    );
+    let many = try {
+        ParsedPlist(levels.bytes(), maximum_items: 500).root();
+        -1;
+    }
+    catch PlistError.too_many_items(_, limit) {
+        limit;
+    };
+    test.is(many, 500);
+    test.is(ParsedPlist(levels.bytes(), maximum_items: 781).root().size(), 5);
+    let nested = "<plist><array><array><true/></array></array></plist>";
+    test.is(ParsedPlist(nested, maximum_depth: 2, maximum_items: 3).root().size(), 1);
+    test.throws(PlistError) {
+        ParsedPlist(nested, maximum_depth: 1).root();
+    };
+    test.throws(PlistError) {
+        ParsedPlist(nested, maximum_items: 2).root();
+    };
+    test.throws(PlistError) {
+        ParsedPlist(nested, maximum_size: 10).root();
+    };
+    test.throws(InvalidArgument) {
+        ParsedPlist(nested, maximum_size: 0);
+    };
+}

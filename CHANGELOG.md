@@ -61,6 +61,26 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`plist` is one module with one value, `Plist`, used as `Json` is (#1834).** It writes XML as Apple's tools do, and reads and writes
+  faster than Python: 600 dictionaries are read from the binary form in 0.8 ms instead of 32 and written as XML in 2 ms instead of 20.
+
+  | Before | Now |
+  |---|---|
+  | `"plist/parse"`, `"plist/value"`, `"plist/write"` | `"plist"` |
+  | `ParsedPlist(bytes).dictionary().text("name")` | `ParsedPlist(bytes).root().text("name")` |
+  | `PlistDictionary(PlistMember("n", PlistInteger(42)))` | `Plist(PlistMember("n", 42))` |
+  | `PlistArray(PlistString("a"), PlistString("b"))` | `Plist(["a", "b"])` |
+  | `PlistUid(7)` | `Plist(PlistUid(7))` |
+  | `EncodedPlist(value, PlistFormat.xml).bytes()` | `value.xml()`, a text |
+  | `EncodedPlist(value, PlistFormat.binary).bytes()` | `value.binary()` |
+  | `data(name)`, `membership(name)`, `value(name)` | `bytes(name)`, `has(name)`, `get(name)` |
+  | `dictionaries(name)`, `texts(name)`, `ints(name)` | `list(name)`, whose items are read |
+  | `members().item(0).name()` | `names()`, `values()`, `members()` |
+  | `maximum_input`, `maximum_nodes` | `maximum_size`, `maximum_items`, with larger defaults |
+  | `PlistValue`, `PlistWriting`, `print(writer)` | `kind()` and the reads |
+  | `InvalidPlist`, `PlistKindMismatch`, `MissingPlistMember`, `DuplicatePlistMember` and eight more | `PlistError` |
+  | | `info + PlistMember("n", 1)`, `info - "n"`, `pointer()` |
+
 - **`ParallelMap` gives the next item to the first worker that is free (#1833).** It went in batches, each as slow as its slowest item. A worker
   reads the program once, not for every item. With four workers 4000 small items take 143 ms instead of 500, and 32 uneven ones 160 instead
   of 420.

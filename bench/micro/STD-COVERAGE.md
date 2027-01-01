@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-275 of 337 non-runtime module files have an explicitly declared measured action.
+273 of 336 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -84,7 +84,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `encoding/hex` | hex-encode, hex-decode |
 | `encoding/pem` | pem-encode, pem-parse, encoding-pem-cursor |
 | `encoding/quoted_printable` | qp-encode, qp-decode |
-| `encoding/utf` | utf8-encode, utf16-encode, form-parse, plist-parse, smtp-reply-fed, smtp-data-bytes, csv-input, encoding-byte-text, encoding-utf-work |
+| `encoding/utf` | utf8-encode, utf16-encode, form-parse, smtp-reply-fed, smtp-data-bytes, csv-input, encoding-byte-text, encoding-utf-work |
 | `error` | — |
 | `fs` | fs-temporary-tree, fs-stat-values, fs-file-bytes, fs-file-text, fs-entries, fs-files, fs-tree-links, fs-temp-file, fs-temp-finish, fs-root-stat, archive-metadata-work |
 | `fs/path` | fs-path, fs-path-forms |
@@ -261,9 +261,8 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `os/signal` | process-exit |
 | `os/storage` | — |
 | `parallel/map` | parallel-map |
-| `plist/parse` | plist-parse, plist-xml-source, plist-xml-text |
-| `plist/value` | plist-parse, plist-integer, plist-write, plist-xml-text, plist-dictionary-reads, plist-dictionary-maybe, plist-maybe-more |
-| `plist/write` | plist-write, plist-xml-text |
+| `plist` | plist-parse, plist-write, plist-reads, plist-maybe, plist-binary, plist-changes |
+| `plist/internal/tree` | — |
 | `random/distribution` | seeded-uniform, random-continuous-work, random-gamma-beta, random-tail-distributions, random-choices-work, random-samples-work, random-list-removal |
 | `random/source` | pcg-bytes, seeded-uniform, random-pcg-integer |
 | `regex/escape` | regex-escape |

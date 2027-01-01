@@ -1,21 +1,17 @@
-// Deterministic composite iteration; see oracles.py for the independent checksum.
-// ParsedPlist.new(origin is @byte) is ParsedPlist | ParsedPlist.new(origin is @byte, maximum_input is int, maximum_nodes is int, maximum_depth is int) is ParsedPlist
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "plist/parse" take ParsedPlist;
-import "plist/value" take PlistDictionary;
-import "encoding/utf" take Utf8Encoded;
+import "plist" take ParsedPlist;
 
-
+// A small XML property list, and one member of it.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let xml = "<plist version=\"1.0\"><dict><key>n</key><integer>" + i.string() + "</integer></dict></plist>";
-        let contribution = ParsedPlist(Utf8Encoded(xml).bytes()).dictionary().int("n");
-        self.run(i + 1, n, acc + contribution % 7);
+        let text = "<plist version=\"1.0\"><dict><key>n</key><integer>" + i.string() + "</integer></dict></plist>";
+        let total = ParsedPlist(text).root().int("n");
+        self.run(i + 1, n, acc + total % 7);
     }
 }
 

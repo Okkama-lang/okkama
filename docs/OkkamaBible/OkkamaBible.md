@@ -23295,7 +23295,7 @@ the vocabulary of every structured source in std.
 | TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `MissingTomlMember` |
 | INI (#1709) | `ini.get("server").int("port")` | `ini.get("server").maybe("debug").boolean() else false` | `IniError.missing` |
 | settings (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
-| plist (#141) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `MissingPlistMember` |
+| plist (#1834) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `PlistError.missing` |
 | CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `CsvError.missing` for an empty field; `CsvError.missing_column` for an unknown name |
 | environment | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `EnvironmentError.missing` |
 
@@ -30170,14 +30170,6 @@ documented.
 |---|---|
 | `parallel/map` | Work on many items at once, in processes, so that it uses all the processors. |
 
-### `plist`
-
-| Module | What it is for |
-|---|---|
-| `plist/parse` | Property lists read from XML or binary bytes. |
-| `plist/value` | Immutable property-list values, independent from JSON and any wire format. |
-| `plist/write` | Property lists written as XML or binary. |
-
 ### `random`
 
 | Module | What it is for |
@@ -30426,6 +30418,7 @@ documented.
 | `locale` | Languages as people write and read them: a locale is a BCP 47 tag (RFC 5646), checked and canonical. |
 | `logging` | Application logging: a Logger (logging/logger) makes a LogRecord (logging/record) and hands it to a destination, a LogWriting. |
 | `operators` | Operator roles (#215). |
+| `plist` | Property lists, the settings files of Apple's systems, as XML or binary. |
 | `representation` | A recursive, synchronous description independent of its consumer. |
 | `size` | A role for things that know how many elements they hold. |
 | `statistics` | Descriptive statistics over finite builtin floats. |

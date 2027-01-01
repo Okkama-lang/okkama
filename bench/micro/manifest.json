@@ -1666,31 +1666,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "encoding/utf",
-      "plist/parse",
-      "plist/value"
+      "plist"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "plist/parse:ParsedPlist.new",
-      "plist/parse:ParsedPlist.dictionary",
-      "plist/value:PlistDictionary.int",
-      "encoding/utf:Utf8Encoded.new",
-      "encoding/utf:Utf8Encoded.bytes"
-    ]
-  },
-  "plist-integer": {
-    "path": "std/plist-integer.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "plist/value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "plist/value:PlistInteger.new",
-      "plist/value:PlistInteger.integer"
+      "plist:ParsedPlist.new",
+      "plist:ParsedPlist.root",
+      "plist:Plist.int"
     ]
   },
   "plist-write": {
@@ -1699,14 +1681,95 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "plist/value",
-      "plist/write"
+      "plist"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "plist/write:EncodedPlist.new",
-      "plist/write:EncodedPlist.bytes",
-      "plist/value:PlistString.new"
+      "plist:Plist.new",
+      "plist:Plist.xml"
+    ]
+  },
+  "plist-reads": {
+    "path": "std/plist-reads.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "plist"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "plist:ParsedPlist.new",
+      "plist:ParsedPlist.root",
+      "plist:Plist.text",
+      "plist:Plist.boolean",
+      "plist:Plist.float",
+      "plist:Plist.bytes",
+      "plist:Plist.date",
+      "plist:Plist.list",
+      "plist:Plist.get",
+      "plist:Plist.pointer"
+    ]
+  },
+  "plist-maybe": {
+    "path": "std/plist-maybe.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "plist"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "plist:Plist.new",
+      "plist:PlistMember.new",
+      "plist:Plist.maybe",
+      "plist:PlistMaybeReader.boolean",
+      "plist:PlistMaybeReader.int",
+      "plist:PlistMaybeReader.text",
+      "plist:PlistMaybeReader.list",
+      "plist:PlistMaybeReader.present"
+    ]
+  },
+  "plist-binary": {
+    "path": "std/plist-binary.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "plist"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "plist:Plist.new",
+      "plist:PlistMember.new",
+      "plist:PlistUid.new",
+      "plist:Plist.binary",
+      "plist:ParsedPlist.new",
+      "plist:ParsedPlist.root",
+      "plist:Plist.uid",
+      "plist:Plist.bytes",
+      "plist:Plist.list"
+    ]
+  },
+  "plist-changes": {
+    "path": "std/plist-changes.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "plist"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "plist:Plist.new",
+      "plist:PlistMember.new",
+      "plist:Plist.plus",
+      "plist:Plist.minus",
+      "plist:Plist.size",
+      "plist:Plist.int",
+      "plist:Plist.names",
+      "plist:Plist.has"
     ]
   },
   "pcg-bytes": {
@@ -7258,102 +7321,6 @@
       "json:JsonField.new",
       "json:JsonItems.batch",
       "json:JsonMaybeReader.float"
-    ]
-  },
-  "plist-xml-source": {
-    "path": "std/plist-xml-source.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "plist/parse"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "plist/parse:PlistXmlSource.checked",
-      "plist/parse:PlistXmlSource.decoded",
-      "plist/parse:PlistXmlSource.failure",
-      "plist/parse:PlistXmlSource.significant",
-      "plist/parse:PlistXmlSource.text_end",
-      "plist/parse:PlistXmlSource.token",
-      "plist/parse:PlistXmlSource.until"
-    ]
-  },
-  "plist-xml-text": {
-    "path": "std/plist-xml-text.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "plist/parse",
-      "plist/value",
-      "plist/write"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "plist/parse:ParsedPlist.root",
-      "plist/parse:PlistXmlText.compact",
-      "plist/parse:PlistXmlText.stripped",
-      "plist/parse:PlistXmlText.whitespace",
-      "plist/value:PlistArray.new",
-      "plist/value:PlistDictionary.new",
-      "plist/value:PlistUid.new",
-      "plist/write:EncodedPlist.bytes",
-      "plist/write:EncodedPlist.new"
-    ]
-  },
-  "plist-dictionary-reads": {
-    "path": "std/plist-dictionary-reads.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "plist/value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "plist/value:PlistDictionary.boolean",
-      "plist/value:PlistDictionary.data",
-      "plist/value:PlistDictionary.date",
-      "plist/value:PlistDictionary.dictionaries",
-      "plist/value:PlistDictionary.float",
-      "plist/value:PlistDictionary.get",
-      "plist/value:PlistDictionary.ints",
-      "plist/value:PlistDictionary.text"
-    ]
-  },
-  "plist-dictionary-maybe": {
-    "path": "std/plist-dictionary-maybe.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "plist/value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "plist/value:PlistDictionary.texts",
-      "plist/value:PlistDictionary.value",
-      "plist/value:PlistMaybeReader.boolean",
-      "plist/value:PlistMaybeReader.data",
-      "plist/value:PlistMaybeReader.date",
-      "plist/value:PlistMaybeReader.float"
-    ]
-  },
-  "plist-maybe-more": {
-    "path": "std/plist-maybe-more.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "plist/value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "plist/value:PlistMaybeReader.get",
-      "plist/value:PlistMaybeReader.int",
-      "plist/value:PlistMaybeReader.text",
-      "plist/value:PlistMaybeReader.texts"
     ]
   },
   "xml-events": {

@@ -1,5 +1,11 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A property list is one value, like `Json` and `Cbor` (#1834, 2027-01-01)
+
+`Plist` has the reads of `Json` plus `bytes`, `date` and `uid`; no null, no conversion between integers and floats. It writes `xml()` as Apple's
+tools do and `binary()`; there is no enum of formats. Its XML reader is its own, not the one of `xml`. Part of the std revision: details in
+docs/std-revision-log.md.
+
 ## A parallel map hands out one item at a time, and a worker reads its program once (#1833, 2027-01-01)
 
 No batches and no chunks: a free worker takes the next item. A pool worker decodes and checks the program once and runs all its items on one

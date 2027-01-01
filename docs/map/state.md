@@ -1,10 +1,16 @@
 # State (update at the end of every task)
 
+## #1834 — std `plist` (2027-01-01)
+
+- One module: `Plist`, `PlistMember`, `PlistUid`, `ParsedPlist`, `PlistError`; the tree is in `std/plist/internal/tree.ok`. `xml/internal/events`
+  serves only `xml` now.
+- `random` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+
 ## #1833 — std `parallel` (2027-01-01)
 
 - `ParallelMap(items, action, workers:).results()`, an array; a free worker takes the next item. A pool worker decodes and checks the program
   once (`serve_pool` in `sparrow-core/src/lib.rs`, `Runtime::checked`).
-- `plist` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+- The API, numbers and decisions are in `docs/std-revision-log.md`.
 
 ## #1831 — std `os`, part 3: helpers (2027-01-01)
 

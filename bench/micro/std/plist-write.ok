@@ -1,19 +1,16 @@
-// Deterministic composite iteration; see oracles.py for the independent checksum.
-// EncodedPlist.new(origin is PlistValue, format is PlistFormat) is EncodedPlist | EncodedPlist.new(origin is PlistValue, format is PlistFormat, maximum_bytes is int, maximum_nodes is int, maximum_depth is int) is EncodedPlist
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "plist/write" take EncodedPlist, PlistFormat;
-import "plist/value" take PlistString;
+import "plist" take Plist, PlistMember;
 
-
+// One text in the XML form.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let contribution = EncodedPlist(PlistString("item" + i.string()), PlistFormat.xml).bytes().size();
-        self.run(i + 1, n, acc + contribution % 7);
+        let total = Plist("item" + i.string()).xml().length();
+        self.run(i + 1, n, acc + total % 7);
     }
 }
 

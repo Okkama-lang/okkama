@@ -257,8 +257,13 @@ def contribution(name, i):
     if name == 'decimal-of-float': return (int(str(i % 1000)+"5")) % 7
     if name == 'operator-adding': return (i+9) % 7
     if name == 'plist-parse': return (i) % 7
-    if name == 'plist-integer': return (10**12+i) % 7
-    if name == 'plist-write': return len(('<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><string>item'+str(i)+'</string></plist>\n').encode()) % 7
+    if name == 'plist-write':
+        return len('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+                   '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<string>item' + str(i) + '</string>\n</plist>\n') % 7
+    if name == 'plist-reads': v = i % 9 + 1; return (len('App & ') + 1 + 1 + v + 3 + 1 + 2 + 2 + len('/inner/k')) % 7
+    if name == 'plist-maybe': v = i % 9 + 1; return (1 + v + len('App ') + 1 + 2 + 3) % 7
+    if name == 'plist-binary': v = i % 9 + 1; return (len('App ') + 1 + v * 1000 + 3 + 2 * v) % 7
+    if name == 'plist-changes': v = i % 9 + 1; return (2 + v + len('WidthTitle')) % 7
     if name == 'pcg-bytes': return (pcg_first_word(i) & 255) % 7
     if name == 'seeded-uniform': return (pcg_integer16(i)) % 7
     if name == 'regex-capture': return (len(str(i))) % 7
@@ -1415,79 +1420,6 @@ def _json_changes(i):
     return names + read
 
 
-def _w244_plist_xml_source(i):
-    """plist-xml-source"""
-    v = i % 9 + 1
-    x = str(v)
-    text = ('<?xml version="1.0"?>\n<plist version="1.0"><dict>'
-            '<key>name</key><string>App &amp; ' + x + '</string><key>on</key><true/><key>ratio</key><real>' + x + '.5</real>'
-            '<key>blob</key><data>AQID</data><key>when</key><date>2026-01-0' + x + 'T00:00:00Z</date>'
-            '<key>tags</key><array><string>a</string><string>b' + x + '</string></array>'
-            '<key>ports</key><array><integer>1</integer><integer>' + x + '</integer></array>'
-            '<key>items</key><array><dict><key>id</key><integer>' + x + '</integer></dict></array>'
-            '<key>inner</key><dict><key>k</key><string>v' + x + '</string></dict></dict></plist>')
-    name_text = html.unescape('App &amp; ' + x)
-
-    plist_open = text.index('<plist')
-    return (text.index('<dict>') + text.index('<', 56) + (text.index('>', plist_open) + 1) + plist_open
-            + len('ab' + x) + len(html.unescape('a&amp;b' + x)) + 3 + len('bad'))
-
-
-def _w244_plist_xml_text(i):
-    """plist-xml-text"""
-    v = i % 9 + 1
-    x = str(v)
-    return len(' '.join((' a \n b' + x + ' ').split())) + len((' a' + x + ' ').strip()) + 1 + 1 + 2 + v
-
-
-def _w244_plist_dictionary_reads(i):
-    """plist-dictionary-reads"""
-    v = i % 9 + 1
-    x = str(v)
-    text = ('<?xml version="1.0"?>\n<plist version="1.0"><dict>'
-            '<key>name</key><string>App &amp; ' + x + '</string><key>on</key><true/><key>ratio</key><real>' + x + '.5</real>'
-            '<key>blob</key><data>AQID</data><key>when</key><date>2026-01-0' + x + 'T00:00:00Z</date>'
-            '<key>tags</key><array><string>a</string><string>b' + x + '</string></array>'
-            '<key>ports</key><array><integer>1</integer><integer>' + x + '</integer></array>'
-            '<key>items</key><array><dict><key>id</key><integer>' + x + '</integer></dict></array>'
-            '<key>inner</key><dict><key>k</key><string>v' + x + '</string></dict></dict></plist>')
-    name_text = html.unescape('App &amp; ' + x)
-
-    return len(name_text) + 1 + v + len(base64.b64decode('AQID')) + 1 + v + v + len('v' + x)
-
-
-def _w244_plist_dictionary_maybe(i):
-    """plist-dictionary-maybe"""
-    v = i % 9 + 1
-    x = str(v)
-    text = ('<?xml version="1.0"?>\n<plist version="1.0"><dict>'
-            '<key>name</key><string>App &amp; ' + x + '</string><key>on</key><true/><key>ratio</key><real>' + x + '.5</real>'
-            '<key>blob</key><data>AQID</data><key>when</key><date>2026-01-0' + x + 'T00:00:00Z</date>'
-            '<key>tags</key><array><string>a</string><string>b' + x + '</string></array>'
-            '<key>ports</key><array><integer>1</integer><integer>' + x + '</integer></array>'
-            '<key>items</key><array><dict><key>id</key><integer>' + x + '</integer></dict></array>'
-            '<key>inner</key><dict><key>k</key><string>v' + x + '</string></dict></dict></plist>')
-    name_text = html.unescape('App &amp; ' + x)
-
-    return 2 + 1 + 1 + len(base64.b64decode('AQID')) + 1 + v
-
-
-def _w244_plist_maybe_more(i):
-    """plist-maybe-more"""
-    v = i % 9 + 1
-    x = str(v)
-    text = ('<?xml version="1.0"?>\n<plist version="1.0"><dict>'
-            '<key>name</key><string>App &amp; ' + x + '</string><key>on</key><true/><key>ratio</key><real>' + x + '.5</real>'
-            '<key>blob</key><data>AQID</data><key>when</key><date>2026-01-0' + x + 'T00:00:00Z</date>'
-            '<key>tags</key><array><string>a</string><string>b' + x + '</string></array>'
-            '<key>ports</key><array><integer>1</integer><integer>' + x + '</integer></array>'
-            '<key>items</key><array><dict><key>id</key><integer>' + x + '</integer></dict></array>'
-            '<key>inner</key><dict><key>k</key><string>v' + x + '</string></dict></dict></plist>')
-    name_text = html.unescape('App &amp; ' + x)
-
-    return 1 + v + len(name_text) + 2
-
-
 def _w244_xml_events(i):
     """xml-events"""
     v = i % 9 + 1
@@ -2270,11 +2202,6 @@ WORK244 = {
     'json-presence-reader': _w244_json_presence_reader,
     'json-streaming': _w244_json_streaming,
     'json-changes': _json_changes,
-    'plist-xml-source': _w244_plist_xml_source,
-    'plist-xml-text': _w244_plist_xml_text,
-    'plist-dictionary-reads': _w244_plist_dictionary_reads,
-    'plist-dictionary-maybe': _w244_plist_dictionary_maybe,
-    'plist-maybe-more': _w244_plist_maybe_more,
     'xml-events': _w244_xml_events,
     'xml-node-build': _w244_xml_node_build,
     'xml-element': _w244_xml_element,

@@ -405,6 +405,22 @@
       }
     },
     {
+      "id": "STD.PLIST",
+      "title": "std plist public contract (ParsedPlist, Plist, PlistError, PlistKind, PlistMaybeReader, PlistMember, PlistUid)",
+      "family": "Standard library: plist",
+      "spec_refs": [
+        "std/plist.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.REPRESENTATION",
       "title": "std representation public contract (Field, FieldReceiver, Fields, InvalidRepresentation, ItemReceiver, Items, Null, Receiver, Record, Representation, Rows, Scalar, Sequence)",
       "family": "Standard library: representation",
@@ -4149,43 +4165,11 @@
       }
     },
     {
-      "id": "STD.PLIST.PARSE",
-      "title": "std plist/parse public contract (InvalidPlist, InvalidPlistLimits, ParsedPlist, PlistXmlSource, PlistXmlText, PlistXmlToken)",
+      "id": "STD.PLIST.INTERNAL.TREE",
+      "title": "std plist/internal/tree public contract (PlistNode, PlistPlace)",
       "family": "Standard library: plist",
       "spec_refs": [
-        "std/plist/parse.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.PLIST.VALUE",
-      "title": "std plist/value public contract (DuplicatePlistMember, InvalidPlistContainerLimit, InvalidPlistContainerSize, InvalidPlistUid, MissingPlistMember, PlistArray, PlistBoolean, PlistContainerLimitExceeded, PlistData, PlistDate, PlistDictionary, PlistInteger, PlistKind, PlistKindMismatch, PlistMaybeReader, PlistMember, PlistReal, PlistString, PlistUid, PlistValue, PlistWriting)",
-      "family": "Standard library: plist",
-      "spec_refs": [
-        "std/plist/value.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.PLIST.WRITE",
-      "title": "std plist/write public contract (EncodedPlist, InvalidPlistPrintProtocol, InvalidPlistWriteLimits, InvalidPlistWriteSource, PlistFormat, PlistWriteLimitExceeded, UnsupportedPlistValue)",
-      "family": "Standard library: plist",
-      "spec_refs": [
-        "std/plist/write.ok"
+        "std/plist/internal/tree.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

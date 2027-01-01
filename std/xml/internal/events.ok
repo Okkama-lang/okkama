@@ -1,14 +1,14 @@
 module xml/internal/events v1.0.0;
 
 // The events of a whole XML document (#144, #13): a bounded, non-validating
-// tokenizer that checks the document is well formed and hands xml/parse and
-// plist/parse its events. There is no DTD: a DOCTYPE with an internal subset
+// tokenizer that checks the document is well formed and hands xml/parse its
+// events. There is no DTD: a DOCTYPE with an internal subset
 // is refused and an external one is never fetched, so the only entities are
 // the five predefined ones and character references. Depth and the number of
 // events are bounded. Line ends become LF (XML 1.0 2.11) and attribute values
 // turn tabs and line ends into spaces. Offsets count characters.
 //
-// Internal to the xml and plist modules; programs do not import it.
+// Internal to the xml modules; programs do not import it.
 //
 //     let events = XmlTokens(origin: text, maximum_depth: 256, maximum_events: 1048576).events();
 //     events.error();                       // "" when well formed

@@ -80,14 +80,6 @@ operators/Multiplying
 operators/Negating
 operators/Remaindering
 operators/Subtracting
-plist/parse/PlistXmlToken
-plist/value/PlistDate
-plist/value/PlistInteger
-plist/value/PlistMaybeReader
-plist/value/PlistUid
-plist/value/PlistValue
-plist/value/PlistWriting
-plist/write/EncodedPlist
 random/distribution/Choices
 random/distribution/Distribution
 random/distribution/ExponentialDistribution

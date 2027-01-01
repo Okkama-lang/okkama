@@ -103,6 +103,10 @@
     "Operator roles (#215)."
    ],
    [
+    "plist",
+    "Property lists, the settings files of Apple's systems, as XML or binary."
+   ],
+   [
     "representation",
     "A recursive, synchronous description independent of its consumer."
    ],
@@ -801,20 +805,6 @@
    [
     "parallel/map",
     "Work on many items at once, in processes, so that it uses all the processors."
-   ]
-  ],
-  "plist": [
-   [
-    "plist/parse",
-    "Property lists read from XML or binary bytes."
-   ],
-   [
-    "plist/value",
-    "Immutable property-list values, independent from JSON and any wire format."
-   ],
-   [
-    "plist/write",
-    "Property lists written as XML or binary."
    ]
   ],
   "random": [

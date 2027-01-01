@@ -5403,13 +5403,15 @@ value, expected)`. `Platform()`, `User()`, `Group("staff")` и
 `offset::Offset::known` (`-00:00` — не UTC). `examples/toml/` показывает
 обход целого документа.
 
-`plist` читает и пишет property list'ы Apple, XML или двоичные.
-`ParsedPlist(bytes).root()` — корневой `PlistValue`, чей `kind()` говорит,
-что это за значение: `PlistString(…).string()`, `PlistInteger.integer()`
-(`int`), `PlistReal.float()`, `PlistBoolean.bool()`, `PlistData.bytes()`,
-`PlistDate.instant()`, `PlistUid.number()`, `PlistArray.values()` и
-`PlistDictionary.value(name)`. `EncodedPlist(origin:, format:).bytes()`
-записывает его.
+`plist` читает и пишет property list'ы Apple, XML или двоичные. Значение —
+это `Plist`, и работают с ним как с `Json`: `ParsedPlist(bytes).root()` сам
+узнаёт форму, `info.text("CFBundleIdentifier")`,
+`info.get("Window").int("Width")` и
+`info.maybe("LSUIElement").boolean() else false` читают его, а
+`Plist(PlistMember("Width", 800))` строит. Кроме видов из JSON у него есть
+`bytes`, `date` и `uid`; null нет, и целое число — не float. `xml()`
+записывает тот же текст, что и программы Apple, `binary()` — байты.
+То, что не подходит, — это `PlistError`.
 
 `xml` строит XML 1.0 и записывает его, но не разбирает.
 `XmlElement(name: XmlName(…), attributes: […], children: […])` принимает

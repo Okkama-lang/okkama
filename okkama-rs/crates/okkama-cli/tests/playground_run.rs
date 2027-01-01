@@ -320,7 +320,7 @@ fn the_playground_runs_tests_as_okkama_run_t() {
     let root = canonical(&tree::root());
     let modules = [
         "json", "csv", "diff", "statistics", "calendar", "cell", "strings/join", "strings/format", "strings/buffer", "toml/parse",
-        "toml/value", "plist/parse", "crypto/hmac", "crypto/kdf", "crypto", "crypto/blake2", "digest",
+        "toml/value", "plist", "crypto/hmac", "crypto/kdf", "crypto", "crypto/blake2", "digest",
         "uuid/value", "uuid/generation", "checksum", "parallel/map",
     ];
     for module in modules {
