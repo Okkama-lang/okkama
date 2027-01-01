@@ -253,6 +253,8 @@ object CsvRows does Iterating<@string> {
 //
 // The records before a mistake in the text are given, then the error is thrown, each time it is asked again. The
 // stream is not closed.
+//
+// A record that is kept keeps the batch that it came in, some 64 KB. To keep a few of many, keep their texts.
 object CsvReading does Batching<CsvRecord> {
     has near is Maybe<Reading>;
     has far is Maybe<AsyncReading>;

@@ -696,7 +696,8 @@ object Query {
         found.value();
     }
 
-    // The rows one at a time, for `for await`.
+    // The rows one at a time, for `for await`. A driver reads several rows together. When the database fails on one of
+    // them, none of those is given; when they are the first ones, the failure is thrown here.
     async rows() is DbRows { DbRows(await origin.reading(statement)); }
 }
 

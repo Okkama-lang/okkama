@@ -807,6 +807,9 @@ async test "a long result comes page by page" {
         )
             .all(9);
     };
+    for await (await db.query(numbers, DbInteger(500)).rows()) -> row {
+        last if row.int("x") == 12;
+    }
     test.is((await db.query("SELECT 1 AS one").one()).int("one"), 1);
 }
 

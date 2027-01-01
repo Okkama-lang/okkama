@@ -61,6 +61,11 @@ import "http/exchange" take ClientError, ClientResponse, Exchanging;
 import "http/internal/client_pool" take ClientPool, ClientRouting, PoolStart, PooledBody;
 import "http/internal/client_protocols" take HttpClientProtocols;
 import "http/internal/conversation" take HttpConversationExchange, HttpPeerGoneBeforeResponse;
+import "http/internal/hpack" take HpackEncoded, HpackField;
+import "http/internal/http2_connection" take H2_MAGIC;
+import "http/internal/http2_frame" take H2_END_HEADERS, H2_END_STREAM, H2_HEADERS,
+    H2_REFUSED_STREAM, H2_RST_STREAM, Http2Frame, Http2Input, Http2Number;
+import "http/internal/http2_settings" take Http2Settings;
 import "http/proxy" take EnvironmentProxy, NoProxy, Proxy, Proxying;
 import "http/redirect" take Redirecting;
 import "io/stream" take AsyncReading, Closing;
@@ -850,10 +855,15 @@ async test "at its connection limit a mixed client waits for the conversation in
 // Answers requests on one listener: every connection answers one request and closes without notice.
 hidden object ForgetfulServer {
     has listener is TcpListener;
+    has answer is string;
     has heard is Atomic<@string>;
 
-    ForgetfulServer(listener is TcpListener) {
+    ForgetfulServer(
+        listener is TcpListener,
+        answer is string = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+    ) {
         self.listener = listener;
+        self.answer = answer;
         let none_yet is @string = [];
         heard = Atomic(none_yet);
     }
@@ -865,7 +875,7 @@ hidden object ForgetfulServer {
             defer wire.close();
             let text = await LoopbackRequest(wire).text();
             heard.replace(heard.value() + [text.split("\r\n")[0]]);
-            await wire.write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").bytes());
+            await wire.write(Utf8Encoded(answer).bytes());
         }
         connections;
     }
@@ -909,6 +919,111 @@ async test "a POST on a kept connection that closed is not sent twice" {
     };
     test.is(outcome, "stale");
     test.is(server.heard(), ["GET /a HTTP/1.1"]);
+}
+
+async test "an answer that breaks off is not asked for again" {
+    let listener is TcpListener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let server = ForgetfulServer(listener, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nok");
+    let serve is async (int) is int = server.serve;
+    let serving = spawn serve(1);
+    let client = HttpClient(endpoints: LoopbackEndpoints());
+    defer client.close();
+    let response = await client.get("http://127.0.0.1:" + listener.port().string() + "/a");
+    test.throws(HttpError) {
+        await response.text();
+    };
+    test.is(await serving, 1);
+    test.is(server.heard(), ["GET /a HTTP/1.1"]);
+}
+
+// An HTTP/2 server that refuses the first request of each connection and answers the next.
+hidden object ReluctantServer {
+    has listener is TcpListener;
+    has heard is Atomic<int>;
+
+    ReluctantServer(listener is TcpListener) {
+        self.listener = listener;
+        heard = Atomic(0);
+    }
+
+    // Serves one connection until the client leaves.
+    async serve() is int {
+        let wire = await listener.connection();
+        defer wire.close();
+        let input = Http2Input(wire);
+        await wire.write(Http2Settings(streams: 100).frame(false).bytes());
+        let magic = H2_MAGIC.length();
+        loop {
+            last if input.size() >= magic || !(await input.more());
+        }
+        input.take(magic);
+        loop {
+            match input.frame() {
+                case Maybe.some(frame) {
+                    if frame::Frame::kind == H2_HEADERS {
+                        heard.replace(heard.value() + 1);
+                        await wire.write(self.answer(frame::Frame::stream).bytes());
+                    }
+                }
+                case Maybe.none {
+                    last if !(await input.more());
+                }
+            }
+        }
+        heard.value();
+    }
+
+    hidden answer(stream is int) is Http2Frame {
+        if heard.value() == 1 {
+            return Http2Frame(
+                kind: H2_RST_STREAM,
+                stream: stream,
+                payload: Http2Number(H2_REFUSED_STREAM).bytes()
+            );
+        }
+        Http2Frame(
+            kind: H2_HEADERS,
+            stream: stream,
+            payload: HpackEncoded([HpackField(":status", "204")]).bytes(),
+            flags: H2_END_HEADERS | H2_END_STREAM
+        );
+    }
+}
+
+async test "a POST that the server did not take goes again when its body can" {
+    for [true, false] -> whole {
+        let listener is TcpListener = await TcpListening(port: 0).listener();
+        defer listener.close();
+        let server = ReluctantServer(listener);
+        let serve is async () is int = server.serve;
+        let serving = spawn serve();
+        let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: HttpProtocols.http_2);
+        defer client.close();
+        let body is BodyOpening = if whole {
+            TextBody("a").opening();
+        }
+        else {
+            let input = ByteBodyInput([97.byte()]);
+            OneShotBody(StreamBodyReading(input: input, owner: input, trailers: Headers()));
+        };
+        let outcome = try {
+            let response = await client.response(
+                Request(
+                    url: "http://127.0.0.1:" + listener.port().string() + "/a",
+                    method: Method.post,
+                    body: body
+                )
+            );
+            if response::Head::status == Status.no_content: "answered" else: "other";
+        }
+        catch ClientError.stale(_) {
+            "stale";
+        };
+        test.is(outcome, if whole: "answered" else: "stale");
+        client.close();
+        test.is(await serving, if whole: 2 else: 1);
+    }
 }
 
 // A decorator, as a program writes one: it signs each request.

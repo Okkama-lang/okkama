@@ -8,6 +8,16 @@
 - develop df59594d3, 8 clients, 338,000 requests of 13 kinds in 40 s: no wrong answer, 132.6 MiB from the first window to the last, p50 0.51 and
   p99 6.5 ms. HTTP/2 was looked at only in memory (`bench/micro/std/http2-server-lifecycle.ok`): nothing stays.
 
+## Streams and HTTP rules, checked (2027-01-01; #1925, #1926)
+
+- Peak memory does not depend on the size of the input (20 and 100 MB, develop): CSV and lines 54–62 MiB, JSON items 63, a form with files sent
+  51 (five files of 100 MB too), its parts saved 61–63. A kept CSV record holds its batch of some 64 KB (1190 kept of 1.19 million: 177 MiB); the texts
+  of it do not. That is how `CsvReading` is fast, and its documentation says it.
+- Files of a form are open one at a time. A file that changes size while it is sent is found by the sender, which counts the Content-Length.
+- SQLite fails for a page of eight rows at once (#1715): those before the bad one in the page are not given. Said in `Query.rows()`.
+- The rules of HTTP had tests except two, added to `http/client`: an answer that breaks off is not asked for again, and a request that an
+  HTTP/2 server refused goes again, a POST too, when its body can.
+
 ## A client cannot stop the server (2027-01-01; #1940, #1941)
 
 - #1940: `accepted` (`sparrow-core/src/host/native_network.rs`) takes connections until one is still there: `lost_in_the_queue` names the

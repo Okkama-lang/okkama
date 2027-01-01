@@ -52,7 +52,8 @@ import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "async/atomic" take Atomic;
 import "io" take ReadUntilEnd;
 import "io/stream" take AsyncReading;
-import "fs" take File, FileError, FileFailure, FileKind, TemporaryFile;
+import "fs" take Directory, File, FileError, FileFailure, FileKind, TemporaryDirectory,
+    TemporaryFile;
 import "encoding/hex" take HexEncoded;
 import "mime/types" take MediaTypes;
 import "json" take Json, JsonField;
@@ -1266,6 +1267,56 @@ async test "a part that came can be sent on, once" {
     test.throws(InvalidState) {
         body.opening().reading();
     };
+}
+
+// How many files this process has open.
+hidden object OpenFiles {
+    OpenFiles();
+
+    count() is int { Directory("/dev/fd").entries().size(); }
+}
+
+async test "the files of a form are open one at a time, and a body closed early leaves none" {
+    let folder = TemporaryDirectory();
+    defer folder.close();
+    let parts = (0..3).map() -> index {
+        let file = File(folder.path().child(index.string()));
+        file.write("x".repeat(300));
+        FormPart("f", file);
+    };
+    let before = OpenFiles().count();
+    let opening = MultipartBody(parts).opening();
+    let reading = opening.reading();
+    defer reading.close();
+    let most = Atomic(0);
+    loop {
+        let piece = await reading.bytes(100);
+        last if piece.size() == 0;
+        let now = OpenFiles().count() - before;
+        if now > most.value() {
+            most.replace(now);
+        }
+    }
+    test.is(most.value(), 1);
+    test.is(OpenFiles().count(), before);
+    let left = opening.reading();
+    for 0..2 -> _piece {
+        await left.bytes(1000);
+    }
+    test.is(OpenFiles().count(), before + 1);
+    left.close();
+    test.is(OpenFiles().count(), before);
+}
+
+async test "a file that breaks off on its way here is not kept" {
+    let wire = "--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a\"\r\n\r\nhalf";
+    let form = MultipartForm(ByteBody(Utf8Encoded(wire).bytes()).reading(), "b");
+    let part = (await form.next()) else throw InvalidState.because("no part");
+    let before = OpenFiles().count();
+    test.throws(HttpError) {
+        await part.saved();
+    };
+    test.is(OpenFiles().count(), before);
 }
 
 test "a file that cannot be sent says so before anything is sent" {
