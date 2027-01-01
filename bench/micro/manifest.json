@@ -6003,6 +6003,23 @@
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
   },
+  "http-form-send": {
+    "path": "std/http-form-send.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "http",
+      "http/form"
+    ],
+    "actions": [
+      "http/form:FileBody.opening",
+      "http/form:FormPart.opening",
+      "http/form:MultipartBody.media_type",
+      "http/form:MultipartBody.opening"
+    ],
+    "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
+  },
   "http-robots-fetch": {
     "path": "std/http-robots-fetch.ok",
     "unit": "iteration",

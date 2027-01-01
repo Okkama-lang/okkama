@@ -30521,7 +30521,7 @@ is a role`, раздел 4.7).
 | `runtime/digest` | The native layer under digest, crypto/hmac and crypto/blake2 (#1720): the calls those modules make into the host runtime. |
 | `runtime/environment` | The native layer under os/environment: the calls those modules make into the host runtime. |
 | `runtime/fs` | The native layer under db/sqlite, fs/directory, fs/entry, fs/file: the calls those modules make into the host runtime. |
-| `runtime/fs_root` | The native layer under fs/root: the calls those modules make into the host runtime. |
+| `runtime/fs_root` | The native layer under fs/root and http/form: the calls those modules make into the host runtime. |
 | `runtime/hex` | The native layer under encoding/hex, checksum and digest: the calls those modules make into the host runtime. |
 | `runtime/host_crypto` | The native layer under crypto: the calls its modules make into the host runtime. |
 | `runtime/hpack` | The native layer under http/internal/hpack: the calls that module makes into the host runtime. |

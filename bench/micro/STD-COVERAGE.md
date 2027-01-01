@@ -92,7 +92,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `fs/root` | fs-temporary-tree, fs-root-stat |
 | `fs/watch` | — |
 | `html` | html-escape, html-unescape, html-events, html-tag, html-page |
-| `http` | http-media-type, http-status-phrase, http-method-semantics, http-request-target, http-body-opening, http-cache-control-seconds, http-client-request, http-header-int, http1-head, http-message-new, http-token-valid, http-version, websocket-origin-allowed, web-reply-response, web-exception-response, http-cookie-client-context, http-trailers-check, websocket-reading-frame, websocket-upgrade-bytes, http-form-parameters, http-body-coding-contained, http-cookie-jar-store, http1-body-writing-output, http-conversation-response, http-redirect-response, http-cache-response, web-request-bodies, http-body-stream, http-body-content, http-header-queries, http-header-transforms, http-media-parameters, http-media-includes, http-target-forms, http-target-kind-errors, http1-response-head, http1-session-memory, http-exchange-body, http-form-read, websocket-server-memory, web-routing-dispatch, http1-exchange-body |
+| `http` | http-media-type, http-status-phrase, http-method-semantics, http-request-target, http-body-opening, http-cache-control-seconds, http-client-request, http-header-int, http1-head, http-message-new, http-token-valid, http-version, websocket-origin-allowed, web-reply-response, web-exception-response, http-cookie-client-context, http-trailers-check, websocket-reading-frame, websocket-upgrade-bytes, http-form-parameters, http-body-coding-contained, http-cookie-jar-store, http1-body-writing-output, http-conversation-response, http-redirect-response, http-cache-response, web-request-bodies, http-body-stream, http-body-content, http-header-queries, http-header-transforms, http-media-parameters, http-media-includes, http-target-forms, http-target-kind-errors, http1-response-head, http1-session-memory, http-exchange-body, http-form-read, http-form-send, websocket-server-memory, web-routing-dispatch, http1-exchange-body |
 | `http/auth` | http-auth-authorization, http-auth-challenge-values, http-auth-challenge-fields, http-auth-scoped |
 | `http/cache` | http-cache-response, http-cache-entry, http-cache-storage, http-cache-revalidate, http-cache-hit, http-cache-full |
 | `http/cache_control` | http-cache-control-seconds, http-cache-directives |
@@ -107,7 +107,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/digest` | http-digest-exchange |
 | `http/endpoint` | http-endpoint-allowed, http-endpoint-selection |
 | `http/exchange` | web-testing-get, http-request-context-parameters, http-redirect-response, http-cache-response, http-exchange-body |
-| `http/form` | http-form-read |
+| `http/form` | http-form-read, http-form-send |
 | `http/handler` | — |
 | `http/internal/acquisition` | http-acquisition-cleanup |
 | `http/internal/cache_rules` | — |

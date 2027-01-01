@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1891 — a client sends forms with files (2027-01-01)
+
+- `http/form`: `MultipartBody`, `FileBody` and the constructors of `FormPart` for a part to send. `JoinedBody` sends several bodies as one, `FileReading` a file.
+  582 natives, next id 904 (`runtime/fs_root` `file_entry`).
+
 ## #1890 — a request without needless tasks (2027-01-01)
 
 - `http/internal/client_pool`: `PoolOperation.immediate()` is the way with a free kept connection, `acquisition()` the one that waits. No `FutureGroup` for a request.

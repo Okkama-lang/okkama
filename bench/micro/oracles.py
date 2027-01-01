@@ -854,6 +854,7 @@ WORK244_ORACLES = {
     'http-endpoint-selection': lambda i, v, x: 8081+v,
     'http-exchange-body': lambda i, v, x: 13+2*len(x)+v+len("http://example.test/"+x),
     'http-form-read': lambda i, v, x: 2*len(x),
+    'http-form-send': lambda i, v, x: len(x)+6,
     'http-robots-fetch': lambda i, v, x: 2*v+1,
     'http-exchange-decorators': lambda i, v, x: 200+len(x),
     'http-digest-fields': lambda i, v, x: len('Digest username="user'+x+'", realm="realm", nonce="nonce", uri="/'+x+'", algorithm=SHA-256, response="'+'0'*64+'", qop=auth, nc=00000001, cnonce="fixed"'),

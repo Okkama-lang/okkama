@@ -61,6 +61,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **A client sends a form with files (#1891).** `MultipartBody` is a content made of parts, and a part is a text, a file or any other content. A file is read
+  while it is sent, so its size does not matter: 100 MB take 41 ms on one machine. `FileBody` is a file that is a body by itself.
+
+  ```okkama
+  await client.post(url, MultipartBody(FormPart("title", "Cats"), FormPart("photo", File("cat.jpg"))));
+  await client.put(url, FileBody(File("backup.tar.gz")));
+  ```
+
 - **An HTTP request costs less (#1890).** On a kept connection a GET takes 82 µs instead of 93 over HTTP/1.1 and 95 instead of 102 over HTTP/2, client and
   server together, with fewer async frames and less memory.
 

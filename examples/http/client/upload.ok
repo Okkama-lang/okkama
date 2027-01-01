@@ -1,0 +1,79 @@
+module examples/http/client/upload v1.0.0;
+
+import "http/client" take HttpClient;
+import "http/server" take HttpServer;
+import "http/handler" take Handling;
+import "http/request_context" take HttpRequestContext;
+import "http" take Answering, Request, Response, Status, TextBody;
+import "http/endpoint" take LoopbackEndpoints;
+import "http/form" take FileBody, FormPart, MultipartBody, MultipartForm;
+import "fs" take File, TemporaryDirectory;
+import "net/tcp" take TcpListening;
+import "time" take Duration;
+import "io/stdout" take Stdout;
+
+// Send a form with a file, and a file by itself. A file is read while it is sent, so its size does not matter. The server is a
+// small one on 127.0.0.1 that this program starts and drains.
+
+object Albums does Handling {
+    Albums();
+
+    async handling(request is Request, context is HttpRequestContext) is Answering {
+        let out = Stdout();
+        if request::Head::target.path() == "/backup" {
+            let size = (await request.bytes(limit: 1048576)).size();
+            out.writeln(
+                "backup: ",
+                request::Head::headers.text("Content-Type"),
+                ", ",
+                size.string(),
+                " bytes"
+            );
+            return Response(Status.created, TextBody("kept"));
+        }
+        for await MultipartForm(request) -> part {
+            match part::Part::filename {
+                case Maybe.some(name) {
+                    let size = (await part.bytes()).size();
+                    out.writeln(
+                        part::Part::name,
+                        ": file ",
+                        name,
+                        ", ",
+                        part.headers().text("Content-Type"),
+                        ", ",
+                        size.string(),
+                        " bytes"
+                    );
+                }
+                case Maybe.none { out.writeln(part::Part::name, ": ", await part.text()); }
+            }
+        }
+        Response(Status.created, TextBody("thank you"));
+    }
+}
+
+async main() is int {
+    let directory = TemporaryDirectory();
+    defer directory.close();
+    let photo = File(directory.path().child("cat.jpg"));
+    photo.write((0..1000).map() -> _at { "0123456789"; }.join(""));
+
+    let server = HttpServer(listener: await TcpListening(port: 0).listener(), handling: Albums())
+        .started();
+    let client = HttpClient(endpoints: LoopbackEndpoints());
+    defer client.close();
+    let site = "http://127.0.0.1:" + server.port().string();
+
+    let reply = await client.post(
+        site + "/albums",
+        MultipartBody(FormPart("title", "Cats"), FormPart("photo", photo))
+    );
+    Stdout().writeln(await reply.text());
+
+    let kept = await client.put(site + "/backup", FileBody(photo, "application/x-backup"));
+    Stdout().writeln(await kept.text());
+
+    await server.drain(limit: Duration(seconds: 5.rat()));
+    0;
+}

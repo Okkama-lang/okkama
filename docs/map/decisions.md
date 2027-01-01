@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## One `FormPart` for both sides (#1891, 2027-01-01)
+
+- What a server reads and what a client sends are the same object, so a part can be sent on. `MultipartBody` is a `Content` like `JsonBody` and `FormBody`.
+- `FileBody` is in `http/form` and not in `http`, which does not know files.
+
 ## A request awaits its own work (#1890, 2027-01-01)
 
 - The pool keeps no group of tasks for a request. The request awaits the reservation and the answer itself; `cancel()` names them. A group is for work that

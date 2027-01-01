@@ -8,6 +8,38 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## Second pass, `http/form`, a client sends a form: #1891. Done 2027-01-01
+
+**What was wrong.** A client could send a `FormBody`, which has no files. For a file a program had to write the boundaries and the heads of the parts itself,
+and to hold the whole file in memory.
+
+**API, all new; nothing is renamed.**
+
+| What | How |
+|---|---|
+| A form with files | `client.post(url, MultipartBody(FormPart("title", "Cats"), FormPart("photo", File("cat.jpg"))))` |
+| A part with any content | `FormPart("about", JsonBody(facts))`, and with a name of a file `FormPart("photo", BytesBody(picture, "image/png"), "cat.png")` |
+| A file as the whole body | `client.put(url, FileBody(File("backup.tar.gz")))`, `FileBody(file, "application/x-backup")` |
+| The same boundary each time, for tests | `MultipartBody(parts, PcgRandom(7))` |
+| A part as a body to send | `part.opening()` |
+
+`FormPart` is the part of both sides: a part that a server received can be put into a `MultipartBody` and sent on, once.
+
+**Natives.** `runtime/fs_root`: `file_entry(path)` opens a file by its path, following links; it is read with `rooted_entry_piece`, off the thread of the program
+when it is not in the page cache.
+
+**Behaviour.** The length is known when that of each part is, so a form of files goes with Content-Length. It is sent again after a redirect or a lost
+connection, and the files are read again. One file is open at a time. A file that is not there is a `FileError` before anything is sent; one whose size
+changes while it goes is `HttpError.message`. Names are written as browsers write them: UTF-8, with `"`, CR and LF as `%22`, `%0D`, `%0A`.
+
+**Speed.** 100 MB to a server in Python on the same machine: 41 ms; `http.client` of Python with an open file takes 62. The process has 97 MB at its most for a
+file of 100 MB and for one of 400. Reading a form takes what it took.
+
+**Decided.**
+- The boundary has 128 random bits and no content is searched for it, since a file is not read beforehand.
+- An `Atomic` names an object and does not own it, so a reading keeps the native entry and not a `RootedEntry`, which would end with the scope that made it.
+- Small parts that are in memory are joined up to 64 KiB, so a form of fields goes out in one write with its head.
+
 ## Second pass, `http/client`, the way of a request: #1890. Done 2027-01-01
 
 **What was wrong.** A request went through 55 async frames, most of which awaited one other thing and did nothing else. For each request the pool made two

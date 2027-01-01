@@ -2006,7 +2006,7 @@
     },
     {
       "id": "STD.HTTP.FORM",
-      "title": "std http/form public contract (FormLimits, FormPart, MultipartForm, filename, name)",
+      "title": "std http/form public contract (FileBody, FormLimits, FormPart, MultipartBody, MultipartForm, filename, name)",
       "family": "Standard library: http",
       "spec_refs": [
         "std/http/form.ok"

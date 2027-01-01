@@ -1,6 +1,6 @@
 module runtime/fs_root v1.0.0;
 
-// The native layer under fs/root: the calls those modules make into the host
+// The native layer under fs/root and http/form: the calls those modules make into the host
 // runtime. Programs use those modules instead; these declarations may change
 // with the runtime.
 
@@ -15,6 +15,9 @@ native file_root_open(path is @byte) is FileRootState;
 
 // Opens the entry at segments below root, without following links.
 native file_root_entry(root is FileRootState, segments is @string) is RootedEntryState;
+
+// Opens the file or directory at path, following links, as an entry of no root.
+native file_entry(path is @byte) is RootedEntryState;
 
 // Whether the root is closed.
 native file_root_closed(root is FileRootState) is bool;

@@ -264,7 +264,7 @@ mod tests {
         let total: usize = counts.values().sum();
         assert_eq!(total, Native::ALL.len());
         // A change to the table changes these counts: review its classification with it.
-        let expected = [((AbiKind::Sync, Transport::Data), 231), ((AbiKind::Sync, Transport::Handle), 298),
+        let expected = [((AbiKind::Sync, Transport::Data), 231), ((AbiKind::Sync, Transport::Handle), 299),
             ((AbiKind::Sync, Transport::Opaque), 6), ((AbiKind::Async, Transport::Data), 8),
             ((AbiKind::Async, Transport::Handle), 38)];
         assert_eq!(counts, expected.into_iter().collect());
@@ -283,7 +283,7 @@ mod tests {
         // #1737: the one native of runtime/html takes and gives text.
         // #1720: the six natives of runtime/digest: 2 use its handle, 4 publish it.
         // #1670: the three prefork natives take and give plain data (one is async), all host.
-        let roles_expected = [(HandleRole::None, 239), (HandleRole::Uses, 212), (HandleRole::Publishes, 106),
+        let roles_expected = [(HandleRole::None, 239), (HandleRole::Uses, 212), (HandleRole::Publishes, 107),
             (HandleRole::Closes, 18)];
         assert_eq!(roles, roles_expected.into_iter().collect());
         // #1180: the four log natives are stdio (log_drain the one async stdio native); rfc3339_text and
@@ -300,9 +300,10 @@ mod tests {
         // #1886: four natives of runtime/single_byte for the charsets with a table.
         // #1888: what the connections of a TLS policy share is made by three natives; one more asks of a session.
         // #1889: a password is hashed and checked by two async natives of data.
+        // #1891: a file to send is opened by its path, as an entry of no root.
         // #1854: five natives of runtime/percent, text in and text or bytes out.
         // #1837: seven steps of a regex fewer, whole texts are one call. #1840: one native of pairs fewer.
-        let effects_expected = [(Effect::Pure, 334), (Effect::Stdio, 7), (Effect::Host, 234)];
+        let effects_expected = [(Effect::Pure, 334), (Effect::Stdio, 7), (Effect::Host, 235)];
         assert_eq!(effects, effects_expected.into_iter().collect());
     }
 

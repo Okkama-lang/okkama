@@ -69,14 +69,8 @@ fn read_failure(n: Native, error: std::io::Error) -> NativeFailure {
 fn component(s: &str) -> bool {
     !(s.is_empty() || s == "." || s == ".." || s.contains(['\0', '/', '\\']))
 }
-fn child(n: Native, parent: &File, name: &str, directory: bool) -> Result<(File, std::fs::Metadata), ProviderError> {
-    let mut flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
-    if directory {
-        flags |= OFlags::DIRECTORY;
-    }
-    let file: File = rustix::fs::openat(parent, name, flags, Mode::empty())
-        .map_err(|e| host(n, e.into()))?
-        .into();
+/// The metadata of an opened entry, which is a regular file or a directory.
+fn entry(n: Native, file: &File) -> Result<std::fs::Metadata, ProviderError> {
     let meta = file.metadata().map_err(|e| host(n, e))?;
     if !(meta.is_file() || meta.is_dir()) {
         return Err(fail(
@@ -85,6 +79,17 @@ fn child(n: Native, parent: &File, name: &str, directory: bool) -> Result<(File,
             "Rooted entry must be regular file or directory",
         ));
     }
+    Ok(meta)
+}
+fn child(n: Native, parent: &File, name: &str, directory: bool) -> Result<(File, std::fs::Metadata), ProviderError> {
+    let mut flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    if directory {
+        flags |= OFlags::DIRECTORY;
+    }
+    let file: File = rustix::fs::openat(parent, name, flags, Mode::empty())
+        .map_err(|e| host(n, e.into()))?
+        .into();
+    let meta = entry(n, &file)?;
     Ok((file, meta))
 }
 impl Heap {
@@ -215,7 +220,7 @@ impl Heap {
     }
     fn root_execute(&mut self, n: Native, a: &[Slot]) -> Result<Slot, ProviderError> {
         use Native::*;
-        if n == FsRootFileRootOpen {
+        if matches!(n, FsRootFileRootOpen | FsRootFileEntry) {
             let bytes = self.native_bytes(a[0])?;
             if bytes.is_empty() || bytes.len() > 4096 || bytes.contains(&0) {
                 return Err(fail(n, "invalid_input", "Invalid root path"));
@@ -223,6 +228,16 @@ impl Heap {
             let path = self
                 .working_directory()?
                 .join(String::from_utf8_lossy(&bytes).as_ref());
+            if n == FsRootFileEntry {
+                // Not held up by a pipe that nobody writes to; it is refused below.
+                let file = std::fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+                    .open(path)
+                    .map_err(|e| host(n, e))?;
+                let meta = entry(n, &file)?;
+                return Ok(self.root_new(file, Some(meta))?);
+            }
             let file = std::fs::OpenOptions::new()
                 .read(true)
                 .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)

@@ -2,6 +2,19 @@ module http/form v1.0.0;
 
 // A form with files, `multipart/form-data` (RFC 7578), as the parts it is made of.
 //
+// # Sending one
+//
+//     await client.post("https://example.com/cats", MultipartBody(
+//         FormPart("title", "Мурка"),
+//         FormPart("photo", File("cat.jpg")),
+//         FormPart("about", JsonBody(facts))
+//     ));
+//
+// A file goes as it is read, whatever its size, and its type is that of its name. FileBody is a file that is a body by itself:
+// `client.put(url, FileBody(File("backup.tar.gz")))`.
+//
+// # Reading one
+//
 //     for await MultipartForm(request) -> part {
 //         match part::Part::filename {
 //             case Maybe.some(name) {
@@ -21,16 +34,17 @@ module http/form v1.0.0;
 // FormLimits bound what a client may send. By default a form has at most 1000 fields of 1 MiB and 100 files of 64 MiB, and
 // 128 MiB in all.
 //
-// A form without files is `application/x-www-form-urlencoded`: `await request.form()` reads one.
+// A form without files is a FormBody, `application/x-www-form-urlencoded`, and `await request.form()` reads one.
 //
 // # Errors
 //
-// What is wrong in the body is an HttpError: media_type when it is another type, body_limit past `total_bytes`, too_many past
+// What is wrong in a body that is read is an HttpError: media_type when it is another type, body_limit past `total_bytes`, too_many past
 // another limit, whose name it gives, and message for a body that breaks the rules of the format. A part read twice, or after the
-// form has gone on, and a form read by two tasks at once are InvalidState.
+// form has gone on, and a form read by two tasks at once are InvalidState. A file to send that cannot be read is a FileError, and one
+// whose size changes while it is sent is HttpError.message.
 
-import "http" take BodyReading, ByteBody, Header, HeaderLimits, Headers, HttpError, MediaType,
-    Method, Request;
+import "http" take BodyOpening, BodyReading, ByteBody, BytesBody, Content, Header, HeaderLimits,
+    Headers, HttpError, MediaType, JsonBody, Method, Request, TextBody;
 import "error" take InvalidArgument, InvalidState;
 import "encoding/charset" take Charset, Latin1Decoded, Latin1Encoded;
 import "encoding/error" take EncodingError;
@@ -38,8 +52,14 @@ import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "async/atomic" take Atomic;
 import "io" take ReadUntilEnd;
 import "io/stream" take AsyncReading;
-import "fs" take TemporaryFile;
+import "fs" take File, FileError, FileFailure, FileKind, TemporaryFile;
+import "encoding/hex" take HexEncoded;
+import "mime/types" take MediaTypes;
+import "json" take Json, JsonField;
+import "random" take PcgRandom, Randomizing, SecureRandom;
 import "runtime/bytes" take bytes_find, bytes_join;
+import "runtime/fs" take path_encode;
+import "runtime/fs_root" take RootedEntryState, file_entry, rooted_entry_close, rooted_entry_piece;
 
 // How much a form may hold; a limit that is not given keeps its default.
 object FormLimits {
@@ -114,13 +134,122 @@ object MultipartForm {
     }
 }
 
-// One part of a form: a field or a file. Its content can be read once, until the form goes on to the next part.
+// A form to send, as the content of a request: `multipart/form-data`.
+object MultipartBody does Content {
+    has parts is @FormPart;
+    has source is Randomizing;
+
+    // The parts one by one, in their order.
+    MultipartBody(parts is ...FormPart) {
+        self.parts = parts...;
+        source = SecureRandom();
+    }
+
+    // The parts in an array. What stands between them is drawn from source, 128 bits that no content has.
+    MultipartBody(parts is @FormPart, source is Randomizing = SecureRandom()) {
+        self.parts = parts;
+        self.source = source;
+    }
+
+    // `multipart/form-data` with the boundary of this form.
+    media_type() is string { "multipart/form-data; boundary=" + self.boundary(); }
+
+    // The body to send. Its length is known when that of each part is, and it can be sent again when each part can. FileError
+    // when a file is not there.
+    opening() is BodyOpening {
+        let line = "--" + self.boundary();
+        let joined = (0..parts.size()).reduce(BodyPieces()) -> joined, index {
+            let part = parts[index];
+            let before = FormPartHead(part, (if index == 0: "" else: "\r\n") + line);
+            joined.add(ByteBody(before.bytes())).add(part.opening());
+        };
+        let end = (if parts.size() == 0: "" else: "\r\n") + line + "--\r\n";
+        joined.add(ByteBody(Utf8Encoded(end).bytes())).body();
+    }
+
+    hidden boundary() is string {
+        once let text = "okkama-" + HexEncoded(source.bytes(16)).string();
+        text;
+    }
+}
+
+// A file as a body, by itself or in a form. It is read as it is sent and not kept in memory.
+object FileBody does Content {
+    has file is File;
+    has media is string;
+
+    // file, with the type of its name, `application/octet-stream` when the name says none.
+    FileBody(file is File) {
+        self.file = file;
+        media = "";
+    }
+
+    // file, sent as media_type.
+    FileBody(file is File, media_type is string) {
+        self.file = file;
+        media = media_type;
+    }
+
+    // The media type it was given, or that of the name.
+    media_type() is string {
+        if media != "" {
+            return media;
+        }
+        match MediaTypes().type(file.path()) {
+            case Maybe.some(type) { type.string(); }
+            else { "application/octet-stream"; }
+        }
+    }
+
+    // The body to send, as long as the file is now. FileError when it is not there, or not a file.
+    opening() is BodyOpening { FileOpening(file); }
+}
+
+// One part of a form: a field or a file. The content of a part that came can be read once, until the form goes on to the next
+// part; that of a part a program made, as often as what it was made of.
 object FormPart {
     has name is string;
     has filename is Maybe<string>;
     has fields is Headers;
-    has content is BodyReading;
-    has opened is Atomic<bool>;
+    has content is Content;
+    // Whether the part says the type of its content.
+    has typed is bool;
+
+    // A field with a text.
+    FormPart(name is string, text is string) {
+        self.name = name;
+        filename = Maybe<string>.none;
+        fields = Headers();
+        content = TextBody(text);
+        typed = false;
+    }
+
+    // A file, under the name it has on the disk.
+    FormPart(name is string, file is File) {
+        self.name = name;
+        filename = Maybe.some(file.path().name());
+        fields = Headers();
+        content = FileBody(file);
+        typed = true;
+    }
+
+    // A field with a content of a type: FormPart("about", JsonBody(facts)).
+    FormPart(name is string, content is Content) {
+        self.name = name;
+        filename = Maybe<string>.none;
+        fields = Headers();
+        self.content = content;
+        typed = true;
+    }
+
+    // A file with a content and a name: FormPart("photo", BytesBody(picture, "image/png"), "cat.png").
+    FormPart(name is string, content is Content, filename is string) {
+        self.name = name;
+        self.filename = Maybe.some(filename);
+        fields = Headers();
+        self.content = content;
+        typed = true;
+    }
 
     // A part called name with the content of body: a file when it has a filename. headers are its own fields.
     FormPart(
@@ -132,8 +261,8 @@ object FormPart {
         self.name = name;
         self.filename = filename;
         fields = headers;
-        content = body;
-        opened = Atomic(false);
+        content = ReceivedContent(name, body);
+        typed = false;
     }
 
     // The name of the field, and that of the file when the part is one.
@@ -144,14 +273,19 @@ object FormPart {
     }
 
     // The part's own header fields, such as the Content-Type that the client gives a file.
-    headers() is Headers { fields; }
+    headers() is Headers {
+        if typed: fields + Header("Content-Type", content.media_type()) else: fields;
+    }
+
+    // The content as a body to send.
+    opening() is BodyOpening { content.opening(); }
 
     // The content as it comes, to read in pieces.
-    body() is BodyReading { self.reading(); }
+    body() is BodyReading { content.opening().reading(); }
 
     // The whole content.
     async bytes() is @byte {
-        let input = self.reading();
+        let input = self.body();
         defer input.close();
         await ReadUntilEnd(origin: FormContent(input), limit: 9007199254740991).bytes();
     }
@@ -159,7 +293,7 @@ object FormPart {
     // The whole content as text, in the charset that the part names, or in charset when it names none. Browsers name none and
     // send the text in the encoding of the page.
     async text(charset is string = "UTF-8") is string {
-        let named = match fields.maybe("Content-Type").text() {
+        let named = match self.headers().maybe("Content-Type").text() {
             case Maybe.some(type) { MediaType(type).parameter("charset") else charset; }
             else { charset; }
         };
@@ -177,7 +311,7 @@ object FormPart {
     async saved(file is TemporaryFile = TemporaryFile()) is TemporaryFile {
         let keeping = FormFile(file);
         defer keeping.close();
-        let input = self.reading();
+        let input = self.body();
         defer input.close();
         loop {
             let piece = await input.bytes(65536);
@@ -188,11 +322,251 @@ object FormPart {
         keeping.keep();
         file;
     }
+}
 
-    hidden reading() is BodyReading {
+// What stands before the content of a part that is sent: the line with the boundary and the header fields. The names are in
+// UTF-8, with a quote and a line break in them as %22, %0D and %0A (WHATWG HTML 4.10.21.8).
+hidden object FormPartHead {
+    has part is FormPart;
+    has line is string;
+
+    FormPartHead(part is FormPart, line is string) {
+        self.part = part;
+        self.line = line;
+    }
+
+    bytes() is @byte {
+        let file = match part::Part::filename {
+            case Maybe.some(name) { "; filename=\"" + self.quoted(name) + "\""; }
+            else { ""; }
+        };
+        let named = line + "\r\nContent-Disposition: form-data; name=\"" + self.quoted(
+            part::Part::name
+        ) + "\"" + file + "\r\n";
+        let others = (part.headers() - "Content-Disposition")
+            .items()
+            .reduce("") -> text, field { text + field.name() + ": " + field.value() + "\r\n"; };
+        Utf8Encoded(named).bytes() + Latin1Encoded(others + "\r\n").bytes();
+    }
+
+    hidden quoted(text is string) is string {
+        text.replace("\"", "%22").replace("\r", "%0D").replace("\n", "%0A");
+    }
+}
+
+// The content of a part that came, which is read once.
+hidden object ReceivedContent does Content, BodyOpening {
+    has name is string;
+    has body is BodyReading;
+    has opened is Atomic<bool>;
+
+    ReceivedContent(name is string, body is BodyReading) {
+        self.name = name;
+        self.body = body;
+        opened = Atomic(false);
+    }
+
+    // Not asked for: the part has its own fields.
+    media_type() is string { ""; }
+
+    opening() is BodyOpening { self; }
+
+    length() is Maybe<int> { Maybe<int>.none; }
+
+    replayable() is bool { false; }
+
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
+
+    reading() is BodyReading {
         confirm opened.compare_and_replace(false, true)
             else throw InvalidState.because("the part " + name + " was read before");
-        content;
+        body;
+    }
+}
+
+// Bodies to send as one. Small ones that are in memory become one piece, so a form of a few fields goes out in one write.
+hidden object BodyPieces {
+    has pieces is @BodyOpening;
+    // What is in memory and not in a piece yet.
+    has small is @byte;
+
+    BodyPieces() {
+        pieces = [];
+        small = [];
+    }
+
+    add(body is BodyOpening) is ^BodyPieces {
+        let bytes = body.contained() else [];
+        let known = body.length() else -1;
+        if bytes.size() != known || known > 65536 {
+            ^pieces = self.all() + [body];
+            ^small = [];
+        }
+        else if small.size() + known > 65536 {
+            ^pieces = self.all();
+            ^small = bytes;
+        }
+        else {
+            ^small = small + bytes;
+        }
+    }
+
+    body() is BodyOpening {
+        let all = self.all();
+        if all.size() == 1: all[0] else: JoinedBody(all);
+    }
+
+    hidden all() is @BodyOpening {
+        if small.size() == 0 {
+            return pieces;
+        }
+        let last_one is BodyOpening = ByteBody(small);
+        pieces + [last_one];
+    }
+}
+
+// Several bodies, one after another.
+hidden object JoinedBody does BodyOpening {
+    has pieces is @BodyOpening;
+
+    JoinedBody(pieces is @BodyOpening) {
+        self.pieces = pieces;
+    }
+
+    length() is Maybe<int> {
+        let lengths = pieces.map() -> piece { piece.length() else -1; };
+        if lengths.contains(-1) {
+            return Maybe<int>.none;
+        }
+        Maybe.some(lengths.reduce(0) -> sum, length { sum + length; });
+    }
+
+    replayable() is bool { pieces.all() -> piece { piece.replayable(); }; }
+
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
+
+    reading() is BodyReading { JoinedReading(pieces); }
+}
+
+hidden object JoinedReading does BodyReading {
+    has readings is @BodyReading;
+    has index is Atomic<int>;
+    has stopped is Atomic<bool>;
+
+    JoinedReading(pieces is @BodyOpening) {
+        readings = pieces.map() -> piece { piece.reading(); };
+        index = Atomic(0);
+        stopped = Atomic(false);
+    }
+
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        confirm !stopped.value() else throw InvalidState.because("the body is closed");
+        loop {
+            let place = index.value();
+            if place == readings.size() {
+                return [];
+            }
+            let piece = await readings[place].bytes(limit);
+            if piece.size() > 0 {
+                return piece;
+            }
+            readings[place].close();
+            index.replace(place + 1);
+        }
+    }
+
+    trailers() is Headers {
+        confirm index.value() == readings.size()
+            else throw InvalidState.because("trailers are known at the end of the body");
+        Headers();
+    }
+
+    closed() is bool { stopped.value(); }
+
+    close() is void {
+        if !stopped.value() {
+            stopped.replace(true);
+            for (index.value()..readings.size()) -> place {
+                readings[place].close();
+            }
+        }
+    }
+}
+
+// A file as it is when the sending of it begins.
+hidden object FileOpening does BodyOpening {
+    has file is File;
+    has size is int;
+
+    FileOpening(file is File) {
+        self.file = file;
+        let stat = file.stat();
+        confirm stat::Shape::kind == FileKind.file
+            else throw FileError.refused(file.path().string(), "only a regular file can be sent");
+        size = stat::Shape::size;
+    }
+
+    length() is Maybe<int> { Maybe.some(size); }
+
+    replayable() is bool { true; }
+
+    contained() is Maybe<@byte> { Maybe<@byte>.none; }
+
+    reading() is BodyReading { FileReading(file.path().string()); }
+}
+
+// One pass over a file, which is opened at the first read, so that a form has one file open at a time. It is not held to its
+// size here: who sends the body compares it with the Content-Length.
+hidden object FileReading does BodyReading {
+    has path is string;
+    has opened is Atomic<@RootedEntryState>;
+    has at is Atomic<int>;
+    has finished, stopped is Atomic<bool>;
+
+    FileReading(path is string) {
+        self.path = path;
+        let none_open is @RootedEntryState = [];
+        opened = Atomic(none_open);
+        at = Atomic(0);
+        finished = Atomic(false);
+        stopped = Atomic(false);
+    }
+
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        confirm !stopped.value() else throw InvalidState.because("the body is closed");
+        let piece = try {
+            if opened.value().size() == 0 {
+                opened.replace([file_entry(path_encode(path))]);
+            }
+            await rooted_entry_piece(
+                opened.value()[0],
+                at.value(),
+                if limit < 1048576: limit else: 1048576
+            );
+        }
+        catch failure is NativeFailure {
+            throw FileFailure(failure, path).error();
+        };
+        at.replace(at.value() + piece.size());
+        finished.replace(piece.size() == 0);
+        piece;
+    }
+
+    trailers() is Headers {
+        confirm finished.value()
+            else throw InvalidState.because("trailers are known at the end of the body");
+        Headers();
+    }
+
+    closed() is bool { stopped.value(); }
+
+    close() is void {
+        stopped.replace(true);
+        for opened.value() -> entry {
+            rooted_entry_close(entry);
+        }
     }
 }
 
@@ -797,4 +1171,113 @@ async test "each limit of a form has its name, and a body that breaks the format
             true;
         });
     }
+}
+
+// What a program sends, read as a server reads it: the same source gives the same boundary.
+hidden object SentForm {
+    has content is Content;
+
+    SentForm(content is Content) {
+        self.content = content;
+    }
+
+    received() is MultipartForm {
+        MultipartForm(
+            Request(url: "http://example.test/", method: Method.post, content: content)
+        );
+    }
+}
+
+async test "a form that is sent is the form that is read" {
+    let file = TemporaryFile(prefix: "cat \"1\"-");
+    defer file.close();
+    let picture = (0..30000).map() -> _at { "0123456789"; }.join("");
+    file.write(picture);
+    file.flush();
+    let body = MultipartBody(
+        FormPart("title \"a\"\r\n", "Мурка\r\n--okkama-"),
+        FormPart("photo", File(file.path())),
+        FormPart("about", JsonBody(Json(JsonField("age", 3)))),
+        FormPart("icon", BytesBody([0.byte(), 255.byte()], "image/png"), "кот.png"),
+        FormPart("empty", "")
+    );
+    let form = SentForm(body).received();
+    let title = (await form.next()) else throw InvalidState.because("no part");
+    test.is(title::Part::name, "title \"a\"%0D%0A");
+    test.is(title::Part::filename, Maybe<string>.none);
+    test.is(title.headers().maybe("Content-Type").text(), Maybe<string>.none);
+    test.is(await title.text(), "Мурка\r\n--okkama-");
+    let photo = (await form.next()) else throw InvalidState.because("no part");
+    test.is(photo::Part::filename, Maybe.some(file.path().name()));
+    test.is(photo.headers().text("Content-Type"), "application/octet-stream");
+    test.ok(await photo.text() == picture);
+    let about = (await form.next()) else throw InvalidState.because("no part");
+    test.is(about.headers().text("Content-Type"), "application/json");
+    test.is(await about.text(), "{\"age\":3}");
+    let icon = (await form.next()) else throw InvalidState.because("no part");
+    test.is(icon::Part::filename, Maybe.some("кот.png"));
+    test.is(await icon.bytes(), [0.byte(), 255.byte()]);
+    let last_one = (await form.next()) else throw InvalidState.because("no part");
+    test.is(await last_one.text(), "");
+    test.ok(await form.next() == Maybe<FormPart>.none);
+}
+
+async test "a form knows its length, is the same each time, and a small one is one piece in memory" {
+    let parts is @FormPart = [FormPart("a", "1"), FormPart("b", "2")];
+    let body = MultipartBody(parts, PcgRandom(7));
+    let line = "--okkama-" + HexEncoded(PcgRandom(7).bytes(16)).string();
+    let wire = line + "\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n" + line +
+        "\r\nContent-Disposition: form-data; name=\"b\"\r\n\r\n2\r\n" + line + "--\r\n";
+    test.is(body.media_type(), "multipart/form-data; boundary=" + line.slice(2, line.length()));
+    test.is(body.opening().contained(), Maybe.some(Utf8Encoded(wire).bytes()));
+    let empty is @FormPart = [];
+    test.is(await FormShown(SentForm(MultipartBody(empty)).received()).string(), "");
+
+    let file = TemporaryFile();
+    defer file.close();
+    file.write("x");
+    file.flush();
+    let opening = MultipartBody(FormPart("f", File(file.path()))).opening();
+    test.is(opening.contained(), Maybe<@byte>.none);
+    test.ok(opening.replayable());
+    for 0..2 -> _pass {
+        let reading = opening.reading();
+        defer reading.close();
+        let size = Atomic(0);
+        loop {
+            let piece = await reading.bytes(10);
+            last if piece.size() == 0;
+            size.replace(size.value() + piece.size());
+        }
+        test.is(opening.length(), Maybe.some(size.value()));
+        test.is(reading.trailers().items().size(), 0);
+    }
+}
+
+async test "a part that came can be sent on, once" {
+    let form = FormWire("name=a; filename=\"n.txt\"\r\nContent-Type: text/plain\r\n\r\n123").form();
+    let part = (await form.next()) else throw InvalidState.because("no part");
+    let body = MultipartBody(part);
+    let opening = body.opening();
+    test.is(opening.length(), Maybe<int>.none);
+    test.is(opening.replayable(), false);
+    let again = MultipartForm(
+        opening.reading(),
+        MediaType(body.media_type()).parameter("boundary") else ""
+    );
+    test.is(await FormShown(again).string(), "a[n.txt]=123;");
+    test.throws(InvalidState) {
+        body.opening().reading();
+    };
+}
+
+test "a file that cannot be sent says so before anything is sent" {
+    test.throws(FileError) {
+        FileBody(File("no-such-file")).opening();
+    };
+    test.throws(FileError) {
+        MultipartBody(FormPart("dir", File("."))).opening();
+    };
+    test.is(FileBody(File("a/photo.JPG")).media_type(), "image/jpeg");
+    test.is(FileBody(File("a/photo.JPG"), "image/x-own").media_type(), "image/x-own");
 }
