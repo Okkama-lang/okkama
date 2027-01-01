@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.12.9] — 2027-01-02
+
+A fix release of the stable line. **Update if you run a web server**: with 0.12.8 a client could stop it from outside, by resetting its connections at
+once or by opening more of them than the server has files for. A program that compiled with 0.12.8 compiles with 0.12.9 and needs no change. Tasks that
+have finished leave memory, a module of your own may have the path of one of std's, and a build leaves out what `main` does not use.
+
 ### Fixed
 
 - A client that resets its connection right after it has opened it no longer stops the web server, and every other connection with it:
@@ -11831,7 +11837,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.8...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.9...HEAD
+[0.12.9]: https://github.com/Okkama-lang/okkama/compare/v0.12.8...v0.12.9
 [0.12.8]: https://github.com/Okkama-lang/okkama/compare/v0.12.7...v0.12.8
 [0.12.7]: https://github.com/Okkama-lang/okkama/compare/v0.12.6...v0.12.7
 [0.12.6]: https://github.com/Okkama-lang/okkama/compare/v0.12.5...v0.12.6
