@@ -1430,8 +1430,12 @@ object UrlParts {
         ).pieces()).parts();
     }
 
-    // The same URL with "." and ".." segments removed from its path.
+    // The same URL with "." and ".." segments removed from its path. Those of a
+    // reference like `../faq` stay: they say where it leads.
     normalized() is UrlParts {
+        if !path_text.starts_with("/") {
+            return self;
+        }
         let path = UrlDotSegments(path_text).path();
         if path == path_text {
             return self;
@@ -1710,6 +1714,10 @@ test "raw path replacement canonicalizes escapes without changing other parts" {
     test.is(changed.string(), "https://u:p@[::1]:8443/~/%2F/caf%C3%A9/../end?x=1#top");
     test.is(original.string(), "https://u:p@[::1]:8443/old?x=1#top");
     test.is(changed.normalized()::Parts::path, "/~/%2F/end");
+    // A reference leads where it did (#1855).
+    for ["../faq", "a/../b", "./a", "?q", ""] -> reference {
+        test.is(ParsedUrl(reference).parts().normalized().string(), reference);
+    }
     test.is(changed.path_replaced(path: "")::Parts::path, "");
     test.is(ParsedUrl(changed.string()).parts(), changed);
 }
