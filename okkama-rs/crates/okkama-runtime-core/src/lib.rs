@@ -3,6 +3,8 @@
 pub mod bignum;
 pub mod budget;
 #[cfg(feature = "providers")]
+mod charsets;
+#[cfg(feature = "providers")]
 pub mod checksum;
 #[cfg(feature = "providers")]
 pub mod data;

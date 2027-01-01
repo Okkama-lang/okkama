@@ -3,6 +3,9 @@
 //! A decoder reads its input once and answers `None` for what is not in the encoding. Only then `*_fault` reads it again,
 //! slowly and in order, for the place of the first error; `-1` is none. Offsets into text count characters.
 
+use crate::charsets::TABLES;
+use std::sync::OnceLock;
+
 const REFUSED: u8 = u8::MAX;
 
 /// The value of every symbol, `REFUSED` for a byte that is none.
@@ -448,6 +451,86 @@ pub fn latin1_text(bytes: &[u8]) -> String {
     match std::str::from_utf8(bytes) {
         Ok(text) if bytes.is_ascii() => text.to_owned(),
         _ => bytes.iter().copied().map(char::from).collect(),
+    }
+}
+
+// ---- The other charsets of one byte (#1886) ----
+
+/// A charset whose bytes 0 to 127 are ASCII and the others have a table.
+#[derive(Debug)]
+pub struct Charset {
+    pub name: &'static str,
+    characters: &'static [u16; 128],
+    /// The page of `bytes` for the upper half of a character; page 0 is empty.
+    pages: [u8; 256],
+    /// The byte for the lower half, 0 where there is none.
+    bytes: Vec<[u8; 256]>,
+}
+
+/// The charset of `charsets::TABLES` with this name, letter for letter.
+pub fn charset(name: &str) -> Option<&'static Charset> {
+    static KNOWN: [OnceLock<Charset>; TABLES.len()] = [const { OnceLock::new() }; TABLES.len()];
+    let at = TABLES.iter().position(|(known, _)| *known == name)?;
+    Some(KNOWN[at].get_or_init(|| {
+        let (name, characters) = &TABLES[at];
+        let (mut pages, mut bytes) = ([0; 256], vec![[0; 256]]);
+        for (byte, code) in (128..=255).zip(characters).filter(|(_, code)| **code != 0) {
+            let [high, low] = code.to_be_bytes().map(usize::from);
+            if pages[high] == 0 {
+                pages[high] = bytes.len() as u8;
+                bytes.push([0; 256]);
+            }
+            bytes[usize::from(pages[high])][low] = byte;
+        }
+        Charset { name, characters, pages, bytes }
+    }))
+}
+
+impl Charset {
+    fn byte(&self, character: char) -> Option<u8> {
+        if character.is_ascii() {
+            return Some(character as u8);
+        }
+        let [high, low] = u16::try_from(character as u32).ok()?.to_be_bytes().map(usize::from);
+        Some(self.bytes[usize::from(self.pages[high])][low]).filter(|byte| *byte != 0)
+    }
+
+    /// How many characters of `text`, from its start, the charset has.
+    pub fn representable_prefix(&self, text: &str) -> usize {
+        text.chars().take_while(|character| self.byte(*character).is_some()).count()
+    }
+
+    /// `text` in the charset; `None` when it lacks a character.
+    pub fn bytes(&self, text: &str) -> Option<Vec<u8>> {
+        if text.is_ascii() {
+            return Some(text.as_bytes().to_vec());
+        }
+        let mut bytes = Vec::with_capacity(text.len());
+        for character in text.chars() {
+            bytes.push(self.byte(character)?);
+        }
+        Some(bytes)
+    }
+
+    /// How many of `bytes`, from their start, are characters.
+    pub fn valid_prefix(&self, bytes: &[u8]) -> usize {
+        bytes.iter().take_while(|byte| byte.is_ascii() || self.characters[usize::from(**byte & 0x7f)] != 0).count()
+    }
+
+    /// The text of `bytes`; `None` when one of them is no character.
+    pub fn text(&self, bytes: &[u8]) -> Option<String> {
+        let mut text = String::with_capacity(bytes.len() * 2);
+        for byte in bytes {
+            if byte.is_ascii() {
+                text.push(char::from(*byte));
+                continue;
+            }
+            match self.characters[usize::from(*byte & 0x7f)] {
+                0 => return None,
+                code => text.push(char::from_u32(u32::from(code))?),
+            }
+        }
+        Some(text)
     }
 }
 

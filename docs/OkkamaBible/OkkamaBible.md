@@ -3707,6 +3707,8 @@ let back is string = Utf8Decoded(bytes).string();
 unless the program says otherwise — serialised data never inherits the
 machine's order), and `encoding/charset` provides ASCII, Latin-1 and any of
 them by name, for text that arrives with a label: `Charset("iso-8859-1")`.
+By name it also knows the older alphabets of one byte, such as
+`windows-1251`, `KOI8-R` and `ISO-8859-2`, which mail and old files still use.
 Decoding is *strict*: invalid input is an error naming the offset, never a
 silent U+FFFD replacement character. A program that wants replacement — a log
 viewer, for example — asks for it: `Utf8Decoded(bytes).lenient()`.
@@ -29997,7 +29999,7 @@ documented.
 | `encoding/base64` | Bytes as Base64 text (RFC 4648), four characters for three bytes. |
 | `encoding/base85` | Bytes as Base85 text, five characters for four bytes: shorter than Base64, with more punctuation. |
 | `encoding/binary` | Numbers as bytes, and bytes read in place: what the parser and the writer of a binary format need. |
-| `encoding/charset` | Text in a charset known by its name, and the two charsets of one byte for a character. |
+| `encoding/charset` | Text in a charset known by its name, and the codecs of ASCII and ISO-8859-1. |
 | `encoding/error` | What every codec of encoding throws. |
 | `encoding/hex` | Bytes as hexadecimal text, two digits for a byte. |
 | `encoding/pem` | Bytes in a block of text with a label, as keys and certificates are kept. |

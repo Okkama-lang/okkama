@@ -230,6 +230,8 @@ let back is string = Utf8Decoded(bytes).string();
 unless the program says otherwise — serialised data never inherits the
 machine's order), and `encoding/charset` provides ASCII, Latin-1 and any of
 them by name, for text that arrives with a label: `Charset("iso-8859-1")`.
+By name it also knows the older alphabets of one byte, such as
+`windows-1251`, `KOI8-R` and `ISO-8859-2`, which mail and old files still use.
 Decoding is *strict*: invalid input is an error naming the offset, never a
 silent U+FFFD replacement character. A program that wants replacement — a log
 viewer, for example — asks for it: `Utf8Decoded(bytes).lenient()`.

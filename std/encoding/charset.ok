@@ -1,14 +1,21 @@
 module encoding/charset v1.0.0;
 
-// Text in a charset known by its name, and the two charsets of one byte for a character.
+// Text in a charset known by its name, and the codecs of ASCII and ISO-8859-1.
 //
-//     let charset = Charset("ISO-8859-1");       // or EncodingError.unknown("…")
-//     charset.encoded("café");                   // [99, 97, 102, 233]
-//     charset.decoded(body);                     // "café"
+//     let charset = Charset("windows-1251");     // or EncodingError.unknown("…")
+//     charset.encoded("Да");                     // [196, 224]
+//     charset.decoded(body);                     // "Да"
 //
 // The name may come from a Content-Type, a mail header or a setting. Letter case, - and _ do not matter, and the common
-// second names are known: utf8, latin1, us-ascii. The charsets are UTF-8, UTF-16BE, UTF-16LE, UTF-32BE, UTF-32LE,
-// US-ASCII and ISO-8859-1. UTF-16 without an order is not one of them: only a byte order mark could tell which.
+// second names are known: utf8, latin1, us-ascii, cp1251. The charsets are
+//
+// - UTF-8, UTF-16BE, UTF-16LE, UTF-32BE and UTF-32LE. UTF-16 without an order is not one of them: only a byte order mark
+//   could tell which;
+// - US-ASCII and ISO-8859-1 to ISO-8859-16, of which there is no 12;
+// - windows-874 and windows-1250 to windows-1258, KOI8-R, KOI8-U, IBM866, macintosh and x-mac-cyrillic, as the Encoding
+//   Standard of the web has them.
+//
+// The charsets of Chinese, Japanese and Korean with more than one byte for a character are not here.
 //
 // Where the charset is known when the program is written, name the codec: Latin1Encoded(text), and Utf8Encoded(text) of
 // encoding/utf.
@@ -19,10 +26,12 @@ module encoding/charset v1.0.0;
 
 import "io/stream" take ByteSource;
 import "encoding/error" take EncodingError;
+import "encoding/hex" take HexDecoded;
 import "encoding/utf" take ByteOrder, Utf8Encoded, Utf8Decoded, Utf16Encoded, Utf16Decoded,
     Utf32Encoded, Utf32Decoded;
 import "runtime/single_byte" take ascii_representable_prefix, ascii_encode, ascii_valid_prefix,
-    ascii_decode, latin1_representable_prefix, latin1_encode, latin1_decode;
+    ascii_decode, latin1_representable_prefix, latin1_encode, latin1_decode,
+    table_representable_prefix, table_encode, table_valid_prefix, table_decode;
 
 // A charset by its name.
 object Charset {
@@ -38,6 +47,35 @@ object Charset {
             case "utf16le" { "UTF-16LE"; }
             case "utf32be" { "UTF-32BE"; }
             case "utf32le" { "UTF-32LE"; }
+            case "windows874", "cp874", "dos874", "tis620" { "windows-874"; }
+            case "windows1250", "cp1250", "xcp1250" { "windows-1250"; }
+            case "windows1251", "cp1251", "xcp1251" { "windows-1251"; }
+            case "windows1252", "cp1252", "xcp1252" { "windows-1252"; }
+            case "windows1253", "cp1253", "xcp1253" { "windows-1253"; }
+            case "windows1254", "cp1254", "xcp1254" { "windows-1254"; }
+            case "windows1255", "cp1255", "xcp1255" { "windows-1255"; }
+            case "windows1256", "cp1256", "xcp1256" { "windows-1256"; }
+            case "windows1257", "cp1257", "xcp1257" { "windows-1257"; }
+            case "windows1258", "cp1258", "xcp1258" { "windows-1258"; }
+            case "iso88592", "latin2", "l2" { "ISO-8859-2"; }
+            case "iso88593", "latin3", "l3" { "ISO-8859-3"; }
+            case "iso88594", "latin4", "l4" { "ISO-8859-4"; }
+            case "iso88595", "cyrillic" { "ISO-8859-5"; }
+            case "iso88596", "arabic" { "ISO-8859-6"; }
+            case "iso88597", "greek" { "ISO-8859-7"; }
+            case "iso88598", "iso88598i", "iso88598e", "hebrew" { "ISO-8859-8"; }
+            case "iso88599", "latin5", "l5" { "ISO-8859-9"; }
+            case "iso885910", "latin6", "l6" { "ISO-8859-10"; }
+            case "iso885911" { "ISO-8859-11"; }
+            case "iso885913", "latin7" { "ISO-8859-13"; }
+            case "iso885914", "latin8", "l8" { "ISO-8859-14"; }
+            case "iso885915", "latin9", "l9" { "ISO-8859-15"; }
+            case "iso885916", "latin10", "l10" { "ISO-8859-16"; }
+            case "koi8r", "koi8", "koi" { "KOI8-R"; }
+            case "koi8u", "koi8ru" { "KOI8-U"; }
+            case "ibm866", "cp866", "866" { "IBM866"; }
+            case "macintosh", "mac", "macroman", "xmacroman" { "macintosh"; }
+            case "xmaccyrillic", "maccyrillic", "xmacukrainian" { "x-mac-cyrillic"; }
             else { throw EncodingError.unknown(name); }
         };
     }
@@ -52,7 +90,8 @@ object Charset {
             case "US-ASCII" { AsciiEncoded(text).bytes(); }
             case "ISO-8859-1" { Latin1Encoded(text).bytes(); }
             case "UTF-16BE", "UTF-16LE" { Utf16Encoded(text, self.order()).bytes(); }
-            else { Utf32Encoded(text, self.order()).bytes(); }
+            case "UTF-32BE", "UTF-32LE" { Utf32Encoded(text, self.order()).bytes(); }
+            else { self.table_bytes(text); }
         }
     }
 
@@ -63,7 +102,26 @@ object Charset {
             case "US-ASCII" { AsciiDecoded(bytes).string(); }
             case "ISO-8859-1" { Latin1Decoded(bytes).string(); }
             case "UTF-16BE", "UTF-16LE" { Utf16Decoded(bytes, self.order()).string(); }
-            else { Utf32Decoded(bytes, self.order()).string(); }
+            case "UTF-32BE", "UTF-32LE" { Utf32Decoded(bytes, self.order()).string(); }
+            else { self.table_text(bytes); }
+        }
+    }
+
+    hidden table_bytes(text is string) is @byte {
+        try {
+            table_encode(label, text);
+        }
+        catch failure is NativeFailure {
+            throw EncodingError.unrepresentable(label, table_representable_prefix(label, text));
+        }
+    }
+
+    hidden table_text(bytes is @byte) is string {
+        try {
+            table_decode(label, bytes);
+        }
+        catch failure is NativeFailure {
+            throw EncodingError.malformed(label, table_valid_prefix(label, bytes));
         }
     }
 
@@ -209,7 +267,7 @@ test "a charset is known by any of its names" {
         test.is(charset.name(), names[name]);
         test.is(charset.decoded(charset.encoded("plain")), "plain");
     }
-    for ["utf-16", "windows-1252", ""] -> name {
+    for ["utf-16", "windows-1259", "iso-8859-12", "shift_jis", ""] -> name {
         test.is(
             try {
                 Charset(name).name();
@@ -234,4 +292,79 @@ test "a charset encodes and decodes as its codec does" {
     test.throws(EncodingError) {
         Charset("utf-8").decoded(@byte(233));
     };
+}
+
+test "a charset with a table reads and writes its characters" {
+    let words = [
+        "windows-1251": ["Привет, Їжак", "cff0e8e2e5f22c20afe6e0ea"],
+        "cp1252": ["“naïve” €5", "936e61ef7665942080" + "35"],
+        "KOI8-R": ["Привет", "f0d2c9d7c5d4"],
+        "koi8-u": ["Їжак", "b7d6c1cb"],
+        "IBM866": ["Привет", "8fe0a8a2a5e2"],
+        "ISO-8859-2": ["Łódź", "a3f364bc"],
+        "latin9": ["5 €", "3520a4"],
+        "ISO-8859-5": ["Привет", "bfe0d8d2d5e2"],
+        "windows-1253": ["Ελλάδα", "c5ebebdce4e1"],
+        "macintosh": ["café", "6361668e"]
+    ];
+    for words.keys() -> name {
+        let charset = Charset(name);
+        let text = words[name][0];
+        let bytes = HexDecoded(words[name][1]).bytes();
+        test.is(charset.encoded(text), bytes);
+        test.is(charset.decoded(bytes), text);
+    }
+}
+
+test "every byte of a charset with a table comes back" {
+    let names = [
+        "windows-1250",
+        "windows-1251",
+        "windows-1252",
+        "windows-1254",
+        "windows-1256",
+        "windows-1258",
+        "ISO-8859-2",
+        "ISO-8859-4",
+        "ISO-8859-5",
+        "ISO-8859-9",
+        "ISO-8859-10",
+        "ISO-8859-13",
+        "ISO-8859-14",
+        "ISO-8859-15",
+        "ISO-8859-16",
+        "KOI8-R",
+        "KOI8-U",
+        "IBM866",
+        "macintosh",
+        "x-mac-cyrillic"
+    ];
+    let all = (0..255).map() -> number { number.byte(); };
+    for names -> name {
+        let charset = Charset(name);
+        let text = charset.decoded(all);
+        test.is(charset.encoded(text), all);
+    }
+}
+
+test "what a charset with a table lacks is told with its place" {
+    test.is(
+        try {
+            Charset("windows-1251").encoded("да 漢");
+            "accepted";
+        }
+        catch e is EncodingError {
+            e.text();
+        },
+        EncodingError.unrepresentable("windows-1251", 3).text()
+    );
+    test.is(
+        try {
+            Charset("windows-1253").decoded(@byte(65, 193, 170));
+        }
+        catch e is EncodingError {
+            e.text();
+        },
+        EncodingError.malformed("windows-1253", 2).text()
+    );
 }

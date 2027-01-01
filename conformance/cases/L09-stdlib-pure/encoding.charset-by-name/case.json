@@ -29,7 +29,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - a second name\nok 2 - case and separators\nok 3 - encoded by name\nok 4 - decoded by name\nok 5 - ASCII\nok 6 - ASCII back\nok 7 - a control of Latin-1 stays itself\nok 8 - the last of Latin-1\nok 9 - not ASCII\nok 10 - not an ASCII byte\nok 11 - not Latin-1\nok 12 - an unknown name\nchecks: 12, failed: 0\n"
+      "text": "ok 1 - a second name\nok 2 - case and separators\nok 3 - encoded by name\nok 4 - decoded by name\nok 5 - ASCII\nok 6 - ASCII back\nok 7 - a control of Latin-1 stays itself\nok 8 - the last of Latin-1\nok 9 - not ASCII\nok 10 - not an ASCII byte\nok 11 - not Latin-1\nok 12 - windows-1251\nok 13 - KOI8-R\nok 14 - the name of a second name\nok 15 - an open byte of a code page\nok 16 - not in the table\nok 17 - no character\nok 18 - an unknown name\nchecks: 18, failed: 0\n"
     }
   },
   "spec_refs": [

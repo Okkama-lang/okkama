@@ -30,6 +30,10 @@ pub(crate) fn handles(native: Native) -> bool {
             | Latin1RepresentablePrefix
             | Latin1Encode
             | Latin1Decode
+            | TableRepresentablePrefix
+            | TableEncode
+            | TableValidPrefix
+            | TableDecode
             // `utf8_encode` is the core's own (`natives::supported`).
             | Utf8Decode
             | Utf8ValidPrefix
@@ -58,7 +62,7 @@ impl Heap {
             Coded::Bytes(Some(bytes)) => self.allocate_bytes(&bytes)?,
             Coded::Offset(offset) => Slot::small(offset),
             Coded::Text(None) => return self.refused(native, format!("Bytes are not valid {name}")),
-            Coded::Bytes(None) if matches!(native, Native::AsciiEncode | Native::Latin1Encode) => {
+            Coded::Bytes(None) if matches!(native, Native::AsciiEncode | Native::Latin1Encode | Native::TableEncode) => {
                 return self.refused(native, format!("Text has a character that {name} lacks"));
             }
             Coded::Bytes(None) => return self.refused(native, format!("Input is not valid {name}")),
@@ -120,6 +124,16 @@ impl Heap {
             Latin1RepresentablePrefix => (Offset(codec::narrow_prefix(self.text(args[0])?, 0xff) as i64), "ISO-8859-1"),
             Latin1Encode => (Bytes(codec::narrow_bytes(self.text(args[0])?, 0xff)), "ISO-8859-1"),
             Latin1Decode => (Text(Some(codec::latin1_text(&self.byte_slice(args[0])?))), "ISO-8859-1"),
+            TableRepresentablePrefix | TableEncode | TableValidPrefix | TableDecode => {
+                let table = codec::charset(self.text(args[0])?).ok_or_else(|| Error("no such charset".into()))?;
+                let coded = match native {
+                    TableRepresentablePrefix => Offset(table.representable_prefix(self.text(args[1])?) as i64),
+                    TableEncode => Bytes(table.bytes(self.text(args[1])?)),
+                    TableValidPrefix => Offset(table.valid_prefix(&self.byte_slice(args[1])?) as i64),
+                    _ => Text(table.text(&self.byte_slice(args[1])?)),
+                };
+                (coded, table.name)
+            }
             Utf8Decode => (Text(String::from_utf8(self.native_bytes(args[0])?).ok()), "UTF-8"),
             Utf8ValidPrefix => (Offset(codec::utf_prefix(&self.byte_slice(args[0])?, 1, true).1 as i64), "UTF-8"),
             UtfUtf8Lenient => (Text(Some(String::from_utf8_lossy(&self.byte_slice(args[0])?).into_owned())), "UTF-8"),

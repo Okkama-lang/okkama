@@ -3,7 +3,7 @@ module runtime/single_byte v1.0.0;
 // The native layer under encoding/charset, http/internal/http1_head: the calls those modules make into the
 // host runtime. Programs use those modules instead; these declarations may change with the runtime.
 //
-// ASCII and ISO-8859-1. What the other side cannot hold is a NativeFailure with the code invalid_data; the prefix names
+// ASCII, ISO-8859-1, and the other charsets of one byte by their tables. What the other side cannot hold is a NativeFailure with the code invalid_data; the prefix names
 // the place and is asked only then.
 
 // How many characters of origin, from its start, ASCII holds.
@@ -26,3 +26,15 @@ native latin1_encode(origin is string) is @byte;
 
 // Every byte as the character of its number.
 native latin1_decode(origin is @byte) is string;
+
+// How many characters of origin, from its start, the charset holds. charset is a name as Charset.name() gives it.
+native table_representable_prefix(charset is string, origin is string) is int;
+
+// origin in the charset.
+native table_encode(charset is string, origin is string) is @byte;
+
+// How many bytes of origin, from its start, are characters of the charset.
+native table_valid_prefix(charset is string, origin is @byte) is int;
+
+// Bytes of the charset as text.
+native table_decode(charset is string, origin is @byte) is string;

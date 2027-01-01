@@ -325,12 +325,24 @@ async test "text follows the charset, json parses, an unknown charset is refused
         details: details
     );
     test.is((await latin_json.json()).at(0).text(), "é");
+    let cyrillic = ClientResponse(
+        request: request,
+        response: Response(
+            status: Status.ok,
+            headers: Headers(
+                Header(name: "Content-Type", value: "text/html; charset=windows-1251")
+            ),
+            body: ByteBody([196.byte(), 224.byte()])
+        ),
+        details: details
+    );
+    test.is(await cyrillic.text(), "Да");
     let odd = ClientResponse(
         request: request,
         response: Response(
             status: Status.ok,
             headers: Headers(
-                Header(name: "Content-Type", value: "text/plain; charset=koi8-r")
+                Header(name: "Content-Type", value: "text/plain; charset=x-unknown")
             ),
             body: ByteBody([65.byte()])
         ),
@@ -343,7 +355,7 @@ async test "text follows the charset, json parses, an unknown charset is refused
         catch EncodingError.unknown(name) {
             name;
         },
-        "koi8-r"
+        "x-unknown"
     );
     let raw = ClientResponse(
         request: request,

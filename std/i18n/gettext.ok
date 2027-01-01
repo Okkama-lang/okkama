@@ -1373,8 +1373,10 @@ test "escapes give the bytes of the charset" {
         GettextCatalog(Latin1Encoded("msgid \"a\"\nmsgstr \"é\"\n").bytes());
     };
     test.throws(EncodingError) {
-        GettextCatalog(Utf8Encoded(latin.replace("ISO-8859-1", "KOI8-R")).bytes());
+        GettextCatalog(Utf8Encoded(latin.replace("ISO-8859-1", "x-unknown")).bytes());
     };
+    let russian = latin.replace("ISO-8859-1", "KOI8-R").replace("é\\351", "да\\304");
+    test.is(GettextCatalog(Charset("KOI8-R").encoded(russian)).maybe("a"), Maybe.some("дад"));
     let template = latin.replace("ISO-8859-1", "CHARSET").replace("\\351", "");
     test.is(GettextCatalog(Utf8Encoded(template).bytes()).maybe("a"), Maybe.some("é"));
 }

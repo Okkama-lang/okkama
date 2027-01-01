@@ -25,6 +25,12 @@ main() is int {
     c = c.same_text("not ASCII", told(() is void { let probe = AsciiEncoded("aé").bytes(); }), "unrepresentable US-ASCII 1");
     c = c.same_text("not an ASCII byte", told(() is void { let probe = AsciiDecoded(@byte(97, 98, 128)).string(); }), "malformed US-ASCII 2");
     c = c.same_text("not Latin-1", told(() is void { let probe = Latin1Encoded("ÿĀ").bytes(); }), "unrepresentable ISO-8859-1 1");
+    c = c.same_ints("windows-1251", numbers(Charset("cp1251").encoded("Да")), [196, 224]);
+    c = c.same_text("KOI8-R", Charset("koi8-r").decoded(@byte(228, 193)), "Да");
+    c = c.same_text("the name of a second name", Charset("latin2").name(), "ISO-8859-2");
+    c = c.same_text("an open byte of a code page", Charset("windows-1252").decoded(@byte(129)), "\u{81}");
+    c = c.same_text("not in the table", told(() is void { let probe = Charset("KOI8-R").encoded("да€"); }), "unrepresentable KOI8-R 2");
+    c = c.same_text("no character", told(() is void { let probe = Charset("windows-1253").decoded(@byte(65, 170)); }), "malformed windows-1253 1");
     c = c.same_text("an unknown name", told(() is void { let probe = Charset("utf-16"); }), "unknown utf-16");
     c.done();
 }

@@ -3760,6 +3760,8 @@ let back is string = Utf8Decoded(bytes).string();
 к младшему, если программа не сказала иначе: сериализованные данные никогда не
 наследуют машинный порядок), а `encoding/charset` — ASCII, Latin-1 и любую из
 них по имени, для текста, который приходит с меткой: `Charset("iso-8859-1")`.
+По имени доступны и старые однобайтовые алфавиты, например `windows-1251`,
+`KOI8-R` и `ISO-8859-2`: они до сих пор встречаются в почте и старых файлах.
 Декодирование *строгое*: неверный вход — ошибка с указанием смещения, а не
 молчаливая замена на символ U+FFFD. Программа, которой замена нужна, —
 например, просмотрщик логов, — просит её явно: `Utf8Decoded(bytes).lenient()`.
@@ -30276,7 +30278,7 @@ is a role`, раздел 4.7).
 | `encoding/base64` | Bytes as Base64 text (RFC 4648), four characters for three bytes. |
 | `encoding/base85` | Bytes as Base85 text, five characters for four bytes: shorter than Base64, with more punctuation. |
 | `encoding/binary` | Numbers as bytes, and bytes read in place: what the parser and the writer of a binary format need. |
-| `encoding/charset` | Text in a charset known by its name, and the two charsets of one byte for a character. |
+| `encoding/charset` | Text in a charset known by its name, and the codecs of ASCII and ISO-8859-1. |
 | `encoding/error` | What every codec of encoding throws. |
 | `encoding/hex` | Bytes as hexadecimal text, two digits for a byte. |
 | `encoding/pem` | Bytes in a block of text with a label, as keys and certificates are kept. |

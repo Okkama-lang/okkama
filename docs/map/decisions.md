@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## The name of a charset means what it says (#1886, 2027-01-01)
+
+- `iso-8859-1` is not read as windows-1252, nor `iso-8859-9` as windows-1254, although the web does it. The other tables follow the Encoding Standard.
+- The charsets of Chinese, Japanese and Korean wait for #1893: their tables are too large for the playground.
+
 ## An XML element is a value read by name (#1880, 2027-01-01)
 
 - Readers take the name of a child, or `@` and that of an attribute; a name is as written (`dc:title`) or by namespace (`{uri}title`). `text()` covers descendants.

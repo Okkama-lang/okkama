@@ -394,7 +394,7 @@
    ],
    [
     "encoding/charset",
-    "Text in a charset known by its name, and the two charsets of one byte for a character."
+    "Text in a charset known by its name, and the codecs of ASCII and ISO-8859-1."
    ],
    [
     "encoding/error",

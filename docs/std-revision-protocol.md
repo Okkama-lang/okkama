@@ -47,7 +47,7 @@ native is reviewed with the public module that uses it. The generated `locale/in
 9. **Fill in the progress table**, then the next module.
 
 A bug in the compiler or the runtime that the review finds gets its own ticket. A defect, of speed too, whose fix changes
-neither the language nor the std API is a patch: its ticket goes to the milestone of the current patch release (v0.12.8), its
+neither the language nor the std API is a patch: its ticket goes to the milestone of the current patch release (v0.12.9), its
 branch starts from main. When that milestone holds ten tickets or more, the module in hand is finished and the patch release
 follows at once (the owner, 2026-12-25). The owner decides only where the change
 contradicts an earlier decision or where two forms are equally good.
@@ -111,3 +111,17 @@ contradicts an earlier decision or where two forms are equally good.
 | `uuid` | 2 | 531 | #1857 | done 2027-01-01 |
 | `web` | 10 | 8218 | #1858 | done 2027-01-01 |
 | `xml` | 5 | 2015 | #1880 | done 2027-01-01 |
+
+## Second pass
+
+The first pass ended on 2027-01-01. What it left that an ordinary program meets has a ticket each; the rest stays in the "Left" lines of the log.
+
+| What | Ticket | State |
+|---|---|---|
+| `encoding`: the older charsets of one byte | #1886 | done 2027-01-01 |
+| `message`, `mail`: heads with raw UTF-8 and old charsets | #1887 | |
+| `net`: one TLS configuration, sessions resumed | #1888 | |
+| `crypto`: a password is hashed beside the other tasks | #1889 | |
+| `http`: a URL is parsed once, fewer async frames | #1890 | |
+| `http`: a client sends a form with files | #1891 | |
+| all: the same thing has one name | #1892 | |

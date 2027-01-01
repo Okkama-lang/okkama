@@ -61,6 +61,17 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`Charset` knows the older charsets of one byte (#1886)**: windows-874 and windows-1250 to windows-1258, ISO-8859-2 to ISO-8859-16, KOI8-R, KOI8-U,
+  IBM866, macintosh and x-mac-cyrillic, with their usual second names (`cp1251`, `latin2`, `koi8`). Everything that reads a text by the name of its
+  charset reads them as well: parts and encoded words of a mail, replies of an HTTP client, forms, XML-RPC, `.po` and `.mo` files, `File.opened`.
+
+  ```okkama
+  import "encoding/charset" take Charset;
+
+  Charset("windows-1251").decoded(bytes);     // it was EncodingError.unknown("windows-1251")
+  MimePart("Привет", "text/plain; charset=koi8-r").bytes();
+  ```
+
 - **An XML element is a value that is read by name, and the module is one, `xml` (#1880).** It takes the place of `xml/parse`, `xml/node`, `xml/name` and
   `xml/write`, and is used as `json` and `toml` are: typed readers, `maybe`, `+` and `-`, one error with the line and the column.
 

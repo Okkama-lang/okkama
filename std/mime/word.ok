@@ -197,6 +197,12 @@ test "text goes into words and comes back" {
     };
 }
 
+test "words in the older charsets are read" {
+    test.is(DecodedWords("=?windows-1251?B?z/Do4uXy?=").string(), "Привет");
+    test.is(DecodedWords("=?KOI8-R?Q?=F0=D2=C9=D7=C5=D4?=").string(), "Привет");
+    test.is(DecodedWords("=?iso-8859-2?Q?=A3=F3d=BC?=").string(), "Łódź");
+}
+
 test "words are read as mail programs write them" {
     for [
         ["plain text", "plain text"],
