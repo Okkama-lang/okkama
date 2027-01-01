@@ -59,6 +59,7 @@ object ParsedXml {
             scope: ["xml": "http://www.w3.org/XML/1998/namespace", "": ""],
             attributes: [],
             children: [],
+            offset: 0,
         );
         let empty is List<XmlParseFrame> = EmptyList();
         let frames = Atomic(empty.prefix(start));
@@ -66,7 +67,7 @@ object ParsedXml {
             let top = frames.value().first();
             match event {
                 case XmlEvent.start(name, names, values, offset) {
-                    frames.replace(frames.value().prefix(top.opened(name, names, values)));
+                    frames.replace(frames.value().prefix(top.opened(name, names, values, offset)));
                 }
                 case XmlEvent.end(name, offset) {
                     let closed = top.element();
@@ -96,22 +97,30 @@ hidden object XmlParseFrame {
     has scope is %string:string;
     has attributes is @XmlAttribute;
     has children is @XmlNode;
+    has offset is int;
 
     XmlParseFrame(
         name is string,
         scope is %string:string,
         attributes is @XmlAttribute,
         children is @XmlNode,
+        offset is int,
     ) {
         self.name = name;
         self.scope = scope;
         self.attributes = attributes;
         self.children = children;
+        self.offset = offset;
     }
 
     // The frame of a start tag: xmlns attributes bind prefixes, the others
-    // are attributes with resolved names.
-    opened(name is string, names is @string, values is @string) is XmlParseFrame {
+    // are attributes with resolved names. The tag stands at offset.
+    opened(
+        name is string,
+        names is @string,
+        values is @string,
+        offset is int
+    ) is XmlParseFrame {
         let count = names.size();
         let bound = (0..count).reduce(scope) -> bindings, at {
             let attribute = names[at];
@@ -121,8 +130,12 @@ hidden object XmlParseFrame {
             else if attribute.starts_with("xmlns:") {
                 let value = values[at];
                 confirm value != ""
-                    else throw InvalidXml.located(0, "a prefix bound to no namespace");
-                bindings + [attribute.slice(6, attribute.length()): value];
+                    else throw InvalidXml.located(offset, "a prefix bound to no namespace");
+                let prefix = attribute.slice(6, attribute.length());
+                // `xmlns:` names no prefix; it is not the default namespace (#1883).
+                confirm prefix != "" && !prefix.contains(":")
+                    else throw InvalidXml.located(offset, "a malformed name " + attribute);
+                bindings + [prefix: value];
             }
             else {
                 bindings;
@@ -137,7 +150,7 @@ hidden object XmlParseFrame {
             else {
                 kept + [
                     XmlAttribute(
-                        name: XmlNamespaces(bound).name(attribute, false),
+                        name: XmlNamespaces(bound, offset).name(attribute, false),
                         value: values[at]
                     )
                 ];
@@ -148,7 +161,8 @@ hidden object XmlParseFrame {
             name: name,
             scope: bound,
             attributes: resolved,
-            children: children
+            children: children,
+            offset: offset
         );
     }
 
@@ -157,13 +171,14 @@ hidden object XmlParseFrame {
             name: name,
             scope: scope,
             attributes: attributes,
-            children: children + [node]
+            children: children + [node],
+            offset: offset
         );
     }
 
     element() is XmlElement {
         XmlElement(
-            name: XmlNamespaces(scope).name(name, true),
+            name: XmlNamespaces(scope, offset).name(name, true),
             attributes: attributes,
             children: children
         );
@@ -196,15 +211,17 @@ hidden object XmlParseFrame {
 // prefix has no namespace.
 hidden object XmlNamespaces {
     has scope is %string:string;
+    has offset is int;
 
-    XmlNamespaces(scope is %string:string) {
+    XmlNamespaces(scope is %string:string, offset is int) {
         self.scope = scope;
+        self.offset = offset;
     }
 
     name(lexical is string, element is bool) is XmlName {
         let parts = lexical.split(":");
         confirm parts.size() <= 2
-            else throw InvalidXml.located(0, "a name with two colons: " + lexical);
+            else throw InvalidXml.located(offset, "a name with two colons: " + lexical);
         if parts.size() == 1 {
             let namespace = if element {
                 scope[""] else "";
@@ -220,7 +237,8 @@ hidden object XmlNamespaces {
             };
         }
         let prefix = parts[0];
-        confirm scope.has(prefix) else throw InvalidXml.located(0, "an unbound prefix " + prefix);
+        confirm scope.has(prefix)
+            else throw InvalidXml.located(offset, "an unbound prefix " + prefix);
         XmlName(namespace: scope[prefix] else "", local: parts[1], prefix: prefix);
     }
 }
@@ -293,6 +311,17 @@ test "documents that are not well formed are refused at their offset" {
     );
     test.is(refused("<a>&x;</a>"), "3: an unknown entity &x;");
     test.is(refused("<p:a/>"), "0: an unbound prefix p");
+    // At the tag that has it (#1883).
+    test.is(refused("<a><b/><p:c></p:c></a>"), "7: an unbound prefix p");
+    test.is(refused("<a><b p:c='1'/></a>"), "3: an unbound prefix p");
+    test.is(refused("<a xmlns:='u'/>"), "0: a malformed name xmlns:");
+    test.is(refused("<?xml?><a/>"), "0: a malformed XML declaration");
+    test.is(
+        refused(
+            "<?xml version='1.0' encoding=\"utf-8\" standalone='yes' ?><!DOCTYPE a PUBLIC '-//x' \"y\"><a/>"
+        ),
+        "a"
+    );
     test.is(refused("<a/><b/>"), "4: a second root element");
     test.ok(refused("").ends_with("no root element"));
     test.is(
