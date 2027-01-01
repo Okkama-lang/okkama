@@ -29,8 +29,7 @@ import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsIdentity, TlsServerHandshake,
     TlsServerPolicy, TlsVersion;
 import "testing/time" take ManualClock;
-import "time/clock" take Instant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock, Timing;
 import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
 
 // Opens a connection to the server of a URL, or to a proxy for it, and speaks what ALPN selected or the version for http.
@@ -445,7 +444,7 @@ async test "a certificate's dates are checked on the clock the connection is giv
                 protocols: ["h2"]
             ),
             client: SelectedTesting().prior_knowledge(),
-            clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
+            clock: ManualClock(Instant(unix_seconds: 4102444800))
         ).acquisition();
         acquired.session().close();
         "accepted";
@@ -475,7 +474,7 @@ async test "a session waits for a 100 on the clock its connection is given" {
     let peer = SelectedSilentPeer(listener);
     let serve is async () is int = peer.serve;
     let serving = spawn serve();
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     let acquired = await HttpSelectedConnecting(
         url: testing.url(listener.port()),
         resolver: FixedResolution(),

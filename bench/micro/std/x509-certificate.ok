@@ -14,7 +14,7 @@ object Bench {
         let certificate = Certificate(ders[i % 2]);
         let subject = certificate.subject().values("2.5.4.3").first();
         let issuer = certificate.issuer().values("2.5.4.3").first();
-        let ends = certificate.ends().unix_duration()::Span::seconds.int();
+        let ends = certificate.ends().unix_duration().seconds().int();
         self.run(i + 1, n, acc + (subject.length() + issuer.length() + certificate.names().size() + ends % 7) % 7);
     }
 }

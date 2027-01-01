@@ -6,15 +6,14 @@ import "logging/file" take LogFile, IntervalRotation;
 import "fs" take File, PermissionMode, TemporaryDirectory;
 import "os/environment" take Environment;
 import "encoding/utf" take Utf8Encoded;
-import "time/clock" take Timing, Instant, MonotonicInstant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, Timing;
 import "async/event" take Event;
 
 // A clock whose waits never end on their own: nothing here reads real time.
 hidden object StillClock does Timing {
     StillClock();
-    instant() is Instant { Instant(origin: Duration(seconds: 0.rat())); }
-    monotonic_instant() is MonotonicInstant { MonotonicInstant(origin: Duration(seconds: 0.rat())); }
+    instant() is Instant { Instant(Duration(seconds: 0.rat())); }
+    monotonic_instant() is MonotonicInstant { MonotonicInstant(reading: Duration(seconds: 0.rat())); }
     async wait(duration is Duration) is void { await Event().wait(); }
 }
 

@@ -12,8 +12,7 @@ import "error" take InvalidArgument;
 import "logging/error" take LogError;
 import "logging/level" take LogLevel;
 import "logging/record" take LogRecord;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Instant;
 
 // A destination of log records.
 role LogWriting {
@@ -205,7 +204,7 @@ hidden object ProbedRecord {
 
     record() is LogRecord {
         LogRecord(
-            time: Instant(Duration(seconds: 0.rat())),
+            time: Instant(unix_seconds: 0),
             level: LogLevel.info,
             name: "app",
             message: message

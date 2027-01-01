@@ -45,8 +45,7 @@ import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening;
 import "operators" take Membership;
 import "runtime/tls_transport" as tls;
 import "testing/time" take ManualClock;
-import "time/clock" take Instant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock, Timing;
 
 // The versions of the protocol.
 enum TlsVersion = (tls1_2, tls1_3);
@@ -451,7 +450,7 @@ object TlsClientHandshake {
                 policy.trust().certificates().map($.bytes()),
                 if named: "DNS" else: "IP",
                 server.string(),
-                clock.instant().unix_duration()::Span::seconds.string()
+                clock.instant().unix_duration().seconds().string()
             );
         }
         catch failure is NativeFailure {

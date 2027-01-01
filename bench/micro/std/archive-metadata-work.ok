@@ -4,8 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "archive" take ArchiveDevice, ArchiveKind, ArchiveMetadata, ArchiveOwner;
 import "fs" take PermissionMode;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 
 object Bench {
     has mode is PermissionMode;

@@ -14,7 +14,7 @@ import "fs" take File, FileMode;
 import "fs/path" take Path;
 import "cli/arguments" take ProcessArguments;
 import "io/stdout" take Stdout;
-import "time/clock" take SystemClock;
+import "time" take SystemClock;
 import "strings" take Number;
 
 object Cases {
@@ -37,7 +37,7 @@ object Cases {
             file.close();
         }
         let elapsed = clock.monotonic_instant().minus(start);
-        (elapsed::Span::seconds * 1000000.rat() / count.rat()).int();
+        (elapsed.seconds() * 1000000.rat() / count.rat()).int();
     }
 
     replace(bytes is @byte, count is int) is int {
@@ -48,7 +48,7 @@ object Cases {
             File(path).replace(bytes);
         }
         let elapsed = clock.monotonic_instant().minus(start);
-        (elapsed::Span::seconds * 1000000.rat() / count.rat()).int();
+        (elapsed.seconds() * 1000000.rat() / count.rat()).int();
     }
 }
 

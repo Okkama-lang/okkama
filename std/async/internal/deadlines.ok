@@ -8,8 +8,7 @@ import "async/channel" take Channel;
 import "async/event" take Event;
 import "async/timeout" take Within, Before, TimedOut;
 import "testing/time" take ManualClock;
-import "time/clock" take Instant, SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock;
 
 // An origin that settles when released: with a value or a failure.
 hidden object HeldOrigin {
@@ -53,7 +52,7 @@ hidden object GatedSender {
 // first, and the origin has settled too when the outcome runs. A settled
 // origin is not undone (Bible 20.5): its value or its failure wins.
 async test "an origin that settles with its timer wins over Within and Before" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let limit = Duration(seconds: 1.rat());
     let held = HeldOrigin();
@@ -99,7 +98,7 @@ async test "an origin that settles with its timer wins over Within and Before" {
 // the timer's event and before the timer's body: the receive settles after
 // the timer and before the outcome runs.
 async test "a channel receive that settles with its timer wins over Within" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let limit = Duration(seconds: 1.rat());
     let channel is Channel<int> = Channel(capacity: 0);
@@ -128,7 +127,7 @@ async test "a channel receive that settles with its timer wins over Within" {
 }
 
 async test "an origin still running when its timer settles is cancelled" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let limit = Duration(seconds: 1.rat());
     let held = HeldOrigin();
@@ -311,7 +310,7 @@ hidden object Turns {
 // also when its own wait was longer than the limit. One frame of Okkama code
 // between the wrapper and the wait used to lose the value to `TimedOut`.
 async test "an origin that finishes in the deadline's turn returns its value" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let deadlines = Deadlines(clock: clock);
     let defers = Atomic(0);
@@ -347,7 +346,7 @@ async test "an origin that finishes in the deadline's turn returns its value" {
 }
 
 async test "an origin's own failure after the deadline is the failure thrown" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let deadlines = Deadlines(clock: clock);
     let defers = Atomic(0);
@@ -373,7 +372,7 @@ async test "an origin's own failure after the deadline is the failure thrown" {
 // The limit passes while the origin still waits: the cancellation stops it at
 // its `await`, its cleanup runs once, and the wrapper throws TimedOut.
 async test "an origin the deadline stops ends in TimedOut after its cleanup" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let deadlines = Deadlines(clock: clock);
     let defers = Atomic(0);
@@ -402,7 +401,7 @@ async test "an origin the deadline stops ends in TimedOut after its cleanup" {
 // A cancellation of the wrapper itself is not hidden behind its timer, nor
 // replaced by a value the origin made after it.
 async test "a cancelled Within or Before stays cancelled" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let defers = Atomic(0);
     let destroys = Atomic(0);
@@ -516,7 +515,7 @@ hidden object Canceller {
 // An origin that catches the deadline's cancellation decides what the wrapper
 // gives: its fallback value or its own failure, not TimedOut.
 async test "an origin that catches the deadline's cancellation decides the outcome" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let deadlines = Deadlines(clock: clock);
     let source = WaitingOrigin(
@@ -541,7 +540,7 @@ async test "an origin that catches the deadline's cancellation decides the outco
 // The deadline stops the origin and its cleanup fails: TimedOut is still the
 // failure thrown (the cleanup's failure goes with it), and the cleanup ran once.
 async test "a stopped origin whose cleanup fails still times out" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let deadlines = Deadlines(clock: clock);
     let defers = Atomic(0);
@@ -565,7 +564,7 @@ async test "a stopped origin whose cleanup fails still times out" {
 // A cancellation somebody else requested of the origin in the deadline's turn
 // is not hidden behind TimedOut.
 async test "an origin cancelled by somebody else stays cancelled" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let deadlines = Deadlines(clock: clock);
     let defers = Atomic(0);
@@ -610,7 +609,7 @@ async test "an origin cancelled by somebody else stays cancelled" {
 // then cancels the wrapper before the origin, whose wait had finished, makes
 // its value: the wrapper is cancelled and the value is not returned.
 async test "a wrapper cancelled after time won stays cancelled when its origin makes a value" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let made = Atomic(0);
     let producer = Producer(clock: clock, wait: Seconds().of(2), made: made, destroys: Atomic(0));
@@ -637,7 +636,7 @@ async test "a wrapper cancelled after time won stays cancelled when its origin m
 // A resource the origin makes after the limit is returned and destroyed once;
 // one the deadline stops is never made.
 async test "a resource returned past the limit is destroyed once" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let made = Atomic(0);
     let destroys = Atomic(0);
@@ -658,7 +657,7 @@ async test "a resource returned past the limit is destroyed once" {
 // turn. The wrapper throws TimedOut; the value is in the inner future, which a
 // caller that keeps it can await.
 async test "an origin two frames above its wait is stopped, its inner value kept" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let made = Atomic(0);
     let destroys = Atomic(0);
@@ -681,7 +680,7 @@ async test "an origin two frames above its wait is stopped, its inner value kept
 // One deadline shared by two operations in a row: the first finishes after it
 // and returns its value, the second starts past it and times out.
 async test "a shared Before deadline over two operations" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let made = Atomic(0);
     let producer = Producer(clock: clock, wait: Seconds().of(2), made: made, destroys: Atomic(0));
@@ -705,7 +704,7 @@ async test "a shared Before deadline over two operations" {
 // origin, a later call returns what the origin ended with, Cancelled; after
 // it made its value, the value.
 async test "a repeated outcome() returns the origin's outcome" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let deadlines = Deadlines(clock: clock);
     let source = WaitingOrigin(
@@ -752,7 +751,7 @@ hidden object SharedOutcome {
 // is somebody else's cancellation. One Future awaited twice shares a single
 // outcome. Two wrappers with different limits behave as two calls.
 async test "two pending outcome() calls and one shared outcome" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
     let deadlines = Deadlines(clock: clock);
     let held = HeldOrigin();

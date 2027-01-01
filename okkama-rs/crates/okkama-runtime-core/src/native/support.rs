@@ -92,17 +92,3 @@ pub fn small(value: &IntValue, limit: usize) -> Option<usize> {
         .and_then(|value| usize::try_from(value).ok())
         .filter(|value| *value < limit)
 }
-
-/// `BigInteger.longValue()` Java: младшие 64 бита в дополнительном коде.
-pub fn java_long(value: &IntValue) -> i64 {
-    if let Some(small) = value.to_i64() {
-        return small;
-    }
-    let modulus = IntValue::from_big(crate::bignum::Big::from_u64(2).power(64));
-    let mut rest = crate::integer::divide(value, &modulus).expect("non-zero").1;
-    if rest.is_negative() {
-        rest = crate::integer::add(&rest, &modulus);
-    }
-    let unsigned: u128 = rest.to_string().parse().expect("64-bit remainder");
-    unsigned as u64 as i64
-}

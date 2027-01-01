@@ -9,7 +9,7 @@ import "http/websocket" take WebSocketConnection;
 import "http/websocket_client" take WebSocketConnecting;
 import "http/endpoint" take LoopbackEndpoints;
 import "json" take Json, JsonField;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "io/stdout" take Stdout;
 
 // A WebSocket conversation in JSON, walked with `for await`: the server
@@ -39,17 +39,15 @@ object Room does WebSocketHandling {
 async main() is int {
     let out = Stdout();
     let server = (await WebApplication(WebRoutes(WebSocket(path: "/chat", application: Room())))
-        .server(
-            "127.0.0.1",
-            0
-        ))
+        .server("127.0.0.1", 0))
         .started();
     let port = server.port().string();
     let socket = await WebSocketConnecting(
         url: "ws://127.0.0.1:" + port + "/chat",
         headers: Headers(Header(name: "Origin", value: "http://127.0.0.1:" + port)),
         endpoints: LoopbackEndpoints()
-    ).connection();
+    )
+        .connection();
     for ["hello", "how are you", "bye"] -> text {
         out.writeln("> ", text);
         await socket.send(Json(JsonField("text", text)));

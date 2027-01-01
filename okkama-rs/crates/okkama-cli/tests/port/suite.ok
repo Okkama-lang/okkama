@@ -6,7 +6,7 @@ import "os/port" take Port, PortError, PortCodec;
 import "json" take Json, JsonField;
 import "cbor" take Cbor, CborEntry;
 import "async/atomic" take Atomic;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "io/stdout" take Stdout;
 
 // std's os/port against a real Rust helper (#1081): okkama-port's

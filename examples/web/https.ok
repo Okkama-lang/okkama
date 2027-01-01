@@ -10,7 +10,7 @@ import "http/client_policy" take HttpProtocols;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tls" take TlsIdentity;
 import "crypto/x509" take TrustedCertificates;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "io/stdout" take Stdout;
 
 // HTTPS with HTTP/2. The server offers h2 and http/1.1 by ALPN: a client that

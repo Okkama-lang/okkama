@@ -22,8 +22,8 @@ object Bench {
         let made = times.created() else panic "it is there";
         let mode = PermissionMode(bits: (i * 37) % 512);
         let b = Bits();
-        let total = times.accessed().unix_duration()::Span::seconds.int() + times.modified().unix_duration()::Span::seconds.int()
-            + times.changed().unix_duration()::Span::seconds.int() + made.unix_duration()::Span::seconds.int()
+        let total = times.accessed().unix_duration().seconds().int() + times.modified().unix_duration().seconds().int()
+            + times.changed().unix_duration().seconds().int() + made.unix_duration().seconds().int()
             + 10000 * b.of(mode.owner()) + 100000 * b.of(mode.group()) + 1000000 * b.of(mode.others());
         self.run(i + 1, n, acc + total % 7);
     }

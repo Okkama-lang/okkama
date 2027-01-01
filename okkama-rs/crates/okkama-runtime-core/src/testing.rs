@@ -252,7 +252,7 @@ pub const SHOWN_DEPTH: usize = 8;
 /// qualification is dropped (`time.duration::Duration`, `app.Point`), the kind around a type argument is
 /// unwrapped (`object(…)`, `variant(…)`, `role(…)`, `enum(…)`), `array<T>` is `@T`, and a variant's internal
 /// name (`$variant_Shape_0`) is its enum's (`Shape`). Type arguments stay:
-/// `app::Box<object(time/duration::Duration)>` is `Box<Duration>`, as Sparrow's `Box<Duration>`.
+/// `app::Box<object(time/zone::FixedZone)>` is `Box<FixedZone>`, as Sparrow's `Box<FixedZone>`.
 pub fn display_name(raw: &str) -> String {
     const KINDS: [&str; 4] = ["object", "variant", "role", "enum"];
     let mut out = String::new();
@@ -352,8 +352,8 @@ mod checks {
             ("time.duration::Duration", "Duration"),
             ("app.Point", "Point"),
             ("time.duration.Duration", "Duration"),
-            ("Box<Duration>", "Box<Duration>"),
-            ("app::Box<object(time/duration::Duration)>", "Box<Duration>"),
+            ("Box<FixedZone>", "Box<FixedZone>"),
+            ("app::Box<object(time/zone::FixedZone)>", "Box<FixedZone>"),
             ("app::Pair<object(app::Point), int>", "Pair<Point, int>"),
             ("app::Maybe<string>", "Maybe<string>"),
             ("$variant_Shape_0", "Shape"),
@@ -369,7 +369,7 @@ mod checks {
         }
         assert_eq!(variant_name("$variant_Maybe_1", "some"), "Maybe.some");
         assert_eq!(variant_name("app::Maybe<string>", "none"), "Maybe.none");
-        assert_eq!(variant_name("time.duration::InvalidDuration", "because"), "InvalidDuration.because");
+        assert_eq!(variant_name("time.zone::InvalidZone", "because"), "InvalidZone.because");
         assert_eq!(literal("a\"b\\\n\u{1}"), "\"a\\\"b\\\\\\n\\u{1}\"");
     }
 

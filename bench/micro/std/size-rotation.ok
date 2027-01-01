@@ -3,13 +3,12 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "logging/file" take SizeRotation;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 
 object Bench {
     has opened is Instant;
     Bench() {
-        opened = Instant(origin: Duration(seconds: 1700000000.rat()));
+        opened = Instant(Duration(seconds: 1700000000.rat()));
     }
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }

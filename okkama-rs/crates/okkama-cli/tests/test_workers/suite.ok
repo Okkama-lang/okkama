@@ -5,8 +5,7 @@ module suite v1.0.0;
 // so the report's order must come from the declarations.
 import "io/stdout" take Stdout, Stderr;
 import "os/command" take Command;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 
 async test "slow" {
     await SystemClock().wait(Duration(seconds: rat(600, 1000)));

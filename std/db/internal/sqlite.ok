@@ -20,8 +20,7 @@ import "io/stream" take Closing;
 import "runtime/database" as sqlite;
 import "runtime/db" as native_db;
 import "strings" take Number;
-import "time/clock" take Timing;
-import "time/duration" take Duration;
+import "time" take Duration, Timing;
 
 // The worker's side of a connection.
 object SqliteSession does Closing {

@@ -26,8 +26,7 @@ import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/failure" take NetworkError;
 import "net/tls" take TlsError;
 import "testing/time" take ManualClock;
-import "time/clock" take Instant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock, Timing;
 
 // One connection.
 object Http1Conversation does HttpConversation, Closing {
@@ -51,7 +50,7 @@ object Http1Conversation does HttpConversation, Closing {
         continue_wait is Duration = Duration(seconds: 1.rat()),
         clock is Timing = SystemClock()
     ) {
-        confirm continue_wait::Span::seconds >= 0.rat()
+        confirm continue_wait.seconds() >= 0.rat()
             else throw InvalidArgument.because("a wait is not negative");
         self.input = Http1Input(input);
         self.output = output;
@@ -461,7 +460,7 @@ async test "a body that waits for 100 goes after it, or not at all" {
 
 // #1460: the wait for a 100 runs on the clock that the connection was given.
 async test "a wait for 100 has an end" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     let server = ConversationServer(true);
     let conversation = Http1Conversation(
         input: server,

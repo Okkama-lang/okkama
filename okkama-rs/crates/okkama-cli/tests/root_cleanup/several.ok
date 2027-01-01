@@ -7,8 +7,7 @@ import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "os/environment" take Environment;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 
 enum Refused is Error = (because(reason is string));
 

@@ -13,7 +13,6 @@ pub(crate) fn handles(native: Native) -> bool {
             | UnicodeCharacterDisplayColumns
             | UnicodeCharacterDisplayStart
             | UnicodeCharacterDisplayPieces
-            | TimeZoneRfc3339Text
             | HtmlHtmlEscaped
             | LayoutIndented
             | LayoutDedented
@@ -50,14 +49,6 @@ impl Heap {
                 let pieces: Vec<String> = pieces.into_iter().map(str::to_owned).collect();
                 let pieces = pieces.into_iter().map(|piece| self.allocate_text(piece)).collect::<Result<Vec<_>, _>>()?;
                 self.allocate_array(pieces).map(Outcome::Value)
-            }
-            TimeZoneRfc3339Text => {
-                let rat = |slot: Slot| match self.core().payload::<crate::ops::Rational>(slot.bits) {
-                    Some(rational) => Ok(&rational.0),
-                    None => Err(Error("expected a rat".into())),
-                };
-                let text = okkama_runtime_core::native::rfc3339_text(rat(args[0])?, rat(args[1])?).unwrap_or_default();
-                self.allocate_text(text).map(Outcome::Value)
             }
             HtmlHtmlEscaped => {
                 let text = html_escaped(self.text(args[0])?, args[1].bits != 0).unwrap_or_default();

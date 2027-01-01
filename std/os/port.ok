@@ -6,8 +6,7 @@ import "async/event" take Event;
 import "async/lock" take Lock;
 import "async/timeout" take Before, Within, TimedOut;
 import "io" take ByteBuffer, ByteInput;
-import "time/clock" take Timing, SystemClock, Instant, MonotonicInstant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, SystemClock, Timing;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "encoding/binary" take IntegerBytes;
 import "json" take Json, JsonField, ParsedJson, JsonError, JsonKind;
@@ -164,7 +163,7 @@ object Port {
 
     hidden async ask(request is PortRequest, timeout is Duration) is PortReply {
         confirm !closed.value() else throw PortError.closed;
-        confirm timeout::Span::seconds >= 0.rat()
+        confirm timeout.seconds() >= 0.rat()
             else throw InvalidArgument.because("a timeout must not be negative");
         let deadline = clock.monotonic_instant() + timeout;
         let chosen is int = (0..helpers.size()).reduce(0) -> best, index {
@@ -1282,7 +1281,7 @@ async test "a hung helper times out, is stopped and replaced; calls in flight th
 // only when the manual clock passes the hour. The real clock only bounds the
 // test, so a clock that is not used fails it in seconds instead of an hour.
 async test "a port's timeouts run on the clock it was given" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     let script = PortScript()
         .hello(1, ["json"])
         .reads(PortScriptInput(["ping"]).size())

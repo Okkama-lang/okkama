@@ -1,20 +1,22 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "time/duration" take Duration, DurationString, InvalidDuration;
-import "time/date" take Date, DaysBetween, GregorianDay, Weekday, InvalidDate;
-import "time/iso" take IsoDate, IsoText, InvalidIsoDate;
+import "time" take Date, TimeError, Weekday;
 
 main() is int {
     let c = Checks();
     c = c.same_bool("2026-08-11 is a Tuesday", Date(year: 2026, month: 8, day: 11).weekday() == Weekday.tuesday, true);
-    c = c.same_int("leap February span", DaysBetween(left: Date(year: 2024, month: 2, day: 28), right: Date(year: 2024, month: 3, day: 1)).count(), 2);
-    c = c.same_text("century leap day", IsoDate(origin: Date(year: 2000, month: 2, day: 28).shifted(1)).string(), "2000-02-29");
-    c = c.same_int("first ordinal", GregorianDay(Date(year: 1, month: 1, day: 1)).number(), 1);
-    c = c.same_int("ordinal 2026-01-01", GregorianDay(Date(year: 2026, month: 1, day: 1)).number(), 739617);
-    c = c.same_bool("day one is Monday", Date(year: 1, month: 1, day: 1).weekday() == Weekday.monday, true);
-    c = c.same_text("invalid date", try { let probe = Date(year: 2023, month: 2, day: 29)::Calendar::day; "no error"; } catch e is InvalidDate { "InvalidDate"; }, "InvalidDate");
-    c = c.same_text("iso parse", IsoDate(origin: IsoText("2026-08-11").date()).string(), "2026-08-11");
-    c = c.same_text("iso strict", try { let probe = (IsoText("2026-8-11").date())::Calendar::day; "no error"; } catch e is InvalidIsoDate { "InvalidIsoDate"; }, "InvalidIsoDate");
+    c = c.same_int("leap February span", Date(2024, 2, 28).days_until(Date(2024, 3, 1)), 2);
+    c = c.same_text("century leap day", Date(2000, 2, 28).plus_days(1).string(), "2000-02-29");
+    c = c.same_int("first ordinal", Date(1, 1, 1).day_number(), 1);
+    c = c.same_int("ordinal 2026-01-01", Date(2026, 1, 1).day_number(), 739617);
+    c = c.same_text("day of an ordinal", Date(day_number: 739617).string(), "2026-01-01");
+    c = c.same_bool("day one is Monday", Date(1, 1, 1).weekday() == Weekday.monday, true);
+    c = c.same_text("the last day of a shorter month", Date(2024, 1, 31).plus_months(1).string(), "2024-02-29");
+    c = c.same_text("invalid date", try { Date(2023, 2, 29).string(); } catch TimeError.out_of_range(_) { "out of range"; }, "out of range");
+    c = c.same_text("iso parse", Date("2026-08-11").string(), "2026-08-11");
+    c = c.same_text("iso strict", try { Date("2026-8-11").string(); } catch TimeError.malformed(offset, _) { "at " + offset.string(); }, "at 5");
+    c = c.same_text("a pattern writes", Date(2026, 8, 1).string("%-d.%m.%Y"), "1.08.2026");
+    c = c.same_text("a pattern reads", Date("1.08.2026", "%-d.%m.%Y").string(), "2026-08-01");
     c.done();
 }

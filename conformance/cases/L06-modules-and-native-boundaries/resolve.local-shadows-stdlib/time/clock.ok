@@ -1,6 +1,0 @@
-module time/clock v1.0.0;
-
-object Probe {
-    Probe();
-    source() is string { "local time/clock"; }
-}

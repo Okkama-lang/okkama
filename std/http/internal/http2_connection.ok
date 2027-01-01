@@ -30,8 +30,7 @@ import "http/internal/http2_stream" take Http2Signal, Http2Stream, Http2Window;
 import "http/internal/settlement" take GroupSettlement;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/failure" take NetworkError;
-import "time/clock" take MonotonicInstant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, MonotonicInstant, SystemClock, Timing;
 
 // What a client sends before its first frame.
 const H2_MAGIC = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";

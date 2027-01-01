@@ -22,8 +22,7 @@ import "net/dns" take Resolving, SystemResolution;
 import "net/failure" take NetworkError;
 import "net/tcp" take TcpConnecting, TcpConnection;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsConnection, TlsError;
-import "time/clock" take SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock, Timing;
 
 // What went wrong with a connection; the protocol above says at which step.
 enum LinkError is Error = (

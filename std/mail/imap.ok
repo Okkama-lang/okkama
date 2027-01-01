@@ -60,8 +60,7 @@ import "mail/message" take MailMessage, ParsedMail;
 import "net/dns" take Resolving, SystemResolution;
 import "net/tcp" take TcpListening;
 import "strings" take Number;
-import "time/clock" take SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock, Timing;
 
 // The steps of a session, as errors name them.
 enum ImapStep = (
@@ -531,8 +530,8 @@ object ImapMailbox {
     async changes(limit is Duration) is @ImapChange {
         let start = wire.clock().monotonic_instant();
         loop {
-            let rest = limit::Span::seconds -
-                wire.clock().monotonic_instant().minus(start)::Span::seconds;
+            let rest = limit.seconds() -
+                wire.clock().monotonic_instant().minus(start).seconds();
             let turn = if rest < LONGEST_WAIT.rat(): rest else: LONGEST_WAIT.rat();
             let happened = await self.round(Duration(seconds: turn));
             if happened.size() > 0 || rest <= 0.rat() {
@@ -543,7 +542,7 @@ object ImapMailbox {
 
     hidden async round(limit is Duration) is @ImapChange {
         let known = wire.happened(serial);
-        if known.size() > 0 || limit::Span::seconds <= 0.rat() {
+        if known.size() > 0 || limit.seconds() <= 0.rat() {
             return known;
         }
         confirm session.capabilities().has("IDLE") else throw ImapError.missing("IDLE");

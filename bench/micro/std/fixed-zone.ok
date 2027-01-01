@@ -4,9 +4,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
+import "time" take Duration, Instant;
 import "time/zone" take FixedZone;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
 
 
 object Bench {
@@ -14,7 +13,7 @@ object Bench {
     Bench() { epoch = Instant(Duration(seconds: 0.rat())); }
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let zone = FixedZone("test", Duration(seconds: ((i % 1440) * 60).rat()));
+        let zone = FixedZone(Duration(seconds: ((i % 1440) * 60).rat()), "test");
         let contribution = zone.offset(epoch).nanoseconds();
         self.run(i + 1, n, acc + contribution % 7);
     }

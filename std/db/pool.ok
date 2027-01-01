@@ -48,8 +48,7 @@ import "db" take Column, DbConnecting, DbConnection, DbError, DbExecuting, DbFai
     Statement, Transaction, TransactionOptions;
 import "error" take InvalidArgument;
 import "io/stream" take Closing;
-import "time/clock" take MonotonicInstant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, MonotonicInstant, SystemClock, Timing;
 
 // How large a pool is and how long connections live; every part has a default:
 // `PoolOptions(maximum: 32)`.
@@ -72,9 +71,9 @@ object PoolOptions {
             else throw InvalidArgument.because(
                 "a pool has 1 to 64 connections and no larger minimum than that"
             );
-        confirm idle_timeout::Span::seconds >= 0.rat()
-            && lifetime::Span::seconds >= 0.rat()
-            && acquisition_timeout::Span::seconds > 0.rat()
+        confirm idle_timeout.seconds() >= 0.rat()
+            && lifetime.seconds() >= 0.rat()
+            && acquisition_timeout.seconds() > 0.rat()
             else throw InvalidArgument.because("the times of a pool are not negative");
         self.minimum = minimum;
         self.maximum = maximum;
@@ -394,11 +393,11 @@ hidden object DbKeeper {
 
     // Whether it has been idle for limit or open for lifetime at now; 0 is no limit.
     expired(now is MonotonicInstant, limit is Duration, lifetime is Duration) is bool {
-        (lifetime::Span::seconds > 0.rat()
-            && now.minus(born)::Span::seconds >= lifetime::Span::seconds)
+        (lifetime.seconds() > 0.rat()
+            && now.minus(born).seconds() >= lifetime.seconds())
             || (state.value() == DbKeeping.idle
-            && limit::Span::seconds > 0.rat()
-            && now.minus(since.value())::Span::seconds >= limit::Span::seconds);
+            && limit.seconds() > 0.rat()
+            && now.minus(since.value()).seconds() >= limit.seconds());
     }
 
     // Takes the idle connection for a lease.

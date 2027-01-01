@@ -39,8 +39,7 @@ import "io" take ByteBuffer;
 import "io/stream" take Closing, IoError;
 import "net/endpoint" take IpEndpoint;
 import "net/tcp" take TcpListening;
-import "time/clock" take Instant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock, Timing;
 
 // Where Caching keeps responses. A store decides how much it holds and what it drops; which response may answer a request is
 // for Caching to say. An error of store() means only that the response is not kept.

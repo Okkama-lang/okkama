@@ -1,8 +1,7 @@
 // #244: http-policy-protocols; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "time/clock" take Timing, Instant, MonotonicInstant;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "http/client_policy" take ClientPolicy, ClientTimeouts;
 import "http" take HttpVersion;
 import "http/internal/client_protocols" take HttpClientProtocols;
@@ -26,7 +25,7 @@ object Bench {
         let timeouts = ClientTimeouts(Duration(seconds: v.rat()),Duration(seconds: 1.rat()),Duration(seconds: 2.rat()));
         let selected = HttpClientProtocols(client::Policy::protocols,tls).clear();
         let server = ServerPolicy();
-        let contribution = timeouts::Timeouts::connection::Span::seconds.int()+server::Policy::connections+(if selected==HttpVersion.http_1_1 { 1; } else { 0; });
+        let contribution = timeouts::Timeouts::connection.seconds().int()+server::Policy::connections+(if selected==HttpVersion.http_1_1 { 1; } else { 0; });
         self.run(i + 1, n, acc + contribution);
     }
 }

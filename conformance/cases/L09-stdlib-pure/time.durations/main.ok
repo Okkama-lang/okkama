@@ -1,17 +1,22 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "time/duration" take Duration, DurationString, InvalidDuration;
+import "error" take InvalidArgument;
+import "time" take Duration, TimeError;
 
 main() is int {
     let c = Checks();
     c = c.same_text("nanoseconds", Duration(seconds: rat(3, 2)).nanoseconds().string(), "1500000000");
-    c = c.same_text("canonical string", DurationString(origin: Duration(seconds: rat(3, 2))).string(), "3/2s");
+    c = c.same_text("its text", Duration(seconds: rat(3, 2)).string(), "1.5s");
+    c = c.same_text("units of its text", Duration(seconds: 5415.rat()).string(), "1h30m15s");
     c = c.same_text("one nanosecond", Duration(seconds: rat(1, 1000000000)).nanoseconds().string(), "1");
-    c = c.same_text("five minutes as seconds", string(Duration(seconds: (5 * 60).rat())::Span::seconds), "300");
-    c = c.same_text("sum", string(Duration(seconds: 1.rat()).plus(Duration(seconds: rat(250, 1000)))::Span::seconds), "5/4");
-    c = c.same_text("negative", DurationString(origin: Duration(seconds: rat(-1, 4))).string(), "-1/4s");
-    c = c.same_text("non-integral nanoseconds", try { let probe = Duration(seconds: rat(1, 3))::Span::seconds; "no error"; } catch e is InvalidDuration { "InvalidDuration"; }, "InvalidDuration");
-    c = c.same_text("finer than a nanosecond", try { let probe = Duration(seconds: rat(1, 2000000000))::Span::seconds; "no error"; } catch e is InvalidDuration { "InvalidDuration"; }, "InvalidDuration");
+    c = c.same_text("five minutes as seconds", string(Duration(seconds: (5 * 60).rat()).seconds()), "300");
+    c = c.same_text("read from text", string(Duration("2m250ms").seconds()), "481/4");
+    c = c.same_text("sum", string(Duration(seconds: 1.rat()).plus(Duration(seconds: rat(250, 1000))).seconds()), "5/4");
+    c = c.same_text("quotient", string(Duration("1h30m") / Duration("15m")), "6");
+    c = c.same_text("negative", Duration(seconds: rat(-1, 4)).string(), "-250ms");
+    c = c.same_text("non-integral nanoseconds", try { let probe = Duration(seconds: rat(1, 3)).seconds(); "no error"; } catch e is InvalidArgument { "InvalidArgument"; }, "InvalidArgument");
+    c = c.same_text("finer than a nanosecond", try { let probe = Duration(seconds: rat(1, 2000000000)).seconds(); "no error"; } catch e is InvalidArgument { "InvalidArgument"; }, "InvalidArgument");
+    c = c.same_text("a text that is no duration", try { Duration("5 minutes").string(); } catch TimeError.malformed(offset, _) { "at " + offset.string(); }, "at 1");
     c.done();
 }

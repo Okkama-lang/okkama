@@ -1,368 +1,333 @@
-module time/zone v1.0.0;
+module time/zone v2.0.0;
 
-import "time/duration" take Duration;
-import "time/clock" take Instant, Timing, SystemClock;
-import "time/date" take Date;
-import "time/day" take TimeOfDay;
-import "time/local_datetime" take LocalDateTime;
-import "testing/time" take ManualClock;
-import "runtime/time_zone" take timezone_version, timezone_known, timezone_offset,
-    timezone_daylight, timezone_abbreviation, timezone_local_candidates, timezone_local_instant;
-
-// Deterministic time-zone values backed only by bundled IANA tzdata 2026c.
+// Time zones: what the clocks of a place show at a moment, and at which moment
+// they show a time.
 //
-//     let york = Zone("America/New_York");
-//     let meeting = york.instant(IsoText("2026-12-01T09:00:00").local_date_time());
-//     meeting.string();                                   // "2026-12-01T14:00:00Z"
-//     let there = ZonedDateTime(instant: meeting, zone: Zone("Europe/Berlin"));
-//     there.local_datetime().string() + " " + there.abbreviation();
-//                                                         // "2026-12-01T15:00:00 CET"
-//     TimeZoneDatabaseVersion().string(); // "2026c"
+//     let berlin = Zone("Europe/Berlin");
+//     let meeting = berlin.instant(LocalDateTime("2026-12-01T09:00:00"));
+//     meeting.string();                                    // "2026-12-01T08:00:00Z"
+//     ZonedDateTime(meeting, Zone("America/New_York")).string();   // "2026-12-01T03:00:00-05:00"
+//     Today(berlin).date();                                // the date there now
 //
-// Named zones never inspect the host's configured zone or host tzdata. Absolute
-// to local conversion is total for instants whose local date lies in 1..9999.
-// Local gaps throw MissingLocalTime; an ambiguous wall time takes the earlier
-// instant unless `fold: Fold.later` asks for the other one. FixedZone has no
-// daylight-saving state and uses its name as its abbreviation.
+// The zones are those of the IANA database that std carries, so a program gives
+// the same answers on every machine; the zone of the system is not read. The
+// answers about the future follow the rules that were known at the release of
+// the database.
 
-// Which of two equal wall times to take when clocks go back.
+import "compare" take Comparing, Order;
+import "error" take InvalidArgument;
+import "runtime/calendar" take calendar_read, instant_text;
+import "runtime/time_zone" take timezone_abbreviation, timezone_daylight, timezone_instants,
+    timezone_known, timezone_offset, timezone_version;
+import "time" take Date, Duration, Instant, LocalDateTime, MonotonicInstant, SystemClock, TimeError,
+    Timing;
+
+// Which of two moments when clocks go back and show an hour twice.
 enum Fold = (earlier, later);
 
-// A time zone: its offset and name at each moment.
+// The clocks of a place.
 role TimeZone {
-    // Its name.
+    // What it is called, such as Europe/Berlin.
     name() is string;
-    // The offset from UTC at that moment.
+    // How far its clocks are ahead of UTC at that moment.
     offset(at is Instant) is Duration;
     // Whether daylight saving time is in effect then.
     daylight_saving(at is Instant) is bool;
-    // Its abbreviation then, such as CET or CEST.
+    // What its time is called then, such as CET or CEST.
     abbreviation(at is Instant) is string;
-    // The moment a wall time names here; fold picks between two in a repeated
-    // hour.
-    instant(origin is LocalDateTime, fold is Fold) is Instant;
+    // The moment when its clocks show local.
+    instant(local is LocalDateTime, fold is Fold) is Instant;
 }
 
-// A named IANA zone from the bundled tzdata: `Zone("Europe/Berlin")`.
+// A zone of the IANA database: `Zone("Europe/Berlin")`, `Zone("UTC")`.
 object Zone does TimeZone {
-    has origin is string;
+    has name is string;
 
-    // The zone called name; UnknownTimeZone when tzdata has none.
+    // The zone called name; TimeError.unknown_zone when there is none.
     Zone(name is string) {
-        confirm timezone_known(name) else throw UnknownTimeZone.name(name);
-        origin = name;
-    }
-
-    // Its IANA name.
-    name() is string { origin; }
-
-    // The offset from UTC at that moment.
-    offset(at is Instant) is Duration {
-        Duration(
-            seconds: timezone_offset(origin, at.unix_duration()::Span::seconds).rat(),
-        );
-    }
-
-    // Whether daylight saving time is in effect then.
-    daylight_saving(at is Instant) is bool {
-        timezone_daylight(origin, at.unix_duration()::Span::seconds);
-    }
-
-    // Its abbreviation then.
-    abbreviation(at is Instant) is string {
-        timezone_abbreviation(origin, at.unix_duration()::Span::seconds);
-    }
-
-    // The moment local names here; a skipped wall time is MissingLocalTime.
-    instant(local is LocalDateTime, fold is Fold = Fold.earlier) is Instant {
-        let date is Date = local.date();
-        let time is TimeOfDay = local.time();
-        confirm timezone_local_candidates(
-            origin,
-            date::Calendar::year,
-            date::Calendar::month,
-            date::Calendar::day,
-            time::Clock::hour,
-            time::Clock::minute,
-            time::Clock::second,
-            time::Clock::nanosecond,
-        ) > 0
-            else throw MissingLocalTime.zone(origin);
-        Instant(origin: Duration(
-            seconds: timezone_local_instant(
-                origin,
-                date::Calendar::year,
-                date::Calendar::month,
-                date::Calendar::day,
-                time::Clock::hour,
-                time::Clock::minute,
-                time::Clock::second,
-                time::Clock::nanosecond,
-                fold == Fold.later,
-            ),
-        ));
-    }
-}
-
-// A zone with one offset that never changes.
-object FixedZone does TimeZone {
-    has zone_name is string;
-    has zone_offset is Duration;
-
-    // A zone called name, always offset from UTC.
-    FixedZone(name is string, offset is Duration) {
-        confirm name.length() > 0
-            else throw InvalidTimeZone.because("fixed time-zone name must not be empty");
-        confirm offset::Span::seconds.denominator() == 1
-            else throw InvalidTimeZone.because("time-zone offset must contain whole seconds");
-        confirm offset::Span::seconds > -86400.rat() && offset::Span::seconds < 86400.rat()
-            else throw InvalidTimeZone.because("time-zone offset must be within one day");
-        zone_name = name;
-        zone_offset = offset;
+        confirm timezone_known(name) else throw TimeError.unknown_zone(name);
+        self.name = name;
     }
 
     // Its name.
-    name() is string { zone_name; }
+    name() is string { name; }
 
-    // Its offset.
-    offset(at is Instant) is Duration { zone_offset; }
+    // How far its clocks are ahead of UTC at that moment.
+    offset(at is Instant) is Duration { Duration(timezone_offset(name, at.unix_seconds()).rat()); }
 
-    // false.
+    // Whether daylight saving time is in effect then.
+    daylight_saving(at is Instant) is bool { timezone_daylight(name, at.unix_seconds()); }
+
+    // What its time is called then, such as CET or CEST.
+    abbreviation(at is Instant) is string { timezone_abbreviation(name, at.unix_seconds()); }
+
+    // The moment when its clocks show local: TimeError.skipped when they skip
+    // it, the one that fold says when they show it twice.
+    instant(local is LocalDateTime, fold is Fold = Fold.earlier) is Instant {
+        // Counted as if the clocks showed UTC.
+        let shown = Instant(local - LocalDateTime(Date(1970, 1, 1)));
+        let seconds = shown.unix_seconds();
+        let found = timezone_instants(name, seconds);
+        confirm found.size() > 0 else throw TimeError.skipped(name);
+        let moment = if fold == Fold.later: found[found.size() - 1] else: found[0];
+        shown + Duration((moment - seconds).rat());
+    }
+}
+
+// A zone whose clocks are never changed.
+//
+//     FixedZone(Duration("5h30m")).name();                 // "+05:30"
+object FixedZone does TimeZone {
+    has offset is Duration;
+    has name is string;
+
+    // Ahead of UTC by offset, whole seconds and less than a day; below zero it
+    // is behind. It is called as RFC 3339 writes the offset, and UTC without
+    // one.
+    FixedZone(offset is Duration) {
+        self.offset = WholeOffset(offset).duration();
+        let text = instant_text(0, offset.seconds().int());
+        name = if text.ends_with("Z"): "UTC" else: text.slice(19, text.length());
+    }
+
+    // The same with a name of its own.
+    FixedZone(offset is Duration, name is string) {
+        self.offset = WholeOffset(offset).duration();
+        self.name = name;
+    }
+
+    // Its name.
+    name() is string { name; }
+
+    // The offset.
+    offset(at is Instant) is Duration { offset; }
+
+    // False.
     daylight_saving(at is Instant) is bool { false; }
 
     // Its name.
-    abbreviation(at is Instant) is string { zone_name; }
+    abbreviation(at is Instant) is string { name; }
 
-    // The moment local names at this offset.
+    // The moment when its clocks show local.
     instant(local is LocalDateTime, fold is Fold = Fold.earlier) is Instant {
-        let epoch is LocalDateTime = LocalDateTime(
-            date: Date(year: 1970, month: 1, day: 1),
-            time: TimeOfDay(hour: 0, minute: 0, second: 0, nanosecond: 0),
-        );
-        Instant(origin: local.minus(epoch).minus(zone_offset));
+        Instant((local - LocalDateTime(Date(1970, 1, 1))) - offset);
     }
 }
 
-// An instant seen in a zone.
-object ZonedDateTime {
-    has source_instant is Instant;
-    has source_zone is TimeZone;
+hidden object WholeOffset {
+    has offset is Duration;
+
+    WholeOffset(offset is Duration) {
+        self.offset = offset;
+    }
+
+    duration() is Duration {
+        let seconds = offset.seconds();
+        confirm seconds.denominator() == 1 && seconds > -86400.rat() && seconds < 86400.rat()
+            else throw InvalidArgument.because("an offset is whole seconds and less than a day");
+        offset;
+    }
+}
+
+// A moment as the clocks of a zone show it.
+//
+//     let there = ZonedDateTime(SystemClock().instant(), Zone("Asia/Tokyo"));
+//     there.local().string("%H:%M");
+//     ZonedDateTime("2026-08-11T12:30:45+05:00").offset(); // 5 hours
+object ZonedDateTime does Comparing<ZonedDateTime> {
+    has instant is Instant;
+    has zone is TimeZone;
 
     // instant in zone.
     ZonedDateTime(instant is Instant, zone is TimeZone) {
-        source_instant = instant;
-        source_zone = zone;
+        self.instant = instant;
+        self.zone = zone;
     }
 
-    // The instant.
-    instant() is Instant { source_instant; }
+    // The moment of an RFC 3339 text, in the FixedZone of its offset.
+    ZonedDateTime(text is string) {
+        instant = Instant(text);
+        let read = calendar_read(text, "%Y-%m-%dT%H:%M:%S%.f%z", 7);
+        zone = FixedZone(Duration(read[7].rat()));
+    }
+
+    // The moment.
+    instant() is Instant { instant; }
 
     // The zone.
-    zone() is TimeZone { source_zone; }
+    zone() is TimeZone { zone; }
 
-    // The wall time there.
-    local_datetime() is LocalDateTime {
-        let epoch is LocalDateTime = LocalDateTime(
-            date: Date(year: 1970, month: 1, day: 1),
-            time: TimeOfDay(hour: 0, minute: 0, second: 0, nanosecond: 0),
-        );
-        epoch.plus(source_instant.unix_duration()).plus(self.offset());
+    // What the clocks there show.
+    local() is LocalDateTime {
+        LocalDateTime(Date(1970, 1, 1)) + (instant.unix_duration() + self.offset());
     }
 
-    // The offset there.
-    offset() is Duration { source_zone.offset(source_instant); }
+    // How far they are ahead of UTC.
+    offset() is Duration { zone.offset(instant); }
 
-    // The zone's abbreviation at this instant: "CET", "EST".
-    abbreviation() is string { source_zone.abbreviation(source_instant); }
+    // What the time there is called, such as CET or CEST.
+    abbreviation() is string { zone.abbreviation(instant); }
 
     // Whether daylight saving time is in effect there.
-    daylight_saving() is bool { source_zone.daylight_saving(source_instant); }
+    daylight_saving() is bool { zone.daylight_saving(instant); }
+
+    // The earlier moment first, wherever it is.
+    order(other is ZonedDateTime) is Order { instant.order(other.instant()); }
+
+    // RFC 3339 with the offset: `2026-12-01T09:00:00+01:00`. An offset that is
+    // not whole minutes, of a time before the zones, has its seconds too.
+    string() is string {
+        let text = instant_text(
+            instant.unix_duration().nanoseconds(),
+            self.offset().seconds().int()
+        );
+        confirm text != ""
+            else throw TimeError.out_of_range("the moment is outside the years 1 to 9999");
+        text;
+    }
 }
 
-// The zone facts of a zoned date-time.
-// The date today in a zone, on the system clock or a given one:
+// The date there is in a zone now.
 //
-//     Today(zone: Zone("Europe/Berlin")).date();
+//     Today(Zone("Europe/Berlin")).date();
 object Today {
     has zone is TimeZone;
     has clock is Timing;
 
-    // Today in zone, on clock.
+    // In zone, by clock.
     Today(zone is TimeZone, clock is Timing = SystemClock()) {
         self.zone = zone;
         self.clock = clock;
     }
 
     // The date.
-    date() is Date { ZonedDateTime(instant: clock.instant(), zone: zone).local_datetime().date(); }
+    date() is Date { ZonedDateTime(clock.instant(), zone).local().date(); }
 }
 
-object ZoneObservation {
-    has origin is ZonedDateTime;
-
-    // The facts of origin.
-    ZoneObservation(origin is ZonedDateTime) {
-        self.origin = origin;
-    }
-
-    // Whether daylight saving time is in effect.
-    daylight_saving() is bool { origin.zone().daylight_saving(origin.instant()); }
-
-    // The zone abbreviation.
-    abbreviation() is string { origin.zone().abbreviation(origin.instant()); }
-}
-
-// A local date-time in a time zone, read as an instant; `fold` picks the
-// earlier or later of an ambiguous wall time.
-object Zoned {
-    has origin is LocalDateTime;
-    has zone is TimeZone;
-    has fold is Fold;
-
-    // The moment local names in zone, fold picking in a repeated hour.
-    Zoned(local is LocalDateTime, zone is TimeZone, fold is Fold = Fold.earlier) {
-        origin = local;
-        self.zone = zone;
-        self.fold = fold;
-    }
-
-    // The instant; MissingLocalTime for a skipped wall time.
-    instant() is Instant { zone.instant(origin, fold); }
-}
-
-// Which tzdata release std carries.
+// The release of the IANA database that std carries.
 object TimeZoneDatabaseVersion {
-    // The bundled release.
     TimeZoneDatabaseVersion();
 
-    // Such as "2026c".
+    // Such as 2026c.
     string() is string { timezone_version(); }
 }
 
-// No zone has that name.
-enum UnknownTimeZone is Error = (name(name is string));
+// A clock that shows one moment.
+hidden object StoppedClock does Timing {
+    has moment is Instant;
 
-// A zone that cannot be made, such as an offset of a day or more.
-enum InvalidTimeZone is Error = (because(message is string));
+    StoppedClock(moment is Instant) {
+        self.moment = moment;
+    }
 
-// The wall time does not exist in that zone: the clocks skip it.
-enum MissingLocalTime is Error = (zone(name is string));
+    instant() is Instant { moment; }
 
-test "local times resolve to instants through a named zone" {
-    let at = (year is int, month is int, day is int, hour is int, minute is int) is LocalDateTime {
-        LocalDateTime(
-            date: Date(year: year, month: month, day: day),
-            time: TimeOfDay(hour: hour, minute: minute, second: 0, nanosecond: 0),
-        );
-    };
-    let unix = (instant is Instant) is rat {
-        instant.unix_duration()::Span::seconds;
-    };
+    monotonic_instant() is MonotonicInstant { MonotonicInstant(moment.unix_duration()); }
+
+    async wait(duration is Duration) is void {
+        return;
+    }
+}
+
+test "a local time is a moment in a zone" {
     let york = Zone("America/New_York");
-    test.is(
-        unix(Zoned(local: at(2026, 7, 1, 12, 0), zone: york, fold: Fold.earlier).instant()),
-        1782921600.rat()
-    );
+    test.is(york.instant(LocalDateTime("2026-07-01T12:00:00")).unix_seconds(), 1782921600);
     let berlin = Zone("Europe/Berlin");
+    test.is(berlin.instant(LocalDateTime("2026-12-01T09:00:00")).string(), "2026-12-01T08:00:00Z");
     test.is(
-        unix(Zoned(local: at(2026, 1, 15, 12, 0), zone: berlin, fold: Fold.later).instant()),
-        1768474800.rat()
+        berlin.instant(LocalDateTime("2026-01-15T12:00:00.5"), Fold.later).string(),
+        "2026-01-15T11:00:00.5Z"
     );
     // 02:30 happens twice when summer time ends, and never when it starts.
-    test.is(
-        unix(Zoned(local: at(2026, 10, 25, 2, 30), zone: berlin, fold: Fold.earlier).instant()),
-        1792888200.rat()
-    );
-    test.is(
-        unix(Zoned(local: at(2026, 10, 25, 2, 30), zone: berlin, fold: Fold.later).instant()),
-        1792891800.rat()
-    );
-    test.is(unix(berlin.instant(at(2026, 10, 25, 2, 30))), 1792888200.rat());
-    test.is(
-        unix(berlin.instant(local: at(2026, 10, 25, 2, 30), fold: Fold.later)),
-        1792891800.rat()
-    );
-    test.is(berlin.instant(at(2026, 12, 1, 9, 0)).string(), "2026-12-01T08:00:00Z");
+    let twice = LocalDateTime("2026-10-25T02:30:00");
+    test.is(berlin.instant(twice).unix_seconds(), 1792888200);
+    test.is(berlin.instant(local: twice, fold: Fold.later).unix_seconds(), 1792891800);
     test.is(
         try {
-            Zoned(local: at(2026, 3, 29, 2, 30), zone: berlin, fold: Fold.earlier).instant();
-            "found";
+            berlin.instant(LocalDateTime("2026-03-29T02:30:00")).string();
         }
-        catch MissingLocalTime.zone(name) {
-            name;
+        catch TimeError.skipped(zone) {
+            zone;
         },
         "Europe/Berlin"
-    );
-}
-
-test "a zone shows an instant as local time with its offset" {
-    let summer = Instant(origin: Duration(seconds: 1792888200.rat()));
-    let winter = Instant(origin: Duration(seconds: 1792891800.rat()));
-    let berlin = Zone("Europe/Berlin");
-    test.is(berlin.name(), "Europe/Berlin");
-    let before = ZonedDateTime(instant: summer, zone: berlin);
-    test.is(before.local_datetime().time()::Clock::hour, 2);
-    test.is(before.offset()::Span::seconds, 7200.rat());
-    test.is(ZoneObservation(origin: before).abbreviation(), "CEST");
-    test.ok(ZoneObservation(origin: before).daylight_saving());
-    test.is(before.abbreviation(), "CEST");
-    test.ok(before.daylight_saving());
-    let after = ZonedDateTime(instant: winter, zone: berlin);
-    test.is(after.local_datetime().time()::Clock::hour, 2);
-    test.is(after.offset()::Span::seconds, 3600.rat());
-    test.is(berlin.abbreviation(winter), "CET");
-    test.ok(!berlin.daylight_saving(winter));
-    test.is(TimeZoneDatabaseVersion().string(), "2026c");
-}
-
-test "fixed zones have one offset and refuse bad ones" {
-    let plus_five = FixedZone(name: "UTC+5", offset: Duration(seconds: (5 * 3600).rat()));
-    let instant = Instant(origin: Duration(seconds: 0.rat()));
-    test.is(plus_five.offset(instant)::Span::seconds, 18000.rat());
-    test.is(plus_five.abbreviation(instant), "UTC+5");
-    test.ok(!plus_five.daylight_saving(instant));
-    test.is(
-        ZonedDateTime(instant: instant, zone: plus_five).local_datetime().time()::Clock::hour,
-        5
-    );
-    test.is(
-        try {
-            FixedZone(name: "far", offset: Duration(seconds: (25 * 3600).rat())).name();
-        }
-        catch error is InvalidTimeZone {
-            "refused";
-        },
-        "refused"
     );
     test.is(
         try {
             Zone("Mars/Base").name();
         }
-        catch UnknownTimeZone.name(name) {
+        catch TimeError.unknown_zone(name) {
             "unknown " + name;
         },
         "unknown Mars/Base"
     );
 }
 
-test "today is the date in the zone at the clock's instant" {
-    // 2026-01-01T03:00:00Z.
-    let clock = ManualClock(Instant(origin: Duration(seconds: 1767236400.rat())));
+test "a zone shows a moment as its clocks do" {
+    let berlin = Zone("Europe/Berlin");
+    let summer = ZonedDateTime(Instant(unix_seconds: 1792888200), berlin);
+    test.is(summer.zone().name(), "Europe/Berlin");
+    test.is(summer.local().string(), "2026-10-25T02:30:00");
+    test.is(summer.string(), "2026-10-25T02:30:00+02:00");
+    test.ok(summer.offset() == Duration("2h"));
+    test.is(summer.abbreviation(), "CEST");
+    test.ok(summer.daylight_saving());
+    let winter = ZonedDateTime(Instant(unix_seconds: 1792891800), berlin);
+    test.is(winter.string(), "2026-10-25T02:30:00+01:00");
+    test.is(winter.abbreviation(), "CET");
+    test.ok(!winter.daylight_saving());
+    test.ok(summer < winter);
+    // The same moment elsewhere is equal to it.
+    let tokyo = ZonedDateTime(summer.instant(), Zone("Asia/Tokyo"));
+    test.is(tokyo.order(summer), Order.equal);
+    // Before the zones clocks showed the time of their own town.
     test.is(
-        Today(zone: FixedZone(name: "UTC", offset: Duration(seconds: 0.rat())), clock: clock)
-            .date()
-            .string(),
-        "2026-01-01"
+        ZonedDateTime(Instant("1880-01-01T00:00:00Z"), berlin).string(),
+        "1880-01-01T00:53:28+00:53:28"
     );
-    test.is(
-        Today(
-            zone: FixedZone(name: "UTC-5", offset: Duration(seconds: (-5 * 3600).rat())),
-            clock: clock
-        )
-            .date()
-            .string(),
-        "2025-12-31"
-    );
-    test.is(Today(zone: Zone("America/New_York"), clock: clock).date().string(), "2025-12-31");
-    test.is(Today(zone: Zone("Asia/Tokyo"), clock: clock).date().string(), "2026-01-01");
+    test.is(TimeZoneDatabaseVersion().string(), "2026c");
+}
+
+test "the text of a moment keeps its offset" {
+    for [
+        "2026-08-11T12:30:45.125+05:00",
+        "2026-08-11T12:30:45Z",
+        "1969-12-31T19:00:00.000000001-04:59",
+        "1880-01-01T00:53:28+00:53:28"
+    ] -> text {
+        test.is(ZonedDateTime(text).string(), text);
+    }
+    let read = ZonedDateTime("2026-08-11T12:30:45+05:00");
+    test.is(read.instant().string(), "2026-08-11T07:30:45Z");
+    test.is(read.zone().name(), "+05:00");
+    test.throws(TimeError) {
+        ZonedDateTime("2026-08-11T12:30:45");
+    };
+    test.throws(TimeError) {
+        ZonedDateTime(Instant("9999-12-31T23:59:59Z"), FixedZone(Duration("1h"))).string();
+    };
+}
+
+test "a fixed zone has one offset" {
+    let zone = FixedZone(Duration("5h30m"), "office");
+    let epoch = Instant(unix_seconds: 0);
+    test.ok(zone.offset(epoch) == Duration("5h30m"));
+    test.is(zone.abbreviation(epoch), "office");
+    test.ok(!zone.daylight_saving(epoch));
+    test.is(ZonedDateTime(epoch, zone).local().string(), "1970-01-01T05:30:00");
+    test.ok(zone.instant(LocalDateTime("1970-01-01T05:30:00")) == epoch);
+    test.is(FixedZone(Duration("0s")).name(), "UTC");
+    test.is(FixedZone(Duration("-3h30m")).name(), "-03:30");
+    for ["24h", "-24h", "1.5s"] -> bad {
+        test.throws(InvalidArgument) {
+            FixedZone(Duration(bad));
+        };
+    }
+}
+
+test "today depends on the zone" {
+    let clock = StoppedClock(Instant("2026-01-01T03:00:00Z"));
+    test.is(Today(FixedZone(Duration("0s")), clock).date().string(), "2026-01-01");
+    test.is(Today(FixedZone(Duration("-5h")), clock).date().string(), "2025-12-31");
+    test.is(Today(Zone("America/New_York"), clock).date().string(), "2025-12-31");
+    test.is(Today(Zone("Asia/Tokyo"), clock).date().string(), "2026-01-01");
 }

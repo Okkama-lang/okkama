@@ -492,7 +492,7 @@ Benchmarks live outside the repository in `../okkama-docs/benchmarks`
   and get N as their first argument, read with the runtime's primitives
   (`runtime/process`, `runtime/time`): `os/environment` would bring a
   `destroy` into the measured program and change how its closures and tail
-  calls compile (#285, #292), and `cli/arguments`/`time/clock` add
+  calls compile (#285, #292), and `cli/arguments`/`time` add
   milliseconds of start-up. A cold run never reads the clock. The Python, Perl and Ruby ports are driven by
   `steady/repeat.{py,pl,rb}`, which read `BENCH_REPEAT`; the Go, Java and Kotlin
   ports read `BENCH_REPEAT` themselves. Results carry `steady` per pair: the first

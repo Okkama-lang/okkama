@@ -165,7 +165,7 @@ const SYSTEM_CONSTANTS: &[&str] = &["system_platform", "system_architecture", "s
 /// to the runtime is in no list until someone puts it in one, and the test
 /// `every_native_is_classified` fails until then.
 const PURE: &[&str] = &[
-    "runtime/integer", "runtime/binary", "runtime/buffer", "runtime/bytes", "runtime/cbor", "runtime/checksum", "runtime/cldr", "runtime/collation", "runtime/compression",
+    "runtime/integer", "runtime/binary", "runtime/buffer", "runtime/bytes", "runtime/calendar", "runtime/cbor", "runtime/checksum", "runtime/cldr", "runtime/collation", "runtime/compression",
     "runtime/collections", "runtime/csv", "runtime/db", "runtime/debug",
     "runtime/decimal", "runtime/diff", "runtime/digest", "runtime/hex", "runtime/host_crypto",
     "runtime/html",
@@ -615,7 +615,7 @@ mod tests {
 
     #[test]
     fn the_date_times_of_a_named_zone_are_pure() {
-        pure_family("runtime/time_zone@1::timezone_local_", 2, "runtime/locale@1::", NativeGroup::Env);
+        pure_family("runtime/time_zone@2::timezone_instants", 1, "runtime/locale@1::", NativeGroup::Env);
     }
 
     #[test]

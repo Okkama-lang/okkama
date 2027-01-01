@@ -6,7 +6,7 @@
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.TIME.RFC3339",
+      "contract": "STD.TIME",
       "aspects": [
         "normal",
         "boundary",
@@ -29,11 +29,11 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - unix nanoseconds\nok 2 - UTC rendering\nok 3 - offset rendering\nok 4 - unknown offset is zero\nok 5 - lowercase t rejected\nchecks: 5, failed: 0\n"
+      "text": "ok 1 - unix nanoseconds\nok 2 - UTC rendering\nok 3 - offset rendering\nok 4 - the offset is kept\nok 5 - unknown offset is zero\nok 6 - lowercase t rejected\nchecks: 6, failed: 0\n"
     }
   },
   "spec_refs": [
-    "std/time/rfc3339.ok",
+    "std/time.ok",
     "RFC 3339"
   ],
   "budget": {

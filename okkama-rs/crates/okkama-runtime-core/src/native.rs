@@ -4,7 +4,7 @@
 //! Sparrow provider and never reaches this crate (#1016). A native without a
 //! provider here is an explicit [`Error::Unsupported`]. `fs` also
 //! holds the few items Sparrow's own providers call directly, as do
-//! [`rfc3339_text`] and [`display_invalid_index`]. Native identifiers
+//! [`calendar`] and [`display_invalid_index`]. Native identifiers
 //! and signatures live in runtime-abi.
 use crate::{
     Value, ValueError,
@@ -16,6 +16,8 @@ use crate::{
 pub(crate) mod application;
 #[cfg(feature = "host")]
 pub use application::terminal_columns;
+/// Dates, times and durations as text; Sparrow's calendar provider calls it.
+pub mod calendar;
 pub(crate) mod cldr;
 #[cfg(feature = "host")]
 pub(crate) mod collation;
@@ -40,7 +42,8 @@ pub(crate) mod secure;
 #[cfg(feature = "host")]
 pub(crate) mod signal;
 pub(crate) mod text;
-pub(crate) mod time;
+/// Time zones; Sparrow's calendar provider calls it.
+pub mod time;
 pub(crate) mod unicode;
 pub(crate) mod value;
 #[cfg(feature = "host")]
@@ -50,9 +53,7 @@ pub(crate) mod support;
 
 #[cfg(feature = "host")]
 pub use signal::keep as keep_signals;
-/// Two text helpers of every log line that Sparrow's text provider calls
-/// directly (#1180): the bridge cost more than their work.
-pub use time::rfc3339_text;
+/// Text helpers that Sparrow's text provider calls directly (#1180): the bridge cost more than their work.
 pub use unicode::{display_columns, display_invalid_index, display_pieces, display_start};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,7 +93,6 @@ pub fn execute(
         Some(Provider::Application) => application::execute(native, args),
         #[cfg(feature = "host")]
         Some(Provider::Collation) => collation::execute(native, args),
-        Some(Provider::Time) => time::execute(native, args),
         Some(Provider::Formats) => formats::execute(native, args),
         Some(Provider::Text) => text::execute(native, args),
         Some(Provider::Compression) => compression::execute(native, args, arrays),
@@ -143,7 +143,6 @@ enum Provider {
     Application,
     #[cfg(feature = "host")]
     Collation,
-    Time,
     Formats,
     Text,
     Compression,
@@ -175,7 +174,7 @@ fn provider(native: Native) -> Option<Provider> {
 /// the natives Sparrow's host routes to `ORIGIN` (`sparrow-core/src/host/mod.rs`,
 /// `classify`). The rest are `None`.
 fn route(native: Native) -> Option<Provider> {
-    if matches!(native, Native::UnicodeCharacterDisplayColumns | Native::UnicodeCharacterDisplayStart | Native::UnicodeCharacterDisplayPieces | Native::TimeZoneRfc3339Text) {
+    if matches!(native, Native::UnicodeCharacterDisplayColumns | Native::UnicodeCharacterDisplayStart | Native::UnicodeCharacterDisplayPieces) {
         return None;
     }
     let name = native.name();
@@ -204,7 +203,6 @@ fn route(native: Native) -> Option<Provider> {
         "runtime/application" | "runtime/account" => Provider::Application,
         #[cfg(feature = "host")]
         "runtime/collation" | "runtime/locale" => Provider::Collation,
-        "runtime/time_zone" => Provider::Time,
         "runtime/pem" => Provider::Formats,
         "runtime/hpack" | "runtime/collections" => Provider::Text,
         _ if compression::handles(native) => Provider::Compression,

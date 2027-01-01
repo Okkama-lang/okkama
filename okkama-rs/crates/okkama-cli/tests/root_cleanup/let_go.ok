@@ -6,8 +6,7 @@ module app v1.0.0;
 import "async/event" take Event;
 import "async/internal/discarding" take DiscardingFutureGroup;
 import "os/environment" take Environment;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 import "io/stdout" take Stdout;
 
 enum Refused is Error = (because(reason is string));

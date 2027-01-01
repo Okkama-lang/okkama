@@ -20,7 +20,7 @@ module testing/report v2.0.0;
 import "error" take InvalidArgument;
 import "json" take Json, JsonError, JsonField, ParsedJson;
 import "testing/context" take TestingError;
-import "time/duration" take Duration;
+import "time" take Duration;
 
 // How a test ended.
 enum TestOutcome = (
@@ -471,7 +471,7 @@ hidden object JunitResult {
 
     hidden time() is string {
         match result.duration() {
-            case Maybe.some(duration): " time=\"" + duration::Span::seconds.float().string() + "\"";
+            case Maybe.some(duration): " time=\"" + duration.seconds().float().string() + "\"";
             else { ""; }
         }
     }

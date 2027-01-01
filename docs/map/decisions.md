@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A value of `time` reads and writes its own text (#1850, 2027-01-01)
+
+ISO 8601 by itself, a pattern when told; no readers, writers or formatters beside the values. `Duration(seconds is rat)` stays the only numeric constructor
+(#1018); `Duration("1h30m")` is text. Times that clocks skip are an error. Details in docs/std-revision-log.md.
+
 ## Laid out text keeps its paragraphs (#1849, 2027-01-01)
 
 `Wrapped` lays words out anew and keeps the empty line between paragraphs; `Shortened` divides only a first word that has no room. A no-break space never

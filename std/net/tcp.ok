@@ -34,8 +34,7 @@ import "runtime/net" take ip_endpoint, ip_parse;
 import "runtime/network" as network;
 import "strings" take Number;
 import "testing/time" take ManualClock;
-import "time/clock" take Instant, MonotonicInstant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, SystemClock, Timing;
 
 // An open TCP connection. It is closed when nobody holds it any more.
 object TcpConnection does AsyncReading, AsyncWriting, Closing {
@@ -715,7 +714,7 @@ hidden object TcpTestClock does Timing {
 async test "the addresses of a host are tried a stagger apart" {
     let listener = await TcpListening(port: 0).listener();
     defer listener.close();
-    let clock = TcpTestClock(ManualClock(Instant(Duration(seconds: 0.rat()))));
+    let clock = TcpTestClock(ManualClock(Instant(unix_seconds: 0)));
     let connection = await TcpConnecting(
         host: "db.test",
         port: listener.port(),
@@ -732,7 +731,7 @@ async test "a failed attempt lets the next begin at once, and the first failure 
     defer listener.close();
     let gone = await TcpListening(port: 0).listener();
     gone.close();
-    let still = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let still = ManualClock(Instant(unix_seconds: 0));
     let connection = await TcpConnecting([gone.local(), listener.local()], clock: still)
         .connection();
     test.is(connection.remote(), listener.local());

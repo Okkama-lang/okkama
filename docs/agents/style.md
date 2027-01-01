@@ -1835,7 +1835,7 @@ theme
 
 **Why.** `value()`, `result()`, `get()` and `data()` say nothing about what
 comes back. An object that computes one thing names the answer:
-`DaysBetween(left: a, right: b).count()`, `Crc32(bytes).checksum()`, and an
+`Today(zone).date()`, `Crc32(bytes).checksum()`, and an
 adjective for yes or no (`expired()`). The object names
 what is asked about and the action names the answer, so neither repeats
 the other. `value()` stays only where it is the domain's word: the value of

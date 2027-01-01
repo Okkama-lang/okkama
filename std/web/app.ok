@@ -31,8 +31,7 @@ import "os/platform" take Platform;
 import "os/signal" take Signal, Interruption;
 import "runtime/process" take prefork_worker, prefork_supervise, prefork_stop;
 import "testing/time" take ManualClock;
-import "time/clock" take Instant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock, Timing;
 import "url/value" take ParsedUrl;
 import "web/around" take Compression;
 import "web/exception" take Exception;
@@ -265,7 +264,7 @@ object WebApplication does Handling {
     }
 
     async test "a request log line the destination refuses does not change the response (#1212)" {
-        let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+        let clock = ManualClock(start: Instant(unix_seconds: 0));
         defer clock.close();
         let probe = RequestLogProbe(clock);
         let app = WebApplication(
@@ -281,7 +280,7 @@ object WebApplication does Handling {
     async test "request logging covers responses exceptions and failures" {
         let kept = CollectedLogs();
         let logger = Logger(name: "test.web", destination: kept);
-        let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+        let clock = ManualClock(start: Instant(unix_seconds: 0));
         defer clock.close();
         let probe = RequestLogProbe(clock);
         let routes = WebRoutes(
@@ -348,7 +347,7 @@ object WebApplication does Handling {
 
     async test "request logging respects an error-only logger" {
         let kept = CollectedLogs();
-        let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+        let clock = ManualClock(start: Instant(unix_seconds: 0));
         defer clock.close();
         let probe = RequestLogProbe(clock);
         let routes = WebRoutes(Get(path: "/failed", endpoint: probe.failed));
@@ -368,7 +367,7 @@ object WebApplication does Handling {
 
     async test "request logging writes an escaping HTTP exception as the server's 500 (#1270)" {
         let kept = CollectedLogs();
-        let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+        let clock = ManualClock(start: Instant(unix_seconds: 0));
         defer clock.close();
         let probe = RequestLogProbe(clock);
         let app = WebApplication(
@@ -393,7 +392,7 @@ object WebApplication does Handling {
 
     async test "request logging preserves WebSocket upgrade results" {
         let kept = CollectedLogs();
-        let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+        let clock = ManualClock(start: Instant(unix_seconds: 0));
         defer clock.close();
         let app = WebApplication(
             routes: WebRoutes(WebSocket(path: "/live", application: Shouting())),
@@ -408,7 +407,7 @@ object WebApplication does Handling {
     }
 
     async test "request logging is silent without a logger" {
-        let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+        let clock = ManualClock(start: Instant(unix_seconds: 0));
         defer clock.close();
         let probe = RequestLogProbe(clock);
         let routes = WebRoutes(
@@ -856,7 +855,7 @@ async test "a request log line carries the status the server answers (#1270)" {
 // clock it is given.
 async test "a web application times requests on the clock it is given" {
     let kept = CollectedLogs();
-    let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+    let clock = ManualClock(start: Instant(unix_seconds: 0));
     defer clock.close();
     let probe = RequestLogProbe(clock);
     let app = WebApplication(
@@ -875,7 +874,7 @@ async test "files routes date their answers on the clock they are given" {
     let base = scratch.path();
     File(base.child("site.css")).write("body{}");
     let root = FileRoot(Directory(base));
-    let clock = ManualClock(start: Instant(origin: Duration(seconds: 1000000000.rat())));
+    let clock = ManualClock(start: Instant(unix_seconds: 1000000000));
     defer clock.close();
     let client = WebTestClient(
         WebApplication(WebRoutes(Files(path: "/assets", root: root, clock: clock)))

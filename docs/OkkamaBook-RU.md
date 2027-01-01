@@ -5501,7 +5501,7 @@ after)`, `removed(text, before)` или `added(text, after)` с её номер�
 даты. `IsoWeek(2026, 53)` или `IsoWeek(date)` — неделя по ISO 8601: она
 печатается как `2026-W53` и показывает `week::Calendar::year` и `::week`.
 `Year(2028).leap()` говорит, високосный ли год. То, чего не существует, —
-`InvalidDate`. `examples/calendar/` печатает месяц.
+`TimeError.out_of_range`. `examples/calendar/` печатает месяц.
 
 `cli` объявляет командную строку и читает её. `CliCommand(name:,
 summary:, options: [Option(name: "name", short: "n", value: "NAME", help:
@@ -5827,23 +5827,25 @@ quoted-printable, ASCII и Latin-1 устроены так же: `…Encoded`/`�
 байтов или текста: `Crc32("123456789").checksum()` — `3421780262`, её `hex()` —
 `"cbf43926"`.
 
-`time` разделяет длительности, моменты, даты и зоны. У длительности один
-конструктор — точные секунды рациональным числом: `Duration(seconds: 90.rat())`,
-`Duration(seconds: rat(250, 1000))`, `Duration(seconds: (5 * 60).rat())`; арифметика точна (`d.times(f)`). Дата сама
-считает дни: `date.shifted(days)`, `release.days_until(deadline)`,
+`time` разделяет длительности, моменты, даты и зоны; каждое значение само пишет себя и читает свой
+текст. Длительность — это точные секунды рациональным числом, `Duration(seconds: 90.rat())`,
+`Duration(seconds: rat(250, 1000))`, или текст с единицами, `Duration("1h30m")`; такой же текст даёт
+`d.string()`. `d * 2` удлиняет её, `d / other` сравнивает с другой. `Instant("2026-08-11T12:30:45+02:00")` —
+момент, его `string()` — RFC 3339 в UTC; `Now().instant()` — момент сейчас. `Date(2026, 8, 11)` или `Date("2026-08-11")`
+сама считает дни: `date.plus_days(30)`, `release.days_until(deadline)`,
 `date.day_number()` и `Date(day_number: n)`, и месяцы: `date.plus_months(n)` и `date.plus_years(n)`
 сохраняют день, если в целевом месяце он есть, и берут последний день месяца иначе (2024-01-31 плюс
-месяц — 2024-02-29). `Today(zone: berlin).date()` — дата там сейчас, `Now().instant()` — момент;
-оба принимают `clock:` для тестов. Значения пишут себя сами:
-`date.string()` и `local.string()` в ISO 8601, `instant.string()` в RFC 3339
-UTC. Чтения отвечают тем, что прочитали, а каждый форматтер читает свой текст
-обратно: `IsoText(t).date()`, `Rfc3339(t).instant()`,
-`FormattedDate(text:, pattern:).date()`. `Zone("Europe/Berlin")` использует
-встроенную tzdata. `berlin.instant(local)` переводит локальное время в момент:
-пропуск бросает `MissingLocalTime`, а из повторённого часа берётся более ранний
-момент, если `fold: Fold.later` не просит другой. `ZonedDateTime(instant:,
-zone:)` показывает момент в зоне: `local_datetime()`, `offset()`,
-`abbreviation()`.
+месяц — 2024-02-29). `TimeOfDay(9, 30)` — время на часах, `LocalDateTime(date, time)` — то и другое.
+Другие записи читает и пишет шаблон: `date.string("%d/%m/%Y")` и `Date(text, "%d/%m/%Y")`. Текст, в
+котором нет даты, — это `TimeError.malformed(offset, expected)`, а несуществующий день —
+`TimeError.out_of_range`.
+
+В `time/zone` есть `Zone("Europe/Berlin")` со встроенной tzdata и `FixedZone(offset)`.
+`berlin.instant(local)` находит момент местного времени: если часы его пропускают, это
+`TimeError.skipped`, а из повторённого часа берётся более ранний момент, если `fold: Fold.later` не
+просит другой. `ZonedDateTime(instant, zone)` показывает момент в зоне: `local()`, `offset()`,
+`abbreviation()` и `string()` со смещением. `Today(berlin).date()` — дата там сейчас. Всё, что смотрит
+на часы, принимает `clock:` для тестов.
 
 `async` собирает futures: `await Within(origin:, limit:).outcome()` и
 `Before(…)` ограничивают одну временем и бросают `TimedOut`;

@@ -8,7 +8,7 @@ import "web/reply" take TextReply, NoContentReply;
 import "http" take Header, Headers, Method, MethodName, Request, Responding;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "io/stdout" take Stdout;
 
 // An admin area behind a bearer token, one path with two methods written as
@@ -18,13 +18,9 @@ import "io/stdout" take Stdout;
 object Site {
     Site() {}
 
-    async stats(request is WebRequest) is Responding {
-        TextReply("3 notes");
-    }
+    async stats(request is WebRequest) is Responding { TextReply("3 notes"); }
 
-    async clear(request is WebRequest) is Responding {
-        NoContentReply();
-    }
+    async clear(request is WebRequest) is Responding { NoContentReply(); }
 
     async echo(request is WebRequest) is Responding {
         TextReply("you sent " + MethodName(request.method()).string());
@@ -35,7 +31,8 @@ async main() is int {
     let out = Stdout();
     let site = Site();
     let routes = WebRoutes(
-        Scope("/admin",
+        Scope(
+            "/admin",
             Around(BearerAuth(token: "s3cret")),
             Resource("/notes", Get(site.stats), Delete(site.clear)),
         ),
@@ -50,13 +47,23 @@ async main() is int {
     out.writeln("GET /admin/notes without a token -> ", anonymous::Head::code);
     let stats = await client.response(Request(url: base + "/admin/notes", headers: token));
     out.writeln("GET /admin/notes -> ", stats::Head::code, " ", await stats.text());
-    let cleared = await client.response(Request(url: base + "/admin/notes", method: Method.delete, headers: token));
+    let cleared = await client.response(
+        Request(url: base + "/admin/notes", method: Method.delete, headers: token)
+    );
     out.writeln("DELETE /admin/notes -> ", cleared::Head::code);
-    let replaced = await client.response(Request(url: base + "/admin/notes", method: Method.put, headers: token));
+    let replaced = await client.response(
+        Request(url: base + "/admin/notes", method: Method.put, headers: token)
+    );
     out.writeln("PUT /admin/notes -> ", replaced::Head::code);
     for [Method.get, Method.patch, Method.other("PURGE")] -> method {
         let echoed = await client.response(Request(url: base + "/echo", method: method));
-        out.writeln(MethodName(method).string(), " /echo -> ", echoed::Head::code, " ", await echoed.text());
+        out.writeln(
+            MethodName(method).string(),
+            " /echo -> ",
+            echoed::Head::code,
+            " ",
+            await echoed.text()
+        );
     }
 
     client.close();

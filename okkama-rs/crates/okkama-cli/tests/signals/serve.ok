@@ -12,8 +12,7 @@ import "web/reply" take TextReply;
 import "http" take Responding;
 import "cli/arguments" take ProcessArguments;
 import "strings" take Number;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 import "io/stdout" take Stdout, Stderr;
 import "net/tls" take TlsIdentity;
 

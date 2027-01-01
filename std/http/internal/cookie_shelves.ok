@@ -12,8 +12,7 @@ import "http/internal/kept_cookie" take KeptCookie, ReceivedCookie;
 import "net/endpoint" take HostName;
 import "net/public_suffix" take PublicSuffixList;
 import "strings" take Number;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 
 // Cookies by domain, at most total of them and per_domain on a shelf.
 object CookieShelves {
@@ -410,7 +409,7 @@ hidden object Shelving {
     has now is Instant;
 
     Shelving(seconds is int = 100) {
-        now = Instant(Duration(seconds: seconds.rat()));
+        now = Instant(unix_seconds: seconds);
     }
 
     now() is Instant { now; }

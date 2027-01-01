@@ -2,13 +2,8 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "time/date" take Date;
-import "time/day" take TimeOfDay;
-import "time/duration" take Duration;
-import "time/clock" take Instant, MonotonicInstant;
-import "time/local_datetime" take LocalDateTime;
+import "time" take Date, Duration, Instant, LocalDateTime, MonotonicInstant, TimeOfDay, Timing;
 import "time/zone" take FixedZone, Today;
-import "time/clock" take Timing;
 
 object FixedClock does Timing {
     has at is Instant;
@@ -34,7 +29,7 @@ object Bench {
             return acc;
         }
         let v = i % 23 + 1;
-        let zone = FixedZone("fixed", Duration(seconds: 3600.rat()));
+        let zone = FixedZone(Duration(seconds: 3600.rat()), "fixed");
         let local = LocalDateTime(Date(1970, 1, v), TimeOfDay(1, 0, 0, 0));
         let at = zone.instant(local);
         let result = at.unix_duration().nanoseconds() + Today(zone: zone, clock: FixedClock(at: at)).date()::Calendar::day;

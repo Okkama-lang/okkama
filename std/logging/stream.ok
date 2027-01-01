@@ -19,9 +19,8 @@ import "logging/write" take LogWriting;
 import "runtime/stdio" take log_write, log_drain, log_dropped, log_buffer_limit;
 import "terminal" take Terminal, TerminalStream;
 import "terminal/style" take Color, ColorPolicy, StyledText, TextStyle;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
-import "time/zone" take TimeZone, FixedZone;
+import "time" take Duration, Instant;
+import "time/zone" take FixedZone, TimeZone;
 
 // Records as text or JSON lines on standard error, without waiting for the sink.
 // Formats on the calling task, then copies UTF-8 bytes to the host's buffer.
@@ -39,7 +38,7 @@ object StderrLogs does LogWriting {
     // Captures and the threadless playground ignore the limit.
     StderrLogs(
         json is bool = false,
-        zone is TimeZone = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat())),
+        zone is TimeZone = FixedZone(Duration(seconds: 0.rat())),
         limit is int = 1048576
     ) {
         self.json = json;
@@ -80,7 +79,7 @@ object StreamLogs does LogWriting {
     StreamLogs(
         origin is Writing,
         json is bool = false,
-        zone is TimeZone = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()))
+        zone is TimeZone = FixedZone(Duration(seconds: 0.rat()))
     ) {
         self.origin = origin;
         self.json = json;
@@ -117,7 +116,7 @@ object TerminalLogs does LogWriting {
             LogLevel.critical: TextStyle(Color.red, bold: true)
         ],
         json is bool = false,
-        zone is TimeZone = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()))
+        zone is TimeZone = FixedZone(Duration(seconds: 0.rat()))
     ) {
         self.terminal = terminal;
         self.styles = styles;
@@ -180,7 +179,7 @@ test "a stream gets one line per record, text or JSON" {
 async test "stderr text matches synchronous streams" {
     let records = StreamLogRecords().records();
     for [
-        FixedZone(name: "UTC", offset: Duration(seconds: 0.rat())),
+        FixedZone(Duration(seconds: 0.rat())),
         FixedZone(name: "east", offset: Duration(seconds: 19800.rat()))
     ] -> zone {
         let synchronous = StreamLogs(origin: Stderr(), zone: zone);

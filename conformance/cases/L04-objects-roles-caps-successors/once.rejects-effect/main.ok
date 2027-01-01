@@ -1,6 +1,6 @@
 module app v1.0.0;
 
-import "time/clock" take SystemClock, Instant;
+import "time" take Instant, SystemClock;
 
 object Stamp {
     has name is string;

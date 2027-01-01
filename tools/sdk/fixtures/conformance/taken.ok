@@ -1,6 +1,5 @@
 import "async/timeout" take Within, TimedOut;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 
 // A delivered value stays taken; one the host discards after the limit's cancellation goes back to the front of
 // its queue before the cancelled call settles (#1290).

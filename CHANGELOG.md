@@ -61,6 +61,45 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **Dates and times are two modules, `time` and `time/zone`, and every value reads and writes its own text (#1850).** Nine modules and fifteen error
+  enums become two and one. Reading RFC 3339, patterns and the arithmetic of local times are several times faster.
+
+  ```okkama
+  import "time" take Date, Duration, Instant, LocalDateTime;
+  import "time/zone" take Zone, ZonedDateTime;
+
+  Date("2026-08-11").plus_days(30).string("%d.%m.%Y");        // "10.09.2026"
+  Duration("1h30m") / Duration("15m");                        // 6
+  LocalDateTime("2026-08-11 14:30", "%Y-%m-%d %H:%M");
+  ZonedDateTime(Instant("2026-08-11T10:30:45Z"), Zone("Europe/Berlin")).string();   // "2026-08-11T12:30:45+02:00"
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `import "time/clock"`, `"time/date"`, `"time/day"`, `"time/duration"`, `"time/format"`, `"time/iso"`, `"time/local_datetime"`, `"time/rfc3339"` | `import "time"` |
+  | `duration::Span::seconds` | `duration.seconds()` |
+  | `DurationString(origin: d).string()`, `721/4s` | `d.string()`, `3m0.25s`; `Duration("3m0.25s")` reads it |
+  | `d.times(2.rat())` | `d * 2`, also `d * rat(1, 2)`; `d / other` |
+  | `IsoText(text).date()`, `IsoDate(origin: date).string()` | `Date(text)`, `date.string()` |
+  | `IsoText(text).local_date_time()`, `IsoLocalDateTime(origin: local).string()` | `LocalDateTime(text)`, `local.string()` |
+  | `FormattedDate(text: t, pattern: p).date()`, `FormattedDate(origin: date, pattern: p).string()` | `Date(t, p)`, `date.string(p)` |
+  | `FormattedLocalDateTime(…)` | `LocalDateTime(t, p)`, `local.string(p)`; `TimeOfDay` has both too |
+  | `Rfc3339(text).instant()`, `Rfc3339(origin: instant, offset: zero).string()` | `Instant(text)`, `instant.string()` |
+  | `Rfc3339(origin: instant, offset: offset).string()` | `ZonedDateTime(instant, FixedZone(offset)).string()`; `ZonedDateTime(text)` keeps the offset of its text |
+  | `date.shifted(30)` | `date.plus_days(30)` |
+  | `GregorianDay(date).number()`, `GregorianDay(n).date()` | `date.day_number()`, `Date(day_number: n)` |
+  | `DaysBetween(left: a, right: b).count()` | `a.days_until(b)` |
+  | `Instant(origin: duration)`, `MonotonicInstant(origin: duration)` | `Instant(duration)`, `MonotonicInstant(duration)`; also `Instant(unix_seconds: n)`, `instant.unix_seconds()` |
+  | `TimeOfDay(9, 30, 0, 0)` | `TimeOfDay(9, 30)`; `LocalDateTime(date)` is its beginning |
+  | `Zoned(local: l, zone: z, fold: f).instant()` | `z.instant(l, f)` |
+  | `ZoneObservation(origin: zoned).abbreviation()`, `zoned.local_datetime()` | `zoned.abbreviation()`, `zoned.local()` |
+  | `FixedZone(name: "office", offset: o)` | `FixedZone(o, "office")`, or `FixedZone(o)` named `UTC` or `+05:30` |
+  | `InvalidDate`, `InvalidTimeOfDay`, `InvalidIsoDate`, `InvalidIsoLocalDateTime`, `InvalidRfc3339`, `InvalidFormattedDate`, `InvalidFormattedLocalDateTime` | `TimeError.malformed(offset, expected)` of a text, `TimeError.out_of_range(reason)` of numbers |
+  | `MissingLocalTime`, `UnknownTimeZone` | `TimeError.skipped(zone)`, `TimeError.unknown_zone(name)` |
+  | `InvalidDuration`, `InvalidTimeZone`, `InvalidTimePattern`, `InvalidWait`, `IncompatibleClock` | `InvalidArgument` |
+
+  Patterns have new fields: `%-H` without the zero, `%3f`, `%6f`, `%.f` for a fraction only when there is one, and `%z`. `LocalDateTime` reads a pattern
+  without seconds or without a time. An offset with seconds, as zones had before the railways, is written with them, and a log line too.
 - **Plain text is laid out by `text`, and paragraphs stay apart (#1849).** `Wrapped` keeps the empty line between two paragraphs and gives its
   `lines()`. `Shortened` divides a first word that has no room, so a title in Japanese is cut and not lost.
 

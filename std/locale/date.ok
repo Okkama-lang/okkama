@@ -23,12 +23,8 @@ import "locale/internal/day_periods" take CldrDayPeriods;
 import "locale/internal/zone_meta" take CldrZoneMeta;
 import "locale/internal/zone_names" take CldrZoneNames;
 import "strings" take Number;
-import "time/clock" take Instant;
-import "time/date" take Date, Weekday;
-import "time/day" take TimeOfDay;
-import "time/duration" take Duration;
-import "time/local_datetime" take LocalDateTime;
-import "time/zone" take ZonedDateTime, FixedZone, Zone, UnknownTimeZone;
+import "time" take Date, Duration, Instant, LocalDateTime, TimeError, TimeOfDay, Weekday;
+import "time/zone" take FixedZone, Zone, ZonedDateTime;
 
 // How much of a date or a time is written. In English: `Thursday, November 12, 2026`, `November 12, 2026`, `Nov 12, 2026`,
 // `11/12/26`; `9:30:00 AM Central European Standard Time`, `9:30:00 AM GMT+1`, `9:30:00 AM`, `9:30 AM`.
@@ -84,7 +80,7 @@ object LocaleDates {
     // The date and the time that an instant has in its zone. The full and the long style of the time name the zone.
     text(value is ZonedDateTime) is string {
         once let pattern is DatePattern = data.time(time, true);
-        let local = value.local_datetime();
+        let local = value.local();
         let zone = if pattern.zone() == 0: "" else: ZoneNames(data)
             .name(value, pattern.zone() >= 4);
         self.joined(self.day(local.date()), pattern.text(local.date(), local.time(), zone));
@@ -128,7 +124,7 @@ object LocaleDates {
     // An offset from UTC, `GMT+02:00`, or `GMT+2` in any width but the wide one. InvalidArgument when it is not a number of whole
     // seconds, or is a day or more.
     offset(value is Duration, width is NameWidth = NameWidth.wide) is string {
-        let seconds = value::Span::seconds;
+        let seconds = value.seconds();
         confirm seconds.denominator() == 1 && seconds > (-86400).rat() && seconds < 86400.rat()
             else throw InvalidArgument.because("an offset is whole seconds and less than a day");
         zones.offset(seconds.int(), width == NameWidth.wide);
@@ -398,7 +394,7 @@ hidden object ZoneNames {
         if name != "" && self.agrees(zone, moment, summer) {
             return name;
         }
-        self.offset(moment.offset()::Span::seconds.int(), wide);
+        self.offset(moment.offset().seconds().int(), wide);
     }
 
     // The offset as the pattern of the language has it, such as `+HH:mm;-HH:mm` within `GMT{0}`. The short form has no zero before
@@ -432,7 +428,7 @@ hidden object ZoneNames {
 
     // A record has the start and the end of an interval in seconds and the name of the group.
     hidden group(intervals is @string, instant is Instant) is string {
-        let at = instant.unix_duration()::Span::seconds;
+        let at = instant.unix_duration().seconds();
         (0..(intervals.size() / 3).int()).reduce("") -> found, index {
             if found == ""
                 && at >= Number(intervals[index * 3]).int().rat()
@@ -444,16 +440,16 @@ hidden object ZoneNames {
 
     // The name of a FixedZone is any text. When it is that of a real zone, it is written only if the real one has that offset then.
     hidden agrees(zone is string, moment is ZonedDateTime, summer is bool) is bool {
-        let offset = moment.offset()::Span::seconds;
+        let offset = moment.offset().seconds();
         if zone == "Etc/UTC" || zone == "Etc/GMT" {
             return offset == 0.rat() && !summer;
         }
         try {
             let real = Zone(zone);
-            real.offset(moment.instant())::Span::seconds == offset
+            real.offset(moment.instant()).seconds() == offset
                 && real.daylight_saving(moment.instant()) == summer;
         }
-        catch error is UnknownTimeZone {
+        catch error is TimeError {
             false;
         };
     }
@@ -525,8 +521,8 @@ test "a date and a time are joined as the date is long" {
 }
 
 test "an instant has the date, the time and the name of its zone" {
-    let winter = Instant(origin: Duration(seconds: 1767600000.rat()));
-    let summer = Instant(origin: Duration(seconds: 1784000000.rat()));
+    let winter = Instant(unix_seconds: 1767600000);
+    let summer = Instant(unix_seconds: 1784000000);
     let berlin = Zone("Europe/Berlin");
     let german = LocaleDates("de", DateStyle.short, DateStyle.full);
     test.is(
@@ -543,11 +539,11 @@ test "an instant has the date, the time and the name of its zone" {
 }
 
 test "a zone that lies about its offset has only the offset" {
-    let winter = Instant(origin: Duration(seconds: 1767600000.rat()));
+    let winter = Instant(unix_seconds: 1767600000);
     let english = LocaleDates("en");
-    let paris = FixedZone("Europe/Paris", Duration(seconds: 0.rat()));
+    let paris = FixedZone(Duration(seconds: 0.rat()), "Europe/Paris");
     test.is(english.zone(ZonedDateTime(winter, paris)), "GMT");
-    let office = FixedZone("office", Duration(seconds: 12600.rat()));
+    let office = FixedZone(Duration(seconds: 12600.rat()), "office");
     test.is(english.zone(ZonedDateTime(winter, office)), "GMT+03:30");
     test.is(english.zone(ZonedDateTime(winter, office), NameWidth.short), "GMT+3:30");
 }

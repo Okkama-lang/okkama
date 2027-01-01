@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "locale/date" take LocaleDates, DateStyle;
-import "time/date" take Date;
+import "time" take Date;
 
 object Bench {
     Bench();

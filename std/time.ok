@@ -1,0 +1,1068 @@
+module time v2.0.0;
+
+// Dates, times, lengths of time, and the clocks.
+//
+//     SystemClock().instant().string();                    // "2026-08-11T12:30:45.125Z"
+//     Date("2026-08-11").plus_months(1).string();          // "2026-09-11"
+//     Date("11/08/2026", "%d/%m/%Y").weekday();            // Weekday.tuesday
+//     LocalDateTime(Date(2026, 8, 11), TimeOfDay(9, 30)) + Duration("45m");
+//
+// An Instant is a moment, the same everywhere. A Date, a TimeOfDay and a
+// LocalDateTime are what a calendar and a clock on a wall show, and say nothing
+// of where; time/zone leads from one to the other.
+//
+// Every value writes itself by ISO 8601, and is read from that text. Dates and
+// times take a pattern too, for reading and writing. Its fields are
+//
+//     %Y        the year in four digits
+//     %m %d     the month and the day in two; %-m %-d without the zero
+//     %H %M %S  the hour (0 to 23), the minute and the second; %-H
+//     %f        the nanosecond in nine digits; %3f %6f its first three or six
+//     %.f       a point and the digits of the fraction, nothing for a whole second
+//     %z        the offset from UTC: Z, or +02:00
+//     %%        a percent sign
+//
+// and everything else stands for itself. Text that is not written that way is
+// TimeError.malformed with the place of the first difference. Names of months
+// and days belong to a language: see locale/date.
+//
+// The calendar is the Gregorian one, in the years 1 to 9999. There are no leap
+// seconds.
+
+import "compare" take Comparing, Order;
+import "error" take InvalidArgument;
+import "operators" take Adding, Dividing, Multiplying, Negating, Subtracting;
+import "runtime/calendar" take calendar_read, calendar_written, duration_read, instant_text;
+import "runtime/time" take monotonic_clock, sleep_nanoseconds, wall_clock;
+
+// What goes wrong with dates and times.
+enum TimeError is Error = (
+    // The text differs from what was expected at offset, in characters from 0:
+    // it is written otherwise, or the calendar has no such date.
+    malformed(offset is int, expected is string),
+    // The calendar has no such date or time, or it is outside the years 1 to 9999.
+    out_of_range(reason is string),
+    // There is no zone of that name.
+    unknown_zone(name is string),
+    // The clocks of that zone skip that time.
+    skipped(zone is string)
+);
+
+// A length of time, exact to the nanosecond.
+//
+//     Duration(seconds: 30.rat());
+//     Duration(seconds: rat(250, 1000));                   // 250 milliseconds
+//     Duration("1h30m") / Duration("15m");                 // 6
+//     Duration("1.5s") * 2;                                // 3 seconds
+//
+// A day here is 86,400 seconds. For days of the calendar see Date.
+object Duration does Comparing<Duration>, Adding<Duration, Duration>,
+    Subtracting<Duration, Duration>, Multiplying<int, Duration>, Multiplying<rat, Duration>,
+    Dividing<Duration, rat>, Negating<Duration> {
+    has seconds is rat;
+
+    // So many seconds, a whole number of nanoseconds.
+    Duration(seconds is rat) {
+        confirm 1000000000 % seconds.denominator() == 0
+            else throw InvalidArgument.because("a duration is a whole number of nanoseconds");
+        self.seconds = seconds;
+    }
+
+    // Numbers with units one after another, such as `1h30m`, `1.5s`, `250ms`
+    // or `-2d`. The units are d, h, m, s, ms, us (or µs) and ns.
+    Duration(text is string) {
+        let read = duration_read(text);
+        confirm read.size() == 1
+            else throw TimeError.malformed(read[1], "a duration such as 1h30m or 250ms");
+        seconds = rat(read[0], 1000000000);
+    }
+
+    // Its seconds.
+    seconds() is rat { seconds; }
+
+    // Its nanoseconds.
+    nanoseconds() is int { (1000000000 / seconds.denominator()).int() * seconds.numerator(); }
+
+    // The sum.
+    plus(other is Duration) is Duration { Duration(seconds + other.seconds()); }
+
+    // The difference.
+    minus(other is Duration) is Duration { Duration(seconds - other.seconds()); }
+
+    // So many times as long.
+    times(factor is int) is Duration { Duration(seconds * factor.rat()); }
+
+    // So many times as long; InvalidArgument when that is no whole number of
+    // nanoseconds.
+    times(factor is rat) is Duration { Duration(seconds * factor); }
+
+    // How many times other goes into it.
+    divided(other is Duration) is rat { seconds / other.seconds(); }
+
+    // The same length back.
+    negated() is Duration { Duration(-seconds); }
+
+    // Shorter first.
+    order(other is Duration) is Order { seconds.order(other.seconds()); }
+
+    // `1h30m`, `1.5s`, `250ms`; Duration reads it back.
+    string() is string {
+        let size = self.nanoseconds().abs();
+        let sign = if seconds < 0.rat(): "-" else: "";
+        if size == 0 {
+            return "0s";
+        }
+        if size < 1000000000 {
+            let unit = if size >= 1000000: 1000000 else: (if size >= 1000: 1000 else: 1);
+            let name = if unit == 1: "ns" else: (if unit == 1000: "us" else: "ms");
+            return sign + Decimals(size, unit).string() + name;
+        }
+        let hours = (size / 3600000000000).int();
+        let minutes = (size / 60000000000).int() % 60;
+        let rest = size % 60000000000;
+        sign + (if hours > 0: hours.string() + "h" else: "") +
+            (if minutes > 0: minutes.string() + "m" else: "") +
+            (if rest > 0: Decimals(rest, 1000000000).string() + "s" else: "");
+    }
+}
+
+// A whole number divided by a power of ten.
+hidden object Decimals {
+    has value, scale is int;
+
+    Decimals(value is int, scale is int) {
+        self.value = value;
+        self.scale = scale;
+    }
+
+    string() is string {
+        let whole = (value / scale).int().string();
+        let rest = value % scale;
+        return whole if rest == 0;
+        // The one before the digits keeps their zeroes.
+        whole + "." + (scale + rest).string().slice(1, scale.string().length()) =~ s/0+$//;
+    }
+}
+
+// A moment, exact to the nanosecond.
+//
+//     Instant("2026-08-11T12:30:45+02:00").string();       // "2026-08-11T10:30:45Z"
+//     Instant(unix_seconds: 1786451445);
+//     SystemClock().instant() - started;                   // a Duration
+object Instant does Comparing<Instant>, Adding<Duration, Instant>, Subtracting<Duration, Instant>,
+    Subtracting<Instant, Duration> {
+    has since is Duration;
+
+    // So long after the beginning of 1970 in UTC.
+    Instant(unix_duration is Duration) {
+        since = unix_duration;
+    }
+
+    // So many seconds after the beginning of 1970 in UTC.
+    Instant(unix_seconds is int) {
+        since = Duration(unix_seconds.rat());
+    }
+
+    // The moment of an RFC 3339 text: `2026-08-11T12:30:45.125Z`, or with an
+    // offset such as `+02:00`. time/zone has ZonedDateTime, which keeps it.
+    Instant(text is string) {
+        let read = WrittenTime(text, "%Y-%m-%dT%H:%M:%S%.f%z", 7).fields();
+        let days = Date(read[0], read[1], read[2]).day_number() - 719163;
+        let seconds = days * 86400 + read[3] * 3600 + read[4] * 60 + read[5] - read[7];
+        since = Duration(rat(seconds * 1000000000 + read[6], 1000000000));
+    }
+
+    // The time since the beginning of 1970 in UTC.
+    unix_duration() is Duration { since; }
+
+    // The whole seconds since then. A moment within a second has that of its
+    // beginning, before 1970 too.
+    unix_seconds() is int {
+        let seconds = since.seconds();
+        let whole = seconds.int();
+        if seconds < whole.rat(): whole - 1 else: whole;
+    }
+
+    // Later by duration.
+    plus(duration is Duration) is Instant { Instant(since + duration); }
+
+    // Earlier by duration.
+    minus(duration is Duration) is Instant { Instant(since - duration); }
+
+    // The time from other to this one.
+    minus(other is Instant) is Duration { since - other.unix_duration(); }
+
+    // Earlier first.
+    order(other is Instant) is Order { since.order(other.unix_duration()); }
+
+    // RFC 3339 in UTC: `2026-08-11T12:30:45.125Z`.
+    string() is string {
+        let text = instant_text(since.nanoseconds(), 0);
+        confirm text != ""
+            else throw TimeError.out_of_range("the moment is outside the years 1 to 9999");
+        text;
+    }
+}
+
+// Monday first.
+enum Weekday = (monday, tuesday, wednesday, thursday, friday, saturday, sunday);
+
+// A day of the calendar.
+//
+//     let release = Date(2026, 8, 11);
+//     release::Calendar::month;                            // 8
+//     release.plus_days(30).string();                      // "2026-09-10"
+//     release.days_until(Date("2026-12-31"));              // 142
+object Date does Comparing<Date> {
+    has year, month, day is int;
+
+    // That day; TimeError.out_of_range when there is none.
+    Date(year is int, month is int, day is int) {
+        confirm year >= 1 && year <= 9999
+            else throw TimeError.out_of_range("the year is not within 1 to 9999");
+        confirm month >= 1 && month <= 12
+            else throw TimeError.out_of_range("the month is not within 1 to 12");
+        confirm day >= 1 && (day <= 28 || day <= MonthLength(year, month).days())
+            else throw TimeError.out_of_range("the month has no such day");
+        self.year = year;
+        self.month = month;
+        self.day = day;
+    }
+
+    // The day of an ISO 8601 text: `2026-08-11`.
+    Date(text is string) {
+        let read = WrittenTime(text, "%Y-%m-%d", 1).fields();
+        year = read[0];
+        month = read[1];
+        day = read[2];
+    }
+
+    // The day of a text written by pattern.
+    Date(text is string, pattern is string) {
+        let read = WrittenTime(text, pattern, 1).fields();
+        year = read[0];
+        month = read[1];
+        day = read[2];
+    }
+
+    // The day of a number that day_number() gives: the first of January of the
+    // year 1 is 1.
+    Date(day_number is int) {
+        confirm day_number >= 1 && day_number <= 3652059
+            else throw TimeError.out_of_range("the day is outside the years 1 to 9999");
+        // Years begin in March here, so that February is the last month.
+        let shifted = day_number + 305;
+        let era = (shifted / 146097).int();
+        let of_era = shifted % 146097;
+        let years = ((of_era - (of_era / 1460).int() + (of_era / 36524).int() -
+            (of_era / 146096).int()) / 365).int();
+        let of_year = of_era - years * 365 - (years / 4).int() + (years / 100).int();
+        let march = ((5 * of_year + 2) / 153).int();
+        let found = if march < 10: march + 3 else: march - 9;
+        day = of_year - ((153 * march + 2) / 5).int() + 1;
+        month = found;
+        year = years + era * 400 + (if found <= 2: 1 else: 0);
+    }
+
+    // Its parts.
+    shows Calendar {
+        year is int { year; }
+
+        month is int { month; }
+
+        day is int { day; }
+    }
+
+    // ISO 8601: `2026-08-11`.
+    string() is string { self.string("%Y-%m-%d"); }
+
+    // The day written by pattern: `date.string("%-d.%m.%Y")`.
+    string(pattern is string) is string {
+        TimePattern(pattern, 1)
+            .checked(calendar_written(pattern, 1, year, month, day, 0, 0, 0, 0, 0));
+    }
+
+    // Its day of the week.
+    weekday() is Weekday {
+        match self.day_number() % 7 {
+            case 1: Weekday.monday;
+            case 2: Weekday.tuesday;
+            case 3: Weekday.wednesday;
+            case 4: Weekday.thursday;
+            case 5: Weekday.friday;
+            case 6: Weekday.saturday;
+            else { Weekday.sunday; }
+        }
+    }
+
+    // The days from the first of January of the year 1, which is 1.
+    day_number() is int {
+        let before = year - 1;
+        let months = ((367 * month - 362) / 12).int();
+        let short = if month <= 2: 0 else: 30 - MonthLength(year, 2).days();
+        before * 365 + (before / 4).int() - (before / 100).int() + (before / 400).int() + months -
+            short + day;
+    }
+
+    // The days from this one to other, below zero when other is earlier.
+    days_until(other is Date) is int { other.day_number() - self.day_number(); }
+
+    // So many days later, or earlier.
+    plus_days(days is int) is Date { Date(day_number: self.day_number() + days); }
+
+    // So many months later, or earlier. When that month has no such day, it is
+    // its last one: a month after 2024-01-31 comes 2024-02-29.
+    plus_months(months is int) is Date {
+        let index = year * 12 + month - 1 + months;
+        confirm index >= 12 && index < 120000
+            else throw TimeError.out_of_range("the day is outside the years 1 to 9999");
+        let years = (index / 12).int();
+        let of_year = index % 12 + 1;
+        let longest = MonthLength(years, of_year).days();
+        Date(years, of_year, if day > longest: longest else: day);
+    }
+
+    // So many years later, or earlier. February 29 is February 28 in a year
+    // without it.
+    plus_years(years is int) is Date { self.plus_months(years * 12); }
+
+    // Earlier first.
+    order(other is Date) is Order {
+        (year * 10000 + month * 100 + day)
+            .order(
+                other::Calendar::year * 10000 + other::Calendar::month * 100 + other::Calendar::day
+            );
+    }
+}
+
+hidden object MonthLength {
+    has year, month is int;
+
+    MonthLength(year is int, month is int) {
+        self.year = year;
+        self.month = month;
+    }
+
+    days() is int {
+        match month {
+            case 2: if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0): 29 else: 28;
+            case 4, 6, 9, 11: 30;
+            else { 31; }
+        }
+    }
+}
+
+// A time on a clock, exact to the nanosecond.
+//
+//     TimeOfDay(9, 30).string();                           // "09:30:00"
+//     TimeOfDay("18:45")::Clock::hour;                     // 18
+object TimeOfDay does Comparing<TimeOfDay> {
+    has hour, minute, second, nanosecond is int;
+
+    // hour 0 to 23, minute and second 0 to 59, nanosecond 0 to 999999999.
+    TimeOfDay(hour is int, minute is int, second is int = 0, nanosecond is int = 0) {
+        confirm hour >= 0 && hour <= 23
+            else throw TimeError.out_of_range("the hour is not within 0 to 23");
+        confirm minute >= 0 && minute <= 59
+            else throw TimeError.out_of_range("the minute is not within 0 to 59");
+        confirm second >= 0 && second <= 59
+            else throw TimeError.out_of_range("the second is not within 0 to 59");
+        confirm nanosecond >= 0 && nanosecond <= 999999999
+            else throw TimeError.out_of_range("the nanosecond is not within 0 to 999999999");
+        self.hour = hour;
+        self.minute = minute;
+        self.second = second;
+        self.nanosecond = nanosecond;
+    }
+
+    // The time of an ISO 8601 text: `09:30`, `09:30:45` or `09:30:45.125`.
+    TimeOfDay(text is string) {
+        let pattern = if text.length() == 5: "%H:%M" else: "%H:%M:%S%.f";
+        let read = WrittenTime(text, pattern, 2).fields();
+        hour = read[3];
+        minute = read[4];
+        second = read[5];
+        nanosecond = read[6];
+    }
+
+    // The time of a text written by pattern, which has the hour at least.
+    TimeOfDay(text is string, pattern is string) {
+        let read = WrittenTime(text, pattern, 2).fields();
+        hour = read[3];
+        minute = read[4];
+        second = read[5];
+        nanosecond = read[6];
+    }
+
+    // Its parts.
+    shows Clock {
+        hour is int { hour; }
+
+        minute is int { minute; }
+
+        second is int { second; }
+
+        nanosecond is int { nanosecond; }
+    }
+
+    // ISO 8601: `09:30:00`, or `09:30:00.125` within a second.
+    string() is string { self.string("%H:%M:%S%.f"); }
+
+    // The time written by pattern: `time.string("%H:%M")`.
+    string(pattern is string) is string {
+        TimePattern(pattern, 2)
+            .checked(calendar_written(pattern, 2, 0, 0, 0, hour, minute, second, nanosecond, 0));
+    }
+
+    // Earlier first.
+    order(other is TimeOfDay) is Order {
+        let own = (hour * 3600 + minute * 60 + second) * 1000000000 + nanosecond;
+        own.order((other::Clock::hour * 3600 + other::Clock::minute * 60 + other::Clock::second) *
+            1000000000 + other::Clock::nanosecond);
+    }
+}
+
+// A day and a time on it, without a place: what a calendar or a form shows.
+//
+//     let start = LocalDateTime("2026-08-11T23:30:00");
+//     (start + Duration("2h")).string();                   // "2026-08-12T01:30:00"
+//
+// Every day has 24 hours here. Where clocks change, `zone.instant(start)` of
+// time/zone finds the moment, and time is added to that.
+object LocalDateTime does Comparing<LocalDateTime>, Adding<Duration, LocalDateTime>,
+    Subtracting<Duration, LocalDateTime>, Subtracting<LocalDateTime, Duration> {
+    has date is Date;
+    has time is TimeOfDay;
+
+    // date at time; its beginning unless told.
+    LocalDateTime(date is Date, time is TimeOfDay = TimeOfDay(0, 0)) {
+        self.date = date;
+        self.time = time;
+    }
+
+    // The day and time of an ISO 8601 text: `2026-08-11T12:30:45.125`.
+    LocalDateTime(text is string) {
+        let read = WrittenTime(text, "%Y-%m-%dT%H:%M:%S%.f", 3).fields();
+        date = Date(read[0], read[1], read[2]);
+        time = TimeOfDay(read[3], read[4], read[5], read[6]);
+    }
+
+    // The day and time of a text written by pattern; what it does not have of
+    // the time is zero.
+    LocalDateTime(text is string, pattern is string) {
+        let read = WrittenTime(text, pattern, 3).fields();
+        date = Date(read[0], read[1], read[2]);
+        time = TimeOfDay(read[3], read[4], read[5], read[6]);
+    }
+
+    // The day.
+    date() is Date { date; }
+
+    // The time on it.
+    time() is TimeOfDay { time; }
+
+    // ISO 8601: `2026-08-11T12:30:45.125`.
+    string() is string { self.string("%Y-%m-%dT%H:%M:%S%.f"); }
+
+    // Written by pattern: `local.string("%d.%m.%Y %H:%M")`.
+    string(pattern is string) is string {
+        TimePattern(pattern, 3)
+            .checked(
+                calendar_written(
+                    pattern,
+                    3,
+                    date::Calendar::year,
+                    date::Calendar::month,
+                    date::Calendar::day,
+                    time::Clock::hour,
+                    time::Clock::minute,
+                    time::Clock::second,
+                    time::Clock::nanosecond,
+                    0
+                )
+            );
+    }
+
+    // Later by duration.
+    plus(duration is Duration) is LocalDateTime {
+        LocalNanoseconds(LocalNanoseconds(self).count() + duration.nanoseconds()).local();
+    }
+
+    // Earlier by duration.
+    minus(duration is Duration) is LocalDateTime {
+        LocalNanoseconds(LocalNanoseconds(self).count() - duration.nanoseconds()).local();
+    }
+
+    // The time from other to this one.
+    minus(other is LocalDateTime) is Duration {
+        Duration(rat(LocalNanoseconds(self).count() - LocalNanoseconds(other).count(), 1000000000));
+    }
+
+    // Earlier first.
+    order(other is LocalDateTime) is Order {
+        let days = date.order(other.date());
+        if days != Order.equal: days else: time.order(other.time());
+    }
+}
+
+// A local date-time as nanoseconds from the beginning of 1970.
+hidden object LocalNanoseconds {
+    has count is int;
+
+    LocalNanoseconds(count is int) {
+        self.count = count;
+    }
+
+    LocalNanoseconds(local is LocalDateTime) {
+        let time = local.time();
+        let seconds = (local.date().day_number() - 719163) * 86400 + time::Clock::hour * 3600 +
+            time::Clock::minute * 60 + time::Clock::second;
+        count = seconds * 1000000000 + time::Clock::nanosecond;
+    }
+
+    count() is int { count; }
+
+    local() is LocalDateTime {
+        let rest = count % 86400000000000;
+        let of_day = if rest < 0: rest + 86400000000000 else: rest;
+        let seconds = (of_day / 1000000000).int();
+        LocalDateTime(
+            Date(day_number: ((count - of_day) / 86400000000000).int() + 719163),
+            TimeOfDay(
+                (seconds / 3600).int(),
+                (seconds / 60).int() % 60,
+                seconds % 60,
+                of_day % 1000000000
+            )
+        );
+    }
+}
+
+// A text read by a pattern of some parts: 1 a date, 2 a time, 4 an offset.
+hidden object WrittenTime {
+    has text, pattern is string;
+    has parts is int;
+
+    WrittenTime(text is string, pattern is string, parts is int) {
+        self.text = text;
+        self.pattern = pattern;
+        self.parts = parts;
+    }
+
+    fields() is @int {
+        let read = calendar_read(text, pattern, parts);
+        return read if read.size() > 2;
+        confirm read[0] == 0
+            else throw InvalidArgument.because(
+                "no such field at " + read[1].string() + " in " + pattern
+            );
+        throw TimeError.malformed(read[1], pattern);
+    }
+}
+
+hidden object TimePattern {
+    has pattern is string;
+    has parts is int;
+
+    TimePattern(pattern is string, parts is int) {
+        self.pattern = pattern;
+        self.parts = parts;
+    }
+
+    // text, which is empty for a wrong pattern.
+    checked(text is string) is string {
+        confirm text != "" || pattern == ""
+            else throw InvalidArgument.because(
+                "the pattern has a field of something else: " + pattern
+            );
+        text;
+    }
+}
+
+// A reading of a clock that never goes back. It measures time, and means
+// nothing as a date.
+object MonotonicInstant does Comparing<MonotonicInstant>, Adding<Duration, MonotonicInstant>,
+    Subtracting<Duration, MonotonicInstant>, Subtracting<MonotonicInstant, Duration> {
+    has reading is Duration;
+    has domain is string;
+
+    // A reading of the clock called domain. Readings of two clocks cannot be
+    // compared or subtracted: that is InvalidArgument.
+    MonotonicInstant(reading is Duration, domain is string = "explicit") {
+        self.reading = reading;
+        self.domain = domain;
+    }
+
+    // What the clock showed.
+    reading() is Duration { reading; }
+
+    // Which clock it was.
+    domain() is string { domain; }
+
+    // Later by duration.
+    plus(duration is Duration) is MonotonicInstant { MonotonicInstant(reading + duration, domain); }
+
+    // Earlier by duration.
+    minus(duration is Duration) is MonotonicInstant {
+        MonotonicInstant(reading - duration, domain);
+    }
+
+    // The time from other to this one.
+    minus(other is MonotonicInstant) is Duration { reading - self.comparable(other); }
+
+    // Earlier first.
+    order(other is MonotonicInstant) is Order { reading.order(self.comparable(other)); }
+
+    hidden comparable(other is MonotonicInstant) is Duration {
+        confirm domain == other.domain()
+            else throw InvalidArgument.because("the readings are of two clocks");
+        other.reading();
+    }
+}
+
+// Where the time comes from. What needs it takes a Timing, SystemClock() unless
+// told, so a test can give ManualClock of testing/time.
+role Timing {
+    // The moment now.
+    instant() is Instant;
+    // A reading to measure time with.
+    monotonic_instant() is MonotonicInstant;
+    // Waits while other tasks go on.
+    async wait(duration is Duration) is void;
+}
+
+// The clocks of the system.
+object SystemClock does Timing {
+    SystemClock();
+
+    // The moment now.
+    instant() is Instant { Instant(Duration(rat(wall_clock(), 1000000000))); }
+
+    // A reading to measure time with.
+    monotonic_instant() is MonotonicInstant {
+        MonotonicInstant(Duration(rat(monotonic_clock(), 1000000000)), "system");
+    }
+
+    // Waits while other tasks go on.
+    async wait(duration is Duration) is void {
+        let nanoseconds = duration.nanoseconds();
+        confirm nanoseconds >= 0 else throw InvalidArgument.because("a wait is not below zero");
+        await sleep_nanoseconds(nanoseconds.string());
+    }
+}
+
+// The moment now: `Now().instant()`.
+object Now {
+    has clock is Timing;
+
+    // By clock.
+    Now(clock is Timing = SystemClock()) {
+        self.clock = clock;
+    }
+
+    // The moment.
+    instant() is Instant { clock.instant(); }
+}
+
+test "seconds are exact: whole, fractional and one nanosecond" {
+    test.is(Duration(seconds: 30.rat()).nanoseconds(), 30000000000);
+    let quarter = Duration(seconds: rat(1, 4));
+    test.is(quarter.seconds(), rat(1, 4));
+    test.is(quarter.nanoseconds(), 250000000);
+    test.is(Duration(seconds: rat(1, 1000000000)).nanoseconds(), 1);
+    test.is(Duration(seconds: rat(-1, 1000000000)).nanoseconds(), -1);
+    test.ok(Duration(seconds: rat(250, 1000)) == quarter);
+    for [0, 1, -1, 123456789012345678901234567890, -123456789012345678901234567890] -> count {
+        test.is(Duration(seconds: rat(count, 1000000000)).nanoseconds(), count);
+    }
+    for [
+        rat(1, 3),
+        rat(1, 2000000000),
+        rat(-1, 3000000000),
+        rat(1000000001, 10000000000)
+    ] -> finer {
+        test.throws(InvalidArgument) {
+            Duration(seconds: finer);
+        };
+    }
+}
+
+test "durations add, scale, divide and compare" {
+    let second = Duration(seconds: 1.rat());
+    let half = Duration(seconds: rat(1, 2));
+    test.is((second + half).seconds(), rat(3, 2));
+    test.is((half - second).seconds(), rat(-1, 2));
+    test.is((-half).nanoseconds(), -500000000);
+    test.is((half * 3).seconds(), rat(3, 2));
+    test.is((half * rat(-1, 4)).seconds(), rat(-1, 8));
+    test.is(second / half, 2.rat());
+    test.is(half / second, rat(1, 2));
+    test.ok(half < second && -second < half);
+    test.is(half.order(Duration(seconds: rat(500, 1000))), Order.equal);
+    test.throws(InvalidArgument) {
+        Duration(seconds: rat(1, 1000000000)) * rat(1, 2);
+    };
+}
+
+test "a duration writes units and reads them back" {
+    for [
+        ["0s", "0"],
+        ["1ns", "1/1000000000"],
+        ["1.5us", "3/2000000"],
+        ["250ms", "1/4"],
+        ["-250ms", "-1/4"],
+        ["1.5s", "3/2"],
+        ["59.999999999s", "59999999999/1000000000"],
+        ["1m", "60"],
+        ["1m0.05s", "1201/20"],
+        ["1h", "3600"],
+        ["1h0m1s", "3601"],
+        ["1h30m15s", "5415"],
+        ["-48h", "-172800"]
+    ] -> pair {
+        let read = Duration(pair[0]);
+        test.is([pair[0], read.seconds().string()], pair);
+        test.ok(Duration(read.string()) == read);
+    }
+    test.is(Duration(seconds: 5415.rat()).string(), "1h30m15s");
+    test.is(Duration(seconds: 3601.rat()).string(), "1h1s");
+    test.is(Duration(seconds: -172800.rat()).string(), "-48h");
+    test.is(Duration(seconds: rat(1201, 20)).string(), "1m0.05s");
+    test.is(Duration(seconds: rat(3, 2000000)).string(), "1.5us");
+    test.is(Duration(seconds: 0.rat()).string(), "0s");
+    test.is(Duration("2d3h").string(), "51h");
+    test.is(Duration("7µs").nanoseconds(), 7000);
+    for [
+        "",
+        "-",
+        "5",
+        "5 m",
+        "m",
+        "1.s",
+        ".5s",
+        "1h 2m",
+        "1x",
+        "0.1ns",
+        "1e3s",
+        " 1s",
+        "1s "
+    ] -> bad {
+        test.throws(TimeError) {
+            Duration(bad);
+        };
+    }
+}
+
+test "an instant is a length of time from 1970" {
+    let second = Duration(seconds: 1.rat());
+    let epoch = Instant(unix_seconds: 0);
+    let later = epoch + second;
+    test.ok(later.unix_duration() == second);
+    test.ok(later - epoch == second);
+    test.ok(later - second == epoch && epoch < later);
+    test.is(Instant(Duration(seconds: rat(-1, 2))).unix_seconds(), -1);
+    test.is(Instant(Duration(seconds: rat(5, 2))).unix_seconds(), 2);
+    test.is(Instant(unix_seconds: -7).unix_seconds(), -7);
+}
+
+test "an instant reads and writes RFC 3339" {
+    test.is(Instant(unix_seconds: 0).string(), "1970-01-01T00:00:00Z");
+    test.is(Instant(unix_seconds: -1).string(), "1969-12-31T23:59:59Z");
+    test.is(Instant("2026-08-11T12:30:45.125+05:00").string(), "2026-08-11T07:30:45.125Z");
+    test.is(Instant("1937-01-01T12:00:27.87-00:20").string(), "1937-01-01T12:20:27.87Z");
+    test.is(Instant("2026-08-11T12:30:45-00:00").unix_seconds(), 1786451445);
+    for [
+        ["2026-08-11t12:30:45Z", "10"],
+        ["2026-08-11T12:30:45", "19"],
+        ["2026-08-11T12:30:45+5:00", "19"],
+        ["2026-02-30T12:00:00Z", "8"],
+        ["2026-08-11T25:00:00+01:00", "11"],
+        ["2026-08-11T12:30:45.Z", "20"],
+        ["2026-08-11T12:30:45Z ", "20"]
+    ] -> pair {
+        let found = try {
+            Instant(pair[0]).string();
+        }
+        catch TimeError.malformed(offset, _) {
+            offset.string();
+        };
+        test.is([pair[0], found], pair);
+    }
+}
+
+test "an instant's text is the calendar's day and time in UTC" {
+    let epoch = LocalDateTime(Date(1970, 1, 1));
+    let earliest = Instant("0001-01-01T00:00:00Z").unix_duration();
+    let final = Instant("9999-12-31T23:59:59.999999999Z").unix_duration();
+    for [
+        Duration("0s"),
+        Duration("1ns"),
+        Duration("-1ns"),
+        Duration("-1.000000001s"),
+        Duration("951782399s"),
+        Duration("951782400s"),
+        Duration("1700000000.123456789s"),
+        Duration("9223372036.854775807s"),
+        Duration("9223372036.854775808s"),
+        earliest,
+        final
+    ] -> since {
+        let text = Instant(since).string();
+        test.is(text, (epoch + since).string() + "Z");
+        test.ok(Instant(text).unix_duration() == since);
+    }
+    test.throws(TimeError) {
+        Instant(earliest - Duration("1ns")).string();
+    };
+    test.throws(TimeError) {
+        Instant(final + Duration("1ns")).string();
+    };
+}
+
+test "a date is a day of the calendar" {
+    let release = Date(year: 2026, month: 8, day: 11);
+    test.is(release.string(), "2026-08-11");
+    test.is(Date(1, 1, 1).string(), "0001-01-01");
+    test.ok(Date("2026-08-11") == release && release < Date(2026, 9, 1));
+    test.is(Date("2024-02-29")::Calendar::day, 29);
+    for [
+        [2023, 2, 29],
+        [1900, 2, 29],
+        [2026, 4, 31],
+        [2026, 13, 1],
+        [2026, 0, 1],
+        [0, 1, 1],
+        [10000, 1, 1],
+        [2026, 1, 0]
+    ] -> bad {
+        test.throws(TimeError) {
+            Date(bad[0], bad[1], bad[2]);
+        };
+    }
+    for [
+        ["2026-02-30", "8"],
+        ["2025-02-29", "8"],
+        ["2026-13-01", "5"],
+        ["2026-00-10", "5"],
+        ["0000-01-01", "0"],
+        ["2026-x1-01", "5"],
+        ["2026-8-11", "5"],
+        ["2026-08-11 ", "10"],
+        ["20260811", "4"]
+    ] -> pair {
+        let found = try {
+            Date(pair[0]).string();
+        }
+        catch TimeError.malformed(offset, _) {
+            offset.string();
+        };
+        test.is([pair[0], found], pair);
+    }
+}
+
+test "days are numbered from the year 1" {
+    test.is(Date(1, 1, 1).day_number(), 1);
+    test.is(Date(1970, 1, 1).day_number(), 719163);
+    test.is(Date(9999, 12, 31).day_number(), 3652059);
+    test.is(Date(day_number: 719163).string(), "1970-01-01");
+    // Every day of 2096 to 2105 follows the one before it.
+    let start = Date(2096, 1, 1).day_number();
+    let followed = (0..3652).all() -> index {
+        let day = Date(day_number: start + index);
+        day.day_number() == start + index && day.plus_days(1).days_until(day) == -1;
+    };
+    test.ok(followed);
+    test.is(Date(day_number: start + 3652).string(), "2106-01-01");
+    for [0, 3652060] -> outside {
+        test.throws(TimeError) {
+            Date(day_number: outside);
+        };
+    }
+}
+
+test "days, months and years are added" {
+    let release = Date(2026, 8, 11);
+    test.is(release.weekday(), Weekday.tuesday);
+    test.is(release.plus_days(5).weekday(), Weekday.sunday);
+    test.is(release.plus_days(-11).string(), "2026-07-31");
+    test.is(release.plus_days(143).string(), "2027-01-01");
+    test.is(release.days_until(release.plus_days(30)), 30);
+    test.is(release.plus_days(30).days_until(release), -30);
+    // The day stays when the month has it, else it is the month's last day.
+    let january = Date(2024, 1, 31);
+    test.is(january.plus_months(1).string(), "2024-02-29");
+    test.is(january.plus_months(2).string(), "2024-03-31");
+    test.is(january.plus_months(13).string(), "2025-02-28");
+    test.is(january.plus_months(-1).string(), "2023-12-31");
+    test.is(january.plus_months(0).string(), "2024-01-31");
+    test.is(Date(2024, 2, 29).plus_years(1).string(), "2025-02-28");
+    test.is(Date(2024, 2, 29).plus_years(4).string(), "2028-02-29");
+    test.is(Date(2000, 2, 29).plus_years(100).string(), "2100-02-28");
+    test.is(Date(9999, 12, 1).plus_months(0).string(), "9999-12-01");
+    test.throws(TimeError) {
+        Date(9999, 12, 1).plus_months(1);
+    };
+    test.throws(TimeError) {
+        Date(1, 1, 1).plus_years(-1);
+    };
+    test.throws(TimeError) {
+        Date(9999, 12, 31).plus_days(1);
+    };
+}
+
+test "a time of day is checked, ordered and written" {
+    let noon = TimeOfDay(12, 0);
+    test.is(noon.order(TimeOfDay(hour: 12, minute: 0, second: 0, nanosecond: 1)), Order.less);
+    test.is(TimeOfDay(9, 5).string(), "09:05:00");
+    test.is(TimeOfDay(12, 30, 45, 125000000).string(), "12:30:45.125");
+    test.is(TimeOfDay(23, 59, 59, 1).string(), "23:59:59.000000001");
+    test.ok(TimeOfDay("09:05") == TimeOfDay(9, 5));
+    test.ok(TimeOfDay("12:30:45.125") == TimeOfDay(12, 30, 45, 125000000));
+    for [[24, 0, 0, 0], [0, 60, 0, 0], [0, 0, 60, 0], [0, 0, 0, 1000000000], [-1, 0, 0, 0]] -> bad {
+        test.throws(TimeError) {
+            TimeOfDay(bad[0], bad[1], bad[2], bad[3]);
+        };
+    }
+    for [
+        "24:00",
+        "9:05",
+        "09:60",
+        "09:05:",
+        "09:05:61",
+        "09:05:00.",
+        "09:05:00.1234567890"
+    ] -> bad {
+        test.throws(TimeError) {
+            TimeOfDay(bad);
+        };
+    }
+}
+
+test "a local date-time moves over midnight and the year" {
+    let start = LocalDateTime(Date(2026, 8, 11), TimeOfDay(23, 30));
+    let finish = start + Duration("2h");
+    test.is(finish.string(), "2026-08-12T01:30:00");
+    test.is(finish.date()::Calendar::day, 12);
+    test.is(finish.time()::Clock::hour, 1);
+    test.ok(finish - start == Duration("2h") && start < finish);
+    test.is((start - Duration("1d")).string(), "2026-08-10T23:30:00");
+    test.is((LocalDateTime(Date(2026, 12, 31)) + Duration("36h")).string(), "2027-01-01T12:00:00");
+    test.is(
+        (LocalDateTime(Date(1, 1, 1)) + Duration("1ns")).string(),
+        "0001-01-01T00:00:00.000000001"
+    );
+    test.throws(TimeError) {
+        LocalDateTime(Date(9999, 12, 31), TimeOfDay(23, 0)) + Duration("2h");
+    };
+    let text = "2026-08-11T12:30:45.125";
+    test.is(LocalDateTime(text).string(), text);
+    for [
+        "2026-02-30T10:00:00",
+        "2026-08-11T24:00:00",
+        "2026-08-11T12:60:00",
+        "2026-08-11t12:30:45",
+        "2026-08-11T12:30",
+        "2026-08-11T12:30:45."
+    ] -> bad {
+        test.throws(TimeError) {
+            LocalDateTime(bad);
+        };
+    }
+}
+
+test "a pattern writes its fields" {
+    let date = Date(9, 8, 1);
+    test.is(date.string("%Y|%m|%d|%-m|%-d"), "0009|08|01|8|1");
+    test.is(date.string("%%Y %%%d%% 年%Y%%"), "%Y %01% 年0009%");
+    test.is(date.string(""), "");
+    let time = TimeOfDay(7, 5, 3, 42000000);
+    test.is(time.string("%-H:%M"), "7:05");
+    test.is(time.string("%H.%M.%S,%f %3f %6f %.f"), "07.05.03,042000000 042 042000 .042");
+    test.is(LocalDateTime(date, time).string("%d.%m.%Y %H:%M"), "01.08.0009 07:05");
+}
+
+test "a pattern reads a text, or tells where it differs" {
+    test.is(LocalDateTime("2026-08-11 12:30", "%Y-%m-%d %H:%M").string(), "2026-08-11T12:30:00");
+    test.is(
+        LocalDateTime("45.000000007 12:30 11.08.2026", "%S.%f %H:%M %d.%m.%Y").string(),
+        "2026-08-11T12:30:45.000000007"
+    );
+    test.is(Date("2026 %08 11", "%Y %%%m %d").string(), "2026-08-11");
+    test.is(Date("2026年08月11日", "%Y年%m月%d日").string(), "2026-08-11");
+    test.is(Date("1/8/2026", "%-d/%-m/%Y").string(), "2026-08-01");
+    test.is(Date("2026-08-11 2026", "%Y-%m-%d %Y").string(), "2026-08-11");
+    test.is(TimeOfDay("7h", "%-Hh").string(), "07:00:00");
+    for [
+        ["%d/%m/%Y", "11-08-2026", "2"],
+        ["%d/%m/%Y", "11/08/202", "6"],
+        ["%d/%m/%Y", "11/08/2026!", "10"],
+        ["%d/%m/%Y", "11/0x/2026", "3"],
+        ["%d/%m/%Y", "11/０8/2026", "3"],
+        ["%Y-%m-%d %Y", "2026-08-11 2027", "11"],
+        ["at %Y-%m-%d", "an 2026-08-11", "1"]
+    ] -> row {
+        let found = try {
+            Date(row[1], row[0]).string();
+        }
+        catch TimeError.malformed(offset, _) {
+            offset.string();
+        };
+        test.is([row[0], row[1], found], row);
+    }
+}
+
+test "a pattern with a wrong field is a wrong argument" {
+    let day = Date(2026, 8, 11);
+    for ["%q", "ab%", "%%%", "%H", "%z", "%-Y", "%.d"] -> bad {
+        test.throws(InvalidArgument) {
+            day.string(bad);
+        };
+    }
+    // To read a date its year, month and day are needed.
+    for ["%Y-%m", "%Y-%m-%d %H", "%Y-%m-%d %q"] -> bad {
+        test.throws(InvalidArgument) {
+            Date("2026-08-11", bad);
+        };
+    }
+    test.throws(InvalidArgument) {
+        TimeOfDay(9, 30).string("%d");
+    };
+    test.throws(InvalidArgument) {
+        LocalDateTime(day).string("%z");
+    };
+}
+
+test "readings of two clocks do not mix" {
+    let start = MonotonicInstant(Duration("10s"));
+    test.is(start.domain(), "explicit");
+    test.ok(start + Duration("5ms") - start == Duration("5ms"));
+    test.ok(start - Duration("1s") < start);
+    let other = MonotonicInstant(reading: Duration("10s"), domain: "elsewhere");
+    test.throws(InvalidArgument) {
+        start - other;
+    };
+    test.throws(InvalidArgument) {
+        start < other;
+    };
+}
+
+async test "the system's clocks go on" {
+    let clock = SystemClock();
+    let began = clock.monotonic_instant();
+    let before = clock.instant();
+    let now = Now().instant();
+    test.ok(before <= now && now <= clock.instant());
+    test.ok(before.unix_seconds() > 1700000000);
+    await clock.wait(Duration("1ms"));
+    test.ok(clock.monotonic_instant() - began >= Duration("1ms"));
+    test.is(
+        try {
+            await clock.wait(Duration("-1s"));
+            "waited";
+        }
+        catch failure is InvalidArgument {
+            "refused";
+        },
+        "refused"
+    );
+}

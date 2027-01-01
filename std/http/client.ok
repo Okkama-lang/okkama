@@ -72,8 +72,7 @@ import "net/tcp" take TcpConnection, TcpListener, TcpListening;
 import "net/tls" take TlsClientPolicy;
 import "os/environment" take Environment;
 import "strings" take Number;
-import "time/clock" take SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock, Timing;
 import "url/query" take QueryParameter, QueryParameters;
 import "url/value" take ParsedUrl;
 

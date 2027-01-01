@@ -51,8 +51,7 @@ import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsIdentity, TlsServerHandshake,
     TlsServerPolicy;
 import "testing/time" take ManualClock;
-import "time/clock" take Instant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Instant, SystemClock, Timing;
 import "url/percent" take PercentDecoded;
 import "url/query" take ParsedQuery;
 import "url/value" take InvalidUrl, ParsedUrl, UrlHostKind, UrlParts;
@@ -897,7 +896,7 @@ async test "a TLS transport checks the certificate's dates on the clock it is gi
         endpoint: IpEndpoint(address: IpAddress("127.0.0.1"), port: listener.port()),
         server: CertificateIdentity(IpAddress("127.0.0.1")),
         policy: TlsClientPolicy(trust: TrustedCertificates(PG_TLS_TEST_CA)),
-        clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
+        clock: ManualClock(Instant(unix_seconds: 4102444800))
     );
     let outcome = try {
         let channel = await transport.transport();
@@ -930,7 +929,7 @@ async test "a database by URL checks the certificate's dates on the clock it is 
     let serving = spawn serve();
     let database = PostgresDatabase(
         url: "postgres://app@127.0.0.1:" + listener.port().string() + "/shop?sslmode=require",
-        clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
+        clock: ManualClock(Instant(unix_seconds: 4102444800))
     );
     let outcome = try {
         let connection = await database.connection();

@@ -5294,7 +5294,7 @@ gives whole seven-day rows for a wall calendar, from Monday or from the day
 you name: `month.weeks(Weekday.sunday)`. `Week(date)` is the week around a
 date. `IsoWeek(2026, 53)`, or `IsoWeek(date)`, is an ISO 8601 week: it prints
 as `2026-W53` and shows `week::Calendar::year` and `::week`.
-`Year(2028).leap()` tells a leap year. What does not exist is `InvalidDate`.
+`Year(2028).leap()` tells a leap year. What does not exist is `TimeError.out_of_range`.
 `examples/calendar/` prints a month.
 
 `cli` declares a command line and reads it.
@@ -5615,22 +5615,25 @@ one walk per call; `SortedBy` is for the whole order. `Integer(12).gcd(18)` is 6
 the shortest decimal that reads back as the same float: `Decimal(0.1)` is 0.1. `Crc32`, `Adler32` and `Crc16Ccitt` checksum bytes or
 text: `Crc32("123456789").checksum()` is `3421780262`, its `hex()` is `"cbf43926"`.
 
-`time` keeps durations, instants, dates and zones apart. A duration has one
-constructor, exact rational seconds: `Duration(seconds: 90.rat())`, `Duration(seconds:
-rat(250, 1000))`, `Duration(seconds: (5 * 60).rat())`; arithmetic is exact (`d.times(f)`). A date counts
-its own days: `date.shifted(days)`, `release.days_until(deadline)`,
+`time` keeps durations, instants, dates and zones apart, and every value writes itself and reads its
+own text. A duration is exact rational seconds, `Duration(seconds: 90.rat())`, `Duration(seconds:
+rat(250, 1000))`, or a text with units, `Duration("1h30m")`, which is also what `d.string()` gives; `d * 2` and
+`d / other` scale it and compare it. `Instant("2026-08-11T12:30:45+02:00")` is a moment, and its
+`string()` RFC 3339 in UTC; `Now().instant()` is the present one. `Date(2026, 8, 11)` or `Date("2026-08-11")` counts
+its own days: `date.plus_days(30)`, `release.days_until(deadline)`,
 `date.day_number()` and `Date(day_number: n)`, and its months: `date.plus_months(n)` and
 `date.plus_years(n)` keep the day where the target month has it and take its last day otherwise
-(2024-01-31 plus one month is 2024-02-29). `Today(zone: berlin).date()` is the date there now, and
-`Now().instant()` the instant; both take `clock:` for tests. Values write themselves:
-`date.string()` and `local.string()` in ISO 8601, `instant.string()` in RFC
-3339 UTC. Readers answer with what they read, and each formatter reads its own
-text back: `IsoText(t).date()`, `Rfc3339(t).instant()`,
-`FormattedDate(text:, pattern:).date()`. `Zone("Europe/Berlin")` uses the
-bundled tzdata. `berlin.instant(local)` resolves a local time: a gap throws
-`MissingLocalTime`, and a repeated hour takes the earlier instant unless
-`fold: Fold.later` asks for the other. `ZonedDateTime(instant:, zone:)` shows
-an instant there: `local_datetime()`, `offset()`, `abbreviation()`.
+(2024-01-31 plus one month is 2024-02-29). `TimeOfDay(9, 30)` is a time on a clock, and
+`LocalDateTime(date, time)` both. A pattern reads and writes other forms:
+`date.string("%d/%m/%Y")` and `Date(text, "%d/%m/%Y")`. Text that is no date is
+`TimeError.malformed(offset, expected)`, and a day that does not exist `TimeError.out_of_range`.
+
+`time/zone` has `Zone("Europe/Berlin")` with the bundled tzdata, and `FixedZone(offset)`.
+`berlin.instant(local)` finds the moment of a local time: one that the clocks skip is
+`TimeError.skipped`, and a repeated hour takes the earlier instant unless
+`fold: Fold.later` asks for the other. `ZonedDateTime(instant, zone)` shows a moment there: `local()`,
+`offset()`, `abbreviation()`, and `string()` with the offset. `Today(berlin).date()` is the date there
+now. What reads the clock takes a `clock:` for tests.
 
 `async` composes futures: `await Within(origin:, limit:).outcome()`
 and `Before(…)` bound one by time and throw `TimedOut`;

@@ -3,8 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "crypto/x509" take Certificate, CertificateChain, CertificateError, CertificateIdentity, VerifiedCertificateChain, TrustedCertificates;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 
 // A leaf verified up to a trusted CA for localhost, or refused for another host.
 object Bench {

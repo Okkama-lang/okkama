@@ -15,8 +15,7 @@ import "async/event" take Event;
 import "async/timeout" take Within, TimedOut;
 import "async/collect" take Raced;
 import "os/environment" take Environment;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 
 object Keeper {
     Keeper();

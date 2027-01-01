@@ -159,7 +159,7 @@ Several rules keep the surface flat.
   are nouns, `lines()`, `text()`; verbs are commands that answer
   nothing, `write`, `close`. An object that computes one thing has no
   `value()` or `result()`: its action names the answer,
-  `DaysBetween(left: a, right: b).count()`, `Crc32(bytes).checksum()`, or is
+  `Today(zone).date()`, `Crc32(bytes).checksum()`, or is
   an adjective when the answer is yes or no, `FileEncoding(name).supported()`.
   When the review started, 406 actions answered under a generic name; they
   were renamed module by module.
@@ -477,9 +477,9 @@ first large test of that bet.
 A style that removes accessors, overloads and second ways has costs, and
 they should be named.
 
-- **More objects.** A question that another library answers with a field
-  read becomes an object with an action: `DaysBetween(left: a, right: b)`
-  where Python writes `(b - a).days`. Each is small, but there are more of
+- **More objects.** A question that another library answers with a
+  function becomes an object with an action: `Crc32(bytes).checksum()`
+  where Python writes `crc32(bytes)`. Each is small, but there are more of
   them to name and to find, and `okkama man` is part of the answer to the
   finding.
 - **Less familiar shapes.** A programmer arriving from Java looks for
@@ -556,7 +556,7 @@ database bundled with the toolchain and never from the machine it runs on.
   variable (Section 22.6).
 - **A missing local time is a failure, not a guess.** On 8 March 2026,
   New York's clocks jump from 02:00 to 03:00, so 02:30 does not exist that
-  day. `instant` throws `MissingLocalTime` instead of choosing a nearby
+  day. `instant` throws `TimeError.skipped` instead of choosing a nearby
   moment. A repeated time in autumn takes the earlier instant unless the
   call says `fold: Fold.later`, so the choice is written in the code.
 

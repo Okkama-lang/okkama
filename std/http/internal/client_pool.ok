@@ -24,8 +24,7 @@ import "net/dns" take FixedResolution, Resolving;
 import "net/endpoint" take IpEndpoint;
 import "net/tls" take TlsClientPolicy;
 import "testing/time" take ManualClock;
-import "time/clock" take Instant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock, Timing;
 import "url/value" take ParsedUrl, UrlParts;
 
 // The conversations of a client. Every one holds one of connections. An HTTP/1.1 conversation in use, or one still connecting
@@ -422,7 +421,7 @@ object ClientDeadline<T> {
     }
 
     async outcome() is T {
-        if limit::Span::seconds == 0.rat() {
+        if limit.seconds() == 0.rat() {
             return await origin;
         }
         let bounded is Within<T> = Within(origin: origin, limit: limit, clock: clock);
@@ -1129,7 +1128,7 @@ hidden object NeverAnswering {
 async test "a step that takes longer than its timeout names the step" {
     let probe = NeverAnswering();
     let waiting is async () is int = probe.value;
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     let deadline is ClientDeadline<int> = ClientDeadline(
         origin: spawn waiting(),
         limit: Duration(seconds: 2.rat()),

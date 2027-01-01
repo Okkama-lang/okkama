@@ -87,7 +87,7 @@ mod tests {
         assert!(text[error.span().start as usize..].starts_with(at), "{error:?}");
     }
 
-    const ZONE: &str = "module runtime/time_zone v1.0.0;\n";
+    const ZONE: &str = "module runtime/time_zone v2.0.0;\n";
     const BUFFER: &str = "module runtime/buffer v1.0.0;\nnative object BufferState;\nnative object Other;\n";
 
     /// #1098: a native of the table keeps the table's parameters, result and
@@ -101,7 +101,7 @@ mod tests {
         refused("module runtime/application v1.0.0;\nnative object TerminalState;\n\
             native terminal_read(state is TerminalState, limit is int) is @byte;", "native terminal_read",
             "which is async (runtime.application::TerminalState, int) -> @byte");
-        let version = "Native \"timezone_version\" does not match runtime/time_zone@1::timezone_version/0 of the runtime, \
+        let version = "Native \"timezone_version\" does not match runtime/time_zone@2::timezone_version/0 of the runtime, \
             which is () -> string";
         refused(&format!("{ZONE}native timezone_version() is int;"), "native timezone_version", version);
         refused(&format!("{ZONE}native timezone_version() is void;"), "native timezone_version", version);
@@ -118,6 +118,6 @@ mod tests {
     fn a_native_outside_the_table_is_left_to_the_runtime() {
         lowered(&format!("{ZONE}native timezone_version(extra is int) is int;")).expect("another arity");
         lowered("module app/zone v1.0.0;\nnative timezone_version() is int;").expect("another module");
-        lowered("module runtime/time_zone v2.0.0;\nnative timezone_version() is int;").expect("another major version");
+        lowered("module runtime/time_zone v3.0.0;\nnative timezone_version() is int;").expect("another major version");
     }
 }

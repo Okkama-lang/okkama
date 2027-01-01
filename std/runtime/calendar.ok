@@ -1,0 +1,34 @@
+module runtime/calendar v1.0.0;
+
+// The native layer under time: the calls that module makes into the host
+// runtime. Programs use time instead; these declarations may change with the
+// runtime.
+
+// The fields of text written by pattern: year, month, day, hour, minute,
+// second, nanosecond and the offset from UTC in seconds; zero for what the
+// pattern does not have. parts is what the pattern may have: 1 a date, 2 a
+// time, 4 an offset, and their sums. Two items when nothing was read: 0 and
+// where text differs, or 1 and where pattern is wrong, in characters.
+native calendar_read(text is string, pattern is string, parts is int) is @int;
+
+// The fields written by pattern, "" for a pattern that is wrong.
+native calendar_written(
+    pattern is string,
+    parts is int,
+    year is int,
+    month is int,
+    day is int,
+    hour is int,
+    minute is int,
+    second is int,
+    nanosecond is int,
+    offset is int
+) is string;
+
+// The moment nanoseconds after 1970 in RFC 3339, at offset seconds from UTC;
+// "" when the year there is not 1 to 9999.
+native instant_text(nanoseconds is int, offset is int) is string;
+
+// The nanoseconds of a length of time such as `1h30m`, one item; or two, 0 and
+// where it stops being one, in characters.
+native duration_read(text is string) is @int;

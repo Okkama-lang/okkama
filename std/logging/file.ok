@@ -20,10 +20,8 @@ import "io/stream" take ByteSource, Closing, IoError, Writing;
 import "runtime/fs";
 import "strings" take Number;
 import "testing/time" take ManualClock;
-import "time/clock" take Instant, SystemClock, Timing;
-import "time/duration" take Duration;
-import "time/rfc3339" take Rfc3339;
-import "time/zone" take FixedZone, TimeZone;
+import "time" take Duration, Instant, SystemClock, Timing;
+import "time/zone" take FixedZone, TimeZone, ZonedDateTime;
 
 // When a log file rotates, and what its old file is called.
 role Rotating {
@@ -64,9 +62,9 @@ object IntervalRotation does Rotating {
     // from the start of 1970.
     IntervalRotation(
         interval is Duration,
-        zone is TimeZone = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()))
+        zone is TimeZone = FixedZone(Duration(seconds: 0.rat()))
     ) {
-        confirm interval::Span::seconds > 0.rat()
+        confirm interval.seconds() > 0.rat()
             else throw InvalidArgument.because("a log file rotates after more than no time");
         self.interval = interval;
         self.zone = zone;
@@ -78,13 +76,11 @@ object IntervalRotation does Rotating {
     }
 
     // The time in zone, with dashes for colons.
-    suffix(now is Instant) is string {
-        Rfc3339(origin: now, offset: zone.offset(now)).string().replace(":", "-");
-    }
+    suffix(now is Instant) is string { ZonedDateTime(now, zone).string().replace(":", "-"); }
 
     hidden period(at is Instant) is int {
-        let local = at.unix_duration()::Span::seconds + zone.offset(at)::Span::seconds;
-        (local / interval::Span::seconds).int();
+        let local = at.unix_duration().seconds() + zone.offset(at).seconds();
+        (local / interval.seconds()).int();
     }
 }
 
@@ -406,7 +402,7 @@ test "a log file appends, reopens and refuses writes once closed" {
 }
 
 test "a size and the clock decide when to rotate" {
-    let start = Instant(Duration(seconds: 1700000000.rat()));
+    let start = Instant(unix_seconds: 1700000000);
     let size = SizeRotation(10);
     test.ok(!size.needed(9, start, start));
     test.ok(size.needed(10, start, start));
@@ -417,8 +413,8 @@ test "a size and the clock decide when to rotate" {
     // 22:13:20 in UTC, 03:43:20 the next day in India.
     let day = Duration(seconds: 86400.rat());
     let utc = IntervalRotation(day);
-    let midnight = Instant(Duration(seconds: 1700006400.rat()));
-    test.ok(!utc.needed(1, start, Instant(Duration(seconds: 1700006399.rat()))));
+    let midnight = Instant(unix_seconds: 1700006400);
+    test.ok(!utc.needed(1, start, Instant(unix_seconds: 1700006399)));
     test.ok(utc.needed(1, start, midnight));
     test.ok(!utc.needed(1, midnight, start));
     test.is(utc.suffix(start), "2023-11-14T22-13-20Z");
@@ -478,7 +474,7 @@ test "a file that rotates by time follows the clock, also after a restart" {
     let path = scratch.path().child("app.log");
     let minute = Duration(seconds: 60.rat());
     // 22:13:20 on the day this file was not yet written.
-    let clock = ManualClock(Instant(Duration(seconds: 1700000000.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 1700000000));
     let logs = LogFile(
         path: path,
         rotation: IntervalRotation(minute),

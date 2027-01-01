@@ -2,7 +2,7 @@ module benchmark;
 
 import "blog" take Post;
 import "template2" take Template2;
-import "time/clock" take SystemClock;
+import "time" take SystemClock;
 import "io/stdout" take Stdout;
 import "template2/html" take Html;
 
@@ -16,9 +16,10 @@ main() is int {
     for (0..1000) -> iteration {
         page.html();
     }
-    Stdout().writeln(
-        clock.monotonic_instant().minus(before).nanoseconds().string(),
-        " ns / 1000 renders"
-    );
+    Stdout()
+        .writeln(
+            clock.monotonic_instant().minus(before).nanoseconds().string(),
+            " ns / 1000 renders"
+        );
     0;
 }

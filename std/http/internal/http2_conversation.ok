@@ -29,8 +29,7 @@ import "http/internal/http2_stream" take Http2Signal, Http2Stream;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/failure" take NetworkError;
 import "net/tls" take TlsError;
-import "time/clock" take SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock, Timing;
 
 // One connection.
 object Http2Conversation does HttpConversation, Closing, Http2Side {

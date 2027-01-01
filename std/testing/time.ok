@@ -10,8 +10,7 @@ module testing/time v2.0.0;
 // TestingError.outside_test.
 
 import "testing/context" take TestContext;
-import "time/clock" take Timing, Instant, MonotonicInstant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, Timing;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "compare" take Order;
@@ -30,9 +29,9 @@ object ManualClock does Timing {
     has open is Atomic<bool>;
 
     // Shows start; unless told, the first moment of 1970.
-    ManualClock(start is Instant = Instant(Duration(seconds: 0.rat()))) {
+    ManualClock(start is Instant = Instant(unix_seconds: 0)) {
         TestContext().require();
-        domain = clock_domain(true);
+        domain = clock_domain();
         wall = Atomic(start);
         elapsed = Atomic(Duration(seconds: 0.rat()));
         let nothing is @ManualWait = [];
@@ -50,7 +49,7 @@ object ManualClock does Timing {
     // The monotonic time now.
     monotonic_instant() is MonotonicInstant {
         self.require_open();
-        MonotonicInstant(origin: elapsed.value(), domain: domain);
+        MonotonicInstant(reading: elapsed.value(), domain: domain);
     }
 
     // Sets the wall time, as somebody setting the computer's clock does; the monotonic time and the waits stay.
@@ -68,7 +67,7 @@ object ManualClock does Timing {
     // Moves both times forward and wakes the waits that are due, the earliest first.
     advance(duration is Duration) is void {
         self.require_open();
-        confirm duration::Span::seconds >= 0.rat()
+        confirm duration.seconds() >= 0.rat()
             else throw InvalidArgument.because("a clock does not go back");
         let now = elapsed.value().plus(duration);
         wall.replace(wall.value().plus(duration));
@@ -85,9 +84,9 @@ object ManualClock does Timing {
     // Waits until the clock has moved by duration.
     async wait(duration is Duration) is void {
         self.require_open();
-        confirm duration::Span::seconds >= 0.rat()
+        confirm duration.seconds() >= 0.rat()
             else throw InvalidArgument.because("a wait is not below zero");
-        if duration::Span::seconds == 0.rat() {
+        if duration.seconds() == 0.rat() {
             return;
         }
         let deadline = elapsed.value().plus(duration);
@@ -154,13 +153,13 @@ hidden object ManualWait {
 
 test "a manual clock stands until it is moved" {
     let clock = ManualClock();
-    test.is(clock.instant(), Instant(Duration(seconds: 0.rat())));
+    test.is(clock.instant(), Instant(unix_seconds: 0));
     clock.advance(Duration(seconds: 2.rat()));
-    test.is(clock.monotonic_instant().reading()::Span::seconds, 2.rat());
-    clock.set_wall(Instant(Duration(seconds: 100.rat())));
+    test.is(clock.monotonic_instant().reading().seconds(), 2.rat());
+    clock.set_wall(Instant(unix_seconds: 100));
     clock.advance(Duration(seconds: 1.rat()));
-    test.is(clock.instant(), Instant(Duration(seconds: 101.rat())));
-    test.is(clock.monotonic_instant().reading()::Span::seconds, 3.rat());
+    test.is(clock.instant(), Instant(unix_seconds: 101));
+    test.is(clock.monotonic_instant().reading().seconds(), 3.rat());
     test.throws(InvalidArgument) {
         clock.advance(Duration(seconds: -1.rat()));
     };

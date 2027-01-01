@@ -27,8 +27,7 @@ import "mail/error" take MailError;
 import "mail/flags" take MailFlag, MailFlags;
 import "mail/message" take MailMessage, ParsedMail;
 import "random" take PcgRandom, Randomizing, SecureRandom;
-import "time/clock" take Instant, SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock;
 
 // A place that keeps messages.
 role MailKeeping {

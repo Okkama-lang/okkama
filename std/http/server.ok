@@ -69,8 +69,7 @@ import "net/failure" take NetworkError;
 import "net/ip" take IpAddress;
 import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening;
 import "net/tls" take TlsConnection, TlsError, TlsIdentity, TlsServerHandshake, TlsServerPolicy;
-import "time/clock" take SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock, Timing;
 import "url/value" take ParsedUrl, UrlParts;
 
 // An HTTP server on one listener.
@@ -1210,7 +1209,7 @@ hidden object HttpServerDeadline<T> {
     has waiting is Future<T>;
 
     HttpServerDeadline(waiting is Future<T>, limit is Duration, clock is Timing) {
-        if limit::Span::seconds == 0.rat() {
+        if limit.seconds() == 0.rat() {
             self.waiting = waiting;
         }
         else {
@@ -1300,7 +1299,7 @@ hidden object HttpServerDrain {
     has clock is Timing;
 
     HttpServerDrain(server is HttpServer, limit is Duration, clock is Timing) {
-        confirm limit::Span::seconds >= 0.rat()
+        confirm limit.seconds() >= 0.rat()
             else throw InvalidArgument.because("the limit of a drain is not negative");
         self.server = server;
         self.limit = limit;

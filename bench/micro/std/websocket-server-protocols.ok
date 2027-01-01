@@ -13,7 +13,7 @@ import "http/request_context" take HttpRequestContext;
 import "net/endpoint" take IpEndpoint;
 import "http/websocket" take WebSocketConnection, WebSocketLimits, WebSocketProtocols;
 import "http/websocket_origin" take SameOriginWebSockets;
-import "time/duration" take Duration;
+import "time" take Duration;
 
 
 

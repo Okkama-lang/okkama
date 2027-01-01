@@ -5,7 +5,7 @@ import "db" take DbError, DbInteger, DbNull, DbText, Execution;
 import "db/pool" take DbPool, PoolOptions;
 import "db/sqlite" take SqliteDatabase;
 import "fs" take Directory, TemporaryDirectory;
-import "time/duration" take Duration;
+import "time" take Duration;
 
 async main() is int {
     let c = Checks();

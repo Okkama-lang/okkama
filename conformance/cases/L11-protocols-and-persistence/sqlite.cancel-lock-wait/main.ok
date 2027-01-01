@@ -9,8 +9,7 @@ import "db/sqlite" take SqliteDatabase, SqliteConnection, SqliteOptions,
     SqliteTransactionMode;
 import "db" take DbError, TransactionOptions;
 import "fs" take TemporaryDirectory;
-import "time/duration" take Duration;
-import "time/clock" take SystemClock;
+import "time" take Duration, SystemClock;
 
 object Insert {
     has connection is SqliteConnection;

@@ -4,8 +4,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 
 
 object Bench {

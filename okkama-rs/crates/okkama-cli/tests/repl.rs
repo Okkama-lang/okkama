@@ -180,9 +180,9 @@ fn a_deep_recursion_fails_and_the_session_continues() {
 fn variables_of_imported_types_carry_over() {
     let (out, err) = repl(&[
         "import \"io/stdout\" as out;",
-        "import \"time/duration\";",
+        "import \"time\";",
         "let s = out.Stdout();",
-        "let d = [\"x\": duration.Duration(seconds: 1.rat())];",
+        "let d = [\"x\": time.Duration(seconds: 1.rat())];",
         "1 + 1",
         "s.writeln(\"still here\")",
         "d.size()",
@@ -254,8 +254,8 @@ fn a_task_a_cells_end_gave_up_never_wakes_in_a_later_cell() {
     const IMPORTS: [&str; 4] = [
         "import \"io/stdout\" take Stdout;",
         "import \"async/event\" take Event;",
-        "import \"time/clock\" take SystemClock;",
-        "import \"time/duration\" take Duration;",
+        "import \"time\" take SystemClock;",
+        "import \"time\" take Duration;",
     ];
     const WAITER: &str = "object Waiter { Waiter(); async sleeps() is int { \
         await SystemClock().wait(Duration(seconds: rat(1, 20))); Stdout().writeln(\"sleeper woke\"); 1; } }";

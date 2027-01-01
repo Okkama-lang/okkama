@@ -501,8 +501,7 @@ fn rust_a_frozen_call_is_released_by_cancel_and_within_with_or_without_the_hosts
     let path = rust_library().with_file_name("frozen.ok");
     std::fs::write(&path, String::from_utf8(declarations.stdout).unwrap().replacen("module rust_sample;", r#"module rust_sample;
 import "io/stdout" take Stdout;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 import "async/timeout" take Within, TimedOut;"#, 1) + r#"
 object Frozen { Frozen(); async read() is int { await frozen(); } }
 async main() is int {

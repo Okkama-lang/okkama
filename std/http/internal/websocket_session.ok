@@ -22,8 +22,7 @@ import "io" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "json" take Json, JsonField;
 import "random" take PcgRandom, Randomizing, SecureRandom;
-import "time/clock" take SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock, Timing;
 
 // An open connection. The transport closes with it, and with the object.
 object WebSocketSession does WebSocketConnection {

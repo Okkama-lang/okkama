@@ -12,9 +12,7 @@ import "compare" take Comparing, Order;
 import "error" take InvalidArgument;
 import "mail/error" take MailError;
 import "strings" take Number;
-import "time/clock" take Instant;
-import "time/date" take Date, InvalidDate;
-import "time/duration" take Duration;
+import "time" take Date, Duration, Instant, TimeError;
 import "time/zone" take FixedZone, ZonedDateTime;
 
 hidden const WEEKDAYS = "MonTueWedThuFriSatSun";
@@ -54,7 +52,7 @@ object MailDate does Comparing<MailDate> {
     // offset is unknown. InvalidArgument outside of the years 1 to 9999.
     MailDate(time is ZonedDateTime, offset_known is bool = true) {
         let minutes = if offset_known {
-            (time.offset()::Span::seconds / 60.rat()).int();
+            (time.offset().seconds() / 60.rat()).int();
         }
         else {
             0;
@@ -73,7 +71,7 @@ object MailDate does Comparing<MailDate> {
     }
 
     // The instant.
-    instant() is Instant { Instant(Duration(seconds: seconds.rat())); }
+    instant() is Instant { Instant(unix_seconds: seconds); }
 
     // The instant and the sender's offset.
     date_time() is ZonedDateTime {
@@ -92,7 +90,7 @@ object MailDate does Comparing<MailDate> {
     // `Thu, 12 Nov 2026 20:26:19 +0500`.
     string() is string {
         let local = seconds + offset * 60;
-        let iso = Instant(Duration(seconds: local.rat())).string(); // 2026-11-12T20:26:19Z
+        let iso = Instant(unix_seconds: local).string(); // 2026-11-12T20:26:19Z
         let days = ((local + 62135596800) / 86400).int();
         let day = days % 7 * 3;
         let month = Number(iso.slice(5, 7)).int() * 3;
@@ -112,9 +110,7 @@ hidden object DateSecond {
     }
 
     number(offset is int) is int {
-        let exact = instant.unix_duration()::Span::seconds;
-        let whole = exact.int();
-        let second = if exact < whole.rat(): whole - 1 else: whole;
+        let second = instant.unix_seconds();
         let local = second + offset * 60;
         confirm local >= -62135596800 && local < 253402300800
             else throw InvalidArgument.because("a date of mail is within the years 1 to 9999");
@@ -149,7 +145,7 @@ hidden object DateReading {
         let number = try {
             Date(year: full, month: (at / 3).int() + 1, day: Number(day).int()).day_number();
         }
-        catch failure is InvalidDate {
+        catch failure is TimeError {
             throw MailError.malformed("a date", 0, "no such day");
         };
         let place = zone else "-0000";
@@ -193,7 +189,7 @@ hidden object UncommentedText {
 }
 
 test "a date is written with its offset" {
-    let instant = Instant(Duration(seconds: 1794497179.rat()));
+    let instant = Instant(unix_seconds: 1794497179);
     test.is(MailDate(instant).string(), "Thu, 12 Nov 2026 15:26:19 +0000");
     let there = (minutes is int) is ZonedDateTime {
         ZonedDateTime(
@@ -215,7 +211,7 @@ test "a date is written with its offset" {
     );
     test.is(MailDate(old).string(), "Thu, 12 Nov 2026 16:19:19 +0053");
     test.throws(InvalidArgument) {
-        MailDate(Instant(Duration(seconds: 253402300800.rat())));
+        MailDate(Instant(unix_seconds: 253402300800));
     };
 }
 
@@ -246,7 +242,7 @@ test "a date is read as mail programs write it" {
     }
     let date = MailDate(good);
     test.is(date.instant().string(), "2026-11-12T15:26:19Z");
-    test.is(date.date_time().local_datetime().string(), "2026-11-12T20:26:19");
+    test.is(date.date_time().local().string(), "2026-11-12T20:26:19");
     test.is(MailDate(date.date_time()), date);
     test.is(date.order(MailDate("Thu, 12 Nov 2026 15:26:20 GMT")), Order.less);
 }

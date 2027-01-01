@@ -7,8 +7,7 @@ import "http/redirect" take Redirecting;
 import "http" take Header, Headers, HttpVersion, Request, Response, Status;
 import "net/endpoint" take IpEndpoint;
 import "http/exchange" take ClientResponse, ExchangeDetails, Exchanging;
-import "time/clock" take Instant, MonotonicInstant, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, Timing;
 
 
 object Origin does Exchanging { has details is ExchangeDetails; Origin(details is ExchangeDetails) { self.details=details; } async response(request is Request) is ClientResponse { ClientResponse(request,Response(status:Status.ok,headers:Headers(Header("Cache-Control","max-age=60"),Header("X-Value",request::Head::headers.text("X-Value")))),details); } }

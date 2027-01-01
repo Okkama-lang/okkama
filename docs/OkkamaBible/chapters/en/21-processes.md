@@ -13,7 +13,7 @@ how work moves into another process, and what an embedder can deny.
 ## 21.1 One door to the host
 
 An Okkama program cannot open a file by itself. `io/stdout`, `fs`,
-`net/tcp`, `time/clock` and the rest of the library that touches the host
+`net/tcp`, `time` and the rest of the library that touches the host
 are written in Okkama, and each of them ends, a few calls down, in a
 declaration such as this one from `runtime/time`:
 
@@ -187,7 +187,7 @@ replay needs no patched system calls.
 
 The clock keeps one more promise. A monotonic instant carries the *domain*
 of the clock that made it, and subtracting or comparing instants of two
-domains throws `IncompatibleClock` instead of returning a number that means
+domains throws `InvalidArgument` instead of returning a number that means
 nothing: a reading of the manual clock and a reading of the system clock
 are not on one line, and std will not pretend they are. An instant made
 directly, as `FixedClock` makes its own, belongs to the `explicit` domain.

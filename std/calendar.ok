@@ -5,7 +5,7 @@ import "collections/sequence" take Sequencing;
 import "compare" take Comparing, Order;
 import "error" take OutOfRange;
 import "size" take Sizing;
-import "time/date" take Date, GregorianDay, InvalidDate, Weekday;
+import "time" take Date, TimeError, Weekday;
 
 // Years, months and weeks of the Gregorian calendar. Each is made from its
 // numbers or from a date inside it, and walks its parts.
@@ -33,17 +33,17 @@ import "time/date" take Date, GregorianDay, InvalidDate, Weekday;
 //     IsoWeek(2026, 53).last().string();              // "2027-01-03"
 //
 // Year(2028).leap() tells a leap year. Years are 1 to 9999. A year, a month or
-// a week that does not exist or leaves those years is InvalidDate, as for
+// a week that does not exist or leaves those years is TimeError.out_of_range, as for
 // Date.
 
 // A year: its twelve months in order.
 object Year does Comparing<Year>, Sequencing<Month>, Iterating<Month>, Sizing {
     has year_value is int;
 
-    // Year 1 to 9999; any other is InvalidDate.
+    // Year 1 to 9999; any other is TimeError.out_of_range.
     Year(year is int) {
         confirm year >= 1 && year <= 9999
-            else throw InvalidDate.because("year must be within 1..9999");
+            else throw TimeError.out_of_range("year must be within 1..9999");
         year_value = year;
     }
 
@@ -95,12 +95,12 @@ object Month does Comparing<Month>, Sequencing<Date>, Iterating<Date>, Sizing {
     has year_value is int;
     has month_value is int;
 
-    // Month 1 to 12 of year 1 to 9999; any other is InvalidDate.
+    // Month 1 to 12 of year 1 to 9999; any other is TimeError.out_of_range.
     Month(year is int, month is int) {
         confirm year >= 1 && year <= 9999
-            else throw InvalidDate.because("year must be within 1..9999");
+            else throw TimeError.out_of_range("year must be within 1..9999");
         confirm month >= 1 && month <= 12
-            else throw InvalidDate.because("month must be within 1..12");
+            else throw TimeError.out_of_range("month must be within 1..12");
         year_value = year;
         month_value = month;
     }
@@ -121,10 +121,10 @@ object Month does Comparing<Month>, Sequencing<Date>, Iterating<Date>, Sizing {
     }
 
     // The rows of a wall calendar: the 4 to 6 weeks, each beginning on first,
-    // that hold the month. A row outside years 1 to 9999 is InvalidDate.
+    // that hold the month. A row outside years 1 to 9999 is TimeError.out_of_range.
     weeks(first is Weekday = Weekday.monday) is @Week {
         let start = self.first();
-        let lead is int = WeekdayPlace(first).before(GregorianDay(start).number());
+        let lead is int = WeekdayPlace(first).before(start.day_number());
         let top = Week(start, first);
         (0..((lead + self.size() + 6) / 7).int()).map() -> row { top.shifted(row); };
     }
@@ -133,7 +133,7 @@ object Month does Comparing<Month>, Sequencing<Date>, Iterating<Date>, Sizing {
     shifted(months is int) is Month {
         let index is int = year_value * 12 + month_value - 1 + months;
         confirm index >= 12 && index < 120000
-            else throw InvalidDate.because("the month is outside years 1..9999");
+            else throw TimeError.out_of_range("the month is outside years 1..9999");
         let year is int = (index / 12).int();
         Month(year, index - year * 12 + 1);
     }
@@ -199,12 +199,12 @@ object Week does Comparing<Week>, Sequencing<Date>, Iterating<Date>, Sizing {
     has start is int;
 
     // The week that date is in, beginning on first. A week that leaves years 1
-    // to 9999 is InvalidDate.
+    // to 9999 is TimeError.out_of_range.
     Week(date is Date, first is Weekday = Weekday.monday) {
-        let number is int = GregorianDay(date).number();
+        let number is int = date.day_number();
         let begins is int = number - WeekdayPlace(first).before(number);
         confirm begins >= 1 && begins <= 3652053
-            else throw InvalidDate.because("the week leaves years 1..9999");
+            else throw TimeError.out_of_range("the week leaves years 1..9999");
         start = begins;
     }
 
@@ -218,13 +218,13 @@ object Week does Comparing<Week>, Sequencing<Date>, Iterating<Date>, Sizing {
     shifted(weeks is int) is ^Week {
         let begins is int = start + weeks * 7;
         confirm begins >= 1 && begins <= 3652053
-            else throw InvalidDate.because("the week leaves years 1..9999");
+            else throw TimeError.out_of_range("the week leaves years 1..9999");
         ^start = begins;
     }
 
     // Whether date is in the week.
     contains(date is Date) is bool {
-        let number is int = GregorianDay(date).number();
+        let number is int = date.day_number();
         number >= start && number < start + 7;
     }
 
@@ -238,14 +238,14 @@ object Week does Comparing<Week>, Sequencing<Date>, Iterating<Date>, Sizing {
     item(index is int) is Date {
         confirm index >= 0 && index < 7
             else throw OutOfRange.because("date index is outside the week");
-        GregorianDay(start + index).date();
+        Date(day_number: start + index);
     }
 
     // The first day.
-    first() is Date { GregorianDay(start).date(); }
+    first() is Date { Date(day_number: start); }
 
     // The seventh day.
-    last() is Date { GregorianDay(start + 6).date(); }
+    last() is Date { Date(day_number: start + 6); }
 
     // Earlier weeks come first.
     order(other is Week) is Order { start.order(other::Calendar::day_number); }
@@ -262,14 +262,14 @@ object IsoWeek does Comparing<IsoWeek>, Sequencing<Date>, Iterating<Date>, Sizin
     has start is int;
 
     // Week 1 to 52 or 53 of year; a week the year does not have is
-    // InvalidDate.
+    // TimeError.
     IsoWeek(year is int, week is int) {
         let weeks = IsoYear(year);
         confirm week >= 1 && week <= weeks.size()
-            else throw InvalidDate.because("the ISO year has no such week");
+            else throw TimeError.out_of_range("the ISO year has no such week");
         let begins is int = weeks.start() + (week - 1) * 7;
         confirm begins <= 3652053
-            else throw InvalidDate.because("the week leaves years 1..9999");
+            else throw TimeError.out_of_range("the week leaves years 1..9999");
         year_value = year;
         week_value = week;
         start = begins;
@@ -277,11 +277,11 @@ object IsoWeek does Comparing<IsoWeek>, Sequencing<Date>, Iterating<Date>, Sizin
 
     // The week that date is in.
     IsoWeek(date is Date) {
-        let number is int = GregorianDay(date).number();
+        let number is int = date.day_number();
         let begins is int = number - (number - 1) % 7;
         confirm begins <= 3652053
-            else throw InvalidDate.because("the week leaves years 1..9999");
-        let year is int = GregorianDay(begins + 3).date()::Calendar::year;
+            else throw TimeError.out_of_range("the week leaves years 1..9999");
+        let year is int = Date(day_number: begins + 3)::Calendar::year;
         year_value = year;
         week_value = ((begins - IsoYear(year).start()) / 7).int() + 1;
         start = begins;
@@ -297,11 +297,11 @@ object IsoWeek does Comparing<IsoWeek>, Sequencing<Date>, Iterating<Date>, Sizin
     }
 
     // The week `weeks` later; negative: earlier.
-    shifted(weeks is int) is IsoWeek { IsoWeek(GregorianDay(start + weeks * 7).date()); }
+    shifted(weeks is int) is IsoWeek { IsoWeek(Date(day_number: start + weeks * 7)); }
 
     // Whether date is in the week.
     contains(date is Date) is bool {
-        let number is int = GregorianDay(date).number();
+        let number is int = date.day_number();
         number >= start && number < start + 7;
     }
 
@@ -315,14 +315,14 @@ object IsoWeek does Comparing<IsoWeek>, Sequencing<Date>, Iterating<Date>, Sizin
     item(index is int) is Date {
         confirm index >= 0 && index < 7
             else throw OutOfRange.because("date index is outside the week");
-        GregorianDay(start + index).date();
+        Date(day_number: start + index);
     }
 
     // Its Monday.
-    first() is Date { GregorianDay(start).date(); }
+    first() is Date { Date(day_number: start); }
 
     // Its Sunday.
-    last() is Date { GregorianDay(start + 6).date(); }
+    last() is Date { Date(day_number: start + 6); }
 
     // Earlier weeks come first.
     order(other is IsoWeek) is Order {
@@ -346,7 +346,7 @@ hidden object IsoYear {
 
     IsoYear(year is int) {
         confirm year >= 1 && year <= 9999
-            else throw InvalidDate.because("year must be within 1..9999");
+            else throw TimeError.out_of_range("year must be within 1..9999");
         let prior is int = year - 1;
         self.year = year;
         before = prior * 365 + (prior / 4).int() - (prior / 100).int() + (prior / 400).int();
@@ -376,7 +376,7 @@ hidden object SevenDates {
     }
 
     cursor() is Cursor<Date> {
-        let first = GregorianDay(start).date();
+        let first = Date(day_number: start);
         let month = Month(first);
         let day is int = first::Calendar::day;
         let left is int = month.size() - day;
@@ -458,10 +458,10 @@ test "a year knows whether it is leap and walks its months" {
     test.throws(OutOfRange) {
         year.item(12);
     };
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         Year(0);
     };
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         Year(10000);
     };
 }
@@ -498,13 +498,13 @@ test "a month walks its own dates" {
     test.throws(OutOfRange) {
         august.item(-1);
     };
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         Month(2026, 13);
     };
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         Month(2026, 0);
     };
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         Month(10000, 1);
     };
 }
@@ -525,10 +525,10 @@ test "a month is found by date, compared and shifted across years" {
     test.ok(august.order(Month(2026, 8)) == Order.equal);
     test.is(Month(1, 2).shifted(-1).string(), "0001-01");
     test.is(Month(9999, 11).shifted(1).string(), "9999-12");
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         Month(1, 1).shifted(-1);
     };
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         Month(9999, 12).shifted(1);
     };
 }
@@ -549,10 +549,10 @@ test "the weeks of a month are whole rows from the chosen first day" {
         .map() -> date { date::Calendar::day.string(); };
     test.is(days.join(" "), "23 24 25 26 27 28 1");
     test.is(Month(1, 1).weeks().first().first().string(), "0001-01-01");
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         Month(1, 1).weeks(Weekday.tuesday);
     };
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         Month(9999, 12).weeks();
     };
 }
@@ -579,10 +579,10 @@ test "a week holds the seven days around a date" {
     test.throws(OutOfRange) {
         week.item(7);
     };
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         Week(Date(year: 9999, month: 12, day: 31));
     };
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         Week(Date(year: 1, month: 1, day: 1)).shifted(-1).string();
     };
 }
@@ -596,16 +596,16 @@ test "ISO weeks run Monday to Sunday and know how many a year has" {
     test.is(week.string(), "2026-W01");
     test.is(IsoWeek(2026, 53).first().string(), "2026-12-28");
     test.is(IsoWeek(2020, 53).last().string(), "2021-01-03");
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         IsoWeek(2027, 53);
     };
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         IsoWeek(2026, 0);
     };
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         IsoWeek(0, 1);
     };
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         IsoWeek(9999, 52);
     };
     test.is(IsoWeek(1, 1).first().string(), "0001-01-01");
@@ -635,7 +635,7 @@ test "an ISO week is found by date, in its own year" {
     test.throws(OutOfRange) {
         closing.item(7);
     };
-    test.throws(InvalidDate) {
+    test.throws(TimeError) {
         IsoWeek(1, 1).shifted(-1);
     };
 }

@@ -24,7 +24,7 @@ DYLIB = "dylib" if platform.system() == "Darwin" else "so"
 PROGRAM = """module copy_probe;
 import "./native" take take, give;
 import "io/stdout" take Stdout;
-import "time/clock" take SystemClock;
+import "time" take SystemClock;
 
 async main() is int {
     let clock = SystemClock();

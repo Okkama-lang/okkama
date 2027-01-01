@@ -80,7 +80,7 @@ operators/Negating
 operators/Remaindering
 operators/Subtracting
 size/Sizing
-time/clock/Timing
+time/Timing
 time/zone/TimeZone
 toml/value/TomlMaybeReader
 url/query/ParameterParsing

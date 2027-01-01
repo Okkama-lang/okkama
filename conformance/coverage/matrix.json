@@ -23197,6 +23197,39 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.RUNTIME.CALENDAR",
+   "discrepancies": [],
+   "family": "Standard library: runtime",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/runtime/calendar.ok"
+   ],
+   "status": "informative",
+   "title": "std runtime/calendar public contract (no public declarations)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "normal": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.RUNTIME.CBOR",
    "discrepancies": [],
    "family": "Standard library: runtime",
@@ -25710,9 +25743,15 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L09.time.calendar-dates",
+      "L09.time.durations",
+      "L09.time.rfc3339",
       "L10.clock.monotonic-order"
      ],
      "mandatory_cases": [
+      "L09.time.calendar-dates",
+      "L09.time.durations",
+      "L09.time.rfc3339",
       "L10.clock.monotonic-order"
      ],
      "requirement": "required"
@@ -25723,323 +25762,49 @@
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
      "cases": [
-      "L09.time.operators",
-      "L10.clock.monotonic-order"
-     ],
-     "mandatory_cases": [
-      "L09.time.operators",
-      "L10.clock.monotonic-order"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TIME.CLOCK",
-   "discrepancies": [],
-   "family": "Standard library: time",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/time/clock.ok"
-   ],
-   "status": "mandatory",
-   "title": "std time/clock public contract (IncompatibleClock, Instant, InvalidWait, MonotonicInstant, Now, SystemClock, Timing)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L09.time.calendar-dates"
-     ],
-     "mandatory_cases": [
-      "L09.time.calendar-dates"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L09.time.calendar-dates"
-     ],
-     "mandatory_cases": [
-      "L09.time.calendar-dates"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.time.calendar-dates"
-     ],
-     "mandatory_cases": [
-      "L09.time.calendar-dates"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TIME.DATE",
-   "discrepancies": [],
-   "family": "Standard library: time",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/time/date.ok"
-   ],
-   "status": "mandatory",
-   "title": "std time/date public contract (Date, DaysBetween, GregorianDay, InvalidDate, Weekday)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TIME.DAY",
-   "discrepancies": [],
-   "family": "Standard library: time",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/time/day.ok"
-   ],
-   "status": "mandatory",
-   "title": "std time/day public contract (InvalidTimeOfDay, TimeOfDay)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L09.time.durations"
-     ],
-     "mandatory_cases": [
-      "L09.time.durations"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
+      "L09.time.calendar-dates",
       "L09.time.duration-int-seconds",
       "L09.time.duration-unit-constructor",
-      "L09.time.durations"
+      "L09.time.durations",
+      "L09.time.rfc3339"
      ],
      "mandatory_cases": [
+      "L09.time.calendar-dates",
       "L09.time.duration-int-seconds",
       "L09.time.duration-unit-constructor",
-      "L09.time.durations"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
       "L09.time.durations",
-      "L09.time.operators"
+      "L09.time.rfc3339"
      ],
-     "mandatory_cases": [
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L09.time.calendar-dates",
       "L09.time.durations",
-      "L09.time.operators"
+      "L09.time.operators",
+      "L09.time.rfc3339",
+      "L10.clock.monotonic-order"
+     ],
+     "mandatory_cases": [
+      "L09.time.calendar-dates",
+      "L09.time.durations",
+      "L09.time.operators",
+      "L09.time.rfc3339",
+      "L10.clock.monotonic-order"
      ],
      "requirement": "required"
     }
    },
-   "contract": "STD.TIME.DURATION",
+   "contract": "STD.TIME",
    "discrepancies": [],
    "family": "Standard library: time",
    "scope": "stdlib",
    "spec_refs": [
-    "std/time/duration.ok"
+    "std/time.ok"
    ],
    "status": "mandatory",
-   "title": "std time/duration public contract (Duration, DurationString, InvalidDuration)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TIME.FORMAT",
-   "discrepancies": [],
-   "family": "Standard library: time",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/time/format.ok"
-   ],
-   "status": "mandatory",
-   "title": "std time/format public contract (FormattedDate, FormattedLocalDateTime, InvalidFormattedDate, InvalidFormattedLocalDateTime, InvalidTimePattern)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L09.time.calendar-dates"
-     ],
-     "mandatory_cases": [
-      "L09.time.calendar-dates"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.time.calendar-dates"
-     ],
-     "mandatory_cases": [
-      "L09.time.calendar-dates"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TIME.ISO",
-   "discrepancies": [],
-   "family": "Standard library: time",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/time/iso.ok"
-   ],
-   "status": "mandatory",
-   "title": "std time/iso public contract (InvalidIsoDate, InvalidIsoLocalDateTime, IsoDate, IsoLocalDateTime, IsoText)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TIME.LOCAL_DATETIME",
-   "discrepancies": [],
-   "family": "Standard library: time",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/time/local_datetime.ok"
-   ],
-   "status": "mandatory",
-   "title": "std time/local_datetime public contract (LocalDateTime)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L09.time.rfc3339"
-     ],
-     "mandatory_cases": [
-      "L09.time.rfc3339"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L09.time.rfc3339"
-     ],
-     "mandatory_cases": [
-      "L09.time.rfc3339"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.time.rfc3339"
-     ],
-     "mandatory_cases": [
-      "L09.time.rfc3339"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TIME.RFC3339",
-   "discrepancies": [],
-   "family": "Standard library: time",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/time/rfc3339.ok"
-   ],
-   "status": "mandatory",
-   "title": "std time/rfc3339 public contract (InvalidRfc3339, InvalidRfc3339Offset, Rfc3339)"
+   "title": "std time public contract (Date, Duration, Instant, LocalDateTime, MonotonicInstant, Now, SystemClock, TimeError, TimeOfDay, Timing, Weekday)"
   },
   {
    "aspects": {
@@ -26084,7 +25849,7 @@
     "std/time/zone.ok"
    ],
    "status": "mandatory",
-   "title": "std time/zone public contract (FixedZone, Fold, InvalidTimeZone, MissingLocalTime, TimeZone, TimeZoneDatabaseVersion, Today, UnknownTimeZone, Zone, ZoneObservation, Zoned, ZonedDateTime)"
+   "title": "std time/zone public contract (FixedZone, Fold, TimeZone, TimeZoneDatabaseVersion, Today, Zone, ZonedDateTime)"
   },
   {
    "aspects": {
@@ -31851,17 +31616,6 @@
    "STD.TEXT [normal]",
    "STD.TEXT [boundary]",
    "STD.TEXT [invalid]",
-   "STD.TIME.CLOCK [invalid]",
-   "STD.TIME.DAY [normal]",
-   "STD.TIME.DAY [boundary]",
-   "STD.TIME.DAY [invalid]",
-   "STD.TIME.FORMAT [normal]",
-   "STD.TIME.FORMAT [boundary]",
-   "STD.TIME.FORMAT [invalid]",
-   "STD.TIME.ISO [boundary]",
-   "STD.TIME.LOCAL_DATETIME [normal]",
-   "STD.TIME.LOCAL_DATETIME [boundary]",
-   "STD.TIME.LOCAL_DATETIME [invalid]",
    "STD.TOML.VALUE [invalid]",
    "STD.UNICODE.CHARACTER [normal]",
    "STD.UNICODE.CHARACTER [boundary]",
@@ -32139,9 +31893,6 @@
    "STD.TESTING.SNAPSHOT",
    "STD.TESTING.TIME",
    "STD.TEXT",
-   "STD.TIME.DAY",
-   "STD.TIME.FORMAT",
-   "STD.TIME.LOCAL_DATETIME",
    "STD.UNICODE.CHARACTER",
    "STD.URL.FORM",
    "STD.UUID.GENERATION",
@@ -32165,5 +31916,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "576e4422429e67fe576b996b64af3b82e7edfec0db90a6c37d7a0a3e2e46bf3d"
+ "suite_tree_sha256": "db85ec13aa069f53effe3b4612ed3a17e341149f59ce17d8f3027466d0ad49f0"
 }

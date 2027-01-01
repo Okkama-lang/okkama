@@ -137,15 +137,15 @@ native json_node_write(origin is JsonNodeState, indentation is int) is string;
 native json_quoted(value is string) is string;
 
 // A log record's line with its final LF as UTF-8 (#1201, #1785), JSON or text:
-// the time from instant and offset as rfc3339_text writes it, name, message and
+// the time, nanoseconds after 1970 at offset seconds from UTC, as instant_text writes it, name, message and
 // cause quoted as json_quoted quotes, the process id in decimal and the compact
 // text of fields. No cause is written for "". DEL, C1 and the Unicode line
 // separators are escaped, so a record is one physical line. Empty for a time
-// that rfc3339_text leaves empty.
+// that instant_text leaves empty.
 native log_line(
     json is bool,
-    instant is rat,
-    offset is rat,
+    instant is int,
+    offset is int,
     level is string,
     name is string,
     process is int,

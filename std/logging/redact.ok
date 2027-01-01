@@ -10,8 +10,7 @@ import "json" take Json, JsonField, JsonKind;
 import "logging/level" take LogLevel;
 import "logging/record" take LogRecord;
 import "logging/write" take LogWriting, CollectedLogs;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Instant;
 
 // Records with some fields replaced, however deep in the others they are.
 object RedactedLogs does LogWriting {
@@ -139,7 +138,7 @@ test "redaction replaces the named fields at any depth and keeps the rest in ord
         for [logs, starred] -> writing {
             writing.write(
                 LogRecord(
-                    time: Instant(Duration(seconds: 0.rat())),
+                    time: Instant(unix_seconds: 0),
                     level: LogLevel.info,
                     name: "app",
                     message: "hi",
@@ -169,7 +168,7 @@ test "redaction replaces the named fields at any depth and keeps the rest in ord
 test "a redacted cause keeps the record and hides the text" {
     let kept = CollectedLogs();
     let logs = RedactedCauseLogs(kept);
-    let time = Instant(Duration(seconds: 0.rat()));
+    let time = Instant(unix_seconds: 0);
     logs.write(LogRecord(time: time, level: LogLevel.info, name: "app", message: "up"));
     logs.write(
         LogRecord(

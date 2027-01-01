@@ -1,15 +1,11 @@
-//! `runtime/time_zone` (встроенный tzdb 2026c, `tzdb.dat`), включая
-//! правило POSIX после последнего перехода. Шаблоны `%Y-%m-%d …` читает и
-//! пишет std (`time/format`, #13).
-use super::support::{failed, int, int_value, java_long, string, text};
+//! Time zones for `runtime/time_zone`: the bundled tzdb 2026c (`tzdb.dat`) with the POSIX rule that holds after the last
+//! transition. Sparrow's calendar provider calls it.
 use super::Error;
-use crate::{IntValue, Value, abi::Native};
-use std::collections::{BTreeSet, HashMap};
+use super::calendar::{civil, month_days};
+use std::collections::HashMap;
 use std::rc::Rc;
 
-// ===================== runtime/time_zone =====================
-
-const VERSION: &str = "2026c";
+pub const VERSION: &str = "2026c";
 
 fn little16(bytes: &[u8], at: usize) -> usize {
     usize::from(u16::from_le_bytes([bytes[at], bytes[at + 1]]))
@@ -237,8 +233,8 @@ fn parse_posix(source: &str) -> Checked<Option<Footer>> {
     Ok(Some(footer))
 }
 
-fn load_zone(native: Native, name: &str) -> Checked<Zone> {
-    let bytes = zone_file(name).ok_or_else(|| failed(native))?;
+fn load_zone(name: &str) -> Checked<Zone> {
+    let bytes = zone_file(name).ok_or_else(|| trap("No such time zone"))?;
     let mut counts = header(bytes, 0)?;
     let mut offset = 44;
     let mut time_size = 4;
@@ -301,49 +297,23 @@ fn load_zone(native: Native, name: &str) -> Checked<Zone> {
     })
 }
 
-fn zone(native: Native, name: &str) -> Checked<Rc<Zone>> {
+fn zone(name: &str) -> Checked<Rc<Zone>> {
     thread_local! {
         static CACHE: std::cell::RefCell<HashMap<String, Rc<Zone>>> = std::cell::RefCell::new(HashMap::new());
     }
     if let Some(zone) = CACHE.with(|cache| cache.borrow().get(name).cloned()) {
         return Ok(zone);
     }
-    let zone = Rc::new(load_zone(native, name)?);
+    let zone = Rc::new(load_zone(name)?);
     CACHE.with(|cache| cache.borrow_mut().insert(name.to_string(), zone.clone()));
     Ok(zone)
 }
 
-fn leap(year: i64) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-}
-
-fn month_days(year: i64, month: i64) -> i64 {
-    match month {
-        2 => {
-            if leap(year) {
-                29
-            } else {
-                28
-            }
-        }
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
-
+/// The day number of a date, counted from 0001-01-01 (day 1).
 fn ordinal(year: i64, month: i64, day: i64) -> i64 {
-    let previous = year.wrapping_sub(1);
-    let mut before = (367 * month - 362) / 12;
-    if month > 2 {
-        before += if leap(year) { -1 } else { -2 };
-    }
-    previous
-        .wrapping_mul(365)
-        .wrapping_add(previous / 4)
-        .wrapping_sub(previous / 100)
-        .wrapping_add(previous / 400)
-        .wrapping_add(before)
-        .wrapping_add(day)
+    let previous = year - 1;
+    let before = (1..month).map(|month| month_days(year, month)).sum::<i64>();
+    previous * 365 + previous / 4 - previous / 100 + previous / 400 + before + day
 }
 
 fn rule_day(year: i64, rule: &Rule) -> i64 {
@@ -361,207 +331,62 @@ fn transition(year: i64, rule: &Rule, offset_before: i64) -> i64 {
     (ordinal(year, rule.month, day) - 719_163) * 86_400 + rule.seconds - offset_before
 }
 
-fn year_from_seconds(seconds: i64) -> i64 {
-    let target = seconds.div_euclid(86_400) + 719_163;
-    let (mut low, mut high) = (1, 9999);
-    while low < high {
-        let middle = (low + high + 1) / 2;
-        if ordinal(middle, 1, 1) <= target {
-            low = middle;
-        } else {
-            high = middle - 1;
-        }
+impl Zone {
+    /// The offset `seconds` after 1970, whether daylight saving time is in effect then, and what it is called.
+    fn at(&self, seconds: i64) -> (i64, bool, &str) {
+        if let (Some(last), Some(footer)) = (self.transitions.last(), &self.footer)
+            && seconds > *last {
+                let standard = (footer.standard_offset, false, footer.standard_name.as_str());
+                let (Some(name), Some(start), Some(end)) = (&footer.daylight_name, &footer.start, &footer.end) else {
+                    return standard;
+                };
+                let year = civil(seconds.div_euclid(86_400)).0;
+                let start = transition(year, start, footer.standard_offset);
+                let end = transition(year, end, footer.daylight_offset);
+                let daylight = if start < end {
+                    seconds >= start && seconds < end
+                } else {
+                    seconds >= start || seconds < end
+                };
+                return if daylight { (footer.daylight_offset, true, name) } else { standard };
+            }
+        let found = self.transitions.partition_point(|transition| *transition <= seconds);
+        let kind = &self.types[if found > 0 { self.indices[found - 1] } else { 0 }];
+        (kind.offset, kind.daylight, &kind.abbreviation)
     }
-    low
 }
 
-fn observation(native: Native, name: &str, seconds: i64) -> Checked<Type> {
-    let zone = zone(native, name)?;
-    let transitions = &zone.transitions;
-    if let (Some(last), Some(footer)) = (transitions.last(), &zone.footer)
-        && seconds > *last {
-            let Some(daylight_name) = &footer.daylight_name else {
-                return Ok(Type {
-                    offset: footer.standard_offset,
-                    daylight: false,
-                    abbreviation: footer.standard_name.clone(),
-                });
-            };
-            let year = year_from_seconds(seconds);
-            let start = transition(year, footer.start.as_ref().expect("rules"), footer.standard_offset);
-            let end = transition(year, footer.end.as_ref().expect("rules"), footer.daylight_offset);
-            let daylight = if start < end {
-                seconds >= start && seconds < end
-            } else {
-                seconds >= start || seconds < end
-            };
-            return Ok(Type {
-                offset: if daylight { footer.daylight_offset } else { footer.standard_offset },
-                daylight,
-                abbreviation: if daylight { daylight_name.clone() } else { footer.standard_name.clone() },
-            });
-        }
-    let found = transitions.partition_point(|transition| *transition <= seconds);
-    let index = if found > 0 { zone.indices[found - 1] } else { 0 };
-    Ok(zone.types[index].clone())
+/// Whether the database has zone `name`.
+pub fn zone_known(name: &str) -> bool {
+    zone_file(name).is_some()
 }
 
-fn floor_seconds(value: &Value) -> Result<i64, Error> {
-    let rat = value.as_rat()?;
-    let (quotient, remainder) =
-        crate::integer::divide(rat.numerator(), rat.denominator()).expect("positive denominator");
-    let quotient = if !remainder.is_zero() && rat.numerator().is_negative() {
-        crate::integer::subtract(&quotient, &IntValue::from_i64(1))
-    } else {
-        quotient
-    };
-    Ok(java_long(&quotient))
+/// What `read` makes of the offset in zone `name`, whether daylight saving time is in effect, and the abbreviation,
+/// `seconds` after 1970.
+pub fn zone_at<R>(name: &str, seconds: i64, read: impl FnOnce(i64, bool, &str) -> R) -> Result<R, Error> {
+    let zone = zone(name)?;
+    let (offset, daylight, abbreviation) = zone.at(seconds);
+    Ok(read(offset, daylight, abbreviation))
 }
 
-fn candidates(native: Native, name: &str, args: &[Value]) -> Checked<Vec<i64>> {
-    let field = |index: usize| -> Result<i64, Error> { Ok(java_long(int(&args[index])?)) };
-    let local = (ordinal(field(1)?, field(2)?, field(3)?) - 719_163) * 86_400
-        + field(4)? * 3600
-        + field(5)? * 60
-        + field(6)?;
-    let zone = zone(native, name)?;
-    let mut offsets: BTreeSet<i64> = zone.types.iter().map(|kind| kind.offset).collect();
-    if let Some(footer) = &zone.footer {
-        offsets.insert(footer.standard_offset);
-        if footer.daylight_name.is_some() {
-            offsets.insert(footer.daylight_offset);
-        }
-    }
-    let mut out = Vec::new();
-    for offset in offsets {
-        let instant = local - offset;
-        if observation(native, name, instant)?.offset == offset {
-            out.push(instant);
-        }
-    }
-    out.sort_unstable();
-    Ok(out)
-}
-
-/// Seconds since the epoch of 0001-01-01T00:00:00Z and of 10000-01-01T00:00:00Z.
-const FIRST_SECOND: i128 = -62_135_596_800;
-const END_SECOND: i128 = 253_402_300_800;
-
-/// Days since 1970-01-01 to a proleptic Gregorian (year, month, day) (H. Hinnant, civil_from_days).
-fn civil(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(month <= 2), month, day)
-}
-
-/// `rfc3339_text` (#1180): instant (seconds, whole nanoseconds) at offset (whole seconds) east of UTC as
-/// `YYYY-MM-DDTHH:MM:SS[.fraction](Z|±HH:MM)`, the fraction without trailing zeros, exactly as
-/// time/rfc3339 writes it through LocalDateTime. None outside that writer's domain: a fraction that
-/// is not whole nanoseconds, an offset of seconds or of a day or more, parts beyond 64 bits, or an
-/// instant whose UTC or local time is outside years 1..9999 (std then takes the long way, for its error).
-pub fn rfc3339_text(instant: &crate::rat::Rat, offset: &crate::rat::Rat) -> Option<String> {
-    const BILLION: i128 = 1_000_000_000;
-    let (num, den) = (instant.numerator().to_i64()?, instant.denominator().to_i64()?);
-    if offset.denominator().to_i64() != Some(1) {
-        return None;
-    }
-    let offset = offset.numerator().to_i64()?;
-    if den <= 0 || 1_000_000_000 % den != 0 || offset % 60 != 0 || offset.abs() >= 86_400 {
-        return None;
-    }
-    let utc = i128::from(num) * (BILLION / i128::from(den));
-    let local = utc + i128::from(offset) * BILLION;
-    let domain = FIRST_SECOND * BILLION..END_SECOND * BILLION;
-    if !domain.contains(&utc) || !domain.contains(&local) {
-        return None;
-    }
-    let day = 86_400 * BILLION;
-    let (days, within) = (local.div_euclid(day) as i64, local.rem_euclid(day) as i64);
-    let (year, month, day_of_month) = civil(days);
-    let (seconds, nanosecond) = (within / 1_000_000_000, within % 1_000_000_000);
-    // Digits by hand: format! with widths cost more than the whole calendar.
-    fn digits(mut value: i64, width: usize, out: &mut Vec<u8>) {
-        let end = out.len() + width;
-        out.resize(end, b'0');
-        for slot in out[end - width..].iter_mut().rev() {
-            *slot = b'0' + (value % 10) as u8;
-            value /= 10;
-        }
-    }
-    let mut out = Vec::with_capacity(36);
-    digits(year, 4, &mut out);
-    out.push(b'-');
-    digits(month, 2, &mut out);
-    out.push(b'-');
-    digits(day_of_month, 2, &mut out);
-    out.push(b'T');
-    digits(seconds / 3600, 2, &mut out);
-    out.push(b':');
-    digits(seconds % 3600 / 60, 2, &mut out);
-    out.push(b':');
-    digits(seconds % 60, 2, &mut out);
-    if nanosecond != 0 {
-        out.push(b'.');
-        digits(nanosecond, 9, &mut out);
-        while out.last() == Some(&b'0') {
-            out.pop();
-        }
-    }
-    if offset == 0 {
-        out.push(b'Z');
-    } else {
-        out.push(if offset < 0 { b'-' } else { b'+' });
-        digits(offset.abs() / 3600, 2, &mut out);
-        out.push(b':');
-        digits(offset.abs() % 3600 / 60, 2, &mut out);
-    }
-    Some(String::from_utf8(out).expect("ASCII digits and signs"))
-}
-
-pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
-    let operation = native.name();
-    match operation {
-        "timezone_version" => Ok(text(VERSION)),
-        "timezone_known" => Ok(Value::Bool(zone_file(string(&args[0])?).is_some())),
-        "timezone_offset" | "timezone_daylight" | "timezone_abbreviation" => {
-            let observed = observation(native, string(&args[0])?, floor_seconds(&args[1])?)?;
-            Ok(match operation {
-                "timezone_offset" => int_value(observed.offset),
-                "timezone_daylight" => Value::Bool(observed.daylight),
-                _ => text(observed.abbreviation),
-            })
-        }
-        "timezone_local_candidates" => Ok(int_value(
-            candidates(native, string(&args[0])?, args)?.len() as i64,
-        )),
-        "timezone_local_instant" => {
-            let found = candidates(native, string(&args[0])?, args)?;
-            let later = args[8].as_bool()?;
-            let seconds = if later { found.last() } else { found.first() }.copied().ok_or_else(|| failed(native))?;
-            let billion = IntValue::from_i64(1_000_000_000);
-            let numerator = crate::integer::add(
-                &crate::integer::multiply(&IntValue::from_i64(seconds), &billion),
-                int(&args[7])?,
-            );
-            let rat = crate::rat::Rat::new(&numerator, &billion).map_err(Error::Trap)?;
-            Ok(Value::Rat(Rc::new(rat)))
-        }
-        _ => Err(Error::Unsupported(format!(
-            "native provider is not implemented: {}",
-            native.symbol()
-        ))),
-    }
+/// The moments, in seconds after 1970, at which the clocks of zone `name` show `local`, the earlier first: none when they skip
+/// it, two when they go back over it. `local` is counted as if the clocks showed UTC.
+pub fn zone_instants(name: &str, local: i64) -> Result<Vec<i64>, Error> {
+    let zone = zone(name)?;
+    // No offset is as long as a day, so the clocks showed `local` within a day of it. Offsets that come between are tried too.
+    let (first, last) = (local - 86_400, local + 86_400);
+    let (from, to) = (zone.transitions.partition_point(|t| *t <= first), zone.transitions.partition_point(|t| *t <= last));
+    let mut offsets = vec![zone.at(first).0, zone.at(last).0];
+    offsets.extend(zone.transitions[from..to].iter().map(|&transition| zone.at(transition).0));
+    // Largest offset first: the earlier moment.
+    offsets.sort_unstable_by(|a, b| b.cmp(a));
+    offsets.dedup();
+    Ok(offsets.into_iter().filter(|offset| zone.at(local - offset).0 == *offset).map(|offset| local - offset).collect())
 }
 
 #[cfg(test)]
 mod zone_tests {
-    use super::{files, zone_file};
+    use super::{files, ordinal, zone, zone_file, zone_instants};
 
     /// #990: only TZif files of the bundle are zones; its metadata entries are not.
     #[test]
@@ -575,77 +400,30 @@ mod zone_tests {
         assert!(zone_file("Europe/Berlin").is_some());
         assert!(zone_file("America/New_York").is_some());
     }
-}
 
-#[cfg(test)]
-mod rfc3339_tests {
-    use super::{civil, rfc3339_text};
-    use crate::IntValue;
-    use crate::rat::Rat;
-
-    fn text(num: i64, den: i64, offset: i64) -> Option<String> {
-        let instant = Rat::new(&IntValue::from_i64(num), &IntValue::from_i64(den)).unwrap();
-        rfc3339_text(&instant, &Rat::from_int(&IntValue::from_i64(offset)))
-    }
-
-    /// Every day of years 1..9999 against a counter that steps the calendar one day at a time.
+    /// Every half hour around each change of the clocks, and the years after the last one: the moments found are those whose
+    /// clocks show the time.
     #[test]
-    fn civil_dates_follow_the_calendar_day_by_day() {
-        let leap = |year: i64| (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-        let length = |year: i64, month: i64| match month {
-            2 if leap(year) => 29,
-            2 => 28,
-            4 | 6 | 9 | 11 => 30,
-            _ => 31,
-        };
-        let (mut year, mut month, mut day) = (1, 1, 1);
-        for days in -719_162..2_932_897 {
-            assert_eq!(civil(days), (year, month, day), "day {days}");
-            day += 1;
-            if day > length(year, month) {
-                day = 1;
-                month += 1;
-                if month > 12 {
-                    month = 1;
-                    year += 1;
+    fn local_times_are_found_among_the_moments_that_show_them() {
+        for name in ["Europe/Berlin", "America/New_York", "Australia/Lord_Howe", "Pacific/Apia", "Africa/Casablanca", "Asia/Tokyo", "Europe/Dublin"] {
+            let zone = zone(name).unwrap();
+            let day = |year, month, day| (ordinal(year, month, day) - 719_163) * 86_400;
+            let after = (2030..2034).flat_map(|year| (1..=12).map(move |month| day(year, month, 28)));
+            for around in zone.transitions.iter().copied().chain(after) {
+                for step in -60..60 {
+                    let local = around + step * 1800;
+                    // Offsets are whole minutes since 1972 in these zones; older ones are left to the changes themselves.
+                    let mut expected: Vec<i64> = (-56..=56)
+                        .map(|quarter| local - quarter * 900)
+                        .filter(|&moment| moment + zone.at(moment).0 == local)
+                        .collect();
+                    expected.sort_unstable();
+                    let found = zone_instants(name, local).unwrap();
+                    assert!(found.iter().all(|&moment| moment + zone.at(moment).0 == local), "{name} {local}");
+                    assert!(expected.iter().all(|moment| found.contains(moment)), "{name} {local} {expected:?} {found:?}");
+                    assert!(found.is_sorted(), "{name} {local}");
                 }
             }
         }
-        assert_eq!((year, month, day), (10_000, 1, 1));
-    }
-
-    #[test]
-    fn instants_are_written_as_time_rfc3339_writes_them() {
-        assert_eq!(text(1_700_000_000, 1, 0).as_deref(), Some("2023-11-14T22:13:20Z"));
-        assert_eq!(text(1_700_000_000_123_456_789, 1_000_000_000, 0).as_deref(), Some("2023-11-14T22:13:20.123456789Z"));
-        assert_eq!(text(17_000_000_005, 10, 19_800).as_deref(), Some("2023-11-15T03:43:20.5+05:30"));
-        assert_eq!(text(-1_000_000_001, 1_000_000_000, -28_800).as_deref(), Some("1969-12-31T15:59:58.999999999-08:00"));
-        assert_eq!(text(1_709_164_800, 1, 0).as_deref(), Some("2024-02-29T00:00:00Z"));
-        assert_eq!(text(951_782_400, 1, 60).as_deref(), Some("2000-02-29T00:01:00+00:01"));
-        assert_eq!(text(-62_135_596_800, 1, 0).as_deref(), Some("0001-01-01T00:00:00Z"));
-        assert_eq!(text(253_402_300_799, 1, 0).as_deref(), Some("9999-12-31T23:59:59Z"));
-        assert_eq!(text(253_402_300_799, 1, -86_340).as_deref(), Some("9999-12-31T00:00:59-23:59"));
-        assert_eq!(text(9_223_372_036_854_775_807, 1_000_000_000, 0).as_deref(), Some("2262-04-11T23:47:16.854775807Z"));
-    }
-
-    #[test]
-    fn instants_outside_the_writer_s_domain_are_left_to_std() {
-        // Local time before year 1 or after 9999, and a UTC time before year 1 shifted into it.
-        assert_eq!(text(-62_135_596_800, 1, -60), None);
-        assert_eq!(text(253_402_300_799, 1, 19_800), None);
-        assert_eq!(text(-62_135_596_801, 1, 3600), None);
-        assert_eq!(text(253_402_300_800, 1, -3600), None);
-        // Not whole nanoseconds, an offset of seconds or of a whole day.
-        assert_eq!(text(1, 3, 0), None);
-        assert_eq!(text(0, 1, 30), None);
-        assert_eq!(text(0, 1, 86_400), None);
-        assert_eq!(text(0, 1, -86_400), None);
-        // Parts beyond 64 bits.
-        let big = Rat::from_int(&IntValue::from_i128(1 << 70));
-        let zero = Rat::from_int(&IntValue::from_i64(0));
-        assert_eq!(rfc3339_text(&big, &zero), None);
-        assert_eq!(rfc3339_text(&zero, &big), None);
-        let half = Rat::new(&IntValue::from_i64(1), &IntValue::from_i64(2)).unwrap();
-        assert_eq!(rfc3339_text(&zero, &half), None);
     }
 }

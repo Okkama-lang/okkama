@@ -9,7 +9,7 @@ import "http/internal/hpack" take HpackField;
 import "http/internal/http2_body" take Http2Sending;
 import "http/internal/http2_connection" take Http2Connection;
 import "io/stream" take AsyncWriting, ByteSource;
-import "time/clock" take SystemClock;
+import "time" take SystemClock;
 
 object Sink does AsyncWriting {
     has sum is Atomic<int>;

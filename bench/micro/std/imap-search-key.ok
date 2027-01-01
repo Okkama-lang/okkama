@@ -5,7 +5,7 @@ import "../support/harness" take Measurement;
 import "mail/flags" take MailFlag;
 import "mail/imap_search" take AllMail, AndMail, BeforeMail, HeaderMail, ImapSearchKey, ListedMail, MarkedMail, NewerMail, NotMail, OrMail, SinceMail, TextMail, UnseenMail;
 import "mail/imap_uid" take ImapUid;
-import "time/date" take Date;
+import "time" take Date;
 
 object Bench {
     Bench();

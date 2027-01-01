@@ -2,17 +2,11 @@
   "schema": "ocs-case/2",
   "id": "L09.time.operators",
   "title": "Duration and Instant arithmetic and ordering with operators",
-  "purpose": "Codecs are plain objects over Json: optional members read as the given fallback when absent or null; reading errors keep the pointer of the failing value.",
+  "purpose": "Instants and durations add, subtract, negate and compare by operators.",
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.TIME.DURATION",
-      "aspects": [
-        "normal"
-      ]
-    },
-    {
-      "contract": "STD.TIME.CLOCK",
+      "contract": "STD.TIME",
       "aspects": [
         "normal"
       ]
@@ -37,8 +31,7 @@
     }
   },
   "spec_refs": [
-    "std/time/duration.ok",
-    "std/time/clock.ok"
+    "std/time.ok"
   ],
   "budget": {
     "timeout_s": 30

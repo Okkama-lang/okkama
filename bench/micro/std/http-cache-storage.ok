@@ -1,8 +1,7 @@
 // #244: http-cache-storage; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "time/clock" take Timing, Instant, MonotonicInstant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, Timing;
 import "http/cache" take CachedResponse, MemoryCache;
 import "http" take Header, Headers, HttpVersion, Request, Response, Status;
 import "http/exchange" take ExchangeDetails, ClientResponse;

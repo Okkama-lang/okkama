@@ -46,9 +46,7 @@ import "error" take InvalidArgument, InvalidState;
 import "fs" take PermissionMode;
 import "io" take ByteBuffer;
 import "io/stream" take Closing, Writing;
-import "time/clock" take Instant;
-import "time/date" take Date, InvalidDate;
-import "time/duration" take Duration;
+import "time" take Date, Duration, Instant, TimeError;
 
 // How files are written.
 //
@@ -605,7 +603,7 @@ hidden object ZipTime {
         else {
             self.clock();
         };
-        Instant(Duration(seconds: seconds.rat()));
+        Instant(unix_seconds: seconds);
     }
 
     // The two seconds the clock counts in; a date that is none, such as the zeros some archivers write, is 1980-01-01.
@@ -615,7 +613,7 @@ hidden object ZipTime {
         let days = try {
             Date(year: 1980 + (date >> 9), month: (date >> 5) & 15, day: date & 31).day_number();
         }
-        catch failure is InvalidDate {
+        catch failure is TimeError {
             722815;
         };
         (days - 719163) * 86400 + (time >> 11) * 3600 + ((time >> 5) & 63) * 60 + (time & 31) * 2;
@@ -942,16 +940,7 @@ hidden object ZipRecord {
     }
 
     // Whole seconds since 1970, rounded down.
-    hidden seconds() is int {
-        let exact = entry.metadata().modified().unix_duration()::Span::seconds;
-        let whole = exact.int();
-        if whole.rat() > exact {
-            whole - 1;
-        }
-        else {
-            whole;
-        }
-    }
+    hidden seconds() is int { entry.metadata().modified().unix_seconds(); }
 
     // The date and the time as MS-DOS packs them, from 1980 to 2107; outside of that 1980-01-01, and the exact time is
     // in the extra field.
@@ -1214,8 +1203,8 @@ test "a comment and a byte of an end record in it do not hide the end of the arc
 
 test "a written ZIP archive reads back with everything ZIP holds" {
     let at = Instant(Duration(seconds: rat(3400000001, 2)));
-    let old = Instant(Duration(seconds: (-5).rat()));
-    let far = Instant(Duration(seconds: 4000000000.rat()));
+    let old = Instant(unix_seconds: -5);
+    let far = Instant(unix_seconds: 4000000000);
     let bytes = ZipArchive(
         ArchiveDirectory("docs"),
         ArchiveFile("docs/a.txt", "hello"),
@@ -1293,7 +1282,7 @@ test "an entry a ZIP archive refuses leaves it whole" {
         "ArchiveError.unsafe_path(\"../../etc\", \"parent segment\")"
     );
     test.ok(refused(ArchiveFifo("pipe")).starts_with("ArchiveError.unrepresentable(\"pipe\""));
-    let late = Instant(Duration(seconds: 5000000000.rat()));
+    let late = Instant(unix_seconds: 5000000000);
     test.ok(
         refused(ArchiveFile(path: "late", text: "", metadata: ArchiveMetadata(modified: late)))
             .starts_with("ArchiveError.unrepresentable(\"late\"")

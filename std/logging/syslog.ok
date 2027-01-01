@@ -19,9 +19,7 @@ import "logging/record" take LogRecord;
 import "logging/write" take LogWriting;
 import "net/failure" take NetworkError;
 import "net/udp" take UdpBinding, UdpConnecting, UdpConnection;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
-import "time/rfc3339" take Rfc3339;
+import "time" take Duration, Instant;
 
 // The syslog facility.
 enum SyslogFacility = (
@@ -107,8 +105,7 @@ hidden object SyslogOrigin {
             case LogLevel.error: 3;
             case LogLevel.critical: 2;
         };
-        let written = Rfc3339(origin: record::Entry::time, offset: Duration(seconds: 0.rat()))
-            .string();
+        let written = record::Entry::time.string();
         // At most microseconds, cut and not rounded: 2026-12-27T10:00:00.123456Z.
         let time = if written.length() > 27: written.slice(0, 26) + "Z" else: written;
         let process = record::Entry::process;

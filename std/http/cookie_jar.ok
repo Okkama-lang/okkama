@@ -30,8 +30,7 @@ import "http/internal/unclaimed_response" take UnclaimedResponse;
 import "io/stream" take Closing;
 import "net/endpoint" take IpEndpoint;
 import "testing/time" take ManualClock;
-import "time/clock" take Instant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock, Timing;
 
 // Where a client keeps cookies.
 role CookieStoring {
@@ -254,7 +253,7 @@ test "a jar gives and takes cookies by URL" {
 }
 
 test "a jar forgets what has expired and comes back from its text" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     let jar = MemoryCookieJar(clock: clock, total: 7, per_domain: 3);
     jar.store(
         Headers(

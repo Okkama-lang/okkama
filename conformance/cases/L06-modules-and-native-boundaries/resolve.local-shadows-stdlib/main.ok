@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "time/clock" take Probe;
+import "time/zone" take Probe;
 
 main() is int {
     let out = Stdout();

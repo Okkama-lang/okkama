@@ -37,8 +37,7 @@ import "error" take InvalidArgument;
 import "regex" take Regex;
 import "runtime/debug" take data_dump;
 import "testing/context" take TestContext, TestingError;
-import "time/clock" take MonotonicInstant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, MonotonicInstant, SystemClock, Timing;
 
 // What can be checked at once.
 role Checking {
@@ -451,7 +450,7 @@ hidden object Patience {
     has clock is Timing;
 
     Patience(timeout is Duration, interval is Duration, clock is Timing) {
-        confirm timeout::Span::seconds >= 0.rat() && interval::Span::seconds > 0.rat()
+        confirm timeout.seconds() >= 0.rat() && interval.seconds() > 0.rat()
             else throw InvalidArgument.because(
                 "a timeout is not below zero and an interval above it"
             );
@@ -463,8 +462,8 @@ hidden object Patience {
     // Until the next look; false when the time is over, and the test has failed.
     async again(started is MonotonicInstant) is bool {
         let left = timeout.minus(clock.monotonic_instant().minus(started));
-        if left::Span::seconds <= 0.rat() {
-            test.fail("still false after " + timeout::Span::seconds.float().string() + " seconds");
+        if left.seconds() <= 0.rat() {
+            test.fail("still false after " + timeout.seconds().float().string() + " seconds");
             return false;
         }
         await clock.wait(if interval.order(left) == Order.less {

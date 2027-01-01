@@ -56,8 +56,7 @@ import "fs" take PermissionMode;
 import "io" take ByteBuffer;
 import "io/stream" take ByteSource, Closing, Reading, Writing;
 import "strings" take Number;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 
 // How the headers are written.
 //
@@ -265,7 +264,7 @@ hidden object TarHeader {
         let comment = metadata.comment();
         confirm !(owner.user() + owner.group() + comment).contains("\u{0}")
             else throw ArchiveError.unrepresentable(entry.path(), "NUL character in its metadata");
-        let seconds = metadata.modified().unix_duration()::Span::seconds;
+        let seconds = metadata.modified().unix_duration().seconds();
         let cut = self.cut(path);
         let plain_path = cut >= 0;
         let plain_link = self.plain(link, 100);
@@ -1290,9 +1289,9 @@ test "what Python writes is read with everything in it" {
     let long = "имя".repeat(40) + ".txt";
     let pax = ParsedTar(GzipDecompressed(Base64Decoded(origin: TAR_PAX).bytes()).bytes()).get(long);
     let gnu = ParsedTar(GzipDecompressed(Base64Decoded(origin: TAR_GNU).bytes()).bytes()).get(long);
-    test.is(pax.metadata().modified().unix_duration()::Span::seconds, rat(-3, 2));
+    test.is(pax.metadata().modified().unix_duration().seconds(), rat(-3, 2));
     test.is(pax.metadata().comment(), "чай");
-    test.is(gnu.metadata().modified().unix_duration()::Span::seconds, (-2).rat());
+    test.is(gnu.metadata().modified().unix_duration().seconds(), (-2).rat());
 }
 
 test "a written TAR archive reads back with everything in it" {

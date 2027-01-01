@@ -8,6 +8,60 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `time`: #1850. Done 2027-01-01
+
+**What was wrong.** Nine modules, so a program that read a date, added a day and printed it imported three. Values did not know their own text: readers
+(`IsoText`), writers (`IsoDate`, `Rfc3339`, `DurationString`) and formatters stood beside them. Fifteen error enums, most without the place in the text. Two
+names for one thing (`GregorianDay` and `day_number`, `DaysBetween` and `days_until`, `ZoneObservation` and `ZonedDateTime`, `Zoned` and `zone.instant`).
+A duration was written `721/4s` and read by nothing.
+
+**API.** The table is in the changelog. `time`: `TimeError`, `Duration`, `Instant`, `Weekday`, `Date`, `TimeOfDay`, `LocalDateTime`, `MonotonicInstant`, `Timing`,
+`SystemClock`, `Now`. `time/zone`: `Fold`, `TimeZone`, `Zone`, `FixedZone`, `ZonedDateTime`, `Today`, `TimeZoneDatabaseVersion`.
+
+**Behaves differently.**
+- A text is refused at a place counted in characters; a day that the calendar does not have is refused at its field. Numbers that are no date are
+  `out_of_range`. A pattern with a wrong field is `InvalidArgument`.
+- `Duration.string()` has units from hours down; `d` is read but not written. ISO 8601 durations (`PT1H30M`) are not read.
+- Patterns: `%-H`, `%3f`, `%6f`, `%9f`, `%.f`, `%z`. A `LocalDateTime` needs the date only, what is missing of the time is zero; a `TimeOfDay` needs its hour.
+- `TimeOfDay("09:30")` is read without seconds.
+- An offset may have seconds: RFC 3339 text of a moment before the zones, and a line of `logging`, write them (`+00:53:28`). `FixedZone` takes whole seconds
+  below a day.
+- `unix_seconds()` rounds down, before 1970 too.
+
+**Speed**, ns.
+
+| | Before | Now |
+|---|---|---|
+| duration made | 32 | 33 |
+| duration, nanoseconds | 62 | 25 |
+| duration written | 59 | 99 |
+| duration read | – | 106 |
+| now, of the system's clock | 124 | 122 |
+| time elapsed since a reading | 407 | 292 |
+| instant written | 125 | 137 |
+| RFC 3339 read | 1526 | 341 |
+| date made | 8 | 6 |
+| date written | 179 | 138 |
+| date read | 250 | 159 |
+| days added | 59 | 38 |
+| time of day written | 571 | 160 |
+| local time, duration added | 1524 | 84 |
+| local time read | 708 | 275 |
+| date read by pattern | 1239 | 159 |
+| local time read by pattern | 2292 | 246 |
+| local time of a moment in a zone | 3402 | 309 |
+| moment of a local time in a zone | 753 | 373 |
+
+A duration is written slower because its text has units now; before it was the fraction.
+
+**How.** One engine of patterns in `okkama-runtime-core/src/native/calendar.rs`, called by the host on the string where it is; the ISO forms are patterns with `%.f`
+and `%z`. Arithmetic of local times goes by nanoseconds from 1970, so the numbers stay small. A zone is asked by whole seconds and gives every moment that
+shows a local time; which one is meant is decided in `time/zone`.
+
+**Decided.** `Duration(seconds is rat)` is the only numeric constructor (#1018, the owner): no int, no units by name. Names of months and days are in
+`locale/date`. A time that clocks skip is an error and never moved. `==` of two `ZonedDateTime` does not compile, as its zone is a role; compare the instants.
+`time/zone` has a small clock of its own for its tests, as `testing/time` would be read by every program that uses a zone.
+
 ## `text`: #1849, #1848. Done 2027-01-01
 
 **What was wrong.** A directory for one module, `origin` where the rest of std says `text`, no defaults, no lines. `Wrapped` ran paragraphs together.

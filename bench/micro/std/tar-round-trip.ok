@@ -4,8 +4,7 @@ import "../support/harness" take Measurement;
 import "archive" take ArchiveEntry, ArchiveFile, ArchiveLimits, ArchiveMetadata;
 import "archive/tar" take ParsedTar, TarArchive;
 import "fs" take PermissionMode;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 
 object Bench {
     Bench();

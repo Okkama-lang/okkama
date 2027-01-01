@@ -27,8 +27,7 @@ import "encoding/pem" take PemEncoded;
 import "net/endpoint" take HostName;
 import "net/ip" take IpAddress, InvalidAddress;
 import "runtime/x509" as x509;
-import "time/clock" take Instant, SystemClock;
-import "time/duration" take Duration;
+import "time" take Instant, SystemClock;
 import "collections/set" take Set, OrderedSet;
 
 // Why a certificate is not read or a chain is not trusted.
@@ -98,10 +97,10 @@ object Certificate {
     issuer() is CertificateName { self.name(true); }
 
     // From when it is good.
-    starts() is Instant { Instant(Duration(seconds: starts.rat())); }
+    starts() is Instant { Instant(unix_seconds: starts); }
 
     // Until when it is good, this second included.
-    ends() is Instant { Instant(Duration(seconds: ends.rat())); }
+    ends() is Instant { Instant(unix_seconds: ends); }
 
     // The host names it is for, as it spells them: "example.com", "*.example.com".
     names() is @string { self.alternatives("DNS"); }
@@ -548,7 +547,7 @@ object VerifiedCertificateChain {
                 roots,
                 if identity.kind() == CertificateIdentityKind.dns: "DNS" else: "IP",
                 identity.string(),
-                at.unix_duration()::Span::seconds.string(),
+                at.unix_duration().seconds().string(),
                 PurposeName(purpose).oid()
             );
         }
@@ -803,14 +802,7 @@ test "a chain is trusted for its names, its time and its roots" {
         at is int
     ) is CertificateError {
         test.throws(CertificateError) {
-            VerifiedCertificateChain(
-                chain,
-                host,
-                trust,
-                purpose,
-                Instant(Duration(seconds: at.rat()))
-            )
-                .leaf();
+            VerifiedCertificateChain(chain, host, trust, purpose, Instant(unix_seconds: at)).leaf();
         };
     };
     let now = 1893456000;

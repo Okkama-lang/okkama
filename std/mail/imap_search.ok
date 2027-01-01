@@ -14,7 +14,7 @@ import "error" take InvalidArgument;
 import "mail/flags" take MailFlag, MailFlags;
 import "mail/imap_uid" take ImapUid;
 import "mail/internal/imap" take ImapPhrase, ImapQuoted, ImapSet;
-import "time/date" take Date;
+import "time" take Date;
 
 hidden const MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
 

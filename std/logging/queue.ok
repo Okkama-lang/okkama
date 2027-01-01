@@ -21,8 +21,7 @@ import "logging/error" take LogError;
 import "logging/level" take LogLevel;
 import "logging/record" take LogRecord;
 import "logging/write" take LogWriting, CollectedLogs, DiscardingLogs;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Instant;
 
 // What a full queue does: refuse the record, drop it, or drop the oldest.
 enum LogOverflow = (reject, drop_newest, drop_oldest);
@@ -328,7 +327,7 @@ hidden object QueuedRecord {
 
     record() is LogRecord {
         LogRecord(
-            time: Instant(Duration(seconds: 0.rat())),
+            time: Instant(unix_seconds: 0),
             level: LogLevel.info,
             name: "queue",
             message: message

@@ -143,7 +143,7 @@ actions should still be the questions callers actually ask
   `content()`); verbs are commands that answer nothing (`write`, `close`).
 - **A computation names its answer** (the owner, 2026-11-11). An object that
   computes one thing has no `value()` or `result()`: its action is the noun
-  of what it returns, `DaysBetween(left: a, right: b).count()`,
+  of what it returns, `Today(zone).date()`,
   `Crc32(bytes).checksum()`, and an adjective when it answers yes or no,
   `FileEncoding(name).supported()`. The object names what is asked about and
   the action names the answer, so neither repeats the other:

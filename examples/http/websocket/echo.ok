@@ -10,7 +10,7 @@ import "http/websocket_client" take WebSocketConnecting;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
 import "url/value" take ParsedUrl;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "io/stdout" take Stdout;
 
 // A WebSocket server and client in one program. The handler answers with a
@@ -45,13 +45,15 @@ async main() is int {
         listener: listener,
         handling: Shouting(),
         url: ParsedUrl(site + "/").parts()
-    ).started();
+    )
+        .started();
 
     let connection = await WebSocketConnecting(
         url: "ws://127.0.0.1:" + server.port().string() + "/shout",
         headers: Headers(Header(name: "Origin", value: site)),
         endpoints: LoopbackEndpoints()
-    ).connection();
+    )
+        .connection();
     for ["hello", "how are you"] -> text {
         await connection.send(text);
         out.writeln(text + " -> " + (await connection.message()).text());

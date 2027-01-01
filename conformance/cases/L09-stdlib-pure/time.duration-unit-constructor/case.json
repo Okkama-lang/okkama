@@ -2,11 +2,11 @@
   "schema": "ocs-case/2",
   "id": "L09.time.duration-unit-constructor",
   "title": "a Duration has no unit constructors",
-  "purpose": "Duration(seconds is rat) is the only constructor; `Duration(minutes: 5)` names no constructor.",
+  "purpose": "Duration(seconds is rat) is the only numeric constructor; `Duration(minutes: 5)` names no constructor.",
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.TIME.DURATION",
+      "contract": "STD.TIME",
       "aspects": [
         "invalid"
       ]
@@ -30,14 +30,14 @@
     }
   },
   "spec_refs": [
-    "std/time/duration.ok"
+    "std/time.ok"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for #1018 (part of #1005)",
-    "expected_basis": "time/duration (#1018, owner decision of 2026-11-23 on #1005): one canonical constructor, Duration(seconds is rat); the unit constructors were removed, minutes are written as `(5 * 60).rat()` seconds."
+    "expected_basis": "time (#1018, owner decision of 2026-11-23 on #1005): one numeric constructor, Duration(seconds is rat); the unit constructors were removed, minutes are written as `(5 * 60).rat()` seconds."
   },
   "status": "mandatory"
 }

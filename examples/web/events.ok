@@ -9,7 +9,7 @@ import "http/sse" take ServerEvent;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
 import "async/channel" take Channel, Sending;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "io/stdout" take Stdout;
 
 // Server-sent events and bytes: /ticks streams three events from a task
@@ -45,20 +45,36 @@ object Feed {
 async main() is int {
     let out = Stdout();
     let feed = Feed();
-    let routes = WebRoutes(Get(path: "/ticks", endpoint: feed.ticks), Get(path: "/pixel", endpoint: feed.pixel));
+    let routes = WebRoutes(
+        Get(path: "/ticks", endpoint: feed.ticks),
+        Get(path: "/pixel", endpoint: feed.pixel)
+    );
     let server = (await WebApplication(routes).server("127.0.0.1", 0)).started();
     let base = "http://127.0.0.1:" + server.port().string();
     let client = HttpClient(endpoints: LoopbackEndpoints());
 
     let ticks = await client.get(base + "/ticks");
-    out.writeln("GET /ticks -> ", ticks::Head::code, " ", ticks::Head::headers.text("Content-Type"));
+    out.writeln(
+        "GET /ticks -> ",
+        ticks::Head::code,
+        " ",
+        ticks::Head::headers.text("Content-Type")
+    );
     for (await ticks.text()).split("\n\n") -> event {
         if event != "" {
             out.writeln("  ", event);
         }
     }
     let pixel = await client.get(base + "/pixel");
-    out.writeln("GET /pixel -> ", pixel::Head::code, " ", pixel::Head::headers.text("Content-Type"), " ", (await pixel.bytes()).size(), " byte");
+    out.writeln(
+        "GET /pixel -> ",
+        pixel::Head::code,
+        " ",
+        pixel::Head::headers.text("Content-Type"),
+        " ",
+        (await pixel.bytes()).size(),
+        " byte"
+    );
 
     client.close();
     await server.drain(limit: Duration(seconds: 5.rat()));

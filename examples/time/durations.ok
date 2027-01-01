@@ -1,20 +1,20 @@
 module examples/time/durations v1.0.0;
 
-import "time/duration" take Duration, DurationString;
+import "time" take Duration;
 import "io/stdout" take Stdout;
 
 // Durations are exact: rational seconds, never a float.
 
 main() is int {
     let out = Stdout();
-    let lap = Duration(seconds: 90.rat());
+    let lap = Duration("1m30s");
     let pause = Duration(seconds: rat(250, 1000));
     let total = lap + lap + pause;
-    out.writeln("total: ", DurationString(origin: total));
-    out.writeln("seconds: ", total::Span::seconds);
-    out.writeln("tripled: ", DurationString(origin: total.times(3.rat())));
-    out.writeln("longer than three minutes: ", total > Duration(seconds: (3 * 60).rat()));
-    let nanos is int = total.nanoseconds();
-    out.writeln("nanoseconds: ", nanos);
+    out.writeln("total: ", total);
+    out.writeln("seconds: ", total.seconds());
+    out.writeln("tripled: ", total * 3);
+    out.writeln("longer than three minutes: ", total > Duration("3m"));
+    out.writeln("nanoseconds: ", total.nanoseconds());
+    out.writeln("laps in it: ", total / lap);
     0;
 }

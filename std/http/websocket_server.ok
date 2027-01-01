@@ -44,8 +44,7 @@ import "http/websocket_origin" take SameOriginWebSockets, WebSocketAllowing;
 import "io" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/endpoint" take IpEndpoint;
-import "time/clock" take SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock, Timing;
 import "url/value" take ParsedUrl;
 
 // The answer that turns a request into a WebSocket connection and gives it to an application.
@@ -71,7 +70,7 @@ object WebSocketUpgrade does Answering, Upgrading {
         closing is Duration = Duration(seconds: 5.rat()),
         clock is Timing = SystemClock()
     ) {
-        confirm opening::Span::seconds > 0.rat() && closing::Span::seconds > 0.rat()
+        confirm opening.seconds() > 0.rat() && closing.seconds() > 0.rat()
             else throw InvalidArgument.because(
                 "a WebSocket has more than 0 seconds to open and to close"
             );

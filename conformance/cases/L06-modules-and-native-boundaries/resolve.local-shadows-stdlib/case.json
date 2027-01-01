@@ -19,7 +19,7 @@
   ],
   "entry": "main.ok",
   "support": [
-    "time/clock.ok"
+    "time/zone.ok"
   ],
   "requires": {
     "environment": [
@@ -30,7 +30,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "local time/clock\n"
+      "text": "local time/zone\n"
     }
   },
   "spec_refs": [
@@ -42,7 +42,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 5.2: lookup is local-first; a local time/clock.ok shadows the bundled std module of the same path."
+    "expected_basis": "spec 5.2: lookup is local-first; a local time/zone.ok shadows the bundled std module of the same path."
   },
   "status": "mandatory"
 }

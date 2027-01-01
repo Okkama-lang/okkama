@@ -5,8 +5,7 @@ module http/internal/cache_rules v1.0.0;
 import "http" take Header, HeaderField, Headers, HttpError;
 import "http/cache_control" take CacheControl;
 import "http/date" take HttpDate;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 
 // Fields that belong to one connection and are not kept.
 const CONNECTION is @string = [

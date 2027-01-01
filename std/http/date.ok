@@ -12,9 +12,7 @@ import "compare" take Comparing, Order;
 import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidArgument;
 import "http" take HttpError;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
-import "time/date" take Date, InvalidDate;
+import "time" take Date, Duration, Instant, TimeError;
 
 // A date as HTTP writes it: a whole second in GMT.
 object HttpDate does Comparing<HttpDate> {
@@ -22,21 +20,10 @@ object HttpDate does Comparing<HttpDate> {
 
     // The second instant falls into; InvalidArgument outside of the years 1 to 9999.
     HttpDate(instant is Instant) {
-        let seconds = instant.unix_duration()::Span::seconds;
-        confirm seconds >= (-62135596800).rat() && seconds < 253402300800.rat()
+        let second = instant.unix_seconds();
+        confirm second >= -62135596800 && second < 253402300800
             else throw InvalidArgument.because("an HTTP date is within the years 1 to 9999");
-        let whole = seconds.int();
-        origin = if seconds.denominator() == 1 {
-            instant;
-        }
-        else {
-            Instant(Duration(seconds: (if seconds < 0.rat() {
-                whole - 1;
-            }
-            else {
-                whole;
-            }).rat()));
-        };
+        origin = Instant(unix_seconds: second);
     }
 
     // Reads text; HttpError.date when it is not a date, or has a year of two digits.
@@ -63,7 +50,7 @@ object HttpDate does Comparing<HttpDate> {
 
     hidden written() is string {
         let iso = origin.string(); // 1994-11-06T08:49:37Z
-        let days = ((origin.unix_duration()::Span::seconds.int() + 62135596800) / 86400).int();
+        let days = ((origin.unix_seconds() + 62135596800) / 86400).int();
         let day = days % 7 * 3;
         let month = Digits(iso).at(5, 7) * 3;
         WEEKDAYS.slice(day, day + 3) + ", " + iso.slice(8, 10) + " " +
@@ -138,13 +125,13 @@ hidden object DateText {
         let number = try {
             Date(year: year, month: self.month(month), day: day).day_number();
         }
-        catch failure is InvalidDate {
+        catch failure is TimeError {
             throw HttpError.date(text);
         };
         let named = (number - 1) % 7 * 3;
         confirm text.starts_with(WEEKDAYS.slice(named, named + 3)) else throw HttpError.date(text);
         let seconds = (number - 719163) * 86400 + hour * 3600 + minute * 60 + second;
-        Instant(Duration(seconds: seconds.rat()));
+        Instant(unix_seconds: seconds);
     }
 }
 
@@ -163,7 +150,7 @@ hidden object Digits {
 
 test "an HTTP date is a whole second in GMT, before 1970 too" {
     let zero = HttpDate("Thu, 01 Jan 1970 00:00:00 GMT");
-    test.is(zero.instant().unix_duration()::Span::seconds, 0.rat());
+    test.is(zero.instant().unix_duration().seconds(), 0.rat());
     test.is(zero.string(), "Thu, 01 Jan 1970 00:00:00 GMT");
     for [
         "Sun, 06 Nov 1994 08:49:37 GMT",
@@ -235,6 +222,6 @@ test "text that is not a date is refused" {
         test.ok(refused(text));
     }
     test.throws(InvalidArgument) {
-        HttpDate(Instant(Duration(seconds: 253402300800.rat())));
+        HttpDate(Instant(unix_seconds: 253402300800));
     }
 }

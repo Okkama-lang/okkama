@@ -2,8 +2,7 @@ module bible/authority v1.0.0;
 
 import "io/stdout" take Stdout;
 import "os/environment" take Environment;
-import "time/clock" take Timing, Instant, MonotonicInstant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, Timing;
 
 // A clock that always reads the same instant: what a test or a replay
 // hands to code that asks for the time.
@@ -15,7 +14,7 @@ object FixedClock does Timing {
     instant() is Instant { at; }
 
     monotonic_instant() is MonotonicInstant {
-        MonotonicInstant(origin: at.unix_duration());
+        MonotonicInstant(reading: at.unix_duration());
     }
 
     async wait(duration is Duration) is void {}
@@ -31,12 +30,12 @@ object Greeting {
 
     text() is string {
         let name = environment.maybe("USER").text() else "stranger";
-        "hello, " + name + ", at " + clock.instant().unix_duration()::Span::seconds.string() + " s";
+        "hello, " + name + ", at " + clock.instant().unix_duration().seconds().string() + " s";
     }
 }
 
 main() is int {
-    let noon = Instant(origin: Duration(seconds: 43200.rat()));
+    let noon = Instant(Duration(seconds: 43200.rat()));
     let clock = FixedClock(at: noon);
     Stdout().writeln(Greeting(environment: Environment(values: ["USER": "ada"]), clock: clock).text());
     Stdout().writeln(Greeting(environment: Environment(values: [:]), clock: clock).text());

@@ -8,7 +8,7 @@ import "http" take Answering, JsonBody, MethodName, Request, Response, Status;
 import "http/endpoint" take LoopbackEndpoints;
 import "json" take Json, JsonField, ParsedJson;
 import "net/tcp" take TcpListening;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "io/stdout" take Stdout;
 import "url/value" take UrlParts;
 
@@ -20,16 +20,17 @@ object Orders does Handling {
 
     async handling(request is Request, context is HttpRequestContext) is Answering {
         let order = ParsedJson(await request.text(limit: 4096)).root();
-        Stdout().writeln(
-            "server got: ",
-            MethodName(request::Head::method),
-            " ",
-            request::Head::target.path(),
-            " for ",
-            order.int("count"),
-            " ",
-            order.text("item")
-        );
+        Stdout()
+            .writeln(
+                "server got: ",
+                MethodName(request::Head::method),
+                " ",
+                request::Head::target.path(),
+                " for ",
+                order.int("count"),
+                " ",
+                order.text("item")
+            );
         Response(
             status: Status.created,
             content: JsonBody(Json(JsonField("id", 7), JsonField("state", "new")))

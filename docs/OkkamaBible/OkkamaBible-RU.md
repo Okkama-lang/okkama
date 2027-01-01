@@ -11383,7 +11383,7 @@ main() is int {
 Стандартная библиотека следует одному правилу (глава 22): **объект
 раскрывает себя через представление**. В ней около 130 представлений, и каждое названо по
 части, которую показывает: `page::Head::status`, `date::Calendar::year`,
-`range::Bounds::start`, `duration::Span::seconds`. В представлении лежат факты, уже
+`range::Bounds::start`, `date::Calendar::year`. В представлении лежат факты, уже
 вычисленные или вычисляемые тривиально: разобранная часть URL, год даты.
 Всё, что требует работы, остаётся действием: `file.text()` читает файл,
 `response.body()` читает тело, поэтому ни то ни другое не представление.
@@ -14913,8 +14913,7 @@ module bible/backoff v1.0.0;
 // A retry policy with doubling waits, tested without waiting: the clock is a
 // fake that records each wait and returns at once, and the source is a stub
 // that answers from a script.
-import "time/clock" take Timing, Instant, MonotonicInstant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, Timing;
 import "testing" take RecordedCalls, Stub;
 
 enum Down is Error = (unavailable(attempt is int));
@@ -14952,7 +14951,7 @@ object Recording does Timing {
     Recording(:waits);
 
     instant() is Instant { Instant(Duration(seconds: 0.rat())); }
-    monotonic_instant() is MonotonicInstant { MonotonicInstant(origin: Duration(seconds: 0.rat())); }
+    monotonic_instant() is MonotonicInstant { MonotonicInstant(reading: Duration(seconds: 0.rat())); }
     async wait(duration is Duration) is void { waits.record(duration); }
 }
 
@@ -20454,7 +20453,7 @@ import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/collect" take AllFutures;
 import "async/timeout" take Within, TimedOut;
-import "time/duration" take Duration;
+import "time" take Duration;
 
 object Supplier {
     has name is string;
@@ -20553,8 +20552,7 @@ future и делайте ему `await` после `TimedOut`.
 module bible/deadline_void v1.0.0;
 
 import "async/timeout" take Within, TimedOut;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 import "io/stdout" take Stdout;
 
 object Journal {
@@ -21504,7 +21502,7 @@ Async-действия есть больше чем в сотне модулей
 - **процессы и терминалы**: `os/process` и захват вывода команд и конвейеров,
   `terminal`;
 - **остальное**: `fs/watch` (изменения файлов), `logging/queue` и
-  `logging/syslog`, `mail` (SMTP) и `time/clock` для ожидания времени.
+  `logging/syslog`, `mail` (SMTP) и `time` для ожидания времени.
 
 Чтение и запись обычных файлов, JSON, текст и всё, что только вычисляет,
 синхронны: они не ждут ничего, на что другая задача могла бы потратить время.
@@ -21785,8 +21783,7 @@ module bible/deadline v1.0.0;
 
 import "async/event" take Event;
 import "async/timeout" take Within, TimedOut;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 import "testing/time" take ManualClock;
 
 object Courier {
@@ -22265,7 +22262,7 @@ Okkama, о перемежении и платят ту же цену — цве�
 ## 21.1 Одна дверь к хосту
 
 Программа на Okkama не может открыть файл сама. `io/stdout`, `fs`,
-`net/tcp`, `time/clock` и остальная часть библиотеки, которая касается
+`net/tcp`, `time` и остальная часть библиотеки, которая касается
 хоста, написаны на Okkama, и каждая из них через несколько вызовов
 заканчивается объявлением вроде этого из `runtime/time`:
 
@@ -22527,8 +22524,7 @@ module bible/authority v1.0.0;
 
 import "io/stdout" take Stdout;
 import "os/environment" take Environment;
-import "time/clock" take Timing, Instant, MonotonicInstant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, Timing;
 
 // A clock that always reads the same instant: what a test or a replay
 // hands to code that asks for the time.
@@ -22540,7 +22536,7 @@ object FixedClock does Timing {
     instant() is Instant { at; }
 
     monotonic_instant() is MonotonicInstant {
-        MonotonicInstant(origin: at.unix_duration());
+        MonotonicInstant(reading: at.unix_duration());
     }
 
     async wait(duration is Duration) is void {}
@@ -22556,12 +22552,12 @@ object Greeting {
 
     text() is string {
         let name = environment.maybe("USER").text() else "stranger";
-        "hello, " + name + ", at " + clock.instant().unix_duration()::Span::seconds.string() + " s";
+        "hello, " + name + ", at " + clock.instant().unix_duration().seconds().string() + " s";
     }
 }
 
 main() is int {
-    let noon = Instant(origin: Duration(seconds: 43200.rat()));
+    let noon = Instant(Duration(seconds: 43200.rat()));
     let clock = FixedClock(at: noon);
     Stdout().writeln(Greeting(environment: Environment(values: ["USER": "ada"]), clock: clock).text());
     Stdout().writeln(Greeting(environment: Environment(values: [:]), clock: clock).text());
@@ -22585,7 +22581,7 @@ hello, stranger, at 43200 s
 
 Часы держат ещё одно обещание. Монотонное мгновение несёт *домен* часов,
 которые его создали, и вычитание или сравнение мгновений двух доменов
-бросает `IncompatibleClock` вместо того, чтобы вернуть ничего не значащее
+бросает `InvalidArgument` вместо того, чтобы вернуть ничего не значащее
 число: показание ручных часов и показание системных лежат не на одной
 прямой, и std не делает вид, что это не так. Мгновение, созданное напрямую,
 как своё создаёт `FixedClock`, принадлежит домену `explicit`.
@@ -23367,7 +23363,7 @@ Number(Utf8Arguments(ProcessArguments()).item(0)).int()
   существительные, `lines()`, `text()`; глаголы — команды, которые ничего
   не отвечают, `write`, `close`. У объекта, вычисляющего одну вещь, нет
   `value()` или `result()`: его действие называет ответ,
-  `DaysBetween(left: a, right: b).count()`, `Crc32(bytes).checksum()`, или
+  `Today(zone).date()`, `Crc32(bytes).checksum()`, или
   оно прилагательное, когда ответ «да или нет»,
   `FileEncoding(name).supported()`. К началу ревизии 406 действий отвечали
   под общим именем; их переименовали модуль за модулем.
@@ -23695,8 +23691,8 @@ Okkama в том, что библиотека без них читается л�
 цена, и её стоит назвать.
 
 - **Больше объектов.** Вопрос, на который другая библиотека отвечает
-  чтением поля, становится объектом с действием:
-  `DaysBetween(left: a, right: b)` там, где Python пишет `(b - a).days`.
+  функцией, становится объектом с действием:
+  `Crc32(bytes).checksum()` там, где Python пишет `crc32(bytes)`.
   Каждый мал, но их больше — больше называть и больше искать, и
   `okkama man` — часть ответа на поиск.
 - **Менее привычные формы.** Программист, пришедший из Java, ищет
@@ -23768,22 +23764,22 @@ module bible/zones v1.0.0;
 // placed in Kostanay and read in three other cities, a wall time that a
 // clock change skips, and the database version the answers depend on.
 import "io/stdout" take Stdout;
-import "time/zone" take Zone, ZonedDateTime, MissingLocalTime, TimeZoneDatabaseVersion;
-import "time/iso" take IsoText;
+import "time" take LocalDateTime, TimeError;
+import "time/zone" take TimeZoneDatabaseVersion, Zone, ZonedDateTime;
 
 main() is int {
     let out = Stdout();
     let home = Zone("Asia/Qostanay");
-    let call = home.instant(IsoText("2026-12-01T19:00:00").local_date_time());
+    let call = home.instant(LocalDateTime("2026-12-01T19:00:00"));
     out.writeln("the call, UTC:    " + call.string());
     for ["America/New_York", "Europe/Berlin", "Asia/Tokyo"] -> name {
         let there = ZonedDateTime(instant: call, zone: Zone(name));
-        out.writeln(name + ": " + there.local_datetime().string() + " " + there.abbreviation());
+        out.writeln(name + ": " + there.local().string() + " " + there.abbreviation());
     }
     let skipped = try {
-        Zone("America/New_York").instant(IsoText("2026-03-08T02:30:00").local_date_time()).string();
+        Zone("America/New_York").instant(LocalDateTime("2026-03-08T02:30:00")).string();
     }
-    catch e is MissingLocalTime {
+    catch e is TimeError {
         "2026-03-08 02:30 in New York: " + e.text();
     };
     out.writeln(skipped);
@@ -23799,7 +23795,7 @@ the call, UTC:    2026-12-01T14:00:00Z
 America/New_York: 2026-12-01T09:00:00 EST
 Europe/Berlin: 2026-12-01T15:00:00 CET
 Asia/Tokyo: 2026-12-01T23:00:00 JST
-2026-03-08 02:30 in New York: MissingLocalTime.zone("America/New_York")
+2026-03-08 02:30 in New York: TimeError.skipped("America/New_York")
 tzdata 2026c
 ```
 
@@ -23816,7 +23812,7 @@ tzdata 2026c
   (раздел 22.6).
 - **Пропущенное местное время — отказ, а не догадка.** 8 марта 2026 года
   часы в Нью-Йорке прыгают с 02:00 на 03:00, так что 02:30 в этот день нет.
-  `instant` бросает `MissingLocalTime`, а не выбирает момент поблизости.
+  `instant` бросает `TimeError.skipped`, а не выбирает момент поблизости.
   Повторённое осенью время берёт более ранний момент, если вызов не скажет
   `fold: Fold.later`, так что выбор записан в коде.
 
@@ -24405,7 +24401,7 @@ import "i18n" take Translations, Message, PluralForms;
 import "i18n/plural" take PluralNumber;
 import "locale/list" take LocaleLists;
 import "locale/date" take LocaleDates, DateStyle;
-import "time/date" take Date;
+import "time" take Date;
 import "io/stdout" take Stdout;
 
 main() is int {
@@ -30450,6 +30446,7 @@ is a role`, раздел 4.7).
 | `runtime/binary` | The native layer under encoding/binary and http/internal/websocket_frame: the calls those modules make into the host runtime. |
 | `runtime/buffer` | The native layer under io, io/stream, strings and what http and db write to the wire: the calls those modules make into the host runtime. |
 | `runtime/bytes` | The native layer under encoding/binary and io: the calls those modules make into the host runtime. |
+| `runtime/calendar` | The native layer under time: the calls that module makes into the host runtime. |
 | `runtime/cbor` | The native layer under cbor (#1082): the calls that module makes into the host runtime. |
 | `runtime/checksum` | The native layer under checksum: the calls that module makes into the host runtime. |
 | `runtime/cldr` | The native layer under locale/internal/currencies, locale/internal/day_periods, locale/internal/gregorian, locale/internal/likely: the calls those modules make into the host runtime. |
@@ -30496,8 +30493,8 @@ is a role`, раздел 4.7).
 | `runtime/system` | The native layer under fs/path, locale/system, os/platform, os/storage: the calls those modules make into the host runtime. |
 | `runtime/template` | The native layer under the template module: the calls it makes into the host runtime. |
 | `runtime/testing` | The native layer under testing/context: the call that module makes into the host runtime. |
-| `runtime/time` | The native layer under testing/time, time/clock: the calls those modules make into the host runtime. |
-| `runtime/time_zone` | The native layer under time/zone, time/rfc3339: the calls those modules make into the host runtime. |
+| `runtime/time` | The native layer under testing/time, time: the calls those modules make into the host runtime. |
+| `runtime/time_zone` | The native layer under time/zone: the calls that module makes into the host runtime. |
 | `runtime/tls_transport` | The native layer under net/tls: the calls those modules make into the host runtime. |
 | `runtime/unicode_character` | The native layer under locale/case, terminal/width, unicode/character: the calls those modules make into the host runtime. |
 | `runtime/unicode_normalization` | The native layer under unicode/normalization: the calls those modules make into the host runtime. |
@@ -30540,15 +30537,7 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
-| `time/clock` | Wall-clock and monotonic time are deliberately different nominal values. |
-| `time/date` | Immutable dates in the proleptic Gregorian calendar. |
-| `time/day` | Immutable civil time within one nominal day. |
-| `time/duration` | Exact immutable durations with nanosecond resolution. |
-| `time/format` | Explicit, locale-free formatting and parsing. |
-| `time/iso` | Strict ISO 8601 calendar and local-date-time representations. |
-| `time/local_datetime` | A local calendar date and wall-clock time without an offset or time zone. |
-| `time/rfc3339` | Strict nanosecond-resolution RFC 3339 timestamps. |
-| `time/zone` | Deterministic time-zone values backed only by bundled IANA tzdata 2026c. |
+| `time/zone` | Time zones: what the clocks of a place show at a moment, and at which moment they show a time. |
 
 ### `toml`
 
@@ -30642,6 +30631,7 @@ is a role`, раздел 4.7).
 | `terminal` | The terminal a program runs in: coloured text, questions, keys and the screen. |
 | `testing` | Checks beyond test.is, test.ok and test.throws, and the two parts fakes are made of. |
 | `text` | Plain text laid out: lines filled, indented, or cut short. |
+| `time` | Dates, times, lengths of time, and the clocks. |
 
 # Приложение D. Глоссарий
 

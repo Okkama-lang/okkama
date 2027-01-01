@@ -6,8 +6,7 @@ module app v2.0.0;
 // waits for the next change and reports the new geometry.
 import "terminal" take Terminal, TerminalStream;
 import "async/timeout" take Within, TimedOut;
-import "time/duration" take Duration;
-import "time/clock" take SystemClock;
+import "time" take Duration, SystemClock;
 
 object Reader {
     has terminal is Terminal;

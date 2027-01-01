@@ -26,8 +26,7 @@ import "http" take Header, HeaderField, Headers, HttpError, Method, Request, Sta
 import "http/date" take HttpDate;
 import "http/internal/optional_space" take OptionalSpace;
 import "strings" take Number;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 
 // The name of one version of a content, `"v42"` or `W/"v42"`: the field ETag.
 object EntityTag does HeaderField {

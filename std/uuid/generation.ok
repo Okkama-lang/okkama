@@ -25,7 +25,7 @@ import "runtime/uuid" take uuid_named;
 // 48 bits, middle is 12 bits after the version field, and low is the final 62
 // bits after the variant field. All three inputs are unsigned and bounded.
 //
-// UUID 7 is intentionally absent until time/clock supplies a wall-clock
+// UUID 7 is intentionally absent until time supplies a wall-clock
 // Instant contract. Its generator must retain a shared monotonic
 // per-millisecond counter. UUID 1 and UUID 6 are excluded from v3 until a
 // privacy-preserving explicit node-identity capability is approved.

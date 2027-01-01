@@ -1,6 +1,5 @@
 import "async/timeout" take Within, TimedOut;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 
 // Blocking calls that never poll learn of the limit's cancellation from the watcher (#1289): its callback wakes a
 // condition, its future wakes a parked thread; each returns well before its 10 s limit.

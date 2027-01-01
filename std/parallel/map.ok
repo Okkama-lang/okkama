@@ -9,7 +9,7 @@ import "fs" take File, TemporaryDirectory;
 import "fs/path" take Path;
 import "runtime/process" take process_current_id;
 import "runtime/system" take system_cpu_count, system_platform;
-import "time/duration" take Duration;
+import "time" take Duration;
 
 // Work on many items at once, in processes, so that it uses all the processors.
 //

@@ -45,8 +45,7 @@ import "runtime/buffer" take BufferState, buffer_state_append, buffer_state_byte
     buffer_state_size;
 import "runtime/bytes" take bytes_find, bytes_join;
 import "size" take Sizing;
-import "time/clock" take MonotonicInstant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, MonotonicInstant, SystemClock, Timing;
 
 // Bytes in memory: written at the end, read from the front.
 object ByteBuffer does Reading, Writing, Sizing, Closing {
@@ -595,7 +594,7 @@ object TimedAsyncReading does AsyncReading {
     // Each read of origin limited to limit on clock, from when it runs; limit
     // must not be negative.
     TimedAsyncReading(origin is AsyncReading, limit is Duration, clock is Timing = SystemClock()) {
-        confirm limit::Span::seconds >= 0.rat()
+        confirm limit.seconds() >= 0.rat()
             else throw InvalidArgument.because("timeout duration cannot be negative");
         self.origin = origin;
         each = true;
@@ -1349,7 +1348,7 @@ async test "a timed async reading: per read, a shared deadline, and nothing read
         "thrown"
     );
     // One deadline for both reads: the second is not given a fresh one.
-    test.ok(clock.monotonic_instant().minus(started)::Span::seconds < 2.rat());
+    test.ok(clock.monotonic_instant().minus(started).seconds() < 2.rat());
     test.is(waiting.count(), 0);
     let ahead = TimedAsyncReading(
         origin: DecoratorTestPieces([[byte(1)], [byte(2)]]),

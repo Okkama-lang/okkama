@@ -1,7 +1,6 @@
 module examples/time/dates v1.0.0;
 
-import "time/date" take Date;
-import "time/iso" take IsoText;
+import "time" take Date;
 import "io/stdout" take Stdout;
 
 // Calendar dates: build one, move it by days, count the days between two,
@@ -10,14 +9,14 @@ import "io/stdout" take Stdout;
 main() is int {
     let out = Stdout();
     let release = Date(year: 2026, month: 11, day: 11);
-    let deadline = release.shifted(30);
+    let deadline = release.plus_days(30);
     out.writeln("release:  ", release);
     out.writeln("deadline: ", deadline);
     out.writeln("days: ", release.days_until(deadline));
 
     // A leap day and the day after it.
-    let leap = IsoText("2028-02-29").date();
-    out.writeln("after the leap day: ", leap.shifted(1));
+    let leap = Date("2028-02-29");
+    out.writeln("after the leap day: ", leap.plus_days(1));
 
     // Months keep the day where the target month has it, else take its last day.
     let month_end = Date(year: 2024, month: 1, day: 31);

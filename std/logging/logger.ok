@@ -29,8 +29,7 @@ import "logging/write" take LogWriting, CollectedLogs, DiscardingLogs;
 import "operators" take Adding;
 import "runtime/process" take process_current_id;
 import "testing/time" take ManualClock;
-import "time/clock" take Instant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Instant, SystemClock, Timing;
 
 // A logger: a name, a destination and a level, with the fields of its records.
 object Logger does Adding<JsonField, Logger> {
@@ -239,7 +238,7 @@ object Logger does Adding<JsonField, Logger> {
 
 test "a logger writes its levels and leaves the rest unbuilt" {
     let kept = CollectedLogs();
-    let clock = ManualClock(Instant(Duration(seconds: 1700000000.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 1700000000));
     let log = Logger(name: "shop", destination: kept, clock: clock, process: 7);
     log.debug("query", JsonField("ms", 9));
     log.info("started");
@@ -337,7 +336,7 @@ test "a destination that would not write is given nothing" {
     let quiet = Logger(name: "shop", destination: DiscardingLogs(), level: LogLevel.debug);
     test.ok(!quiet.enabled(LogLevel.critical));
     let kept = CollectedLogs();
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 0));
     clock.close();
     let filtered = Logger(
         name: "shop",

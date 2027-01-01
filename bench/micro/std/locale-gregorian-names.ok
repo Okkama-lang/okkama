@@ -3,8 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "locale/date" take LocaleDates, NameWidth;
-import "time/date" take Weekday;
-import "time/day" take TimeOfDay;
+import "time" take TimeOfDay, Weekday;
 
 // The sum of the code points of a text.
 hidden object Codes {

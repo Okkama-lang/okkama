@@ -15,8 +15,7 @@ import "crypto/hmac" take Hmac;
 import "encoding/base64" take Base64Encoded, Base64Alphabet;
 import "encoding/utf" take Utf8Encoded;
 import "random" take Randomizing, SecureRandom;
-import "time/clock" take Timing, SystemClock, Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock, Timing;
 import "async/atomic" take Atomic;
 import "testing/time" take ManualClock;
 import "async/cancellation" take Cancellation;
@@ -508,7 +507,7 @@ async test "a session starts with a signed cookie, is found again and ends" {
 }
 
 async test "memory sessions keep values per id until they expire or are removed" {
-    let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+    let clock = ManualClock(start: Instant(unix_seconds: 0));
     let store is SessionStoring = MemorySessions(
         clock: clock,
         lifetime: Duration(seconds: 60.rat())

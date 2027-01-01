@@ -32,8 +32,7 @@ import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "error" take InvalidArgument, InvalidState;
 import "fs" take PermissionMode;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Instant;
 
 // What an entry is.
 //
@@ -430,7 +429,7 @@ object ArchiveMetadata {
 
     // A time and a comment.
     ArchiveMetadata(
-        modified is Instant = Instant(Duration(seconds: 315532800.rat())),
+        modified is Instant = Instant(unix_seconds: 315532800),
         comment is string = ""
     ) {
         permission = Maybe<PermissionMode>.none;
@@ -442,7 +441,7 @@ object ArchiveMetadata {
     // Permissions, a time and a comment.
     ArchiveMetadata(
         mode is PermissionMode,
-        modified is Instant = Instant(Duration(seconds: 315532800.rat())),
+        modified is Instant = Instant(unix_seconds: 315532800),
         comment is string = ""
     ) {
         permission = Maybe.some(mode);
@@ -454,7 +453,7 @@ object ArchiveMetadata {
     // An owner, a time and a comment.
     ArchiveMetadata(
         owner is ArchiveOwner,
-        modified is Instant = Instant(Duration(seconds: 315532800.rat())),
+        modified is Instant = Instant(unix_seconds: 315532800),
         comment is string = ""
     ) {
         permission = Maybe<PermissionMode>.none;
@@ -467,7 +466,7 @@ object ArchiveMetadata {
     ArchiveMetadata(
         mode is PermissionMode,
         owner is ArchiveOwner,
-        modified is Instant = Instant(Duration(seconds: 315532800.rat())),
+        modified is Instant = Instant(unix_seconds: 315532800),
         comment is string = ""
     ) {
         permission = Maybe.some(mode);
@@ -849,7 +848,7 @@ test "metadata has a default for everything" {
     test.is(plain.owner(), Maybe<ArchiveOwner>.none);
     test.is(plain.modified().string(), "1980-01-01T00:00:00Z");
     test.is(plain.comment(), "");
-    let at = Instant(Duration(seconds: 5.rat()));
+    let at = Instant(unix_seconds: 5);
     let owner = ArchiveOwner(user: "web", group_id: 7);
     let full = ArchiveMetadata(
         mode: PermissionMode(448),

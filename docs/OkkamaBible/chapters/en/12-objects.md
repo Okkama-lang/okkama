@@ -443,7 +443,7 @@ seen at all.
 The standard library follows one rule (Chapter 22): **an object reveals
 itself through a view**. It declares about 130 views, named for the part they
 show: `page::Head::status`, `date::Calendar::year`, `range::Bounds::start`,
-`duration::Span::seconds`. A view holds facts that are already computed, or
+`date::Calendar::year`. A view holds facts that are already computed, or
 that are trivial to compute, such as a parsed part of a URL or a date's
 year. Anything that is work stays an action: `file.text()` reads a file and
 `response.body()` reads a body, so neither is a view.

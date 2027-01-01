@@ -4,8 +4,7 @@ import "archive" take ArchiveDirectory, ArchiveError, ArchiveFile, ArchiveKind, 
     ArchiveMetadata;
 import "archive/tar" take ParsedTar, TarArchive;
 import "io/stdout" take Stdout;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 
 // Build a TAR archive in memory, read it back within limits, and see that
 // unsafe paths and oversized members are refused. Nothing touches the disk:

@@ -26,8 +26,7 @@ import "http/internal/optional_space" take OptionalSpace;
 import "net/endpoint" take HostName;
 import "net/ip" take InvalidAddress;
 import "strings" take StringsError, Number;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 
 // Whether a cookie goes along when another site leads to the request. cross_site is written `None` and needs Secure;
 // unspecified writes nothing, and browsers take it for lax.
@@ -240,7 +239,7 @@ object SetCookie does HeaderField {
         http_only is bool = true,
         partitioned is bool = false
     ) {
-        let seconds = max_age::Span::seconds.int();
+        let seconds = max_age.seconds().int();
         confirm seconds >= 0 else throw InvalidArgument.because("max_age cannot be negative");
         pair = CookiePair(name, value).string();
         attributes = CookieAttributes(
@@ -482,7 +481,7 @@ test "Set-Cookie is safe unless told otherwise" {
         SetCookie(
             name: "theme",
             value: "\"dark\"",
-            expires: Instant(Duration(seconds: 784111777.rat())),
+            expires: Instant(unix_seconds: 784111777),
             domain: ".Example.com",
             path: "",
             same_site: SameSite.unspecified,

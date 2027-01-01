@@ -2,7 +2,7 @@ module plist/internal/tree v1.0.0;
 
 // What a Plist holds, and where in its document it was found. Internal to plist; programs do not import it.
 
-import "time/clock" take Instant;
+import "time" take Instant;
 
 // The value itself. A dictionary keeps its members in order, and the place of each name among them.
 enum PlistNode = (

@@ -5,8 +5,7 @@ import "crypto/jwt" take JwtKey, JwtKeys, JwtToken, JwtVerified, JwtError;
 import "crypto/key" take Ed25519PrivateKey;
 import "io/stdout" take Stdout;
 import "json" take Json, JsonField;
-import "time/clock" take Timing, Instant, MonotonicInstant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, Timing;
 
 // JSON Web Tokens: a session token signed with a shared HMAC secret, then
 // tokens an auth service signs with Ed25519 and an API checks with only the
@@ -19,13 +18,9 @@ object FixedClock does Timing {
         self.seconds = seconds;
     }
 
-    instant() is Instant {
-        Instant(Duration(seconds: seconds.rat()));
-    }
+    instant() is Instant { Instant(Duration(seconds: seconds.rat())); }
 
-    monotonic_instant() is MonotonicInstant {
-        MonotonicInstant(Duration(seconds: 0.rat()));
-    }
+    monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 0.rat())); }
 
     async wait(duration is Duration) is void {}
 }
@@ -49,9 +44,7 @@ object Check {
                     " for " + expected;
                 case JwtError.wrong_signature: "bad signature";
                 case JwtError.wrong_audience: "not for this audience";
-                else {
-                    "not a token";
-                }
+                else { "not a token"; }
             };
         };
         out.writeln(label, ": ", outcome);
@@ -70,7 +63,8 @@ main() is int {
         session,
         Duration(seconds: 900.rat()),
         now
-    ).string();
+    )
+        .string();
     out.writeln("token: ", token.slice(0, 36), "… (", token.length(), " chars)");
     let verified = JwtVerified(token: token, key: session, clock: now);
     out.writeln(
@@ -107,21 +101,16 @@ main() is int {
     );
 
     // 2. An auth service signs with Ed25519; the API holds only the public key.
-    let private = Ed25519PrivateKey(SecretBytes((0..32).map() -> index {
-        byte(index * 7);
-    }));
+    let private = Ed25519PrivateKey(SecretBytes((0..32).map() -> index { byte(index * 7); }));
     let signer = JwtKey(private, "2026-11");
     let api = JwtKeys(JwtKey(private.public_key(), "2026-11"));
     let access = JwtToken(
-        Json(
-            JsonField("sub", "user-7"),
-            JsonField("aud", "orders"),
-            JsonField("iss", "auth")
-        ),
+        Json(JsonField("sub", "user-7"), JsonField("aud", "orders"), JsonField("iss", "auth")),
         signer,
         Duration(seconds: 3600.rat()),
         now
-    ).string();
+    )
+        .string();
     check.report(
         "orders API",
         JwtVerified(token: access, keys: api, clock: now, audience: "orders", issuer: "auth")

@@ -1,16 +1,8 @@
-module runtime/time_zone v1.0.0;
+module runtime/time_zone v2.0.0;
 
-// The native layer under time/zone, time/rfc3339: the calls those modules make into the host
-// runtime. Programs use those modules instead; these declarations may change
-// with the runtime.
-
-// An instant (seconds since the epoch, whole nanoseconds) at offset seconds east
-// of UTC as RFC 3339 text, the way time/rfc3339 writes it:
-// `2023-11-15T03:43:20.5+05:30`, Z for no offset, the fraction without trailing
-// zeros. "" for an offset of seconds or of a day or more, for parts beyond 64
-// bits, and when the UTC or the local time is outside years 1..9999; the
-// writer then takes the long way and reports its own error (#1180).
-native rfc3339_text(instant is rat, offset is rat) is string;
+// The native layer under time/zone: the calls that module makes into the host
+// runtime. Programs use time/zone instead; these declarations may change with
+// the runtime. Moments are in whole seconds after 1970.
 
 // The version of the time zone database.
 native timezone_version() is string;
@@ -18,37 +10,15 @@ native timezone_version() is string;
 // Whether the database has name.
 native timezone_known(name is string) is bool;
 
-// The offset of zone name at instant, in seconds.
-native timezone_offset(name is string, instant is rat) is int;
+// The offset of zone name at that moment, in seconds.
+native timezone_offset(name is string, seconds is int) is int;
 
-// Whether daylight time is in effect then.
-native timezone_daylight(name is string, instant is rat) is bool;
+// Whether daylight saving time is in effect then.
+native timezone_daylight(name is string, seconds is int) is bool;
 
-// The zone's abbreviation then.
-native timezone_abbreviation(name is string, instant is rat) is string;
+// The abbreviation of the zone then.
+native timezone_abbreviation(name is string, seconds is int) is string;
 
-// The instants a local time may mean in the zone: none in a gap, two in an
-// overlap.
-native timezone_local_candidates(
-    name is string,
-    year is int,
-    month is int,
-    day is int,
-    hour is int,
-    minute is int,
-    second is int,
-    nanosecond is int,
-) is int;
-
-// The instant of a local time in the zone, by the fold rule.
-native timezone_local_instant(
-    name is string,
-    year is int,
-    month is int,
-    day is int,
-    hour is int,
-    minute is int,
-    second is int,
-    nanosecond is int,
-    later is bool,
-) is rat;
+// The moments at which the clocks of zone name show local, counted as if they
+// showed UTC, the earlier first: none when they skip it, two when they go back.
+native timezone_instants(name is string, local is int) is @int;

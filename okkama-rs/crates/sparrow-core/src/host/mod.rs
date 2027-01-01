@@ -73,6 +73,7 @@ pub(crate) mod native_secret;
 pub(crate) mod native_sqlite;
 #[cfg(feature = "host")]
 pub(crate) mod native_temporary;
+pub(crate) mod native_calendar;
 pub(crate) mod native_text;
 #[cfg(feature = "host")]
 pub(crate) mod native_udp;
@@ -678,6 +679,7 @@ enum Provider {
     Buffer,
     Crypto,
     Text,
+    Calendar,
     Core,
     Origin,
     Postgres,
@@ -753,6 +755,8 @@ fn classify(native: Native) -> Option<Provider> {
         Provider::Crypto
     } else if native_text::handles(native) {
         Provider::Text
+    } else if native_calendar::handles(native) {
+        Provider::Calendar
     } else if matches!(
         native,
         Native::StdioLogDrain
@@ -843,6 +847,7 @@ impl Heap {
             Some(Provider::Buffer) => return self.native_buffer(native, args),
             Some(Provider::Crypto) => return self.native_crypto(native, args),
             Some(Provider::Text) => return self.native_text(native, args),
+            Some(Provider::Calendar) => return self.native_calendar(native, args),
             Some(Provider::Origin) => return self.native_origin(native, args),
             Some(Provider::Postgres) => return self.native_postgres(native, args),
             #[cfg(feature = "host")]
@@ -858,11 +863,7 @@ impl Heap {
             Native::TimeWallClock => self.allocate(BigInt::from(crate::clock::wall_nanos())).map(Outcome::Value),
             Native::TimeMonotonicClock => self.allocate(BigInt::from(crate::clock::monotonic_nanos())).map(Outcome::Value),
             Native::TimeClockDomain => {
-                if args[0].bits == 0 {
-                    // The same text for the whole process, formatted once (#1201: every monotonic reading asks).
-                    static SYSTEM: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-                    text(self, SYSTEM.get_or_init(|| format!("system:{}:1", crate::clock::process_id())))
-                } else if self.test_failures.is_some() {
+                if self.test_failures.is_some() {
                     static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
                     let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
                     text(self, &format!("manual:{}:{serial}", crate::clock::process_id()))

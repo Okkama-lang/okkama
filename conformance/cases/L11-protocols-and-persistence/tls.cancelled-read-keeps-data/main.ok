@@ -12,8 +12,7 @@ import "cli/arguments" take ProcessArguments;
 import "strings" take Number;
 import "encoding/utf" take Utf8Decoded;
 import "async/timeout" take Within, TimedOut;
-import "time/duration" take Duration;
-import "time/clock" take SystemClock;
+import "time" take Duration, SystemClock;
 
 const TEST_CERTIFICATE = "-----BEGIN CERTIFICATE-----\nMIIBkjCCATegAwIBAgIURogIt07I0D7JGwXcWzLXBEXMjFgwCgYIKoZIzj0EAwIw\nFDESMBAGA1UEAwwJMTI3LjAuMC4xMCAXDTI2MTEwODEwNTczN1oYDzIxMjYxMDE1\nMTA1NzM3WjAUMRIwEAYDVQQDDAkxMjcuMC4wLjEwWTATBgcqhkjOPQIBBggqhkjO\nPQMBBwNCAARtv8NBHb8FCIcSNROLXUTbsmedM4zLM/nzkiCHbR6uOtZt1Dn7DYWz\nphxuVo/0sBXDWs68/dfEbRw8Qx5Xm0gKo2UwYzAdBgNVHQ4EFgQUNSNKTCL3aw0z\nRFM0cMELBtD4vbMwDwYDVR0RBAgwBocEfwAAATAMBgNVHRMBAf8EAjAAMA4GA1Ud\nDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDATAKBggqhkjOPQQDAgNJADBG\nAiEAlr+j/XjeJ84d2yqb8L+H+ua47q10bh1HOTfdQxBNitkCIQDi5vE7gPeWyE+p\n0ENI/qirX6TILGuU7wubSq0FYu3Lmw==\n-----END CERTIFICATE-----\n";
 

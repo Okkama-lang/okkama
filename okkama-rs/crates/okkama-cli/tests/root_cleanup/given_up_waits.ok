@@ -11,8 +11,7 @@ import "async/event" take Event;
 import "fs/path" take Path;
 import "fs/watch" take FileWatch;
 import "os/environment" take Environment;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 
 enum Refused is Error = (because(reason is string));
 

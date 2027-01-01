@@ -13,8 +13,7 @@ import "strings" take Number;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "async/timeout" take Within, TimedOut;
 import "async/atomic" take Atomic;
-import "time/duration" take Duration;
-import "time/clock" take SystemClock;
+import "time" take Duration, SystemClock;
 
 object Reader {
     has connection is TcpConnection;

@@ -54,8 +54,7 @@ import "runtime/fs" take FileLockState, FileState, TemporaryDirectoryState, chmo
     temporary_directory_closed, temporary_directory_create, temporary_directory_path,
     temporary_file_create, temporary_file_path, temporary_file_preserve, temporary_file_replace,
     unlink;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 
 // How a file is opened: reading (the default), writing, appending, or both ways.
 //

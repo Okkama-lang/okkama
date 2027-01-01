@@ -5,15 +5,14 @@ import "../support/harness" take Measurement;
 import "io" take ByteBuffer;
 import "logging/record" take LogRecord;
 import "logging/level" take LogLevel;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
+import "time/zone" take FixedZone;
 import "json" take Json, JsonField;
 import "logging/level" take LogLevelName;
 import "logging/redact" take RedactedCauseLogs;
 import "logging/write" take CollectedLogs;
 import "logging/stream" take StreamLogs;
 import "logging/logger" take Logger;
-import "time/zone" take FixedZone;
 import "encoding/utf" take Utf8Decoded;
 import "db" take DbError;
 
@@ -26,9 +25,9 @@ object Bench {
         let x = v.string();
         let levels is @LogLevel = [LogLevel.debug, LogLevel.info, LogLevel.warning, LogLevel.error, LogLevel.critical];
         let level = levels[i % 5];
-        let record = LogRecord(time: Instant(origin: Duration(seconds: (1700000000 + i).rat())), level: level, name: "app." + ["db", "web"][i % 2], message: "m" + x,
+        let record = LogRecord(time: Instant(Duration(seconds: (1700000000 + i).rat())), level: level, name: "app." + ["db", "web"][i % 2], message: "m" + x,
             fields: Json(JsonField("password", "s" + x), JsonField("id", v)), process: 42);
-        let failed = LogRecord(time: Instant(origin: Duration(seconds: (1700000000 + i).rat())), level: level, name: "app", message: "m" + x,
+        let failed = LogRecord(time: Instant(Duration(seconds: (1700000000 + i).rat())), level: level, name: "app", message: "m" + x,
             fields: Json(JsonField("id", v)), process: 42, cause: Maybe<Error>.some(DbError.closed));
         let line = record.text_line(FixedZone(name: "X", offset: Duration(seconds: 3600.rat())));
         let buffer = ByteBuffer();

@@ -32,8 +32,7 @@ import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "error" take InvalidArgument, InvalidState;
 import "json" take Json, JsonField, JsonKind, ParsedJson, JsonError;
 import "testing/time" take ManualClock;
-import "time/clock" take Timing, SystemClock, Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock, Timing;
 
 // Why a token is not taken.
 enum JwtError is Error = (
@@ -169,7 +168,7 @@ object JwtToken {
             case Maybe.some(lifetime) {
                 let now = JwtNow(clock).seconds();
                 claims + JsonField("iat", now) +
-                    JsonField("exp", now + lifetime::Span::seconds.int());
+                    JsonField("exp", now + lifetime.seconds().int());
             }
             case Maybe.none: claims;
         };
@@ -257,7 +256,7 @@ object JwtVerified {
     // A time that is absent counts as one that holds now.
     hidden check_times(claims is Json) is void {
         let now = JwtNow(clock).seconds();
-        let slack = leeway::Span::seconds.int();
+        let slack = leeway.seconds().int();
         let end = self.date(claims, "exp", now + 1);
         confirm now < end + slack else throw JwtError.expired(end);
         let start = self.date(claims, "nbf", now);
@@ -455,7 +454,7 @@ hidden object JwtNow {
         self.clock = clock;
     }
 
-    seconds() is int { clock.instant().unix_duration()::Span::seconds.int(); }
+    seconds() is int { clock.instant().unix_seconds(); }
 }
 
 // A DER ECDSA signature as fixed-width R and S.
@@ -653,7 +652,7 @@ hidden object JwtTestVectors {
 
     es256_key() is JwtKey { JwtKey(self.es256_key_public()); }
 
-    clock(seconds is int) is ManualClock { ManualClock(Instant(Duration(seconds: seconds.rat()))); }
+    clock(seconds is int) is ManualClock { ManualClock(Instant(unix_seconds: seconds)); }
 
     secret() is SecretBytes { SecretBytes("0123456789abcdef0123456789abcdef"); }
 

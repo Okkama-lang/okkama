@@ -6,8 +6,7 @@ import "io/stdout" take Stdout;
 import "async/scope" take FutureScope, Supervising;
 import "async/timeout" take Within, Before, TimedOut;
 import "async/event" take Event;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 
 enum Broken is Error = (broken);
 

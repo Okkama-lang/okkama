@@ -2,7 +2,7 @@ module web/internal/request_log v1.0.0;
 
 import "http" take HttpVersion, MethodName, Request, Status, StatusCode;
 import "http/request_context" take HttpRequestContext;
-import "time/clock" take Timing, MonotonicInstant;
+import "time" take Instant, MonotonicInstant, SystemClock, Timing;
 import "io/stream" take WritingText;
 import "logging/logger" take Logger;
 import "logging/level" take LogLevel;
@@ -10,13 +10,10 @@ import "json" take JsonField;
 import "http/request_context" take ExchangeEnd, ExchangeWatching;
 
 import "testing/time" take ManualClock;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
 import "logging/write" take DiscardingLogs, CollectedLogs;
 import "http/exchange" take ExchangeDetails;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
-import "time/clock" take SystemClock;
 import "logging/write" take LogWriting;
 import "logging/record" take LogRecord;
 import "async/atomic" take Atomic;
@@ -83,7 +80,7 @@ object RequestLog {
     hidden address() is string { context.remote().address().string(); }
 
     hidden line(status is string, prefix is string, quote is string) is string {
-        let seconds = clock.monotonic_instant().minus(start)::Span::seconds;
+        let seconds = clock.monotonic_instant().minus(start).seconds();
         let target = request::Head::target.string();
         let method = MethodName(request::Head::method).string();
         let took = if seconds >= 0.rat() {
@@ -228,7 +225,7 @@ test "request durations as milliseconds agree with the exact arithmetic (#1201)"
 }
 
 test "disabled request logs do not build lines or read the finishing clock" {
-    let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+    let clock = ManualClock(start: Instant(unix_seconds: 0));
     let log = RequestLog(
         request: Request(url: "http://localhost/notes?limit=5"),
         context: HttpRequestContext(
@@ -281,7 +278,7 @@ test "a line the destination or the output refuses is dropped (#1212)" {
 }
 
 test "a line says what the server reported it wrote (#1281)" {
-    let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+    let clock = ManualClock(start: Instant(unix_seconds: 0));
     let kept = CollectedLogs();
     let logger = Logger(name: "web", destination: kept);
     let ends_reported is @ExchangeEnd = [

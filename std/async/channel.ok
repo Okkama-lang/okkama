@@ -6,8 +6,7 @@ import "async/collect" take Raced, FirstSuccessful;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "async/timeout" take Within, Before, TimedOut;
-import "time/clock" take SystemClock, Timing, Instant, MonotonicInstant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, SystemClock, Timing;
 
 // Bounded typed channels for cooperative async work.
 //

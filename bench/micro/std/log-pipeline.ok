@@ -4,13 +4,11 @@ import "../support/harness" take Measurement;
 
 import "logging/level" take LogLevel;
 import "logging/logger" take Logger;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, Timing;
 import "json" take Json, JsonField;
 import "logging/write" take CollectedLogs, BroadcastLogs, BestEffortLogs;
 import "logging/filter" take AllowedLogs;
 import "logging/redact" take RedactedLogs;
-import "time/clock" take Timing, MonotonicInstant;
 import "cell" take Cell;
 
 object Bench {
@@ -42,11 +40,11 @@ object FixedClock does Timing {
     FixedClock();
 
     instant() is Instant {
-        Instant(origin: Duration(seconds: 1700000000.rat()));
+        Instant(Duration(seconds: 1700000000.rat()));
     }
 
     monotonic_instant() is MonotonicInstant {
-        MonotonicInstant(origin: Duration(seconds: 1.rat()));
+        MonotonicInstant(reading: Duration(seconds: 1.rat()));
     }
 
     async wait(duration is Duration) is void {}

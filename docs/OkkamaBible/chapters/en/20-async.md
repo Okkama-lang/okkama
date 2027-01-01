@@ -819,7 +819,7 @@ program waits for the world:
 - **processes and terminals**: `os/process` and the capture of commands and
   pipelines, `terminal`;
 - **the rest**: `fs/watch` (changes to files), `logging/queue` and
-  `logging/syslog`, `mail` (SMTP), and `time/clock` for waiting on time.
+  `logging/syslog`, `mail` (SMTP), and `time` for waiting on time.
 
 Reading and writing ordinary files, JSON, text and everything that only
 computes are synchronous: they do not wait for anything another task could

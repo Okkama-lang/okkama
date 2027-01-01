@@ -19,8 +19,7 @@ import "http/request_context" take HttpRequestContext, ExchangeEnd;
 import "http/internal/failure_response" take FailureStatus;
 import "http/exchange" take ExchangeDetails;
 import "io/stream" take WritingText;
-import "time/clock" take Timing, SystemClock, Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock, Timing;
 import "crypto" take ConstantTimeEqual;
 import "encoding/utf" take Utf8Encoded;
 import "async/atomic" take Atomic;
@@ -481,7 +480,7 @@ async test "an access log writes one line per request" {
     let lines = Atomic(empty);
     defer lines.close();
     let probe = AroundProbe();
-    let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+    let clock = ManualClock(start: Instant(unix_seconds: 0));
     let table = AroundDispatch(
         WebRoutes(
             Around(AccessLog(out: AroundLines(lines), clock: clock)),
@@ -524,7 +523,7 @@ async test "an access log keeps its exact timing and failure format" {
     let empty is @string = [];
     let lines = Atomic(empty);
     defer lines.close();
-    let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+    let clock = ManualClock(start: Instant(unix_seconds: 0));
     defer clock.close();
     let probe = TimedAccessProbe(clock);
     let table = AroundDispatch(

@@ -57,8 +57,7 @@ import "net/tcp" take TcpListening;
 import "net/tls" take TlsError;
 import "strings" take Number;
 import "testing/time" take ManualClock;
-import "time/clock" take Instant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock, Timing;
 
 // The steps of a session, as errors name them.
 enum SmtpStep = (
@@ -1211,7 +1210,7 @@ async test "TLS is never left out" {
             .starts_with("SmtpError.malformed(SmtpStep.start_tls, \"data after")
     );
     // The certificate is valid until 2048, and the clock is at 2100 (#1460).
-    let late = ManualClock(Instant(Duration(seconds: 4102444800.rat())));
+    let late = ManualClock(Instant(unix_seconds: 4102444800));
     test.ok((await SmtpTestLogin(start).of(login, clock: late)).starts_with("certificate | "));
 }
 

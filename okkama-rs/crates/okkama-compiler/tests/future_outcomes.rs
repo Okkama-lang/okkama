@@ -28,8 +28,7 @@ fn compile(body: &str) -> okkama_sparrow::Program {
         import "async/internal/discarding" take DiscardingFutureGroup;
         import "db/sqlite" take SqliteMemory;
         import "db/pool" take DbPool, PoolOptions;
-        import "time/clock" take SystemClock;
-        import "time/duration" take Duration;
+        import "time" take Duration, SystemClock;
         object Res {{
             has name is string;
             has log is Atomic<string>;

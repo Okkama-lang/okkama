@@ -40,8 +40,7 @@ import "net/dns" take Resolving, SystemResolution;
 import "net/tcp" take TcpConnecting, TcpListening;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsIdentity, TlsServerPolicy, TlsVersion;
 import "random" take SecureRandom;
-import "time/clock" take SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock, Timing;
 import "url/value" take ParsedUrl, UrlHostKind, UrlParts;
 
 // Opens connections to one address.
@@ -220,7 +219,7 @@ hidden object WebSocketTime {
     has duration is Duration;
 
     WebSocketTime(duration is Duration) {
-        confirm duration::Span::seconds > 0.rat()
+        confirm duration.seconds() > 0.rat()
             else throw InvalidArgument.because(
                 "a WebSocket has more than 0 seconds to open and to close"
             );

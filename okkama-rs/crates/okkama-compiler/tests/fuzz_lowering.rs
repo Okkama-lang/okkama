@@ -140,20 +140,22 @@ fn a_program_importing_std_runs_under_the_exec_budgets() {
 }
 
 /// #1098 (fuzz exec): std/runtime/time_zone.ok mutated to natives only, one of
-/// them, `timezone_local_candidates`, with a `bool` parameter and a `rat` result
-/// where the native table has `int`. Codegen refused its own SPB; lowering now
-/// refuses the declaration, so linking accepts only what codegen generates.
+/// them unlike the table. Codegen refused its own SPB; lowering now refuses the
+/// declaration, so linking accepts only what codegen generates. The module has
+/// had another version since (#1850), where `timezone_abbreviation` takes an `int`.
 #[test]
 fn a_native_unlike_the_table_is_a_diagnostic() {
     let data = include_bytes!("../../../fuzz/regressions/exec/crash-02628ffef0d82fc725199af58600524d7026a85a");
-    let error = analyze(data).unwrap_err();
+    let text = std::str::from_utf8(data).unwrap().replace("time_zone v1.0.0", "time_zone v2.0.0");
+    let error = analyze(text.as_bytes()).unwrap_err();
     assert!(matches!(error, LoweringError::Invalid { .. }), "{error:?}");
-    assert!(error.message().contains("Native \"timezone_local_candidates\" does not match \
-        runtime/time_zone@1::timezone_local_candidates/8 of the runtime, which is (string, int, int, int, int, int, int, int) -> int"),
+    assert!(error.message().contains("Native \"timezone_abbreviation\" does not match \
+        runtime/time_zone@2::timezone_abbreviation/2 of the runtime, which is (string, int) -> string"),
         "{}", error.message());
-    let text = std::str::from_utf8(data).unwrap();
-    assert!(text[error.span().start as usize..].starts_with("native timezone_local_candidates("));
-    assert!(!exec(data));
+    assert!(text[error.span().start as usize..].starts_with("native timezone_abbreviation("));
+    assert!(!exec(text.as_bytes()));
+    // The input itself names a module the table no longer has, so the runtime refuses it.
+    assert!(exec(data));
     // std's own module, natives only and no main, links and generates.
     let std = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../std/runtime/time_zone.ok")).unwrap();
     assert!(exec(&std));

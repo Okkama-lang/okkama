@@ -9,7 +9,7 @@ import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
 import "json" take Json, JsonField;
 import "async/atomic" take Atomic;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "io/stdout" take Stdout;
 
 // A small JSON service: routes under /api, a path parameter, a JSON body,
@@ -28,9 +28,7 @@ object Notes {
 
     async list(request is WebRequest) is Responding {
         let limit = request.query().maybe("limit").int() else 10;
-        let shown is @Json = items.value().take(limit).map() -> text {
-            Json(text);
-        };
+        let shown is @Json = items.value().take(limit).map() -> text { Json(text); };
         JsonReply(Json(shown));
     }
 
@@ -57,7 +55,8 @@ async main() is int {
     let out = Stdout();
     let notes = Notes();
     let routes = WebRoutes(
-        Scope("/api",
+        Scope(
+            "/api",
             Resource("/notes", Get(notes.list), Post(notes.add)),
             Get(path: "/notes/:id", endpoint: notes.one),
         ),
@@ -68,7 +67,10 @@ async main() is int {
     let client = HttpClient(endpoints: LoopbackEndpoints());
 
     for ["buy tea", "call Ada"] -> text {
-        let created = await client.post(url: base + "/api/notes", body: JsonBody(Json(JsonField("text", text))));
+        let created = await client.post(
+            url: base + "/api/notes",
+            body: JsonBody(Json(JsonField("text", text)))
+        );
         out.writeln("POST /api/notes -> ", created::Head::code, " ", await created.text());
     }
     for ["/api/notes", "/api/notes?limit=1", "/api/notes/2", "/api/notes/9", "/elsewhere"] -> path {

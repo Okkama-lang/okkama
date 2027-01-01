@@ -2,7 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "time/date" take Date, GregorianDay, DaysBetween;
+import "time" take Date;
 import "compare" take Order;
 
 object Bench {
@@ -15,11 +15,7 @@ object Bench {
         let v = i % 23 + 1;
         let a = Date(2024, 1, v);
         let b = a.plus_months(1);
-        let g = GregorianDay(a);
-        let result = a.day_number() + g.number() + g.date()::Calendar::day + a.days_until(b) + DaysBetween(
-            a,
-            b
-        ).count() + (if a.order(b) == Order.less {
+        let result = a.day_number() * 2 + Date(a.day_number())::Calendar::day + a.days_until(b) * 2 + (if a.order(b) == Order.less {
             1;
         }
         else {

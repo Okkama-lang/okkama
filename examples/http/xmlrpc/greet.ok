@@ -7,7 +7,7 @@ import "http/server" take HttpServer;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "io/stdout" take Stdout;
 
 // An XML-RPC server and client in one program. Greeting answers the method
@@ -31,7 +31,8 @@ async main() is int {
     let server = HttpServer(
         listener: listener,
         handling: Routes(Route("/RPC2", XmlRpcHandling(Greeting())))
-    ).started();
+    )
+        .started();
     // A real program writes HttpClient(); this one may reach 127.0.0.1.
     let rpc = XmlRpcClient(
         origin: HttpClient(endpoints: LoopbackEndpoints()),

@@ -18,8 +18,7 @@ import "http/internal/http2_stream" take Http2Stream;
 import "http/server_policy" take HttpServerBodyTimedOut;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, IoError;
 import "net/failure" take NetworkError;
-import "time/clock" take SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock, Timing;
 
 // A body that comes.
 object Http2Body does BodyReading {
@@ -118,7 +117,7 @@ object Http2Body does BodyReading {
             }
             case _ {}
         }
-        if idle::Span::seconds == 0.rat() {
+        if idle.seconds() == 0.rat() {
             await stream.changed().wait();
             return;
         }

@@ -1,8 +1,7 @@
 module bible/deadline_void v1.0.0;
 
 import "async/timeout" take Within, TimedOut;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 import "io/stdout" take Stdout;
 
 object Journal {

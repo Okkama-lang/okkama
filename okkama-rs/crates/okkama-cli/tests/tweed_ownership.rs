@@ -2274,8 +2274,7 @@ fn a_discarding_groups_running_child_at_its_close_goes_to_the_root() {
 import "io/stdout" take Stdout;
 import "async/internal/discarding" take DiscardingFutureGroup;
 import "async/event" take Event;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 object Res { has name is string; Res(:name); destroy { Stdout().writeln("destroy " + name); } }
 object Holding {
     Holding();
@@ -2310,8 +2309,7 @@ const LINGERING: &str = r#"module app v1.0.0;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "async/internal/discarding" take DiscardingFutureGroup;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 import "io/stdout" take Stdout;
 enum Broken is Error = (cleanup);
 object Res { has name is string; Res(:name); name() is string { name; } destroy { Stdout().writeln("destroyed " + name); } }
@@ -2552,8 +2550,7 @@ fn constructor_self_future(name: &str, body: &str) -> (String, String) {
 import "io/stdout" take Stdout;
 import "async/scope" take FutureGroup;
 import "async/event" take Event;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 object Res { has name is string; Res(:name); label() is string { name; } destroy { Stdout().writeln("destroy " + name); } }
 object Stream {
     has group is FutureGroup<bool>;
@@ -2809,8 +2806,7 @@ fn a_completed_object_with_an_async_destroy_is_still_refused_in_a_synchronous_sc
 const LENT_AT_FAILURE: &str = r#"module app v1.0.0;
 import "io/stdout" take Stdout;
 import "async/event" take Event;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 enum Refused is Error = (because(reason is string));
 enum Broken is Error = (cleanup);
 object Lamp {
@@ -3043,8 +3039,7 @@ fn a_lent_value_is_destroyed_once_when_main_and_a_spawned_child_both_fail() {
 const LET_GO: &str = r#"module app v1.0.0;
 import "async/event" take Event;
 import "async/internal/discarding" take DiscardingFutureGroup;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 import "io/stdout" take Stdout;
 enum Refused is Error = (because(reason is string));
 enum Broken is Error = (cleanup);
@@ -3230,8 +3225,7 @@ async main() is int { User().use(Slow()) - 1; }
 const LIVE_LET_GO: &str = r#"module app v1.0.0;
 import "async/event" take Event;
 import "async/internal/discarding" take DiscardingFutureGroup;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 import "io/stdout" take Stdout;
 enum Broken is Error = (cleanup);
 object Outcome { Outcome(); destroy { Stdout().writeln("outcome destroyed"); throw Broken.cleanup; } }
@@ -3287,8 +3281,7 @@ fn a_live_groups_let_go_failure_that_wait_reports_is_not_reported_again() {
 const LENT_LET_GO: &str = r#"module app v1.0.0;
 import "async/event" take Event;
 import "async/internal/discarding" take DiscardingFutureGroup;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 import "io/stdout" take Stdout;
 enum Broken is Error = (cleanup);
 object Outcome { Outcome(); destroy { Stdout().writeln("outcome destroyed"); throw Broken.cleanup; } }
@@ -3689,8 +3682,7 @@ import "io/stdout" take Stdout;
 import "async/collect" take AllFutures, Raced, FirstSuccessful;
 import "async/scope" take FutureGroup;
 import "async/timeout" take Within;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 enum Refused is Error = (because(reason is string));
 object Source {
     Source();
@@ -3763,8 +3755,7 @@ fn a_timed_out_wrapper_cancelled_at_the_end_of_the_run_is_not_reported() {
 import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/timeout" take Within;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 object Origin {
     has gate is Event;
     Origin(:gate);
@@ -4303,7 +4294,7 @@ async main() is int {
 #[test]
 fn a_dropped_result_a_child_reads_through_a_pin_keeps_its_parts() {
     let program = PINNED_RESULT.replace("import \"io/stdout\"",
-        "import \"time/clock\" take SystemClock;\nimport \"time/duration\" take Duration;\nimport \"io/stdout\"");
+        "import \"time\" take Duration, SystemClock;\nimport \"io/stdout\"");
     for (shape, name) in [("dropped", "pinned"), ("bound", "pinned"), ("argument", "pinned"),
         ("spawned_dropped", "spawned"), ("spawned_bound", "spawned")]
     {

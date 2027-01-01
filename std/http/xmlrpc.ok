@@ -45,9 +45,7 @@ import "http/request_context" take HttpRequestContext;
 import "math/decimal" take Decimal;
 import "net/endpoint" take IpEndpoint;
 import "strings" take Number;
-import "time/date" take Date;
-import "time/day" take TimeOfDay;
-import "time/local_datetime" take LocalDateTime;
+import "time" take Date, LocalDateTime, TimeOfDay;
 
 // What goes wrong between a client and a server.
 enum XmlRpcError is Error = (

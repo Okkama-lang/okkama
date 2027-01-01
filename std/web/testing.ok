@@ -68,7 +68,7 @@ import "json" take Json, JsonField;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "net/tcp" take TcpListening;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "web/around" take BearerAuth;
 import "web/exception" take Exception;
 import "web/reply" take CreatedReply, JsonReply, RedirectReply, TextReply;

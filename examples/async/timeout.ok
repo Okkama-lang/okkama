@@ -2,8 +2,7 @@ module examples/async/timeout v1.0.0;
 
 import "async/timeout" take Within, TimedOut;
 import "async/collect" take Raced, AllFutures;
-import "time/clock" take SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock, Timing;
 import "io/stdout" take Stdout;
 
 // Bound a slow operation by time, race two answers, wait for several.
@@ -29,13 +28,15 @@ async main() is int {
     let fast = await Within(
         origin: Lookup(name: "cache", delay: 1, clock: clock).answer(),
         limit: limit
-    ).outcome();
+    )
+        .outcome();
     out.writeln("within the limit: " + fast);
     let slow = try {
         await Within(
             origin: Lookup(name: "archive", delay: 2000, clock: clock).answer(),
             limit: limit
-        ).outcome();
+        )
+            .outcome();
     }
     catch error is TimedOut {
         "archive timed out";

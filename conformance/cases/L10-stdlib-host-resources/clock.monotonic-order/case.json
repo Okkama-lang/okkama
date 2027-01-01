@@ -6,7 +6,7 @@
   "level": "L10",
   "contracts": [
     {
-      "contract": "STD.TIME.CLOCK",
+      "contract": "STD.TIME",
       "aspects": [
         "normal",
         "boundary"
@@ -32,14 +32,14 @@
     }
   },
   "spec_refs": [
-    "std/time/clock.ok"
+    "std/time.ok"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "time/clock: monotonic instants are suitable for ordering and elapsed time; awaiting wait(20ms) cannot complete before 20ms have elapsed."
+    "expected_basis": "time: monotonic instants are suitable for ordering and elapsed time; awaiting wait(20ms) cannot complete before 20ms have elapsed."
   },
   "status": "mandatory"
 }

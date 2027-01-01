@@ -312,15 +312,13 @@ impl Heap {
         write_tree(root, indentation, |id| self.json_nodes.get(id))
     }
     /// A log record's line with its LF as UTF-8, text or JSON (#1201, #1785). The time, the quoted strings and the
-    /// fields are written by the functions behind rfc3339_text, json_quoted and Json.string(). Empty for a time
-    /// rfc3339_text leaves to Rfc3339; the caller reports it.
+    /// fields are written by the functions behind instant_text, json_quoted and Json.string(). Empty for a time
+    /// outside the years 1 to 9999; the caller reports it.
     fn log_line(&self, args: &[Slot]) -> Result<Vec<u8>, Error> {
-        let rat = |slot: Slot| match self.core().payload::<crate::ops::Rational>(slot.bits) {
-            Some(rational) => Ok(&rational.0),
-            None => Err(Error("expected a rat".into())),
-        };
         let json = args[0].bits != 0;
-        let Some(time) = okkama_runtime_core::native::rfc3339_text(rat(args[1])?, rat(args[2])?) else {
+        let offset = self.int64(args[2])?.unwrap_or(0);
+        let time = self.nanoseconds(args[1])?.and_then(|at| okkama_runtime_core::native::calendar::instant_text(at, offset));
+        let Some(time) = time else {
             return Ok(Vec::new());
         };
         let level = self.text(args[3])?;

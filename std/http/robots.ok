@@ -24,7 +24,7 @@ import "io" take ByteBuffer;
 import "net/endpoint" take IpEndpoint;
 import "runtime/collections" take string_star_match;
 import "strings" take Number;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "url/percent" take UrlComponent;
 import "url/value" take InvalidUrl, ParsedUrl, UrlComponentText, UrlParts;
 

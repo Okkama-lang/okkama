@@ -7,8 +7,7 @@ import "http/cookie_jar" take MemoryCookieJar;
 import "http" take Header, Headers;
 import "http/cookie_context" take CookieContext;
 import "http/cookie" take Cookies;
-import "time/clock" take Instant, MonotonicInstant, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, Timing;
 
 
 object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }

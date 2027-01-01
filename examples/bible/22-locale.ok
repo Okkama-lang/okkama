@@ -7,7 +7,7 @@ import "i18n" take Translations, Message, PluralForms;
 import "i18n/plural" take PluralNumber;
 import "locale/list" take LocaleLists;
 import "locale/date" take LocaleDates, DateStyle;
-import "time/date" take Date;
+import "time" take Date;
 import "io/stdout" take Stdout;
 
 main() is int {

@@ -10,8 +10,7 @@ import "http/sse" take EventStream, ServerEvent;
 import "async/channel" take Channel, Receiving;
 import "http/static" take StaticFiles;
 import "fs/root" take FileRoot;
-import "time/clock" take Timing, SystemClock, Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock, Timing;
 import "testing/time" take ManualClock;
 import "web/request" take WebRequest;
 import "http/request_context" take HttpRequestContext;
@@ -530,7 +529,7 @@ test "a file reply dates its answer on the clock it is given" {
         request: request,
         root: root,
         path: "q4.txt",
-        clock: ManualClock(Instant(Duration(seconds: 1000000000.rat())))
+        clock: ManualClock(Instant(unix_seconds: 1000000000))
     )
         .response();
     test.is(answer::Head::status, Status.ok);

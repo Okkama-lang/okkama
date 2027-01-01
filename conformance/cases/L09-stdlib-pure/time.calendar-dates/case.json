@@ -6,17 +6,10 @@
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.TIME.DATE",
+      "contract": "STD.TIME",
       "aspects": [
         "normal",
         "boundary",
-        "invalid"
-      ]
-    },
-    {
-      "contract": "STD.TIME.ISO",
-      "aspects": [
-        "normal",
         "invalid"
       ]
     }
@@ -36,12 +29,11 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - 2026-08-11 is a Tuesday\nok 2 - leap February span\nok 3 - century leap day\nok 4 - first ordinal\nok 5 - ordinal 2026-01-01\nok 6 - day one is Monday\nok 7 - invalid date\nok 8 - iso parse\nok 9 - iso strict\nchecks: 9, failed: 0\n"
+      "text": "ok 1 - 2026-08-11 is a Tuesday\nok 2 - leap February span\nok 3 - century leap day\nok 4 - first ordinal\nok 5 - ordinal 2026-01-01\nok 6 - day of an ordinal\nok 7 - day one is Monday\nok 8 - the last day of a shorter month\nok 9 - invalid date\nok 10 - iso parse\nok 11 - iso strict\nok 12 - a pattern writes\nok 13 - a pattern reads\nchecks: 13, failed: 0\n"
     }
   },
   "spec_refs": [
-    "std/time/date.ok",
-    "std/time/iso.ok",
+    "std/time.ok",
     "ISO 8601"
   ],
   "budget": {
@@ -49,7 +41,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "Proleptic Gregorian arithmetic cross-checked with Python datetime: 2026-08-11 is Tuesday, 2024 is leap, 2000-02-29 exists, ordinal(2026-01-01) = 739617, 0001-01-01 is Monday, 2023-02-29 is invalid; ISO dates are exactly YYYY-MM-DD."
+    "expected_basis": "Proleptic Gregorian arithmetic cross-checked with Python datetime: 2026-08-11 is Tuesday, 2024 is leap, 2000-02-29 exists, ordinal(2026-01-01) = 739617, 0001-01-01 is Monday, 2023-02-29 is invalid; ISO dates are exactly YYYY-MM-DD, so 2026-8-11 differs at its sixth character."
   },
   "status": "mandatory"
 }

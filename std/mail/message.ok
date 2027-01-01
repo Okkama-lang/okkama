@@ -44,8 +44,7 @@ import "mime/word" take DecodedWords, EncodedWord;
 import "operators" take Adding, Subtracting;
 import "random" take PcgRandom, Randomizing, SecureRandom;
 import "testing/time" take ManualClock;
-import "time/clock" take Instant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, SystemClock, Timing;
 
 // An e-mail: header fields and a MIME body.
 object MailMessage does ByteSource, Adding<MessageHeader, MailMessage>,
@@ -286,7 +285,7 @@ object MessageId {
 }
 
 test "a new message has the fields that mail needs, and answers with them when it is read" {
-    let clock = ManualClock(Instant(Duration(seconds: 1700000000.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 1700000000));
     let message = MailMessage(
         from: "Ада <ada@example.test>",
         to: "\"Hopper, Grace\" <grace@example.test>, alan@example.test",
@@ -438,7 +437,7 @@ test "an identifier is checked, and an error says where it is wrong" {
 }
 
 test "a text beyond ASCII goes out in letters that every server takes and comes back whole (#935)" {
-    let clock = ManualClock(Instant(Duration(seconds: 1700000000.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 1700000000));
     let text = "Café à midi? = oui\r\n" + "Nous mangeons dehors. ".repeat(6) + "\r\n";
     let message = MailMessage(
         from: "Ada <ada@example.test>",
@@ -477,7 +476,7 @@ test "a text beyond ASCII goes out in letters that every server takes and comes 
 }
 
 test "an ASCII line over 998 octets goes out quoted-printable; 998 stays 7bit (#936)" {
-    let clock = ManualClock(Instant(Duration(seconds: 1700000000.rat())));
+    let clock = ManualClock(Instant(unix_seconds: 1700000000));
     let long = "a".repeat(1200) + "\r\nshort\r\n";
     let message = MailMessage(
         from: "a@b.test",

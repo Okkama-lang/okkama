@@ -28,8 +28,7 @@ fn check(body: &str) {
         import "async/event" take Event;
         import "async/channel" take Channel, Sending, SelectedReceiving, SelectedItem;
         import "async/timeout" take Within;
-        import "time/clock" take Timing, Instant, MonotonicInstant, SystemClock;
-        import "time/duration" take Duration;
+        import "time" take Duration, Instant, MonotonicInstant, SystemClock, Timing;
         object Res {{
             has name is string;
             has log is Atomic<string>;

@@ -13,9 +13,7 @@ import "operators" take Adding, Subtracting;
 import "plist/internal/tree" take PlistNode, PlistPlace;
 import "runtime/bytes" take bytes_find, bytes_float, bytes_integer, bytes_text, bytes_utf8_invalid;
 import "runtime/number_text" take float_parse, float_parse_valid, int_parse, int_parse_valid;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
-import "time/rfc3339" take Rfc3339;
+import "time" take Duration, Instant;
 
 // Property lists, the settings files of Apple's systems, as XML or binary.
 //
@@ -896,7 +894,7 @@ hidden object PlistXmlReader {
         try {
             confirm written.ends_with("Z")
                 else throw PlistError.malformed(from, "a date ends with Z");
-            Rfc3339(written).instant();
+            Instant(written);
         }
         catch failure is PlistError {
             throw failure;
@@ -1230,11 +1228,10 @@ hidden object PlistXmlText {
                 pieces <- (indentation + "<data>" + Base64Encoded(value).string() + "</data>\n");
             }
             case PlistNode.date(value) {
-                let exact = value.unix_duration()::Span::seconds;
-                let seconds = if exact.int().rat() > exact: exact.int() - 1 else: exact.int();
+                let seconds = value.unix_seconds();
                 confirm seconds >= -62135596800 && seconds < 253402300800
                     else throw PlistError.unrepresentable("a date outside the years 1 to 9999");
-                let whole = Instant(Duration(seconds: seconds.rat()));
+                let whole = Instant(unix_seconds: seconds);
                 pieces <- (indentation + "<date>" + whole.string() + "</date>\n");
             }
             case PlistNode.uid(_) { throw PlistError.unrepresentable("XML has no UID"); }
@@ -1567,7 +1564,7 @@ hidden object PlistBinaryText {
                 number;
             }
             case PlistNode.date(value) {
-                let seconds = value.unix_duration()::Span::seconds - 978307200.rat();
+                let seconds = value.unix_duration().seconds() - 978307200.rat();
                 let number = self.begin(51);
                 output <- FloatBytes(seconds.float());
                 number;
@@ -1760,7 +1757,7 @@ test "a member that may be absent" {
         PlistMember("c", 2.5),
         PlistMember("d", "text"),
         PlistMember("e", @byte(7)),
-        PlistMember("f", Instant(Duration(seconds: 5.rat()))),
+        PlistMember("f", Instant(unix_seconds: 5)),
         PlistMember("g", [1, 2])
     );
     test.is(info.maybe("a").boolean() else false, true);
@@ -1830,7 +1827,7 @@ test "each value knows its kind" {
         Plist(1.5),
         Plist("a"),
         Plist(@byte(1)),
-        Plist(Instant(Duration(seconds: 0.rat()))),
+        Plist(Instant(unix_seconds: 0)),
         Plist(PlistUid(7)),
         Plist([1.5]),
         Plist([true, false]),
@@ -1903,7 +1900,7 @@ test "both forms keep every value" {
         PlistMember("words", words),
         PlistMember("bytes", (0..300).map() -> index { (index % 256).byte(); }),
         PlistMember("truths", Plist([true, false, true])),
-        PlistMember("moment", Instant(Duration(seconds: -62135596800.rat()))),
+        PlistMember("moment", Instant(unix_seconds: -62135596800)),
         PlistMember("empty", Plist(items: [Plist(items: []), Plist(members: [])]))
     );
     for [ParsedPlist(origin.xml()).root(), ParsedPlist(origin.binary()).root()] -> read {
@@ -1936,7 +1933,7 @@ test "what a form cannot hold is refused" {
     };
     test.is(ParsedPlist(Plist(2.pow(127)).xml()).root().int(), 2.pow(127));
     test.throws(PlistError) {
-        Plist(Instant(Duration(seconds: -62135596801.rat()))).xml();
+        Plist(Instant(unix_seconds: -62135596801)).xml();
     };
 }
 

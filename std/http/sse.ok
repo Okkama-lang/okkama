@@ -30,8 +30,7 @@ import "http" take Answering, BodyOpening, BodyReading, ByteBody, Content, Heade
     HttpError, MediaType, Responding, Response, Status, TextBody, Upgrading;
 import "json" take Json, ParsedJson;
 import "strings" take Number;
-import "time/clock" take SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock, Timing;
 
 // Why a response gives no events, or stops giving them.
 enum ServerEventsError is Error = (
@@ -78,7 +77,7 @@ object ServerEvent {
         comment is string = ""
     ) {
         let fields = ServerEventFields(event: event, id: id, comment: comment);
-        let milliseconds = retry::Span::seconds * 1000.rat();
+        let milliseconds = retry.seconds() * 1000.rat();
         confirm milliseconds >= 0.rat() && milliseconds.denominator() == 1
             else throw InvalidArgument.because("retry is a whole number of milliseconds");
         self.data = data;
@@ -137,7 +136,7 @@ hidden object ServerEventWire {
         let id = origin::Event::id;
         let retry = match origin::Event::retry {
             case Maybe.some(wait): "retry: " +
-                (wait::Span::seconds * 1000.rat()).numerator().string() + "\n";
+                (wait.seconds() * 1000.rat()).numerator().string() + "\n";
             case _: "";
         };
         Utf8Encoded((if comment == "": "" else: ": " + comment + "\n") +
@@ -180,7 +179,7 @@ object EventStream does Answering, Responding {
         heartbeat is Duration = Duration(seconds: 15.rat()),
         clock is Timing = SystemClock()
     ) {
-        confirm heartbeat::Span::seconds > 0.rat()
+        confirm heartbeat.seconds() > 0.rat()
             else throw InvalidArgument.because("a heartbeat takes longer than nothing");
         self.events = events;
         self.headers = headers;

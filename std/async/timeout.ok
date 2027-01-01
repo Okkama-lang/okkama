@@ -1,8 +1,7 @@
 module async/timeout v1.0.0;
 
 import "error" take InvalidArgument;
-import "time/duration" take Duration;
-import "time/clock" take Timing, MonotonicInstant, SystemClock;
+import "time" take Duration, MonotonicInstant, SystemClock, Timing;
 import "async/event" take Event;
 
 // Structured monotonic deadlines for futures.
@@ -73,7 +72,7 @@ object Within<T> {
 
     // origin limited to limit on clock; limit must not be negative.
     Within(origin is Future<T>, limit is Duration, clock is Timing = SystemClock()) {
-        confirm limit::Span::seconds >= 0.rat()
+        confirm limit.seconds() >= 0.rat()
             else throw InvalidArgument.because("timeout duration cannot be negative");
         self.origin = origin;
         self.limit = limit;

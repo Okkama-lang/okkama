@@ -648,7 +648,7 @@ fn sub_cases_are_reported_under_their_test_and_selected_by_name() {
 /// Unequal objects, variants and nested values in a failing check show their values, not heap
 /// identities (#756); Champ's test mode shows the same text (`champ_cases_tests.rs`).
 const SHOWN_VALUES: &str = "module app v1.0.0;\n\
-    import \"time/duration\" take Duration;\n\
+    import \"time\" take Duration;\n\
     enum Shape = (dot, rect(w is int, h is int));\n\
     enum Down is Error = (unavailable(code is int));\n\
     object Point { has x is int; has label is string; Point(:x, :label); }\n\
@@ -669,7 +669,7 @@ const SHOWN_VALUES: &str = "module app v1.0.0;\n\
 
 const SHOWN_VALUES_REPORT: &str = "=== RUN   values\n\
     --- FAIL: values\n\
-    \x20   expected Duration(origin: 2), got Duration(origin: 1)\n\
+    \x20   expected Duration(seconds: 2), got Duration(seconds: 1)\n\
     \x20   expected Point(x: 2, label: \"c\"), got Point(x: 1, label: \"a\\\"b\")\n\
     \x20   expected Box<Shape>(v: Shape.dot), got Box<Shape>(v: Shape.rect(1, 2))\n\
     \x20   expected Box<@int>(v: [3]), got Box<@int>(v: [1, 2])\n\
@@ -1988,8 +1988,7 @@ fn an_uncaught_error_text_keeps_its_payload_on_one_line() {
 fn a_cancelled_worker_stops_before_its_future_settles() {
     let source = "module app v1.0.0;\n\
         import \"io/stdout\" take Stdout;\n\
-        import \"time/clock\" take SystemClock;\n\
-        import \"time/duration\" take Duration;\n\
+        import \"time\" take Duration, SystemClock;\n\
         object W {\n    W();\n\
             noisy() is int { Stdout().writeln(\"worker ran\"); 1; }\n\
             slow(count is int) is int { (0..count).reduce(0) -> total, i { total + i; }; }\n}\n\
@@ -3324,7 +3323,7 @@ fn devtrace_counts_futures_left_to_the_root() {
     let source = TempFile::new(
         "root-detach.ok",
         b"module app v1.0.0;\nimport \"async/atomic\" take Atomic;\nimport \"async/scope\" take FutureGroup;\n\
-        import \"time/clock\" take SystemClock;\nimport \"time/duration\" take Duration;\n\
+        import \"time\" take Duration, SystemClock;\n\
         object Slow {\n    Slow();\n    async later() is int { await SystemClock().wait(Duration(seconds: rat(1, 1000))); 1; }\n\
             destroy { }\n}\n\
         object Starter {\n    has groups is Atomic<@FutureGroup<int>>;\n\
@@ -3533,8 +3532,7 @@ import "collections/sequence" take Sequencing;
 import "net/dns" take Resolving;
 import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
 import "net/ip" take IpAddress;
-import "time/clock" take Timing, SystemClock, Instant, MonotonicInstant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, SystemClock, Timing;
 import "io/stdout" take Stdout;
 
 // A clock of the program's own, with a destroy.
@@ -3701,8 +3699,7 @@ import "net/dns" take Resolving;
 import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
 import "net/ip" take IpAddress;
 import "async/event" take Event;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 import "io/stdout" take Stdout;
 
 object Hello does Handling {
@@ -3889,7 +3886,7 @@ import "http" take Answering, HttpVersion, Request, Response, Status, TextBody;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "io/stdout" take Stdout;
 
 // Panics on /boom, answers hello otherwise.
@@ -4077,8 +4074,7 @@ import "net/tcp" take TcpListening;
 import "net/dns" take Resolving;
 import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
 import "net/ip" take IpAddress;
-import "time/clock" take Timing, SystemClock, Instant, MonotonicInstant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, SystemClock, Timing;
 import "io/stdout" take Stdout;
 
 object Hello does Handling {

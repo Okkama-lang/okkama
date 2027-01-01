@@ -8,10 +8,7 @@ module http/internal/cookie_date v1.0.0;
 // Weekdays and zone names are ignored and two-digit years get a fixed century
 // (70-99 → 19xx, 00-69 → 20xx). No locale or clock is read.
 
-import "time/clock" take Instant;
-import "time/date" take Date, InvalidDate;
-import "time/day" take TimeOfDay, InvalidTimeOfDay;
-import "time/local_datetime" take LocalDateTime;
+import "time" take Date, Instant, LocalDateTime, TimeError, TimeOfDay;
 import "encoding/error" take EncodingError;
 import "encoding/charset" take Latin1Encoded;
 import "cell" take Cell;
@@ -268,19 +265,16 @@ hidden object CookieDateReading {
         let date = try {
             Date(year: full, month: month, day: day);
         }
-        catch e is InvalidDate {
+        catch e is TimeError {
             throw InvalidCookieDate.because("calendar fields");
         };
         let time = try {
             TimeOfDay(hour: hour, minute: minute, second: second, nanosecond: 0);
         }
-        catch e is InvalidTimeOfDay {
+        catch e is TimeError {
             throw InvalidCookieDate.because("clock fields");
         };
-        Instant(
-            LocalDateTime(date: date, time: time)
-                .minus(LocalDateTime(date: Date(1970, 1, 1), time: TimeOfDay(0, 0, 0, 0)))
-        );
+        Instant(LocalDateTime(date, time) - LocalDateTime(Date(1970, 1, 1)));
     }
 }
 
@@ -304,9 +298,7 @@ hidden const COOKIE_DATE_MONTHS = [
 enum InvalidCookieDate is Error = (because(reason is string));
 
 test "cookie date does not validate weekday" {
-    test.ok(
-        ParsedCookieDate("Sun 01 Jan 70 0:0:0").instant().unix_duration()::Span::seconds == 0.rat()
-    );
+    test.ok(ParsedCookieDate("Sun 01 Jan 70 0:0:0").instant().unix_duration().seconds() == 0.rat());
     test.ok(try {
         ParsedCookieDate("29 Feb 2023 0:0:0").instant();
         false;
@@ -336,10 +328,7 @@ test "cookie dates read the RFC 6265 token grammar in every layout" {
         ["1 jan feb 2000 0:0:0", "946684800"],
     ];
     for cases -> pair {
-        test.is(
-            ParsedCookieDate(pair[0]).instant().unix_duration()::Span::seconds.int().string(),
-            pair[1]
-        );
+        test.is(ParsedCookieDate(pair[0]).instant().unix_seconds().string(), pair[1]);
     }
 }
 

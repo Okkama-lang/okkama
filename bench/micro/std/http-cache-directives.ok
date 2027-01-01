@@ -4,8 +4,7 @@ import "../support/harness" take Measurement;
 import "http/cache_control" take CacheControl;
 import "http/date" take HttpDate;
 import "http" take Header, Headers;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 import "compare" take Order;
 
 object Bench {

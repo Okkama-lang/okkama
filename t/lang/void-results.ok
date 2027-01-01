@@ -14,8 +14,7 @@ import "async/timeout" take Within, Before, TimedOut;
 import "async/collect" take Raced, FirstSuccessful, FutureCompletions;
 import "async/scope" take FutureScope, Supervising;
 import "async/atomic" take Atomic;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 
 enum Broken is Error = (refused);
 

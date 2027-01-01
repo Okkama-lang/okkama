@@ -6,7 +6,7 @@ import "locale/date" take LocaleDates, DateStyle;
 import "locale/list" take LocaleLists;
 import "i18n/plural" take PluralCategory, PluralRules;
 import "math/decimal" take Decimal;
-import "time/date" take Date;
+import "time" take Date;
 import "io/stdout" take Stdout;
 
 // One value, written the way each language expects: numbers, money, dates,
@@ -23,24 +23,12 @@ object CategoryName {
 
     string() is string {
         match category {
-            case PluralCategory.zero {
-                "zero";
-            }
-            case PluralCategory.one {
-                "one";
-            }
-            case PluralCategory.two {
-                "two";
-            }
-            case PluralCategory.few {
-                "few";
-            }
-            case PluralCategory.many {
-                "many";
-            }
-            case PluralCategory.other {
-                "other";
-            }
+            case PluralCategory.zero { "zero"; }
+            case PluralCategory.one { "one"; }
+            case PluralCategory.two { "two"; }
+            case PluralCategory.few { "few"; }
+            case PluralCategory.many { "many"; }
+            case PluralCategory.other { "other"; }
         }
     }
 }

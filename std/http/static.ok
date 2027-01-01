@@ -34,9 +34,8 @@ import "compare" take Order;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "random" take Randomizing, SecureRandom;
-import "time/clock" take Timing, SystemClock, Instant;
+import "time" take Instant, SystemClock, Timing;
 import "testing/time" take ManualClock;
-import "time/duration" take Duration;
 import "http/routing" take Routes, Route;
 import "http/exchange" take ExchangeDetails;
 import "net/endpoint" take IpEndpoint;
@@ -508,13 +507,13 @@ object StaticFiles does Handling {
         let base = names.slice(0, names.size() - 1);
         let name = names[names.size() - 1];
         // To the second: a compressor may not keep more of the time.
-        let time = facts.modified().unix_duration()::Span::seconds.int();
+        let time = facts.modified().unix_seconds();
         let start is @StaticRepresentation = [];
         [["br", ".br"], ["gzip", ".gz"]].reduce(start) -> kept, coding {
             let found is @RootedEntry = self.opened(base + [name + coding[1]]).filter() -> entry {
                 let metadata = entry.stat();
                 let same = metadata::Shape::kind == FileKind.file
-                    && metadata.modified().unix_duration()::Span::seconds.int() == time;
+                    && metadata.modified().unix_seconds() == time;
                 if !same {
                     entry.close();
                 }
@@ -1010,7 +1009,7 @@ test "static files date their answers on the clock they are given" {
     let base = scratch.path();
     File(base.child("page.txt")).write("text");
     let root = FileRoot(Directory(base));
-    let then = Instant(Duration(seconds: 1000000000.rat()));
+    let then = Instant(unix_seconds: 1000000000);
     let files = StaticFiles(
         root: root,
         clock: ManualClock(then)

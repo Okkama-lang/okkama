@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1850 — std `time` (2027-01-01)
+
+- `time` (`std/time.ok`) and `time/zone` instead of nine modules; `TimeError`. Text goes through `runtime/calendar`
+  (`okkama-runtime-core/src/native/calendar.rs`, provider `host/native_calendar.rs`): patterns, RFC 3339, durations. Zones are asked by seconds and give all
+  moments of a local time (`timezone_instants`). 563 natives.
+- The intrinsics of `Within` and `Before` call `limit.seconds()`; the compiler no longer reads a view field for an intrinsic helper. `toml` is next in the revision.
+
 ## #1849, #1848 — std `text` (2027-01-01)
 
 - `text` (`Indented`, `Dedented`, `Wrapped`, `Shortened`) instead of `text/layout`. Its four natives are in `host/native_text.rs` and work on

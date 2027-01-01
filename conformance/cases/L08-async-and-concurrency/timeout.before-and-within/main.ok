@@ -5,8 +5,7 @@ module app v1.0.0;
 // runtime helper must take the one that gives a Duration.
 import "io/stdout" take Stdout;
 import "async/timeout" take Within, Before;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 
 object Answer {
     has value is int;

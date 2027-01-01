@@ -4,7 +4,7 @@ import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/collect" take AllFutures;
 import "async/timeout" take Within, TimedOut;
-import "time/duration" take Duration;
+import "time" take Duration;
 
 object Supplier {
     has name is string;

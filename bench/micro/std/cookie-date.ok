@@ -10,7 +10,7 @@ object Bench {
         if i == n { return acc; }
         let second = i % 60;
         let text = "Wed, 21 Oct 2015 07:28:" + (if second < 10 { "0"; } else { ""; }) + second.string() + " GMT";
-        let seconds = ParsedCookieDate(text).instant().unix_duration()::Span::seconds.int();
+        let seconds = ParsedCookieDate(text).instant().unix_duration().seconds().int();
         self.run(i + 1, n, acc + seconds % 7);
     }
 }

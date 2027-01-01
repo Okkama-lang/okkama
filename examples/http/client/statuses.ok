@@ -7,7 +7,7 @@ import "http/request_context" take HttpRequestContext;
 import "http" take Answering, MethodName, Request, Response, Status, StatusClass, StatusCode;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "io/stdout" take Stdout;
 import "url/value" take UrlParts;
 
@@ -19,12 +19,13 @@ object NoPages does Handling {
     NoPages();
 
     async handling(request is Request, context is HttpRequestContext) is Answering {
-        Stdout().writeln(
-            "server got: ",
-            MethodName(request::Head::method),
-            " ",
-            request::Head::target.path()
-        );
+        Stdout()
+            .writeln(
+                "server got: ",
+                MethodName(request::Head::method),
+                " ",
+                request::Head::target.path()
+            );
         Response(status: Status.not_found);
     }
 }
@@ -43,15 +44,9 @@ async main() is int {
     let reply = await client.get(base.joined("missing").string());
     let status = reply::Head::status;
     let said = match status {
-        case Status.ok {
-            "found it";
-        }
-        case Status.not_found {
-            "no such page";
-        }
-        else {
-            "something else";
-        }
+        case Status.ok { "found it"; }
+        case Status.not_found { "no such page"; }
+        else { "something else"; }
     };
     Stdout().writeln(said);
     Stdout().writeln("client error: ", reply::Head::class == StatusClass.client_error);

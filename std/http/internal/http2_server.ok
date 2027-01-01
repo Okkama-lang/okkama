@@ -36,8 +36,7 @@ import "http/server_policy" take ServerPolicy, ServerTimeouts;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/endpoint" take IpEndpoint;
 import "net/failure" take NetworkError;
-import "time/clock" take MonotonicInstant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, MonotonicInstant, SystemClock, Timing;
 
 // One connection.
 object Http2ServerSession does Closing, Http2Side {
@@ -232,7 +231,7 @@ object Http2ServerSession does Closing, Http2Side {
         }
         let timeouts = policy::Policy::timeouts;
         let limit = if input.data(): timeouts::Timeouts::body_idle else: timeouts::Timeouts::headers;
-        if limit::Span::seconds == 0.rat() {
+        if limit.seconds() == 0.rat() {
             return await input.more();
         }
         try {
@@ -306,7 +305,7 @@ object Http2ServerSession does Closing, Http2Side {
     // Ends a connection that has nothing to do for the time that the policy keeps it.
     hidden async idling() is bool {
         let limit = policy::Policy::timeouts::Timeouts::keep_alive;
-        if limit::Span::seconds == 0.rat() {
+        if limit.seconds() == 0.rat() {
             return true;
         }
         loop {
@@ -317,7 +316,7 @@ object Http2ServerSession does Closing, Http2Side {
             else {
                 limit;
             };
-            if left::Span::seconds <= 0.rat() {
+            if left.seconds() <= 0.rat() {
                 await connection.leave(H2_NO_ERROR, "nothing was asked for a while");
                 return true;
             }
@@ -429,7 +428,7 @@ hidden object Http2ServerExchange {
         let response = try {
             let handled = session.handling()
                 .handling(Request(head: head, body: self.body()), context);
-            let answer = if timeout::Span::seconds == 0.rat() {
+            let answer = if timeout.seconds() == 0.rat() {
                 await handled;
             }
             else {

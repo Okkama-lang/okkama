@@ -145,8 +145,7 @@ import "io/stream" take Closing;
 import "math/decimal" take Decimal;
 import "runtime/database" as sqlite;
 import "runtime/fs" take path_encode;
-import "time/clock" take MonotonicInstant, SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, MonotonicInstant, SystemClock, Timing;
 
 // The journal mode a connection sets when it opens: default_mode sets none (a
 // new file gets SQLite's rollback journal, an existing file keeps its mode, WAL
@@ -179,7 +178,7 @@ object SqliteOptions {
         journal is SqliteJournal = SqliteJournal.default_mode,
         transactions is SqliteTransactionMode = SqliteTransactionMode.deferred
     ) {
-        let seconds = busy_timeout::Span::seconds;
+        let seconds = busy_timeout.seconds();
         confirm seconds >= 0.rat()
             && seconds <= 60.rat()
             && (seconds * 1000.rat()).denominator() == 1
@@ -202,7 +201,7 @@ object SqliteOptions {
 
         foreign_keys is bool { foreign_keys; }
 
-        busy_milliseconds is int { (busy_timeout::Span::seconds * 1000.rat()).int(); }
+        busy_milliseconds is int { (busy_timeout.seconds() * 1000.rat()).int(); }
 
         journal is SqliteJournal { journal; }
 
@@ -436,7 +435,7 @@ object SqliteConnection does DbConnection, DbExecuting, DbRowSource, Closing {
     ) is int {
         confirm pages >= 1 && pages <= 256
             else throw InvalidArgument.because("a backup copies 1 to 256 pages at a time");
-        confirm timeout::Span::seconds > 0.rat()
+        confirm timeout.seconds() > 0.rat()
             else throw InvalidArgument.because("a backup needs time");
         await session.backup(path_encode(target.string()), pages, clock, timeout);
     }
@@ -1217,7 +1216,7 @@ async test "a read transaction that then writes is refused at once, despite the 
         }
     };
     test.is(refused, "busy SQLITE_5");
-    test.ok(clock.monotonic_instant().minus(before)::Span::seconds < 5.rat());
+    test.ok(clock.monotonic_instant().minus(before).seconds() < 5.rat());
     await read.rollback();
     await hold.commit();
 

@@ -11,8 +11,7 @@ import "error" take InvalidArgument;
 import "logging/level" take LogLevel, LogLevelName;
 import "logging/record" take LogRecord;
 import "logging/write" take LogWriting, CollectedLogs, DiscardingLogs;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Instant;
 
 // What decides whether a record passes.
 role LogAllowing {
@@ -140,12 +139,7 @@ test "allowed logs drop the rest, and say so before a record exists" {
     for ["shop", "shop.db"] -> name {
         for [LogLevel.debug, LogLevel.error] -> level {
             logs.write(
-                LogRecord(
-                    time: Instant(Duration(seconds: 0.rat())),
-                    level: level,
-                    name: name,
-                    message: "m"
-                )
+                LogRecord(time: Instant(unix_seconds: 0), level: level, name: name, message: "m")
             );
         }
     }

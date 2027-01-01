@@ -193,7 +193,7 @@ fn supervised(name: &str, with_failing: bool) -> Project {
     project.write("blade.toml", &format!("{SUPERVISED}{}", if with_failing { "[apps.\"cmd/fail\"]\n" } else { "" }));
     let wait = |seconds: &str| {
         format!(
-            "import \"time/clock\" take SystemClock;\nimport \"time/duration\" take Duration;\nimport \"io/stdout\" take Stdout;\n\n\
+            "import \"time\" take Duration, SystemClock;\nimport \"io/stdout\" take Stdout;\n\n\
              async main() is int {{\n    await SystemClock().wait(Duration(seconds: rat({seconds})));\n"
         )
     };

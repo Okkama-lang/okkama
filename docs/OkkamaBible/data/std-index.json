@@ -145,6 +145,10 @@
    [
     "text",
     "Plain text laid out: lines filled, indented, or cut short."
+   ],
+   [
+    "time",
+    "Dates, times, lengths of time, and the clocks."
    ]
   ],
   "archive": [
@@ -865,6 +869,10 @@
     "The native layer under encoding/binary and io: the calls those modules make into the host runtime."
    ],
    [
+    "runtime/calendar",
+    "The native layer under time: the calls that module makes into the host runtime."
+   ],
+   [
     "runtime/cbor",
     "The native layer under cbor (#1082): the calls that module makes into the host runtime."
    ],
@@ -1050,11 +1058,11 @@
    ],
    [
     "runtime/time",
-    "The native layer under testing/time, time/clock: the calls those modules make into the host runtime."
+    "The native layer under testing/time, time: the calls those modules make into the host runtime."
    ],
    [
     "runtime/time_zone",
-    "The native layer under time/zone, time/rfc3339: the calls those modules make into the host runtime."
+    "The native layer under time/zone: the calls that module makes into the host runtime."
    ],
    [
     "runtime/tls_transport",
@@ -1135,40 +1143,8 @@
   ],
   "time": [
    [
-    "time/clock",
-    "Wall-clock and monotonic time are deliberately different nominal values."
-   ],
-   [
-    "time/date",
-    "Immutable dates in the proleptic Gregorian calendar."
-   ],
-   [
-    "time/day",
-    "Immutable civil time within one nominal day."
-   ],
-   [
-    "time/duration",
-    "Exact immutable durations with nanosecond resolution."
-   ],
-   [
-    "time/format",
-    "Explicit, locale-free formatting and parsing."
-   ],
-   [
-    "time/iso",
-    "Strict ISO 8601 calendar and local-date-time representations."
-   ],
-   [
-    "time/local_datetime",
-    "A local calendar date and wall-clock time without an offset or time zone."
-   ],
-   [
-    "time/rfc3339",
-    "Strict nanosecond-resolution RFC 3339 timestamps."
-   ],
-   [
     "time/zone",
-    "Deterministic time-zone values backed only by bundled IANA tzdata 2026c."
+    "Time zones: what the clocks of a place show at a moment, and at which moment they show a time."
    ]
   ],
   "toml": [

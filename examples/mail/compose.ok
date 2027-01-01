@@ -4,8 +4,7 @@ import "mail/message" take MailMessage, ParsedMail;
 import "mail/mailbox" take Maildir;
 import "fs" take TemporaryDirectory;
 import "random" take PcgRandom;
-import "time/clock" take Timing, Instant, MonotonicInstant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, Timing;
 import "io/stdout" take Stdout;
 
 // An e-mail from its fields: MailMessage(from:, to:, subject:, text:) adds

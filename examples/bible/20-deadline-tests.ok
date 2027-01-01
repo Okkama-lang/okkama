@@ -2,8 +2,7 @@ module bible/deadline v1.0.0;
 
 import "async/event" take Event;
 import "async/timeout" take Within, TimedOut;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 import "testing/time" take ManualClock;
 
 object Courier {

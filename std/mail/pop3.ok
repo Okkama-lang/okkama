@@ -37,8 +37,7 @@ import "mail/message" take MailMessage, ParsedMail;
 import "net/dns" take Resolving, SystemResolution;
 import "net/tcp" take TcpListening;
 import "strings" take Number;
-import "time/clock" take SystemClock, Timing;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock, Timing;
 
 // The steps of a session, as errors name them.
 enum PopStep = (

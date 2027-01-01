@@ -5,8 +5,7 @@ import "../support/harness" take Measurement;
 import "async/atomic" take Atomic;
 import "io" take ByteBuffer, TimedAsyncReading;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
-import "time/clock" take Timing, Instant, MonotonicInstant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant, MonotonicInstant, Timing;
 import "async/event" take Event;
 
 object MemoryReading does AsyncReading {

@@ -32,7 +32,7 @@ import "mail/error" take MailError;
 import "mail/flags" take MailFlag, MailFlags;
 import "mail/mailbox" take KeptMail, MailKeeping;
 import "mail/message" take MailMessage, ParsedMail;
-import "time/clock" take Instant, SystemClock, Timing;
+import "time" take Instant, SystemClock, Timing;
 
 // A file with messages. While it is changed, `<path>.lock` keeps out other mail programs; when theirs is there, the change is
 // MailError.locked. Reading needs no lock.

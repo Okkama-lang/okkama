@@ -8,8 +8,7 @@ module app v1.0.0;
 import "io/stdout" take Stdout;
 import "encoding/hex" take HexDecoded;
 import "crypto/x509" take Certificate, CertificateChain, CertificateError, TrustedCertificates, VerifiedCertificateChain;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 
 object Search {
     Search();

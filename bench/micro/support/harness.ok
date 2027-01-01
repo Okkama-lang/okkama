@@ -1,6 +1,6 @@
 module bench/support/harness v1.0.0;
 import "io/stdout" take Stdout;
-import "time/clock" take SystemClock, MonotonicInstant;
+import "time" take MonotonicInstant, SystemClock;
 import "cli/arguments" take ProcessArguments;
 import "strings" take Number;
 

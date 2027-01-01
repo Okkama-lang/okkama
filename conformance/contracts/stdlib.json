@@ -581,6 +581,22 @@
       }
     },
     {
+      "id": "STD.TIME",
+      "title": "std time public contract (Date, Duration, Instant, LocalDateTime, MonotonicInstant, Now, SystemClock, TimeError, TimeOfDay, Timing, Weekday)",
+      "family": "Standard library: time",
+      "spec_refs": [
+        "std/time.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.ARCHIVE.TAR",
       "title": "std archive/tar public contract (ParsedTar, TarArchive, TarFormat, TarReading, TarWriting)",
       "family": "Standard library: archive",
@@ -4429,6 +4445,23 @@
       "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
     },
     {
+      "id": "STD.RUNTIME.CALENDAR",
+      "title": "std runtime/calendar public contract (no public declarations)",
+      "family": "Standard library: runtime",
+      "spec_refs": [
+        "std/runtime/calendar.ok"
+      ],
+      "status": "informative",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: module owns no public declarations",
+        "invalid": "n/a: module owns no public declarations",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      },
+      "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
+    },
+    {
       "id": "STD.RUNTIME.CBOR",
       "title": "std runtime/cbor public contract (no public declarations)",
       "family": "Standard library: runtime",
@@ -5539,136 +5572,8 @@
       }
     },
     {
-      "id": "STD.TIME.CLOCK",
-      "title": "std time/clock public contract (IncompatibleClock, Instant, InvalidWait, MonotonicInstant, Now, SystemClock, Timing)",
-      "family": "Standard library: time",
-      "spec_refs": [
-        "std/time/clock.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TIME.DATE",
-      "title": "std time/date public contract (Date, DaysBetween, GregorianDay, InvalidDate, Weekday)",
-      "family": "Standard library: time",
-      "spec_refs": [
-        "std/time/date.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TIME.DAY",
-      "title": "std time/day public contract (InvalidTimeOfDay, TimeOfDay)",
-      "family": "Standard library: time",
-      "spec_refs": [
-        "std/time/day.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TIME.DURATION",
-      "title": "std time/duration public contract (Duration, DurationString, InvalidDuration)",
-      "family": "Standard library: time",
-      "spec_refs": [
-        "std/time/duration.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TIME.FORMAT",
-      "title": "std time/format public contract (FormattedDate, FormattedLocalDateTime, InvalidFormattedDate, InvalidFormattedLocalDateTime, InvalidTimePattern)",
-      "family": "Standard library: time",
-      "spec_refs": [
-        "std/time/format.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TIME.ISO",
-      "title": "std time/iso public contract (InvalidIsoDate, InvalidIsoLocalDateTime, IsoDate, IsoLocalDateTime, IsoText)",
-      "family": "Standard library: time",
-      "spec_refs": [
-        "std/time/iso.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TIME.LOCAL_DATETIME",
-      "title": "std time/local_datetime public contract (LocalDateTime)",
-      "family": "Standard library: time",
-      "spec_refs": [
-        "std/time/local_datetime.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TIME.RFC3339",
-      "title": "std time/rfc3339 public contract (InvalidRfc3339, InvalidRfc3339Offset, Rfc3339)",
-      "family": "Standard library: time",
-      "spec_refs": [
-        "std/time/rfc3339.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.TIME.ZONE",
-      "title": "std time/zone public contract (FixedZone, Fold, InvalidTimeZone, MissingLocalTime, TimeZone, TimeZoneDatabaseVersion, Today, UnknownTimeZone, Zone, ZoneObservation, Zoned, ZonedDateTime)",
+      "title": "std time/zone public contract (FixedZone, Fold, TimeZone, TimeZoneDatabaseVersion, Today, Zone, ZonedDateTime)",
       "family": "Standard library: time",
       "spec_refs": [
         "std/time/zone.ok"

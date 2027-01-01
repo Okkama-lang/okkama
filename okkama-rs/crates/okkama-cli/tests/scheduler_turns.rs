@@ -6,8 +6,7 @@ const BUSY: &str = r#"
 import "io/stdout" take Stdout;
 import "async/channel" take Channel, Sending, Receiving;
 import "async/event" take Event;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 
 object Player {
     has input is Receiving<bool>;
@@ -19,7 +18,7 @@ object Player {
         let before = clock.monotonic_instant();
         loop {
             let on = await input.item();
-            await output.send(on && !stopped.ready() && (clock.monotonic_instant() - before)::Span::seconds < 10.rat());
+            await output.send(on && !stopped.ready() && (clock.monotonic_instant() - before).seconds() < 10.rat());
             if !on { return stopped.ready(); }
         }
     }

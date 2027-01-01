@@ -16,8 +16,7 @@ import "net/endpoint" take HostName;
 import "net/ip" take InvalidAddress;
 import "net/public_suffix" take PublicSuffixList;
 import "strings" take Number;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "time" take Duration, Instant;
 
 // A cookie, where it goes and until when. Everything but the turn it was last sent in stays as it was set.
 object KeptCookie does Comparing<KeptCookie> {
@@ -417,13 +416,12 @@ hidden object Received {
 
     // What the jar would send back, where, and with which attributes; "refused" when it drops the cookie.
     shown(field is string) is string {
-        let kept = ReceivedCookie(field, CookieContext(url), Instant(Duration(seconds: 0.rat())))
-            .kept(1);
+        let kept = ReceivedCookie(field, CookieContext(url), Instant(unix_seconds: 0)).kept(1);
         match kept {
             case Maybe.some(cookie) {
                 let place = if cookie::Place::host_only: "=" else: ".";
                 let ending = match cookie::Place::expires {
-                    case Maybe.some(end): " " + end.unix_duration()::Span::seconds.int().string();
+                    case Maybe.some(end): " " + end.unix_seconds().string();
                     case _: "";
                 };
                 cookie.cookie().string() + " " + place + cookie::Place::domain +
@@ -507,8 +505,8 @@ test "a path covers itself and what is below it" {
 
 test "a cookie that takes the place of another keeps its age" {
     let context = CookieContext("https://example.com/");
-    let start = Instant(Duration(seconds: 0.rat()));
-    let later = Instant(Duration(seconds: 5.rat()));
+    let start = Instant(unix_seconds: 0);
+    let later = Instant(unix_seconds: 5);
     let given is %int:KeptCookie = [
         1: ReceivedCookie("a=1", context, start).kept(1) else throw InvalidArgument.because(
             "dropped"

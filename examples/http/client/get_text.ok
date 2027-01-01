@@ -7,7 +7,7 @@ import "http/request_context" take HttpRequestContext;
 import "http" take Answering, MethodName, Request, Response, Status, TextBody;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
-import "time/duration" take Duration;
+import "time" take Duration;
 import "io/stdout" take Stdout;
 import "url/value" take UrlParts;
 import "url/query" take QueryParameters, QueryParameter, ParsedQuery;
@@ -22,12 +22,13 @@ object Greeting does Handling {
     async handling(request is Request, context is HttpRequestContext) is Answering {
         let query = ParsedQuery(request::Head::target.query() else "").parameters();
         confirm query.text("q") == "tea & coffee+milk" else panic "query data changed";
-        Stdout().writeln(
-            "server got: ",
-            MethodName(request::Head::method),
-            " ",
-            request::Head::target.path()
-        );
+        Stdout()
+            .writeln(
+                "server got: ",
+                MethodName(request::Head::method),
+                " ",
+                request::Head::target.path()
+            );
         Response(status: Status.ok, content: TextBody(text: "Hello, wörld!"));
     }
 }
@@ -43,9 +44,10 @@ async main() is int {
     // A real program writes HttpClient(); this one may reach 127.0.0.1.
     let client = HttpClient(endpoints: LoopbackEndpoints());
 
-    let destination = base.joined("hello").query_replaced(
-        parameters: QueryParameters(QueryParameter(name: "q", value: "tea & coffee+milk"))
-    );
+    let destination = base.joined("hello")
+        .query_replaced(
+            parameters: QueryParameters(QueryParameter(name: "q", value: "tea & coffee+milk"))
+        );
     let page = await client.get(destination.string());
     if page::Head::status == Status.ok {
         Stdout().writeln(await page.text());

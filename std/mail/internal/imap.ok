@@ -17,8 +17,7 @@ import "io/stream" take AsyncWriting, ByteSource, Closing;
 import "mail/internal/link" take LinkError, MailLink;
 import "operators" take Adding;
 import "strings" take Number;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
+import "time" take Duration, SystemClock;
 
 // A list of 100000 numbers has 700 KB in one line.
 hidden const LONGEST_LINE = 16777216;

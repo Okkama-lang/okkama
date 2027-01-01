@@ -16,7 +16,7 @@ import "web/request" take WebRequest, WebLinks, RouteParameter, WebRoute;
 import "http/static" take StaticFiles, StaticPolicy, FileTags;
 import "fs/root" take FileRoot;
 import "fs" take Directory, File, TemporaryDirectory;
-import "time/clock" take Timing, SystemClock;
+import "time" take SystemClock, Timing;
 import "web/exception" take Exception, ProblemReply;
 
 // Route tables built from controller actions. An endpoint is any bound action
