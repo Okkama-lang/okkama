@@ -96,8 +96,8 @@ contradicts an earlier decision or where two forms are equally good.
 | `random` | 2 | 1043 | #1836 | done 2027-01-01 |
 | `regex` | 7 | 2289 | #1837 | done 2027-01-01 |
 | `representation` | 3 | 1541 | #1838 | done 2027-01-01 |
-| `size` | 1 | 15 |  |  |
-| `statistics` | 1 | 487 |  |  |
+| `size` | 1 | 15 | read with #1840 | nothing to change |
+| `statistics` | 1 | 487 | #1840 | done 2027-01-01 |
 | `strings` | 5 | 709 |  |  |
 | `template` | 3 | 2509 |  |  |
 | `template2` | 2 | 2649 |  |  |

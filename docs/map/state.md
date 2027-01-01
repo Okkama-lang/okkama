@@ -1,10 +1,16 @@
 # State (update at the end of every task)
 
+## #1840, #1839 — std `statistics` (2027-01-01)
+
+- `Sample`, `Population`, `Pairs`, `Modes` take arrays. The natives moved from runtime-core to `sparrow-core/src/host/native_statistics.rs`;
+  the mean is exactly rounded there. 570 natives. The fix of the mean still has to go to main (#1839, v0.12.8).
+- `size` needed nothing. `strings` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+
 ## #1838 — std `representation` (2027-01-01)
 
 - One module, `RepresentationError`; `RepresentationJson` checks and writes with one receiver (`JsonWriter`), `CheckedRepresentation` wraps
   each child (`CheckedLevel`). Names are compared by the native `json_repeated_name`.
-- `size` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+- The API, numbers and decisions are in `docs/std-revision-log.md`.
 
 ## #1837 — std `regex` (2027-01-01)
 

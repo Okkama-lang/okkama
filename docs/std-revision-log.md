@@ -8,6 +8,47 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `size`: nothing to change. 2027-01-01
+
+One role, `Sizing`, with one action. Every collection of std does it; a program rarely names it.
+
+## `statistics`: #1840. Done 2027-01-01
+
+**What was wrong.** Every object walked any `Iterating` with a closure, arrays too, and the array was copied once more on the way to the runtime. A
+population had two answers. `QuantileMethod` and `Population` said the same thing in two ways. One error with a text and three of other
+modules. `Modes` was a collection for what is an array.
+
+**API.** The table is in the changelog.
+
+**Behaves differently.**
+- A mean is the nearest float to the exact mean: 3000 random samples agree with Python's exact `statistics.mean`, of which `fmean` misses 664.
+  Before, the mean of 49 ones was 0.9999999999999999 (#1839, also for the patch).
+  Variances and the moments of pairs are taken from the exact means: a variance is within one unit of the last digit.
+- `Pairs` of different sizes are refused by the constructor.
+
+**Speed.** ns; 1000 values.
+
+| | Before | Now | Python `statistics` |
+|---|---|---|---|
+| mean of 5 | 249 | 48 | 111 |
+| mean | 17959 | 1683 | 3534 (`fmean`) |
+| geometric, harmonic mean | 22260, 29295 | 4691, 2270 | 50271, 293452 |
+| median | 25020 | 3516 | 34060 |
+| quartiles | 25354 | 7694 | 34402 |
+| deviation | 22310 | 2649 | 188735 |
+| a fitted line | 91781 | 6460 | 52532 |
+| correlation | 66037 | 6460 | 56243 |
+| modes of words | 218276 | 236423 | 32870 |
+
+**Natives.** They are in `sparrow-core/src/host/native_statistics.rs` and read the array in place. `statistics_paired` gives all the moments in one
+call, `statistics_paired_valid` is gone.
+
+**Decided.**
+- Quantiles of a sample are the exclusive ones, of a population the inclusive ones; there is no third way to ask.
+- No `Pairs` of ints: two kinds on two sides would be four constructors.
+
+**Left.** `Modes` counts with `Frequencies`, 0.2 µs for each value: a map that is changed value by value. It belongs to `collections/frequencies`.
+
 ## `representation`: #1838. Done 2027-01-01
 
 **What was wrong.** Three modules for one thing, two error enums. Lists of texts were wrapped one by one. `event_limit` meant both a value told

@@ -15,7 +15,7 @@ object Bench {
         let values = [v.float(), (v + 1).float(), (v + 4).float()];
         let sample = Sample(values);
         let population = Population(values);
-        let result = (sample.variance() * 1000.0).int() + (sample.deviation() * 1000.0).int() + (population.variance() * 1000.0).int() + (population.deviation() * 1000.0).int();
+        let result = (sample.variance() * 1000.0).int() + (sample.deviation() * 1000.0).int() + (population.variance() * 1000.0).int() + (population.deviation() * 1000.0).int() + population.quantiles(2)[0].int();
         self.run(i + 1, n, acc + result);
     }
 }

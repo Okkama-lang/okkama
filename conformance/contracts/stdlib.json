@@ -486,7 +486,7 @@
     },
     {
       "id": "STD.STATISTICS",
-      "title": "std statistics public contract (FittedLine, Modes, Pairs, Population, QuantileMethod, Sample, StatisticsError)",
+      "title": "std statistics public contract (FittedLine, Modes, Pairs, Population, Sample, StatisticsError)",
       "family": "Standard library: statistics",
       "spec_refs": [
         "std/statistics.ok"

@@ -1,7 +1,7 @@
 module examples/statistics/describe v1.0.0;
 
 import "io/stdout" take Stdout;
-import "statistics" take Modes, Pairs, Population, QuantileMethod, Sample, StatisticsError;
+import "statistics" take Modes, Pairs, Population, Sample, StatisticsError;
 
 // Describe a set of measurements: centre, spread and quartiles of a sample,
 // the same data taken as a whole population, the most frequent values, and
@@ -11,26 +11,30 @@ main() is int {
     let out = Stdout();
     let latencies = [12.0, 15.0, 11.0, 30.0, 14.0, 13.0, 15.0, 16.0];
 
-    let sample = Sample(values: latencies);
+    let sample = Sample(latencies);
     out.writeln("mean ", sample.mean(), " ms, median ", sample.median(), " ms");
     out.writeln("sample deviation ", sample.deviation());
-    out.writeln("quartiles " + sample.quantiles(4).map() -> q { q.string(); }.join(", "));
-    out.writeln("inclusive " + sample.quantiles(count: 4, method: QuantileMethod.inclusive).map() -> q { q.string(); }.join(", "));
-    out.writeln("population variance ", Population(values: latencies).variance());
-    out.writeln("most frequent ", Modes(values: latencies).first());
+    out.writeln("quartiles " + sample.quantiles().map() -> q { q.string(); }.join(", "));
+    out.writeln(
+        "population quartiles " + Population(latencies)
+            .quantiles()
+            .map() -> q { q.string(); }
+            .join(", ")
+    );
+    out.writeln("population variance ", Population(latencies).variance());
+    out.writeln("most frequent ", Modes(latencies).items()[0]);
 
     let hours = [1.0, 2.0, 3.0, 4.0];
     let costs = [3.0, 5.0, 7.0, 9.0];
-    let fit = Pairs(left: hours, right: costs).line();
+    let fit = Pairs(hours, costs).line();
     out.writeln("cost = ", fit::Line::slope, " * hours + ", fit::Line::intercept);
-    out.writeln("6 hours cost ", fit.prediction(at: 6.0));
+    out.writeln("6 hours cost ", fit.prediction(6.0));
 
-    let empty is @float = [];
     let refused = try {
-        Sample(values: empty).mean().string();
+        Sample([12.0]).deviation().string();
     }
-    catch StatisticsError.because(message) {
-        message;
+    catch StatisticsError.too_few(size, least) {
+        "a deviation needs " + least.string() + " values, not " + size.string();
     };
     out.writeln(refused);
     0;

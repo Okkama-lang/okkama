@@ -1,442 +1,426 @@
 module statistics v1.0.0;
 
-import "collections/iteration" take Cursor, Iterating, IterationEnded;
-import "collections/sequence" take Sequencing, EmptySequence;
 import "collections/frequencies" take Frequencies;
-import "collections/combining" take UnequalSizes;
-import "error" take OutOfRange;
-import "size" take Sizing;
-import "runtime/statistics" take statistics_mean, statistics_geometric_mean,
-    statistics_harmonic_mean, statistics_median, statistics_quantiles, statistics_variance,
-    statistics_paired_valid, statistics_paired;
+import "collections/set" take OrderedSet;
+import "error" take InvalidArgument;
+import "runtime/statistics" take statistics_geometric_mean, statistics_harmonic_mean,
+    statistics_mean, statistics_median, statistics_paired, statistics_quantiles,
+    statistics_variance;
 
-// Descriptive statistics over finite builtin floats. A sample is drawn from
-// a larger population; a population is all there is; pairs are two samples
-// read side by side.
+// What a list of numbers has in the middle, how far it spreads, and how two
+// lists go together.
 //
-//     let sample = Sample(values: measurements);
-//     let average is float = sample.mean();
-//     let middle is float = sample.median();
-//     let spread is float = sample.deviation();
-//     let quartiles is @float = sample.quantiles(4);
+// ```okkama,run
+// import "io/stdout" take Stdout;
+// let times = Sample([12, 15, 11, 30, 14, 14]);
+// Stdout().writeln(times.mean(), " ", times.median(), " ", times.quantiles().size());
+// ```
+// ```output
+// 16 14 3
+// ```
 //
-// quantiles(count) uses the exclusive method, suitable when the sample is
-// drawn from a larger population. QuantileMethod.inclusive treats the sample
-// minimum and maximum as the population bounds:
+// A Sample is some of the values, drawn from more; a Population is all there
+// are. They answer the same, but the variance of a sample is divided by n - 1
+// and its quantiles may lie beyond its ends:
 //
-//     sample.quantiles(count: 4, method: QuantileMethod.inclusive);
+//     Sample(heights).deviation();
+//     Population(heights).deviation();
 //
-// Population(values:) answers variance() and deviation() with n, not n - 1.
-// Modes preserves first-appearance order among tied values. Pairs answer
-// covariance(), correlation() and the fitted line:
+// Pairs are two lists read side by side:
 //
-//     let fit = Pairs(left: x, right: y).line();
-//     fit.prediction(at: 4.0);
-//     fit.residual(at: 4.0, observed: 10.0);
-//     fit::Line::slope;
+//     let line = Pairs(hours, costs).line();
+//     line.prediction(6.0);
+//     line::Line::slope;
 //
-// Empty or undersized samples throw StatisticsError. Pairs must have equal
-// sizes. geometric_mean() and harmonic_mean() accept zero but reject negative
-// values. correlation() rejects a constant input; line() rejects constant
-// left-hand values.
-//
-// The current builtin float contract is finite, so NaN cannot cross the
-// language/runtime boundary. If that contract later admits NaN, these objects
-// must propagate or reject it explicitly; they must never silently filter it.
-
-// How quantiles treat the ends: exclusive for a sample of a larger population,
-// inclusive when the sample's ends are the population's.
-enum QuantileMethod = (exclusive, inclusive);
+// Modes(words).items() are the most frequent values, of any type that can key
+// a map.
 
 // Values drawn from a larger population.
 object Sample {
-    has given is Iterating<float>;
+    has values is @float;
 
-    // A sample of values; at least one.
-    Sample(values is Iterating<float>) {
-        given = values;
+    // A sample of floats.
+    Sample(values is @float) {
+        self.values = values;
     }
 
-    // The values.
-    values() is @float {
-        once let floats is @float = FloatValues(values: given).floats();
-        floats;
+    // A sample of ints.
+    Sample(ints is @int) {
+        values = ints.map() -> value { value.float(); };
     }
-
-    // How many values.
-    size() is int { self.values().size(); }
 
     // The arithmetic mean.
     mean() is float {
-        self.require(1, "mean requires at least one value");
-        statistics_mean(self.values());
+        self.require(1);
+        statistics_mean(values);
     }
 
-    // The geometric mean; negative values are StatisticsError.
+    // The geometric mean; a negative value is StatisticsError.negative.
     geometric_mean() is float {
-        self.require(1, "geometric mean requires at least one value");
-        self.nonnegative("geometric mean does not accept negative values");
-        statistics_geometric_mean(self.values());
+        self.require(1);
+        self.known(statistics_geometric_mean(values));
     }
 
-    // The harmonic mean; negative values are StatisticsError.
+    // The harmonic mean; a negative value is StatisticsError.negative.
     harmonic_mean() is float {
-        self.require(1, "harmonic mean requires at least one value");
-        self.nonnegative("harmonic mean does not accept negative values");
-        statistics_harmonic_mean(self.values());
+        self.require(1);
+        self.known(statistics_harmonic_mean(values));
     }
 
-    // The middle value, or the mean of the two middle values.
+    // The middle value, or the mean of the two in the middle.
     median() is float {
-        self.require(1, "median requires at least one value");
-        statistics_median(self.values(), "middle");
+        self.require(1);
+        statistics_median(values, "middle");
     }
 
-    // The lower of the two middle values.
+    // The middle value, or the lower of the two in the middle.
     median_low() is float {
-        self.require(1, "median requires at least one value");
-        statistics_median(self.values(), "low");
+        self.require(1);
+        statistics_median(values, "low");
     }
 
-    // The higher of the two middle values.
+    // The middle value, or the higher of the two in the middle.
     median_high() is float {
-        self.require(1, "median requires at least one value");
-        statistics_median(self.values(), "high");
+        self.require(1);
+        statistics_median(values, "high");
     }
 
-    // count - 1 cut points that split the values into count equal groups, by
-    // the exclusive method.
-    quantiles(count is int) is @float {
-        self.quantiles(count: count, method: QuantileMethod.exclusive);
-    }
+    // The count - 1 points that cut the population into count equal parts, as
+    // the sample tells them: quartiles unless told otherwise. Needs two values.
+    quantiles(count is int = 4) is @float { self.cuts(count, "exclusive"); }
 
-    // count - 1 cut points by the method given.
-    quantiles(count is int, method is QuantileMethod) is @float {
-        confirm count >= 2
-            else throw StatisticsError.because("quantile count must be at least two");
-        self.require(2, "quantiles require at least two values");
-        statistics_quantiles(
-            self.values(),
-            count,
-            if method == QuantileMethod.exclusive {
-                "exclusive";
-            }
-            else {
-                "inclusive";
-            },
-        );
-    }
-
-    // The unbiased variance, divided by n - 1.
+    // The variance, divided by n - 1. Needs two values.
     variance() is float {
-        self.require(2, "sample variance requires at least two values");
-        statistics_variance(self.values(), true);
+        self.require(2);
+        statistics_variance(values, true);
     }
 
-    // The sample standard deviation, dividing by n - 1; needs two values.
-    deviation() is float {
-        self.require(2, "sample deviation requires at least two values");
-        statistics_variance(self.values(), true).sqrt();
+    // The standard deviation, the root of the variance. Needs two values.
+    deviation() is float { self.variance().sqrt(); }
+
+    hidden cuts(count is int, method is string) is @float {
+        confirm count > 1
+            else throw InvalidArgument.because("quantiles cut into two parts or more");
+        self.require(2);
+        statistics_quantiles(values, count, method);
     }
 
-    hidden require(least is int, message is string) is void {
-        confirm self.size() >= least else throw StatisticsError.because(message);
+    hidden require(least is int) is void {
+        confirm values.size() >= least else throw StatisticsError.too_few(values.size(), least);
     }
 
-    hidden nonnegative(message is string) is void {
-        confirm self.values().reduce(true) -> valid, item { valid && item >= 0.0; }
-            else throw StatisticsError.because(message);
+    hidden known(mean is float) is float {
+        confirm mean >= 0.0 else throw StatisticsError.negative;
+        mean;
     }
 }
 
-// Values that are all there is.
+// All the values there are.
 object Population {
+    has values is @float;
     has origin is Sample;
 
-    // A population of values.
-    Population(values is Iterating<float>) {
-        origin = Sample(values: values);
+    // A population of floats.
+    Population(values is @float) {
+        self.values = values;
+        origin = Sample(values);
     }
 
-    // The variance of the whole population, divided by n.
+    // A population of ints.
+    Population(ints is @int) {
+        let floats = ints.map() -> value { value.float(); };
+        values = floats;
+        origin = Sample(floats);
+    }
+
+    by origin {
+        // The arithmetic mean.
+        mean() is float;
+        // The geometric mean; a negative value is StatisticsError.negative.
+        geometric_mean() is float;
+        // The harmonic mean; a negative value is StatisticsError.negative.
+        harmonic_mean() is float;
+        // The middle value, or the mean of the two in the middle.
+        median() is float;
+        // The middle value, or the lower of the two in the middle.
+        median_low() is float;
+        // The middle value, or the higher of the two in the middle.
+        median_high() is float;
+    }
+
+    // The count - 1 points that cut the values into count equal parts, none of
+    // them beyond the ends: quartiles unless told otherwise. Needs two values.
+    quantiles(count is int = 4) is @float {
+        confirm count > 1
+            else throw InvalidArgument.because("quantiles cut into two parts or more");
+        confirm values.size() > 1 else throw StatisticsError.too_few(values.size(), 2);
+        statistics_quantiles(values, count, "inclusive");
+    }
+
+    // The variance, divided by n.
     variance() is float {
-        confirm origin.size() > 0
-            else throw StatisticsError.because("population variance requires at least one value");
-        statistics_variance(origin.values(), false);
+        confirm values.size() > 0 else throw StatisticsError.too_few(0, 1);
+        statistics_variance(values, false);
     }
 
-    // The population standard deviation, dividing by n.
-    deviation() is float {
-        confirm origin.size() > 0
-            else throw StatisticsError.because("population deviation requires at least one value");
-        statistics_variance(origin.values(), false).sqrt();
+    // The standard deviation, the root of the variance.
+    deviation() is float { self.variance().sqrt(); }
+}
+
+// The most frequent values: Modes(["b", "a", "b"]).items() is ["b"].
+object Modes<T> {
+    has values is @T;
+
+    // The modes of values, which can key a map.
+    Modes(values is @T) {
+        self.values = values;
+    }
+
+    // Those that occur most often, in the order they first appear; none for no values.
+    items() is @T {
+        let counts = Frequencies(values).counts();
+        let most = counts.values().reduce(0) -> most, count {
+            if count > most: count else: most;
+        };
+        let common = counts.filter() -> value, count { count == most; };
+        if common.size() < 2: common.keys() else: OrderedSet(
+            values.filter() -> value { common.has(value); }
+        )
+            .map() -> value { value; };
     }
 }
 
-hidden object FloatValues {
-    has values is Iterating<float>;
-
-    FloatValues(:values);
-
-    floats() is @float {
-        let empty is @float = [];
-        if values.cursor().available() {
-            values.map() -> item { item; };
-        }
-        else {
-            empty;
-        }
-    }
-}
-
-// The most frequent values, in the order they first appear.
-object Modes<T> does Sequencing<T>, Iterating<T>, Sizing {
-    has given is Iterating<T>;
-
-    // The modes of values.
-    Modes(values is Iterating<T>) {
-        given = values;
-    }
-
-    // The most frequent values, in the order they first appear.
-    hidden origin() is @T {
-        once let modes is @T = ModeValues(values: given).values();
-        modes;
-    }
-
-    // Walks the modes.
-    cursor() is Cursor<T> { ModesCursor(values: self.origin(), position: 0); }
-
-    // How many values tie for most frequent.
-    size() is int { self.origin().size(); }
-
-    // The mode at index.
-    item(index is int) is T {
-        confirm index >= 0 && index < self.size()
-            else throw OutOfRange.because("mode index is outside the sequence");
-        self.origin()[index];
-    }
-
-    // The first mode.
-    first() is T {
-        confirm self.size() > 0 else throw EmptySequence.empty;
-        self.origin()[0];
-    }
-
-    // The last mode.
-    last() is T {
-        let origin is @T = self.origin();
-        confirm origin.size() > 0 else throw EmptySequence.empty;
-        origin[origin.size() - 1];
-    }
-}
-
-hidden object ModesCursor<T> does Cursor<T> {
-    has origin is @T;
-    has position is int;
-
-    ModesCursor(values is @T, position is int) {
-        origin = values;
-        self.position = position;
-    }
-
-    available() is bool { position < origin.size(); }
-
-    item() is T {
-        confirm self.available() else throw IterationEnded.ended;
-        origin[position];
-    }
-
-    successor() is Cursor<T> {
-        confirm self.available() else throw IterationEnded.ended;
-        ModesCursor(values: origin, position: position + 1);
-    }
-}
-
-hidden object ModeValues<T> {
-    has values is Iterating<T>;
-
-    ModeValues(:values);
-
-    values() is @T {
-        let common = Frequencies(values).common();
-        let often = common.filter() -> frequency { frequency.amount() == common[0].amount(); };
-        often.map() -> frequency { frequency.item(); };
-    }
-}
-
-// Two samples of the same size, read side by side.
+// Two lists of numbers, the first of one with the first of the other, and so on.
 object Pairs {
-    has left is Sample;
-    has right is Sample;
+    has left is @float;
+    has right is @float;
 
-    // left and right paired by position; they must be the same size.
-    Pairs(left is Iterating<float>, right is Iterating<float>) {
-        self.left = Sample(values: left);
-        self.right = Sample(values: right);
-    }
-
-    // The sample covariance.
-    covariance() is float {
-        self.require("covariance requires at least two pairs");
-        statistics_paired(left.values(), right.values(), "covariance");
-    }
-
-    // Pearson's correlation, -1 to 1; a constant side is StatisticsError.
-    correlation() is float {
-        self.require("correlation requires at least two pairs");
-        confirm statistics_paired_valid(left.values(), right.values(), "correlation")
-            else throw StatisticsError.because("correlation is undefined for a constant input");
-        statistics_paired(left.values(), right.values(), "correlation");
-    }
-
-    // The least-squares line through the pairs, right as a function of left.
-    line() is FittedLine {
-        self.require("linear regression requires at least two pairs");
-        confirm statistics_paired_valid(left.values(), right.values(), "slope")
-            else throw StatisticsError.because(
-                "linear regression requires distinct left-hand values"
+    // left and right, as many of each.
+    Pairs(left is @float, right is @float) {
+        confirm left.size() == right.size()
+            else throw InvalidArgument.because(
+                "pairs have as many values on the left as on the right"
             );
-        FittedLine(
-            slope: statistics_paired(left.values(), right.values(), "slope"),
-            intercept: statistics_paired(left.values(), right.values(), "intercept"),
-        );
+        self.left = left;
+        self.right = right;
     }
 
-    hidden require(message is string) is void {
-        confirm left.size() == right.size() else throw UnequalSizes.unequal;
-        confirm left.size() >= 2 else throw StatisticsError.because(message);
+    // The covariance, divided by n - 1. Needs two pairs.
+    covariance() is float { self.moments()[4] / (left.size() - 1).float(); }
+
+    // Pearson's correlation, from -1 to 1. Needs two pairs; where one side is the same everywhere there is none, and it
+    // is StatisticsError.constant.
+    correlation() is float {
+        let moments = self.moments();
+        confirm moments[2] > 0.0 && moments[3] > 0.0 else throw StatisticsError.constant;
+        moments[4] / moments[2].sqrt() / moments[3].sqrt();
+    }
+
+    // The straight line that is nearest to the pairs, by least squares: right as a function of left. Needs two pairs;
+    // where the left is the same everywhere there is none, and it is StatisticsError.constant.
+    line() is FittedLine {
+        let moments = self.moments();
+        confirm moments[2] > 0.0 else throw StatisticsError.constant;
+        let slope = moments[4] / moments[2];
+        FittedLine(slope, moments[1] - slope * moments[0]);
+    }
+
+    // The means, the squares and the products, as statistics_paired gives them.
+    hidden moments() is @float {
+        confirm left.size() > 1 else throw StatisticsError.too_few(left.size(), 2);
+        once let moments = statistics_paired(left, right);
+        moments;
     }
 }
 
-// A straight line y = slope * x + intercept, as Pairs.line() fits it.
+// A straight line, y = slope * x + intercept.
 object FittedLine {
-    has gradient is float;
-    has offset is float;
+    has slope is float;
+    has intercept is float;
 
     // The line with this slope and intercept.
     FittedLine(slope is float, intercept is float) {
-        gradient = slope;
-        offset = intercept;
+        self.slope = slope;
+        self.intercept = intercept;
     }
 
     // The y of the line at x.
-    prediction(at is float) is float { gradient * at + offset; }
+    prediction(at is float) is float { slope * at + intercept; }
 
-    // observed minus the prediction at x.
+    // How far observed lies above the line at x.
     residual(at is float, observed is float) is float { observed - self.prediction(at); }
 
-    // The line, y = slope * x + intercept.
+    // What the line is made of.
     shows Line {
-        slope is float { gradient; }
+        // How much y grows with x.
+        slope is float { slope; }
 
-        intercept is float { offset; }
+        // The y at 0.
+        intercept is float { intercept; }
     }
 }
 
-// Too few values, a negative value where none is allowed, a constant input, or
-// samples of different sizes.
-enum StatisticsError is Error = (because(message is string));
+// Why the numbers have no answer.
+//
+// - `too_few`: There are fewer values than the answer needs.
+// - `negative`: A geometric or harmonic mean has a negative value.
+// - `constant`: All values of one side are the same, so nothing can depend on them.
+enum StatisticsError is Error = (
+    too_few(size is int, least is int),
+    negative,
+    constant
+);
 
 test "a sample answers its centre and spread" {
-    let sample = Sample(values: [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]);
-    test.is(sample.size(), 8);
+    let sample = Sample([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]);
     test.is(sample.mean(), 5.0);
     test.is(sample.median(), 4.5);
     test.is(sample.median_low(), 4.0);
     test.is(sample.median_high(), 5.0);
     test.is(sample.variance(), 32.0 / 7.0);
-    test.is(Sample(values: [1.0, 2.0, 3.0, 4.0, 5.0]).variance(), 2.5);
-    test.is(Sample(values: [1.0, 3.0]).deviation(), Sample(values: [1.0, 3.0]).variance().sqrt());
-    test.is(Sample(values: [1.0, 4.0, 16.0]).geometric_mean(), 4.0);
-    test.is(Sample(values: [1.0, 2.0, 4.0]).harmonic_mean(), 12.0 / 7.0);
-    test.is(Sample(values: [0.0, 5.0]).geometric_mean(), 0.0);
+    test.is(Sample([1, 2, 3, 4, 5]).variance(), 2.5);
+    test.is(Sample([1, 3]).deviation(), 2.0.sqrt());
+    test.is(Sample([1.0, 4.0, 16.0]).geometric_mean(), 4.0);
+    test.is(Sample([1.0, 2.0, 4.0]).harmonic_mean(), 12.0 / 7.0);
+    test.is(Sample([0.0, 5.0]).geometric_mean(), 0.0);
+    test.is(Sample([0.0, 5.0]).harmonic_mean(), 0.0);
 }
 
-test "quantiles: exclusive by default, inclusive on request" {
-    let sample = Sample(values: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
-    test.is(sample.quantiles(4), [2.25, 4.5, 6.75]);
-    test.is(sample.quantiles(count: 4, method: QuantileMethod.inclusive), [2.75, 4.5, 6.25]);
-    test.is(sample.quantiles(2), [4.5]);
-    // More cuts than values: exclusive cuts extrapolate past the ends, in order (#990).
-    test.is(Sample(values: [1.0, 2.0]).quantiles(8), [0.375, 0.75, 1.125, 1.5, 1.875, 2.25, 2.625]);
-    test.throws(StatisticsError) {
-        sample.quantiles(1);
+test "the mean of equal values is the value" {
+    for 1..200 -> count {
+        let ones = (0..count).map() -> i { 0.1; };
+        test.is(Sample(ones).mean(), 0.1);
+        test.is(Sample(ones).harmonic_mean(), 0.1);
+    }
+    test.is(Sample([1.5e308, 1.5e308]).mean(), 1.5e308);
+}
+
+test "quantiles of a sample may lie beyond its ends, those of a population do not" {
+    let values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+    test.is(Sample(values).quantiles(), [2.25, 4.5, 6.75]);
+    test.is(Population(values).quantiles(), [2.75, 4.5, 6.25]);
+    test.is(Sample(values).quantiles(2), [4.5]);
+    test.is(Sample([1.0, 2.0]).quantiles(8), [0.375, 0.75, 1.125, 1.5, 1.875, 2.25, 2.625]);
+    test.is(Population([1, 2]).quantiles(4), [1.25, 1.5, 1.75]);
+    test.throws(InvalidArgument) {
+        Sample(values).quantiles(1);
     };
-    test.throws(StatisticsError) {
-        Sample(values: [1.0]).quantiles(4);
+    test.throws(InvalidArgument) {
+        Population(values).quantiles(0);
     };
 }
 
-test "a population divides by n" {
-    let population = Population(values: [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]);
+test "a population divides by n and answers the rest as a sample does" {
+    let population = Population([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]);
     test.is(population.variance(), 4.0);
     test.is(population.deviation(), 2.0);
-    test.is(Population(values: [3.0]).variance(), 0.0);
+    test.is(population.mean(), 5.0);
+    test.is(
+        [population.median_low(), population.median(), population.median_high()],
+        [4.0, 4.5, 5.0]
+    );
+    test.is(Population([1.0, 4.0, 16.0]).geometric_mean(), 4.0);
+    test.is(Population([1, 2, 4]).harmonic_mean(), 12.0 / 7.0);
+    test.is(Population([3]).variance(), 0.0);
 }
 
-test "too few values and negative means are refused" {
-    let empty is @float = [];
-    test.throws(StatisticsError) {
-        Sample(values: empty).mean();
+test "too few values and negative ones have no answer, and the error says so" {
+    let why = (answer is () is float) is string {
+        try {
+            answer().string();
+        }
+        catch failure is StatisticsError {
+            failure.text();
+        };
     };
-    test.throws(StatisticsError) {
-        Sample(values: [1.0]).variance();
+    test.is(
+        why(() is float {
+            Sample(@float()).mean();
+        }),
+        "StatisticsError.too_few(0, 1)"
+    );
+    test.is(
+        why(() is float {
+            Sample([1.0]).variance();
+        }),
+        "StatisticsError.too_few(1, 2)"
+    );
+    test.is(
+        why(() is float {
+            Sample([1.0]).quantiles()[0];
+        }),
+        "StatisticsError.too_few(1, 2)"
+    );
+    test.is(
+        why(() is float {
+            Population(@float()).deviation();
+        }),
+        "StatisticsError.too_few(0, 1)"
+    );
+    test.is(
+        why(() is float {
+            Population([1]).quantiles()[0];
+        }),
+        "StatisticsError.too_few(1, 2)"
+    );
+    test.is(
+        why(() is float {
+            Sample([1.0, -1.0]).geometric_mean();
+        }),
+        "StatisticsError.negative"
+    );
+    test.is(
+        why(() is float {
+            Sample([0.0, -1.0]).harmonic_mean();
+        }),
+        "StatisticsError.negative"
+    );
+    test.is(
+        why(() is float {
+            Pairs([1.0], [1.0]).covariance();
+        }),
+        "StatisticsError.too_few(1, 2)"
+    );
+    test.is(
+        why(() is float {
+            Pairs([1.0, 1.0], [1.0, 2.0]).correlation();
+        }),
+        "StatisticsError.constant"
+    );
+    test.is(
+        why(() is float {
+            Pairs([1.0, 2.0], [1.0, 1.0]).correlation();
+        }),
+        "StatisticsError.constant"
+    );
+    test.is(
+        why(() is float {
+            Pairs([2.0, 2.0], [1.0, 5.0]).line().prediction(0.0);
+        }),
+        "StatisticsError.constant"
+    );
+    test.throws(InvalidArgument) {
+        Pairs([1.0, 2.0], [1.0]);
     };
-    test.throws(StatisticsError) {
-        Population(values: empty).variance();
-    };
-    test.throws(StatisticsError) {
-        Sample(values: [1.0, -1.0]).geometric_mean();
-    };
-    test.throws(StatisticsError) {
-        Sample(values: [1.0, -1.0]).harmonic_mean();
-    };
-    test.is(Sample(values: empty).size(), 0);
 }
 
 test "modes keep the order values first appear in" {
-    test.is(Modes(values: ["b", "a", "b", "a", "c"]).map() -> m { m; }, ["b", "a"]);
-    test.is(Modes(values: [3, 1, 3]).first(), 3);
-    test.is(Modes(values: [3, 1, 3]).size(), 1);
-    let nothing is @int = [];
-    test.is(Modes(values: nothing).size(), 0);
-    test.throws(EmptySequence) {
-        Modes(values: nothing).first();
-    };
-    test.is(Modes(values: [1, 2, 2, 1]).last(), 2);
-    test.throws(OutOfRange) {
-        Modes(values: [1]).item(1);
-    };
+    test.is(Modes(["b", "a", "b", "a", "c"]).items(), ["b", "a"]);
+    test.is(Modes([3, 1, 3]).items(), [3]);
+    test.is(Modes([2, 1]).items(), [2, 1]);
+    test.is(Modes(@int()).items(), @int());
 }
 
-test "pairs answer covariance, correlation and the fitted line" {
+test "pairs answer covariance, correlation and the nearest line" {
     let x = [1.0, 2.0, 3.0, 4.0, 5.0];
-    let y = [2.0, 4.0, 6.0, 8.0, 10.0];
-    let pairs = Pairs(left: x, right: y);
+    let pairs = Pairs(x, [2.0, 4.0, 6.0, 8.0, 10.0]);
     test.is(pairs.covariance(), 5.0);
-    test.ok((pairs.correlation() - 1.0).abs() < 0.000000000001);
-    test.ok((Pairs(left: x, right: [10.0, 8.0, 6.0, 4.0, 2.0]).correlation() + 1.0).abs() <
-        0.000000000001);
-    let fit = pairs.line();
-    test.is(fit::Line::slope, 2.0);
-    test.is(fit::Line::intercept, 0.0);
-    test.is(fit.prediction(at: 6.0), 12.0);
-    test.is(fit.residual(at: 6.0, observed: 13.0), 1.0);
-    test.is(FittedLine(slope: 0.5, intercept: 1.0).prediction(at: 4.0), 3.0);
-}
-
-test "pairs must match in size, and some inputs have no answer" {
-    test.throws(UnequalSizes) {
-        Pairs(left: [1.0, 2.0], right: [1.0]).covariance();
-    };
-    test.throws(StatisticsError) {
-        Pairs(left: [1.0], right: [1.0]).covariance();
-    };
-    test.throws(StatisticsError) {
-        Pairs(left: [1.0, 1.0, 1.0], right: [1.0, 2.0, 3.0]).correlation();
-    };
-    test.throws(StatisticsError) {
-        Pairs(left: [2.0, 2.0], right: [1.0, 5.0]).line();
-    };
+    test.ok((pairs.correlation() - 1.0).abs() < 1e-12);
+    test.ok((Pairs(x, [10.0, 8.0, 6.0, 4.0, 2.0]).correlation() + 1.0).abs() < 1e-12);
+    let line = pairs.line();
+    test.is(line::Line::slope, 2.0);
+    test.is(line::Line::intercept, 0.0);
+    test.is(line.prediction(6.0), 12.0);
+    test.is(line.residual(6.0, 13.0), 1.0);
+    test.is(FittedLine(0.5, 1.0).prediction(4.0), 3.0);
 }

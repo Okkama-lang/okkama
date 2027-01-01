@@ -9554,8 +9554,6 @@
       "statistics"
     ],
     "actions": [
-      "statistics:Sample.size",
-      "statistics:Sample.values",
       "statistics:Sample.mean",
       "statistics:Sample.geometric_mean",
       "statistics:Sample.harmonic_mean",
@@ -9577,7 +9575,8 @@
       "statistics:Sample.variance",
       "statistics:Sample.deviation",
       "statistics:Population.variance",
-      "statistics:Population.deviation"
+      "statistics:Population.deviation",
+      "statistics:Population.quantiles"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -9606,11 +9605,8 @@
       "statistics"
     ],
     "actions": [
-      "statistics:Modes.size",
-      "statistics:Modes.first",
-      "statistics:Modes.last",
-      "statistics:Modes.item",
-      "statistics:Modes.cursor"
+      "statistics:Modes.new",
+      "statistics:Modes.items"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

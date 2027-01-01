@@ -23964,11 +23964,11 @@ main() is int {
     for ["en", "de"] -> tag {
         out.writeln(tag + ": " + LocaleMoney(tag, "EUR").text(total * 1000));
     }
-    let times = Sample(values: [12.0, 15.0, 11.0, 30.0, 14.0, 14.0]);
+    let times = Sample([12.0, 15.0, 11.0, 30.0, 14.0, 14.0]);
     out.writeln("mean " + times.mean().string() + ", median " + times.median().string()
         + ", deviation " + ((times.deviation() * 100.0).round() / 100.0).string());
-    let fit = Pairs(left: [1.0, 2.0, 3.0, 4.0], right: [2.1, 3.9, 6.2, 7.8]).line();
-    out.writeln("predicted at 5: " + ((fit.prediction(at: 5.0) * 100.0).round() / 100.0).string());
+    let fit = Pairs([1.0, 2.0, 3.0, 4.0], [2.1, 3.9, 6.2, 7.8]).line();
+    out.writeln("predicted at 5: " + ((fit.prediction(5.0) * 100.0).round() / 100.0).string());
     let terms = [1.0e16, 1.0, -1.0e16];
     out.writeln("sum " + Numbers(values: terms).sum().string()
         + ", accurate " + Numbers(values: terms).accurate_sum().string());
@@ -30406,7 +30406,7 @@ documented.
 | `regex` | A regex that the program knows is a literal of the language (#1546): `text =~ m/…/`, `text =~ s/…/…/` and `qr/…/`, which is a Regex; a mistake in it is a compile error. |
 | `representation` | Application data that describes itself to any reader: a JSON reply, a page template, a report. |
 | `size` | A role for things that know how many elements they hold. |
-| `statistics` | Descriptive statistics over finite builtin floats. |
+| `statistics` | What a list of numbers has in the middle, how far it spreads, and how two lists go together. |
 | `template` | Runtime EPL templates over flat string bindings. |
 
 # Appendix D. Glossary

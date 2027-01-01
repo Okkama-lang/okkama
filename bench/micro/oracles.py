@@ -2345,7 +2345,7 @@ TAIL244_ORACLES = {
     'i18n-po-build': lambda i, v, x: len('# '+x+'\nmsgid "key"\nmsgstr "'+x+'"\n'),
     'i18n-mo-membership': lambda i, v, x: 28+32+1+4+len("Language: en\n")+1+len(x)+1+len(x),
     'statistics-sample-work': lambda i, v, x: 8+int(statistics.mean([v,v+1,v+2,v+4]))+int(statistics.geometric_mean([v,v+1,v+2,v+4]))+int(statistics.harmonic_mean([v,v+1,v+2,v+4]))+2*v+3+sum(map(int,statistics.quantiles([v,v+1,v+2,v+4],n=4))),
-    'statistics-spread-work': lambda i, v, x: int(statistics.variance([v,v+1,v+4])*1000)+int(statistics.stdev([v,v+1,v+4])*1000)+int(statistics.pvariance([v,v+1,v+4])*1000)+int(statistics.pstdev([v,v+1,v+4])*1000),
+    'statistics-spread-work': lambda i, v, x: int(statistics.variance([v,v+1,v+4])*1000)+int(statistics.stdev([v,v+1,v+4])*1000)+int(statistics.pvariance([v,v+1,v+4])*1000)+int(statistics.pstdev([v,v+1,v+4])*1000)+v+1,
     'statistics-pairs-work': lambda i, v, x: v+5,
     'statistics-modes-work': lambda i, v, x: 4*v+4,
     'calendar-month-items': lambda i, v, x: v%20+1+calendar.monthrange(2024,v%12+1)[1]+calendar.Calendar().monthdatescalendar(2024,v%12+1)[0][0].day+calendar.Calendar().monthdatescalendar(2024,v%12+1)[-1][-1].day+v-(v-1)%7+2,

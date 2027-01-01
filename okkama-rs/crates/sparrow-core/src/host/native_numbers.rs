@@ -128,7 +128,7 @@ impl Heap {
         let sign = if digits == "0" { 0 } else if coefficient.starts_with('-') { -1 } else { 1 };
         Ok(Decimal { coefficient, exponent, digits, sign })
     }
-    fn floats(&self, array: Slot) -> Result<Vec<f64>, Error> {
+    pub(crate) fn floats(&self, array: Slot) -> Result<Vec<f64>, Error> {
         let mut values = Vec::with_capacity(self.array_length(array)?);
         self.core().each_element(array.bits, &mut |word| values.push(f64::from_bits(word)));
         Ok(values)
@@ -138,7 +138,10 @@ impl Heap {
         let left = self.floats(args[0])?;
         let result = match native {
             MathAggregateAggregateSum => left.iter().fold(0.0, |sum, value| sum + value),
-            MathAggregateAggregateExactSum => exact_sum(&left),
+            MathAggregateAggregateExactSum => {
+                let (sum, correction) = super::native_statistics::exact_sum(left.iter().copied());
+                sum + correction
+            }
             MathAggregateAggregateProduct => left.iter().fold(1.0, |product, value| product * value),
             MathAggregateAggregateNorm => norm(left.into_iter()),
             _ => {
@@ -163,17 +166,6 @@ impl Heap {
 
 fn float(value: f64) -> Slot {
     Slot { tag: FLOAT, bits: value.to_bits() }
-}
-
-/// Neumaier's compensated sum.
-fn exact_sum(values: &[f64]) -> f64 {
-    let (mut sum, mut correction) = (0.0f64, 0.0f64);
-    for &value in values {
-        let next = sum + value;
-        correction += if sum.abs() >= value.abs() { (sum - next) + value } else { (value - next) + sum };
-        sum = next;
-    }
-    sum + correction
 }
 
 /// The square root of the sum of squares. The plain sum answers unless it left the range in which squares are exact

@@ -5464,16 +5464,16 @@ LF или CRLF, метка порядка байтов из электронно
 каждый `write(piece)` готовыми байтами, а на `finish()` — последними. Всё, что
 идёт не так, — это `CompressionError`.
 
-`statistics` описывает числа с плавающей точкой. `Sample(values:)`
-отвечает на `mean()`, `median()`, `median_low()`, `median_high()`,
-`geometric_mean()`, `harmonic_mean()`, `variance()` и `deviation()`
-(n − 1), а также `quantiles(4)` или `quantiles(count:, method:
-QuantileMethod.inclusive)`. `Population(values:)` отвечает на `variance()` и
-`deviation()` с делением на n. `Pairs(left:, right:)` отвечает на
-`covariance()`, `correlation()` и `line()` — `FittedLine` с
-`prediction(at:)` и `fit::Line::slope`. `Modes(values:)` перечисляет самые
-частые значения в порядке появления. Слишком мало значений —
-`StatisticsError`. `examples/statistics/` показывает каждое.
+`statistics` описывает массивы float или int. `Sample(values)` отвечает
+`mean()`, `median()`, `median_low()`, `median_high()`, `geometric_mean()`,
+`harmonic_mean()`, `variance()` и `deviation()` (n − 1) и `quantiles()`:
+квартили, если не задано другое число частей. `Population(values)` отвечает то
+же самое для значений, кроме которых других нет: дисперсия делится на n, а
+квантили не выходят за крайние значения. `Pairs(left, right)` отвечает
+`covariance()`, `correlation()` и `line()` — это `FittedLine` с
+`prediction(6.0)` и `line::Line::slope`. `Modes(values).items()` — самые частые
+значения в порядке первого появления. Слишком мало значений — это
+`StatisticsError.too_few(size, least)`. `examples/statistics/` показывает каждое.
 
 `diff` сравнивает два текста или два массива строк любого размера.
 `Diff(before, after)` отвечает на `unified()`, как пишет `diff -u`,

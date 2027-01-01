@@ -13,7 +13,7 @@ object Bench {
         }
         let v = i % 23 + 1;
         let sample = Sample([v.float(), (v + 1).float(), (v + 2).float(), (v + 4).float()]);
-        let result = sample.size() + sample.values().size() + sample.mean().int() + sample.geometric_mean().int() + sample.harmonic_mean().int() + sample.median_low().int() + sample.median_high().int() + sample.quantiles(
+        let result = 8 + sample.mean().int() + sample.geometric_mean().int() + sample.harmonic_mean().int() + sample.median_low().int() + sample.median_high().int() + sample.quantiles(
             4
         ).reduce(0) -> s, q {
             s + q.int();

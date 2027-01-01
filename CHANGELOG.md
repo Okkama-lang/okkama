@@ -61,6 +61,22 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`statistics` takes arrays of floats or ints, a `Population` answers everything a `Sample` does, and errors say what is missing (#1840).** The
+  mean of 1000 values takes 1.7 µs instead of 18, a fitted line 6.5 instead of 92. Means are exact to the last digit (#1839)
+  and variances within one unit of it.
+
+  | Before | Now |
+  |---|---|
+  | `Sample(values: measurements)` of any `Iterating<float>` | `Sample(measurements)`, an array of floats or ints |
+  | `sample.quantiles(4)` | `sample.quantiles()`, `sample.quantiles(10)` |
+  | `sample.quantiles(count: 4, method: QuantileMethod.inclusive)` | `Population(values).quantiles()` |
+  | `Sample(values).mean()` beside `Population(values).variance()` | `Population(values).mean()`, and the medians and other means |
+  | `Modes(values).first()`, `item(1)`, `size()`, a walk | `Modes(values).items()`, an array |
+  | `Pairs(left: x, right: y)` of any `Iterating<float>` | `Pairs(x, y)`, arrays |
+  | `StatisticsError.because(message)` | `StatisticsError.too_few(size, least)`, `negative`, `constant` |
+  | `UnequalSizes`, `EmptySequence`, `OutOfRange`, a wrong quantile count | `InvalidArgument`, or the error of the array |
+  | `sample.values()`, `sample.size()` | gone: the program has the array |
+
 - **`representation` is one module, its fields take arrays, and it writes JSON four times faster (#1838).** A row of four fields takes 1.35 µs
   instead of 5.5. `JsonReply(page)` gains the same.
 

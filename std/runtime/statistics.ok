@@ -10,10 +10,10 @@ module runtime/statistics v1.0.0;
 // The mean.
 native statistics_mean(values is @float) is float;
 
-// The geometric mean.
+// The geometric mean; -1 with a negative value.
 native statistics_geometric_mean(values is @float) is float;
 
-// The harmonic mean.
+// The harmonic mean; -1 with a negative value.
 native statistics_harmonic_mean(values is @float) is float;
 
 // The median, choosing the low, high or middle value for an even count.
@@ -29,16 +29,6 @@ native statistics_quantiles(
 // The variance, of a sample or the population.
 native statistics_variance(values is @float, sample is bool) is float;
 
-// Whether the paired statistic can be computed.
-native statistics_paired_valid(
-    left is @float,
-    right is @float,
-    result is string,
-) is bool;
-
-// The statistic result names over pairs of left and right.
-native statistics_paired(
-    left is @float,
-    right is @float,
-    result is string,
-) is float;
+// Over pairs of left and right, as many of each: the means of left and right,
+// the sums of their squared distances from the means and the sum of the products.
+native statistics_paired(left is @float, right is @float) is @float;

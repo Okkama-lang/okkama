@@ -5260,15 +5260,15 @@ of `compression` put a codec on a stream, so a `.tar.gz` is
 `write(piece)` with the bytes that are ready and `finish()` with the last ones.
 Everything that goes wrong is a `CompressionError`.
 
-`statistics` describes floats. `Sample(values:)` answers `mean()`,
+`statistics` describes arrays of floats or ints. `Sample(values)` answers `mean()`,
 `median()`, `median_low()`, `median_high()`, `geometric_mean()`,
-`harmonic_mean()`, `variance()` and `deviation()` (n − 1), and
-`quantiles(4)` or `quantiles(count:, method: QuantileMethod.inclusive)`.
-`Population(values:)` answers `variance()` and `deviation()` divided by n.
-`Pairs(left:, right:)` answers `covariance()`, `correlation()` and `line()`,
-a `FittedLine` with `prediction(at:)` and `fit::Line::slope`. `Modes(values:)`
-lists the most frequent values in first-seen order. Too few values throw
-`StatisticsError`. `examples/statistics/` shows each.
+`harmonic_mean()`, `variance()` and `deviation()` (n − 1), and `quantiles()`,
+quartiles unless a count is given. `Population(values)` answers the same for
+values that are all there is: its variance is divided by n and its quantiles
+stay between the ends. `Pairs(left, right)` answers `covariance()`,
+`correlation()` and `line()`, a `FittedLine` with `prediction(6.0)` and
+`line::Line::slope`. `Modes(values).items()` are the most frequent values in
+first-seen order. Too few values are `StatisticsError.too_few(size, least)`. `examples/statistics/` shows each.
 
 `diff` compares two texts, or two arrays of lines, of any size.
 `Diff(before, after)` answers `unified()` as `diff -u` writes it, `contextual()`

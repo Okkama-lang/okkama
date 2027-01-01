@@ -58,6 +58,7 @@ pub(crate) mod native_network;
 #[cfg(all(feature = "host", unix))]
 pub(crate) use native_network::{BIND_STAGES, bound_listener};
 pub(crate) mod native_numbers;
+pub(crate) mod native_statistics;
 pub(crate) mod native_origin;
 pub(crate) mod native_postgres;
 #[cfg(feature = "host")]
@@ -673,6 +674,7 @@ enum Provider {
     Secret,
     Encoding,
     Numbers,
+    Statistics,
     Buffer,
     Crypto,
     Text,
@@ -743,6 +745,8 @@ fn classify(native: Native) -> Option<Provider> {
         Provider::Encoding
     } else if native_numbers::handles(native) {
         Provider::Numbers
+    } else if native_statistics::handles(native) {
+        Provider::Statistics
     } else if native_buffer::handles(native) {
         Provider::Buffer
     } else if native_crypto::handles(native) {
@@ -839,6 +843,7 @@ impl Heap {
             Some(Provider::Secret) => return self.native_secret(native, args),
             Some(Provider::Encoding) => return self.native_encoding(native, args),
             Some(Provider::Numbers) => return self.native_numbers(native, args),
+            Some(Provider::Statistics) => return self.native_statistics(native, args),
             Some(Provider::Buffer) => return self.native_buffer(native, args),
             Some(Provider::Crypto) => return self.native_crypto(native, args),
             Some(Provider::Text) => return self.native_text(native, args),
@@ -949,6 +954,7 @@ fn needs_tokio(native: Native) -> bool {
                 | Provider::Secret
                 | Provider::Encoding
                 | Provider::Numbers
+                | Provider::Statistics
                 | Provider::Buffer
                 | Provider::Crypto
                 | Provider::Text

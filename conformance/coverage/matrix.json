@@ -25034,7 +25034,7 @@
     "std/statistics.ok"
    ],
    "status": "mandatory",
-   "title": "std statistics public contract (FittedLine, Modes, Pairs, Population, QuantileMethod, Sample, StatisticsError)"
+   "title": "std statistics public contract (FittedLine, Modes, Pairs, Population, Sample, StatisticsError)"
   },
   {
    "aspects": {
@@ -32720,5 +32720,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "f6fa088155eacb8f23f334d98869016f613518ad5ec626b53e835d5ab5a212ec"
+ "suite_tree_sha256": "186211459d842e5c6f24697199ab362ca4c761e810d2c63298577bd9a2120a53"
 }

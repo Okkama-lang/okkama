@@ -183,7 +183,7 @@ fn route(native: Native) -> Option<Provider> {
     Some(match native.module() {
         "runtime/layout" => Provider::Misc,
         "runtime/json" if name.starts_with("json_split_") => Provider::Json,
-        "runtime/statistics" | "runtime/random_distribution" => Provider::Math,
+        "runtime/random_distribution" => Provider::Math,
         "runtime/random" => Provider::Math,
         #[cfg(feature = "crypto")]
         "runtime/system" if name.starts_with("secure_") => Provider::Secure,

@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A sample is some of the values, a population is all of them (#1840, 2027-01-01)
+
+That alone decides n − 1 or n and exclusive or inclusive quantiles; there is no enum for the method. Statistics take arrays. A mean is the nearest
+float to the exact one. Part of the std revision: details in docs/std-revision-log.md.
+
 ## A representation has one module and one error, and JSON is written in one pass (#1838, 2027-01-01)
 
 The protocol of #1644 stays. Fields and sequences take arrays of scalars. The JSON writer checks descriptions itself; `CheckedRepresentation` is

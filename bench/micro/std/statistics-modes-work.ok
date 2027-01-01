@@ -12,8 +12,8 @@ object Bench {
             return acc;
         }
         let v = i % 23 + 1;
-        let modes = Modes([v, v + 1, v, v + 1, v + 2]);
-        let result = modes.size() + modes.first() + modes.last() + modes.item(1) + modes.cursor().item();
+        let modes = Modes([v, v + 1, v, v + 1, v + 2]).items();
+        let result = modes.size() + 2 * modes[0] + 2 * modes[1];
         self.run(i + 1, n, acc + result);
     }
 }

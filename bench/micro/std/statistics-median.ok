@@ -10,7 +10,7 @@ object Bench {
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let values is @float = [1.0, 5.0, (i % 10).float()];
-        self.run(i + 1, n, acc + (Sample(values: values).median().int()) % 7);
+        self.run(i + 1, n, acc + (Sample(values).median().int()) % 7);
     }
 }
 

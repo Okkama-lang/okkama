@@ -29,7 +29,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - mean\nok 2 - median even\nok 3 - population variance\nok 4 - sample variance\nok 5 - exclusive quartiles\nok 6 - inclusive quartiles\nok 7 - empty sample\nchecks: 7, failed: 0\n"
+      "text": "ok 1 - mean\nok 2 - median even\nok 3 - population variance\nok 4 - sample variance\nok 5 - exclusive quartiles\nok 6 - inclusive quartiles\nok 7 - empty sample\nok 8 - mean of equal values\nok 9 - sample of ints\nok 10 - mean of a population\nok 11 - modes\nok 12 - slope\nok 13 - constant side\nchecks: 13, failed: 0\n"
     }
   },
   "spec_refs": [
