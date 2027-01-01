@@ -528,7 +528,8 @@ fn numbers(value: &Value) -> Result<Vec<f64>, Error> {
     items(value)?.iter().map(|item| Ok(item.as_float()?)).collect()
 }
 
-fn sum(values: &[f64]) -> f64 {
+/// The compensated sum: what it comes to, and what rounding took from it.
+fn compensated(values: impl Iterator<Item = f64>) -> (f64, f64) {
     let (mut sum, mut correction) = (0.0f64, 0.0f64);
     for value in values {
         let revised = sum + value;
@@ -539,12 +540,26 @@ fn sum(values: &[f64]) -> f64 {
         };
         sum = revised;
     }
+    (sum, correction)
+}
+
+fn sum(values: &[f64]) -> f64 {
+    let (sum, correction) = compensated(values.iter().copied());
     sum + correction
 }
 
+/// The sum is divided once, and what the division leaves is divided again, so equal values have their value as the mean
+/// (#1839). Each value is divided first only when the sum is past the float range.
 fn mean(values: &[f64]) -> f64 {
     let count = values.len() as f64;
-    sum(&values.iter().map(|value| value / count).collect::<Vec<_>>())
+    let (sum, correction) = compensated(values.iter().copied());
+    let quotient = (sum + correction) / count;
+    if quotient.is_finite() {
+        let rest = (-quotient).mul_add(count, sum) + correction;
+        return quotient + rest / count;
+    }
+    let (sum, correction) = compensated(values.iter().map(|value| value / count));
+    sum + correction
 }
 
 fn sorted(values: &[f64]) -> Vec<f64> {
