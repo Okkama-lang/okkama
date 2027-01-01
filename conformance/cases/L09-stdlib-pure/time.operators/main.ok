@@ -1,12 +1,12 @@
 module ocs/time_operators v1.0.0;
 
 import "io/stdout" take Stdout;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Minute, Second;
 
 main() is int {
     let out = Stdout();
-    let minute = Duration(seconds: 60.rat());
-    let start = Instant(Duration(seconds: 1000.rat()));
+    let minute = Duration(Minute);
+    let start = Instant(Duration(1000 * Second));
     let later = start + minute + minute;
     out.writeln((later - start).seconds().string() + " " + (later - minute).unix_duration().seconds().string() + " " + (-minute).seconds().string());
     out.writeln((start < later).string() + " " + (minute + minute > minute).string());

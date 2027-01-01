@@ -27,7 +27,7 @@ import "mail/error" take MailError;
 import "mail/flags" take MailFlag, MailFlags;
 import "mail/message" take MailMessage, ParsedMail;
 import "random" take PcgRandom, Randomizing, SecureRandom;
-import "time" take Duration, Instant, SystemClock;
+import "time" take Duration, Instant, Millisecond, Second, SystemClock;
 
 // A place that keeps messages.
 role MailKeeping {
@@ -441,8 +441,8 @@ test "a Maildir says what it cannot do" {
 }
 
 test "names of new files go in the order of time" {
-    let early = NewMailName(Instant(Duration(seconds: rat(3400000001, 2))), PcgRandom(1)).string();
-    let late = NewMailName(Instant(Duration(seconds: rat(1700000001, 1))), PcgRandom(1)).string();
+    let early = NewMailName(Instant(Duration(1700000000500 * Millisecond)), PcgRandom(1)).string();
+    let late = NewMailName(Instant(Duration(1700000001 * Second)), PcgRandom(1)).string();
     test.ok(early.starts_with("1700000000.M500000R"));
     test.ok(early.less(late));
 }

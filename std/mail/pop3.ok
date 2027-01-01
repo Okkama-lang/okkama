@@ -37,7 +37,7 @@ import "mail/message" take MailMessage, ParsedMail;
 import "net/dns" take Resolving, SystemResolution;
 import "net/tcp" take TcpListening;
 import "strings" take Number;
-import "time" take Duration, SystemClock, Timing;
+import "time" take Duration, Millisecond, Minute, SystemClock, Timing;
 
 // The steps of a session, as errors name them.
 enum PopStep = (
@@ -88,7 +88,7 @@ object PopConnecting {
         security is MailSecurity = MailSecurity.implicit_tls,
         trust is TrustStore = SystemTrustStore(),
         resolver is Resolving = SystemResolution(),
-        timeout is Duration = Duration(seconds: 300.rat()),
+        timeout is Duration = Duration(5 * Minute),
         clock is Timing = SystemClock()
     ) {
         let port = if security == MailSecurity.implicit_tls: 995 else: 110;
@@ -104,7 +104,7 @@ object PopConnecting {
         security is MailSecurity = MailSecurity.implicit_tls,
         trust is TrustStore = SystemTrustStore(),
         resolver is Resolving = SystemResolution(),
-        timeout is Duration = Duration(seconds: 300.rat()),
+        timeout is Duration = Duration(5 * Minute),
         clock is Timing = SystemClock()
     ) {
         server = MailServer(host, port, security, trust, resolver, timeout, clock);
@@ -128,7 +128,7 @@ object PopSession does Closing {
         output is AsyncWriting,
         owner is Closing,
         capabilities is PopCapabilities = PopCapabilities(),
-        timeout is Duration = Duration(seconds: 300.rat()),
+        timeout is Duration = Duration(5 * Minute),
         clock is Timing = SystemClock()
     ) {
         wire = PopWire(MailLink(input, output, owner, timeout, clock));
@@ -635,7 +635,7 @@ hidden object PopTestTrial {
                 login: login,
                 security: security,
                 trust: TrustedCertificates(MAIL_TEST_CA),
-                timeout: Duration(seconds: rat(1, 2))
+                timeout: Duration(500 * Millisecond)
             )
                 .session();
             defer session.close();
@@ -905,7 +905,7 @@ async test "commands that are started together do not mix; a cancelled one close
         async (session is PopSession) is string {
             let state is async () is PopState = session.state;
             let slow = spawn state();
-            await SystemClock().wait(Duration(seconds: rat(1, 20)));
+            await SystemClock().wait(Duration(50 * Millisecond));
             slow.cancel();
             try {
                 await slow;

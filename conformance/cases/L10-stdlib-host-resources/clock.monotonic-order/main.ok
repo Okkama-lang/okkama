@@ -1,17 +1,17 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 import "compare" take Order;
 
 async main() is int {
     let out = Stdout();
     let clock = SystemClock();
     let before = clock.monotonic_instant();
-    await clock.wait(Duration(seconds: rat(20, 1000)));
+    await clock.wait(Duration(20 * Millisecond));
     let after = clock.monotonic_instant();
     let elapsed = after.minus(before);
     out.writeln(if after.order(before) == Order.greater { "advanced"; } else { "not advanced"; });
-    out.writeln(if elapsed.order(Duration(seconds: rat(20, 1000))) != Order.less { "waited" ; } else { "too short"; });
+    out.writeln(if elapsed.order(Duration(20 * Millisecond)) != Order.less { "waited" ; } else { "too short"; });
     0;
 }

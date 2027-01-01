@@ -6,7 +6,7 @@ const BUSY: &str = r#"
 import "io/stdout" take Stdout;
 import "async/channel" take Channel, Sending, Receiving;
 import "async/event" take Event;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 
 object Player {
     has input is Receiving<bool>;
@@ -53,7 +53,7 @@ fn a_timer_rings_while_other_tasks_stay_ready() {
 object Alarm {
     has stopped is Event;
     Alarm(:stopped);
-    async ring() is void { await SystemClock().wait(Duration(seconds: rat(20, 1000))); stopped.set(); }
+    async ring() is void { await SystemClock().wait(Duration(20 * Millisecond)); stopped.set(); }
 }
 async main() is int {
     let stopped = Event();

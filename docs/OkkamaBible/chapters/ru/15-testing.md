@@ -389,7 +389,7 @@ QuickCheck Классена и Хьюза сделал идею практичн
 не проходят.
 
 Проваленное сравнение двух `Duration` показывает оба значения по полям,
-`expected Duration(origin: 2), got Duration(origin: 1)`.
+`expected Duration(nanoseconds: 2000000000), got Duration(nanoseconds: 1000000000)`.
 До 0.6.0 отчёт печатал адреса в куче (#756).
 
 ## 15.9 Остальной инструментарий

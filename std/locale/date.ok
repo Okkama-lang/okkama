@@ -23,7 +23,8 @@ import "locale/internal/day_periods" take CldrDayPeriods;
 import "locale/internal/zone_meta" take CldrZoneMeta;
 import "locale/internal/zone_names" take CldrZoneNames;
 import "strings" take Number;
-import "time" take Date, Duration, Instant, LocalDateTime, TimeError, TimeOfDay, Weekday;
+import "time" take Date, Day, Duration, Hour, Instant, LocalDateTime, Millisecond, Minute, Second,
+    TimeError, TimeOfDay, Weekday;
 import "time/zone" take FixedZone, Zone, ZonedDateTime;
 
 // How much of a date or a time is written. In English: `Thursday, November 12, 2026`, `November 12, 2026`, `Nov 12, 2026`,
@@ -541,25 +542,22 @@ test "an instant has the date, the time and the name of its zone" {
 test "a zone that lies about its offset has only the offset" {
     let winter = Instant(unix_seconds: 1767600000);
     let english = LocaleDates("en");
-    let paris = FixedZone(Duration(seconds: 0.rat()), "Europe/Paris");
+    let paris = FixedZone(Duration(0), "Europe/Paris");
     test.is(english.zone(ZonedDateTime(winter, paris)), "GMT");
-    let office = FixedZone(Duration(seconds: 12600.rat()), "office");
+    let office = FixedZone(Duration(210 * Minute), "office");
     test.is(english.zone(ZonedDateTime(winter, office)), "GMT+03:30");
     test.is(english.zone(ZonedDateTime(winter, office), NameWidth.short), "GMT+3:30");
 }
 
 test "an offset has the signs and the digits of the language" {
-    let offset = Duration(seconds: 7200.rat());
+    let offset = Duration(2 * Hour);
     test.is(LocaleDates("en").offset(offset), "GMT+02:00");
     test.is(LocaleDates("en").offset(offset, NameWidth.short), "GMT+2");
     test.is(LocaleDates("fr").offset(offset), "UTC+02:00");
-    test.is(LocaleDates("en").offset(Duration(seconds: 0.rat())), "GMT");
-    test.is(LocaleDates("en").offset(Duration(seconds: (-3661).rat())), "GMT-01:01:01");
-    test.is(
-        LocaleDates("he").offset(Duration(seconds: (-3600).rat())),
-        "GMT\u{200e}-01:00\u{200e}\u{200e}"
-    );
-    for [Duration(seconds: 86400.rat()), Duration(seconds: 1.rat() / 2.rat())] -> wrong {
+    test.is(LocaleDates("en").offset(Duration(0)), "GMT");
+    test.is(LocaleDates("en").offset(Duration(-3661 * Second)), "GMT-01:01:01");
+    test.is(LocaleDates("he").offset(Duration(-Hour)), "GMT\u{200e}-01:00\u{200e}\u{200e}");
+    for [Duration(Day), Duration(500 * Millisecond)] -> wrong {
         test.throws(InvalidArgument) {
             LocaleDates("en").offset(wrong);
         };

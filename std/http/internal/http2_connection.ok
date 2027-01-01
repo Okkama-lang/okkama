@@ -30,7 +30,7 @@ import "http/internal/http2_stream" take Http2Signal, Http2Stream, Http2Window;
 import "http/internal/settlement" take GroupSettlement;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/failure" take NetworkError;
-import "time" take Duration, MonotonicInstant, SystemClock, Timing;
+import "time" take Duration, MonotonicInstant, Second, SystemClock, Timing;
 
 // What a client sends before its first frame.
 const H2_MAGIC = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
@@ -345,7 +345,7 @@ object Http2Connection {
         self.part(code);
         let limit is Within<bool> = Within(
             origin: self.quiet(),
-            limit: Duration(seconds: 1.rat()),
+            limit: Duration(Second),
             clock: clock
         );
         try {

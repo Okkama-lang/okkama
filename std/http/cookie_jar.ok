@@ -30,7 +30,7 @@ import "http/internal/unclaimed_response" take UnclaimedResponse;
 import "io/stream" take Closing;
 import "net/endpoint" take IpEndpoint;
 import "testing/time" take ManualClock;
-import "time" take Duration, Instant, SystemClock, Timing;
+import "time" take Duration, Instant, Second, SystemClock, Timing;
 
 // Where a client keeps cookies.
 role CookieStoring {
@@ -257,19 +257,19 @@ test "a jar forgets what has expired and comes back from its text" {
     let jar = MemoryCookieJar(clock: clock, total: 7, per_domain: 3);
     jar.store(
         Headers(
-            SetCookie(name: "short", value: "1", max_age: Duration(seconds: 10.rat())),
-            SetCookie(name: "long", value: "2", max_age: Duration(seconds: 100.rat())),
+            SetCookie(name: "short", value: "1", max_age: Duration(10 * Second)),
+            SetCookie(name: "long", value: "2", max_age: Duration(100 * Second)),
             SetCookie(name: "session", value: "3")
         ),
         CookieContext("https://example.com/")
     );
     test.is(jar.size(), 3);
-    clock.advance(Duration(seconds: 20.rat()));
+    clock.advance(Duration(20 * Second));
     test.is(jar.cookies("https://example.com/").string(), "long=2; session=3");
     let later = MemoryCookieJar(saved: jar.saved(), clock: clock);
     test.is(later.cookies("https://example.com/").string(), "long=2");
     test.ok(later.saved().contains("\t7\t3\t"));
-    clock.advance(Duration(seconds: 80.rat()));
+    clock.advance(Duration(80 * Second));
     test.is(later.size(), 0);
     test.throws(CookieError) {
         MemoryCookieJar(saved: "{}");

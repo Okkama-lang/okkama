@@ -28,7 +28,7 @@ fn check(body: &str) {
         import "async/event" take Event;
         import "async/channel" take Channel, Sending, SelectedReceiving, SelectedItem;
         import "async/timeout" take Within;
-        import "time" take Duration, Instant, MonotonicInstant, SystemClock, Timing;
+        import "time" take Duration, Instant, MonotonicInstant, Second, SystemClock, Timing;
         object Res {{
             has name is string;
             has log is Atomic<string>;
@@ -360,7 +360,7 @@ fn selection_timeout_boundary_retains_committed_resource() {
             let b is Channel<Res> = Channel(capacity: 0);
             let selected is SelectedReceiving<Res> = SelectedReceiving(receivers: [a.receiving(), b.receiving()]);
             {
-                let received = await Within(origin: selected.item(), limit: Duration(seconds: 1.rat()),
+                let received = await Within(origin: selected.item(), limit: Duration(Second),
                     clock: SelectionTimer(output: b.sending(), log: log)).outcome();
                 confirm received.source() == 1;
                 confirm received.value().use() == "T";

@@ -2,7 +2,7 @@ module examples/async/timeout v1.0.0;
 
 import "async/timeout" take Within, TimedOut;
 import "async/collect" take Raced, AllFutures;
-import "time" take Duration, SystemClock, Timing;
+import "time" take Duration, Millisecond, SystemClock, Timing;
 import "io/stdout" take Stdout;
 
 // Bound a slow operation by time, race two answers, wait for several.
@@ -15,7 +15,7 @@ object Lookup {
     Lookup(:name, :delay, :clock);
 
     async answer() is string {
-        await clock.wait(Duration(seconds: rat(delay, 1000)));
+        await clock.wait(Duration(delay * Millisecond));
         name;
     }
 }
@@ -23,7 +23,7 @@ object Lookup {
 async main() is int {
     let out = Stdout();
     let clock = SystemClock();
-    let limit = Duration(seconds: rat(50, 1000));
+    let limit = Duration(50 * Millisecond);
 
     let fast = await Within(
         origin: Lookup(name: "cache", delay: 1, clock: clock).answer(),

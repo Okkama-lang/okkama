@@ -1,7 +1,7 @@
 module async/timeout v1.0.0;
 
 import "error" take InvalidArgument;
-import "time" take Duration, MonotonicInstant, SystemClock, Timing;
+import "time" take Duration, Millisecond, MonotonicInstant, Second, SystemClock, Timing;
 import "async/event" take Event;
 
 // Structured monotonic deadlines for futures.
@@ -10,7 +10,7 @@ import "async/event" take Event;
 //
 //     let request is Within<Response> = Within(
 //         origin: client.request(),
-//         limit: Duration(seconds: 5.rat()),
+//         limit: Duration(5 * Second),
 //     );
 //     let response = await request.outcome();
 //
@@ -108,7 +108,7 @@ enum TimedOut is Error = (elapsed);
 
 async test "time wins over a future that never settles" {
     let clock = SystemClock();
-    let short = Duration(seconds: rat(20, 1000));
+    let short = Duration(20 * Millisecond);
     let within is Within<Event> = Within(origin: Event().wait(), limit: short);
     test.is(
         try {
@@ -138,7 +138,7 @@ async test "time wins over a future that never settles" {
 
 async test "a settled future wins and a negative limit is refused" {
     let clock = SystemClock();
-    let long = Duration(seconds: 30.rat());
+    let long = Duration(30 * Second);
     test.ok(
         (await Within(origin: Event(ready: true).wait(), limit: long, clock: clock).outcome())
             .ready()
@@ -147,7 +147,7 @@ async test "a settled future wins and a negative limit is refused" {
         try {
             let _refused is Within<Event> = Within(
                 origin: Event(ready: true).wait(),
-                limit: Duration(seconds: -1.rat()),
+                limit: Duration(-Second),
                 clock: clock
             );
             "accepted";

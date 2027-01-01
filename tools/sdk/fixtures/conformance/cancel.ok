@@ -1,10 +1,10 @@
 import "async/timeout" take Within, TimedOut;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 
 // A blocking job the limit cancels sees the request (#1257): it stops polling well before its 10 s limit.
 async main() is int {
     let timed = try {
-        await Within(origin: wait_for_cancel(limit_ms: 10000), limit: Duration(seconds: rat(50, 1000)),
+        await Within(origin: wait_for_cancel(limit_ms: 10000), limit: Duration(50 * Millisecond),
             clock: SystemClock()).outcome();
         "completed";
     }

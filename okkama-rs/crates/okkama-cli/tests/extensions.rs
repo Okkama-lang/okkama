@@ -501,17 +501,17 @@ fn rust_a_frozen_call_is_released_by_cancel_and_within_with_or_without_the_hosts
     let path = rust_library().with_file_name("frozen.ok");
     std::fs::write(&path, String::from_utf8(declarations.stdout).unwrap().replacen("module rust_sample;", r#"module rust_sample;
 import "io/stdout" take Stdout;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 import "async/timeout" take Within, TimedOut;"#, 1) + r#"
 object Frozen { Frozen(); async read() is int { await frozen(); } }
 async main() is int {
     let pending = spawn Frozen().read();
-    await SystemClock().wait(Duration(seconds: rat(1, 10)));
+    await SystemClock().wait(Duration(100 * Millisecond));
     pending.cancel();
     let cancelled = try { await pending; "answered"; } catch e is Cancelled { "cancelled"; };
     Stdout().writeln(cancelled);
     let bounded = try {
-        await Within(origin: frozen(), limit: Duration(seconds: rat(3, 10)), clock: SystemClock()).outcome();
+        await Within(origin: frozen(), limit: Duration(300 * Millisecond), clock: SystemClock()).outcome();
         "answered";
     } catch e is TimedOut { "timed out"; };
     Stdout().writeln(bounded);

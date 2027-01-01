@@ -7,7 +7,7 @@ import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
 import "json" take Json, JsonField;
 import "async/atomic" take Atomic;
-import "time" take Duration;
+import "time" take Duration, Second;
 import "io/stdout" take Stdout;
 
 // A small JSON service: routes under /api, a path parameter, a JSON body,
@@ -77,7 +77,7 @@ async main() is int {
     }
 
     client.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
     out.writeln("drained");
     0;
 }

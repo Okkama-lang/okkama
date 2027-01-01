@@ -54,7 +54,7 @@ import "runtime/fs" take FileLockState, FileState, TemporaryDirectoryState, chmo
     temporary_directory_closed, temporary_directory_create, temporary_directory_path,
     temporary_file_create, temporary_file_path, temporary_file_preserve, temporary_file_replace,
     unlink;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 
 // How a file is opened: reading (the default), writing, appending, or both ways.
 //
@@ -670,7 +670,7 @@ hidden object Nanoseconds {
         self.count = count;
     }
 
-    instant() is Instant { Instant(Duration(count.rat() / 1000000000.rat())); }
+    instant() is Instant { Instant(Duration(count)); }
 }
 
 hidden object KindCode {
@@ -1893,14 +1893,14 @@ test "what stat tells: kind, size, times, permissions and which file it is" {
 test "a file's times: whole nanoseconds, the creation where the file system keeps it" {
     let facts = [1, 5, 420, 1500000001, 2000000000, 3000000000, -9223372036854775808, 5, 77];
     let stat = FileStat(facts);
-    test.is(stat.accessed(), Instant(Duration(1500000001.rat() / 1000000000.rat())));
+    test.is(stat.accessed(), Instant(Duration(1500000001)));
     test.ok(stat.accessed() < stat.modified() && stat.modified() < stat.changed());
     test.ok(match stat.created() {
         case Maybe.none { true; }
         else { false; }
     });
     let made = FileStat([99, 0, 0, 0, 0, 0, 4000000000, 5, 78]);
-    test.is(made.created() else panic "it is there", Instant(Duration(4.rat())));
+    test.is(made.created() else panic "it is there", Instant(Duration(4 * Second)));
     test.is(made::Shape::kind, FileKind.other);
     test.ok(!made.same(stat));
     let scratch = TemporaryDirectory(prefix: "fs-test-");

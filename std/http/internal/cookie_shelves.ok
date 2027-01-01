@@ -380,7 +380,7 @@ hidden object SavedLine {
 
     hidden instant(index is int) is Instant {
         let nanoseconds = SavedNumber(fields[index], number).int();
-        Instant(Duration(seconds: rat(nanoseconds, 1000000000)));
+        Instant(Duration(nanoseconds));
     }
 
     hidden damaged(reason is string) is CookieError {

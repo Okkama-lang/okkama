@@ -19,7 +19,7 @@ import "logging/record" take LogRecord;
 import "logging/write" take LogWriting;
 import "net/failure" take NetworkError;
 import "net/udp" take UdpBinding, UdpConnecting, UdpConnection;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 
 // The syslog facility.
 enum SyslogFacility = (
@@ -229,19 +229,19 @@ object SyslogLogs does LogWriting, Closing {
 }
 
 hidden object SyslogTestRecord {
-    has seconds is rat;
+    has count is int;
     has level is LogLevel;
     has process is int;
 
-    SyslogTestRecord(seconds is rat, level is LogLevel, process is int) {
-        self.seconds = seconds;
+    SyslogTestRecord(count is int, level is LogLevel, process is int) {
+        self.count = count;
         self.level = level;
         self.process = process;
     }
 
     record() is LogRecord {
         LogRecord(
-            time: Instant(Duration(seconds: seconds)),
+            time: Instant(Duration(count)),
             level: level,
             name: "web",
             message: "up",
@@ -251,8 +251,8 @@ hidden object SyslogTestRecord {
 }
 
 test "a syslog message is an RFC 5424 header, a BOM and the JSON line" {
-    let seconds = rat(17000000001234567, 10000000);
-    let record = SyslogTestRecord(1700000000.rat(), LogLevel.info, 7).record();
+    let count = 1700000000123456700;
+    let record = SyslogTestRecord(1700000000 * Second, LogLevel.info, 7).record();
     test.is(
         SyslogMessage(
             record: record,
@@ -264,7 +264,7 @@ test "a syslog message is an RFC 5424 header, a BOM and the JSON line" {
         Utf8Encoded("<134>1 2023-11-14T22:13:20Z web1 api 7 - - \u{FEFF}" + record.json_line())
             .bytes()
     );
-    let precise = SyslogTestRecord(seconds, LogLevel.critical, 0).record();
+    let precise = SyslogTestRecord(count, LogLevel.critical, 0).record();
     test.is(
         SyslogMessage(record: precise, application: "a", facility: SyslogFacility.kernel).bytes(),
         Utf8Encoded("<2>1 2023-11-14T22:13:20.123456Z - a - - - \u{FEFF}" + precise.json_line())
@@ -277,10 +277,7 @@ test "a syslog message is an RFC 5424 header, a BOM and the JSON line" {
         LogLevel.error,
         LogLevel.critical
     ].map() -> level {
-        let bytes = SyslogMessage(
-            record: SyslogTestRecord(0.rat(), level, 1).record(),
-            application: "a"
-        )
+        let bytes = SyslogMessage(record: SyslogTestRecord(0, level, 1).record(), application: "a")
             .bytes();
         Utf8Decoded(bytes.slice(0, 5)).string();
     };
@@ -288,7 +285,7 @@ test "a syslog message is an RFC 5424 header, a BOM and the JSON line" {
 }
 
 test "syslog names are short ASCII without spaces" {
-    let record = SyslogTestRecord(0.rat(), LogLevel.info, 1).record();
+    let record = SyslogTestRecord(0, LogLevel.info, 1).record();
     for [["my host", "api"], ["h", "a".repeat(49)], ["h".repeat(256), "a"], ["h", "é"]] -> names {
         test.throws(InvalidArgument) {
             SyslogMessage(record: record, application: names[1], host: names[0]);

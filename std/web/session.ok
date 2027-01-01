@@ -16,7 +16,7 @@ import "crypto/hmac" take Hmac;
 import "encoding/base64" take Base64Encoded, Base64Alphabet;
 import "encoding/utf" take Utf8Encoded;
 import "random" take Randomizing, SecureRandom;
-import "time" take Duration, Instant, SystemClock, Timing;
+import "time" take Day, Duration, Instant, Minute, Second, SystemClock, Timing;
 import "async/atomic" take Atomic;
 import "testing/time" take ManualClock;
 import "async/cancellation" take Cancellation;
@@ -102,7 +102,7 @@ object MemorySessions does SessionStoring {
     // Each for lifetime, 7 days unless told, by clock.
     MemorySessions(
         clock is Timing = SystemClock(),
-        lifetime is Duration = Duration(seconds: (7 * 86400).rat())
+        lifetime is Duration = Duration(7 * Day)
     ) {
         let empty is %string:KeptSession = [:];
         kept = Atomic(empty);
@@ -180,7 +180,7 @@ object Sessions {
         key is SecretBytes,
         store is SessionStoring = MemorySessions(),
         cookie is string = "sid",
-        lifetime is Duration = Duration(seconds: (7 * 86400).rat()),
+        lifetime is Duration = Duration(7 * Day),
         random is Randomizing = SecureRandom()
     ) {
         confirm key.size() >= 16
@@ -594,7 +594,7 @@ async test "memory sessions keep values per id until they expire or are removed"
     let clock = ManualClock(start: Instant(unix_seconds: 0));
     let store is SessionStoring = MemorySessions(
         clock: clock,
-        lifetime: Duration(seconds: 60.rat())
+        lifetime: Duration(Minute)
     );
     test.ok(await store.values("a") == Maybe<%string:string>.none);
     await store.save("a", ["name": "Ada"]);
@@ -603,7 +603,7 @@ async test "memory sessions keep values per id until they expire or are removed"
     test.is(found["name"], "Ada");
     await store.remove("b");
     test.ok(await store.values("b") == Maybe<%string:string>.none);
-    clock.advance(Duration(seconds: 61.rat()));
+    clock.advance(Duration(61 * Second));
     test.ok(await store.values("a") == Maybe<%string:string>.none);
 }
 

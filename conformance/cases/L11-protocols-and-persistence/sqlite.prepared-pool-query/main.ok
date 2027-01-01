@@ -5,7 +5,7 @@ import "db" take DbError, DbInteger, DbNull, DbText, Execution;
 import "db/pool" take DbPool, PoolOptions;
 import "db/sqlite" take SqliteDatabase;
 import "fs" take Directory, TemporaryDirectory;
-import "time" take Duration;
+import "time" take Duration, Minute, Second;
 
 async main() is int {
     let c = Checks();
@@ -15,9 +15,9 @@ async main() is int {
         origin: SqliteDatabase(scratch.path().child("test.sqlite")),
         options: PoolOptions(
             maximum: 1,
-            idle_timeout: Duration(seconds: 30.rat()),
-            lifetime: Duration(seconds: 60.rat()),
-            acquisition_timeout: Duration(seconds: 5.rat())
+            idle_timeout: Duration(30 * Second),
+            lifetime: Duration(Minute),
+            acquisition_timeout: Duration(5 * Second)
         )
     );
     defer await pool.settled();

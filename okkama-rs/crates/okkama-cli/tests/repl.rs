@@ -182,7 +182,7 @@ fn variables_of_imported_types_carry_over() {
         "import \"io/stdout\" as out;",
         "import \"time\";",
         "let s = out.Stdout();",
-        "let d = [\"x\": time.Duration(seconds: 1.rat())];",
+        "let d = [\"x\": time.Duration(time.Second)];",
         "1 + 1",
         "s.writeln(\"still here\")",
         "d.size()",
@@ -255,20 +255,20 @@ fn a_task_a_cells_end_gave_up_never_wakes_in_a_later_cell() {
         "import \"io/stdout\" take Stdout;",
         "import \"async/event\" take Event;",
         "import \"time\" take SystemClock;",
-        "import \"time\" take Duration;",
+        "import \"time\" take Duration, Millisecond;",
     ];
     const WAITER: &str = "object Waiter { Waiter(); async sleeps() is int { \
-        await SystemClock().wait(Duration(seconds: rat(1, 20))); Stdout().writeln(\"sleeper woke\"); 1; } }";
+        await SystemClock().wait(Duration(50 * Millisecond)); Stdout().writeln(\"sleeper woke\"); 1; } }";
     let mut lines: Vec<&str> = IMPORTS.to_vec();
     lines.extend([
         "let e = Event()",
         "let d = SystemClock()",
-        "let z = Duration(seconds: rat(1, 5))",
+        "let z = Duration(200 * Millisecond)",
         WAITER,
         "object Quick { has name is string; Quick(:name); label() is string { name; } \
          destroy { Stdout().writeln(\"closing \" + name); let left = spawn Waiter().sleeps(); } }",
         "object Slow { has name is string; Slow(:name); label() is string { name; } async destroy { \
-         Stdout().writeln(\"closing \" + name); await SystemClock().wait(Duration(seconds: rat(1, 1000))); \
+         Stdout().writeln(\"closing \" + name); await SystemClock().wait(Duration(Millisecond)); \
          Stdout().writeln(\"off: \" + name); } }",
         "object Reader { Reader(); async quiet(slow is Slow, quick is Quick, never is Event) is int { \
          await never.wait(); slow.label().length() + quick.label().length(); } }",
@@ -296,7 +296,7 @@ fn a_task_a_cells_end_gave_up_never_wakes_in_a_later_cell() {
     let mut lines: Vec<&str> = IMPORTS.to_vec();
     lines.extend([
         "let d = SystemClock()",
-        "let z = Duration(seconds: rat(1, 5))",
+        "let z = Duration(200 * Millisecond)",
         WAITER,
         "let t = spawn Waiter().sleeps()",
         "Stdout().writeln(\"cell 1 done\")",

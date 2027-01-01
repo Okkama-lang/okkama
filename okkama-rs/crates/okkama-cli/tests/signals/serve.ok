@@ -10,7 +10,7 @@ import "web" take Get, TextReply, WebRequest, WebRoutes;
 import "http" take Responding;
 import "cli/arguments" take ProcessArguments;
 import "strings" take Number;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Second, SystemClock;
 import "io/stdout" take Stdout, Stderr;
 import "net/tls" take TlsIdentity;
 
@@ -28,7 +28,7 @@ object Pages {
     async slow(request is WebRequest) is Responding {
         // The test signals only after this line (#556).
         Stderr().writeln("slow started");
-        await SystemClock().wait(Duration(seconds: delay.rat()));
+        await SystemClock().wait(Duration(delay * Second));
         TextReply("slow and done");
     }
 }

@@ -4,7 +4,7 @@ import "../support/harness" take Measurement;
 
 import "logging/level" take LogLevel;
 import "logging/logger" take Logger;
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Instant, MonotonicInstant, Second, Timing;
 import "json" take Json, JsonField;
 import "logging/write" take CollectedLogs, BroadcastLogs, BestEffortLogs;
 import "logging/filter" take AllowedLogs;
@@ -40,11 +40,11 @@ object FixedClock does Timing {
     FixedClock();
 
     instant() is Instant {
-        Instant(Duration(seconds: 1700000000.rat()));
+        Instant(Duration(1700000000 * Second));
     }
 
     monotonic_instant() is MonotonicInstant {
-        MonotonicInstant(reading: Duration(seconds: 1.rat()));
+        MonotonicInstant(reading: Duration(Second));
     }
 
     async wait(duration is Duration) is void {}

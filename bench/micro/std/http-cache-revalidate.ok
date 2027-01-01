@@ -1,12 +1,12 @@
 // #244: http-cache-revalidate; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Instant, MonotonicInstant, Second, Timing;
 import "http/cache" take CachedResponse;
 import "http" take Header, Headers, HttpVersion, Request, Response, Status;
 import "http/exchange" take ExchangeDetails, ClientResponse;
 import "net/endpoint" take IpEndpoint;
-object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }
+object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(100 * Second)); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(100 * Second)); } async wait(duration is Duration) is void {} }
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {

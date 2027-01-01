@@ -52,7 +52,7 @@ import "operators" take Membership;
 import "runtime/tls_settings" as shared;
 import "runtime/tls_transport" as tls;
 import "testing/time" take ManualClock;
-import "time" take Duration, Instant, SystemClock, Timing;
+import "time" take Duration, Instant, Second, SystemClock, Timing;
 
 // The versions of the protocol.
 enum TlsVersion = (tls1_2, tls1_3);
@@ -632,9 +632,9 @@ async test "a client that trusts the authority talks to a server" {
 // How a client ends that is to refuse the certificate of the tests.
 hidden object TlsTestRefusal {
     has trust is TrustStore;
-    has at is rat;
+    has at is int;
 
-    TlsTestRefusal(trust is TrustStore, at is rat) {
+    TlsTestRefusal(trust is TrustStore, at is int) {
         self.trust = trust;
         self.at = at;
     }
@@ -650,7 +650,7 @@ hidden object TlsTestRefusal {
                 origin: plain,
                 server: "127.0.0.1",
                 policy: TlsClientPolicy(trust: trust),
-                clock: ManualClock(Instant(Duration(seconds: at)))
+                clock: ManualClock(Instant(Duration(at * Second)))
             )
                 .connection();
             "accepted";
@@ -686,7 +686,7 @@ hidden object TlsTestPair {
     server() is TlsServerPolicy { server; }
 
     // Whether the next connection to name took up an earlier session.
-    async resumed(name is string, at is rat = 1900000000.rat()) is bool {
+    async resumed(name is string, at is int = 1900000000) is bool {
         let listener = await TcpListening(port: 0).listener();
         defer listener.close();
         let serving = spawn TlsTestServer(listener, server).serve();
@@ -694,7 +694,7 @@ hidden object TlsTestPair {
             origin: await TcpConnecting(listener.local()).connection(),
             server: name,
             policy: client,
-            clock: ManualClock(Instant(Duration(seconds: at)))
+            clock: ManualClock(Instant(Duration(at * Second)))
         )
             .connection();
         defer secure.close();
@@ -736,16 +736,16 @@ async test "the certificate of a session is checked again" {
     test.is(await pair.resumed("localhost"), false);
     test.is(await pair.resumed("localhost"), true);
     test.throws(CertificateError) {
-        await pair.resumed("localhost", 4102444800.rat());
+        await pair.resumed("localhost", 4102444800);
     };
 }
 
 // The certificate of the tests is valid until 2048.
 async test "a certificate is refused after its time and without its authority" {
     let trust = TrustedCertificates(TLS_TEST_CA);
-    test.is(await TlsTestRefusal(trust, 1900000000.rat()).reason(), "accepted");
-    test.is(await TlsTestRefusal(trust, 4102444800.rat()).reason(), "expired");
-    test.is(await TlsTestRefusal(TrustedCertificates(), 1900000000.rat()).reason(), "refused");
+    test.is(await TlsTestRefusal(trust, 1900000000).reason(), "accepted");
+    test.is(await TlsTestRefusal(trust, 4102444800).reason(), "expired");
+    test.is(await TlsTestRefusal(TrustedCertificates(), 1900000000).reason(), "refused");
 }
 
 async test "a server that speaks no TLS fails the handshake" {

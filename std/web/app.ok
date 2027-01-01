@@ -32,7 +32,7 @@ import "os/platform" take Platform;
 import "os/signal" take Signal, Interruption;
 import "runtime/process" take prefork_worker, prefork_supervise, prefork_stop;
 import "testing/time" take ManualClock;
-import "time" take Duration, Instant, SystemClock, Timing;
+import "time" take Duration, Instant, Microsecond, Second, SystemClock, Timing;
 import "url" take Url;
 import "web/around" take Compression;
 import "web/internal/request_log" take LoggedExchange, RequestLog;
@@ -497,7 +497,7 @@ hidden object AppStopping {
     async drained(server is HttpServer) is bool {
         await signals.wait();
         try {
-            await server.drain(limit: Duration(seconds: 10.rat()));
+            await server.drain(limit: Duration(10 * Second));
         }
         catch e is TimedOut {}
         true;
@@ -591,17 +591,17 @@ hidden object RequestLogProbe {
     }
 
     async created(request is WebRequest) is Responding {
-        clock.advance(Duration(seconds: 412 / 1000000));
+        clock.advance(Duration(412 * Microsecond));
         TextReply(text: "created", status: Status.created);
     }
 
     async gone(request is WebRequest) is Responding {
-        clock.advance(Duration(seconds: 1005 / 1000000));
+        clock.advance(Duration(1005 * Microsecond));
         throw Exception.status(410, "gone");
     }
 
     async failed(request is WebRequest) is Responding {
-        clock.advance(Duration(seconds: 12345 / 1000000));
+        clock.advance(Duration(12345 * Microsecond));
         throw RequestLogFailure.broken;
     }
 
@@ -726,7 +726,7 @@ async test "a web application routes requests over loopback and drains" {
     );
     await socket.close();
     client.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
 }
 
 async test "a compressed reply reaches the client decoded" {
@@ -747,7 +747,7 @@ async test "a compressed reply reaches the client decoded" {
     test.is(raw::Head::headers.text("Content-Encoding"), "gzip");
     test.is(GzipDecompressed(await raw.bytes()).text(), "tea ".repeat(2000));
     client.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
 }
 
 // The test CA and its certificate for 127.0.0.1 and localhost, as in http/server.
@@ -780,7 +780,7 @@ async test "a web application serves HTTPS with HTTP/2 and HTTP/1.1 by ALPN" {
     test.is(plain::Head::version == HttpVersion.http_1_1, true);
     test.is(await plain.text(), "Hello, Bo!");
     older.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
     test.is(server.closed(), true);
 }
 
@@ -807,7 +807,7 @@ async test "a request log line carries the status the server answers (#1270)" {
         test.is(page::Head::code, codes[index]);
     }
     client.close();
-    await plain.drain(limit: Duration(seconds: 5.rat()));
+    await plain.drain(limit: Duration(5 * Second));
     let identity = TlsIdentity(certificates: HTTPS_TEST_CERTIFICATE, key: HTTPS_TEST_KEY);
     let secure = (await app.server(identity)).started();
     let modern = HttpClient(
@@ -821,7 +821,7 @@ async test "a request log line carries the status the server answers (#1270)" {
         test.is(page::Head::code, codes[index]);
     }
     modern.close();
-    await secure.drain(limit: Duration(seconds: 5.rat()));
+    await secure.drain(limit: Duration(5 * Second));
     let wire = codes + codes;
     test.is(kept.size(), wire.size());
     for 0..wire.size() -> index {

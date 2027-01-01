@@ -191,16 +191,16 @@ const SUPERVISED: &str = r#"[apps."cmd/long"]
 fn supervised(name: &str, with_failing: bool) -> Project {
     let project = Project::new(name);
     project.write("blade.toml", &format!("{SUPERVISED}{}", if with_failing { "[apps.\"cmd/fail\"]\n" } else { "" }));
-    let wait = |seconds: &str| {
+    let wait = |milliseconds: u32| {
         format!(
-            "import \"time\" take Duration, SystemClock;\nimport \"io/stdout\" take Stdout;\n\n\
-             async main() is int {{\n    await SystemClock().wait(Duration(seconds: rat({seconds})));\n"
+            "import \"time\" take Duration, Millisecond, SystemClock;\nimport \"io/stdout\" take Stdout;\n\n\
+             async main() is int {{\n    await SystemClock().wait(Duration({milliseconds} * Millisecond));\n"
         )
     };
-    project.write("src/cmd/long.ok", &format!("module cmd/long;\n{}    return 0;\n}}\n", wait("60, 1")));
+    project.write("src/cmd/long.ok", &format!("module cmd/long;\n{}    return 0;\n}}\n", wait(60_000)));
     project.write(
         "src/cmd/fail.ok",
-        &format!("module cmd/fail;\n{}    Stdout().writeln(\"fail ends with 3\");\n    return 3;\n}}\n", wait("1, 2")),
+        &format!("module cmd/fail;\n{}    Stdout().writeln(\"fail ends with 3\");\n    return 3;\n}}\n", wait(500)),
     );
     project.write(
         "src/cmd/quick.ok",

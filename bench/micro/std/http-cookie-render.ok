@@ -1,7 +1,7 @@
 // #244: http-cookie-render; independent checksum in oracles.py.
 module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 import "http/cookie" take ExpiredCookie, SetCookie;
 
 object Bench {
@@ -10,8 +10,8 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let set = SetCookie("sid",x,Instant(Duration(seconds: (100+v).rat()))).header();
-        let aged = SetCookie("sid",x,Duration(seconds: (100+v).rat())).header();
+        let set = SetCookie("sid",x,Instant(Duration((100+v) * Second))).header();
+        let aged = SetCookie("sid",x,Duration((100+v) * Second)).header();
         let expired = ExpiredCookie("sid"+x).header();
         let contribution = set.value().length()+aged.value().length()+expired.value().length();
         self.run(i + 1, n, acc + contribution);

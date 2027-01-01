@@ -9,7 +9,7 @@ module app v1.0.0;
 import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "os/environment" take Environment;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 
 enum Refused is Error = (because(reason is string));
 
@@ -18,7 +18,7 @@ object Diver {
 
     async dive(depth is int) is int {
         if depth == 0 {
-            await SystemClock().wait(Duration(seconds: rat(1, 100)));
+            await SystemClock().wait(Duration(10 * Millisecond));
             return 0;
         }
         let below = await self.dive(depth - 1);

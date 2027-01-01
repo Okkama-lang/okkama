@@ -115,8 +115,8 @@ fn a_killed_test_keeps_its_output() {
     let file = dir.join("slow.ok");
     std::fs::write(
         &file,
-        "module slow;\nimport \"io/stdout\" take Stdout;\nimport \"time\" take Duration, SystemClock;\n\
-         async test \"prints then hangs\" {\n    Stdout().writeln(\"progress: step 1 done\");\n    await SystemClock().wait(Duration(seconds: 5.rat()));\n    test.ok(true);\n}\n",
+        "module slow;\nimport \"io/stdout\" take Stdout;\nimport \"time\" take Duration, Second, SystemClock;\n\
+         async test \"prints then hangs\" {\n    Stdout().writeln(\"progress: step 1 done\");\n    await SystemClock().wait(Duration(5 * Second));\n    test.ok(true);\n}\n",
     )
     .expect("write the suite");
     let path = file.display().to_string();

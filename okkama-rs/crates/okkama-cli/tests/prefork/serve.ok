@@ -12,7 +12,7 @@ import "http" take Responding;
 import "cli/arguments" take ProcessArguments;
 import "strings" take Number;
 import "os/environment" take Environment;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Second, SystemClock;
 import "io/stdout" take Stdout, Stderr;
 
 object Pages {
@@ -28,7 +28,7 @@ object Pages {
 
     async slow(request is WebRequest) is Responding {
         Stderr().writeln("slow started");
-        await SystemClock().wait(Duration(seconds: 2.rat()));
+        await SystemClock().wait(Duration(2 * Second));
         TextReply("slow and done");
     }
 }

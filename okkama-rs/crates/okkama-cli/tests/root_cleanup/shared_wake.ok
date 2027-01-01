@@ -9,13 +9,13 @@ module app v1.0.0;
 import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "os/environment" take Environment;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 
 object Worker {
     Worker();
 
     async work() is int {
-        await SystemClock().wait(Duration(seconds: rat(1, 100)));
+        await SystemClock().wait(Duration(10 * Millisecond));
         Stdout().writeln("shared work done");
         7;
     }
@@ -78,7 +78,7 @@ object Slow {
     async destroy {
         Stdout().writeln("closing " + name);
         if shape == "late_end" || shape == "late_scope" {
-            await SystemClock().wait(Duration(seconds: rat(1, 10)));
+            await SystemClock().wait(Duration(100 * Millisecond));
         }
         let got = await hub.join("async destroy");
         Stdout().writeln("off: " + name + " " + got.string());

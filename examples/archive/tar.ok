@@ -4,7 +4,7 @@ import "archive" take ArchiveDirectory, ArchiveError, ArchiveFile, ArchiveKind, 
     ArchiveMetadata;
 import "archive/tar" take ParsedTar, TarArchive;
 import "io/stdout" take Stdout;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 
 // Build a TAR archive in memory, read it back within limits, and see that
 // unsafe paths and oversized members are refused. Nothing touches the disk:
@@ -12,7 +12,7 @@ import "time" take Duration, Instant;
 
 main() is int {
     let out = Stdout();
-    let stamp = ArchiveMetadata(modified: Instant(Duration(seconds: 1762851600.rat())));
+    let stamp = ArchiveMetadata(modified: Instant(Duration(1762851600 * Second)));
     let bytes = TarArchive(
         ArchiveDirectory(path: "docs", metadata: stamp),
         ArchiveFile(path: "docs/readme.txt", text: "Read me first.\n", metadata: stamp),

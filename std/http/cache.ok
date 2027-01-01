@@ -39,7 +39,7 @@ import "io" take ByteBuffer;
 import "io/stream" take Closing, IoError;
 import "net/endpoint" take IpEndpoint;
 import "net/tcp" take TcpListening;
-import "time" take Duration, Instant, SystemClock, Timing;
+import "time" take Duration, Instant, Millisecond, Second, SystemClock, Timing;
 
 // Where Caching keeps responses. A store decides how much it holds and what it drops; which response may answer a request is
 // for Caching to say. An error of store() means only that the response is not kept.
@@ -65,7 +65,7 @@ object CachedResponse {
     CachedResponse(
         response is ClientResponse,
         received is Instant,
-        delay is Duration = Duration(seconds: 0.rat())
+        delay is Duration = Duration(0)
     ) {
         let fields = response::Head::headers;
         origin = response;
@@ -168,7 +168,7 @@ object CachedResponse {
     refreshed(
         answer is ClientResponse,
         received is Instant,
-        delay is Duration = Duration(seconds: 0.rat())
+        delay is Duration = Duration(0)
     ) is Maybe<CachedResponse> {
         if !Revalidation(headers).confirmed(answer::Head::headers) {
             return Maybe<CachedResponse>.none;
@@ -1041,7 +1041,7 @@ async test "a fresh response is served from memory without reaching the origin" 
     test.is(origin.served(), 2);
     memory.close();
     client.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
 }
 
 // Answers in memory. The path chooses the answer: `/stored`, `/tagged` (max-age=0 and an ETag), `/forbidden` (no-store),
@@ -1186,7 +1186,7 @@ hidden object CacheTesting {
     size() is int { memory::Usage::responses; }
 
     // Lets every other task run until it waits for something.
-    async others() is void { await SystemClock().wait(Duration(seconds: 0.01.rat())); }
+    async others() is void { await SystemClock().wait(Duration(10 * Millisecond)); }
 }
 
 async test "a second request for a URL does not wait for the program that has the first body" {
@@ -1418,7 +1418,7 @@ async test "a kept response has its body, its trailers and its age" {
         .holding(Utf8Encoded("abc").bytes(), Headers(Header("X-Sum", "1")));
     test.is(kept.trailers().text("X-Sum"), "1");
     let request = Request(url: "http://example.test/a");
-    let later = testing.now() + Duration(seconds: 7.rat());
+    let later = testing.now() + Duration(7 * Second);
     test.ok(kept.answers(request, later));
     let response = kept.response(request, later);
     test.is(response::Head::headers.text("Age"), "7");

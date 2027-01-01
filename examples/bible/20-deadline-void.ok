@@ -1,7 +1,7 @@
 module bible/deadline_void v1.0.0;
 
 import "async/timeout" take Within, TimedOut;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, Second, SystemClock;
 import "io/stdout" take Stdout;
 
 object Journal {
@@ -11,12 +11,12 @@ object Journal {
     }
     async stall() is void {
         defer Stdout().writeln("journal: flush withdrawn");
-        await SystemClock().wait(Duration(seconds: 30.rat()));
+        await SystemClock().wait(Duration(30 * Second));
     }
 }
 
 async main() is int {
-    let limit = Duration(seconds: rat(20, 1000));
+    let limit = Duration(20 * Millisecond);
     let journal = Journal();
     await Within(origin: journal.flush(), limit: limit).outcome();
     let second = try {

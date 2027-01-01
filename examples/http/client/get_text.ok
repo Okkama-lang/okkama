@@ -7,7 +7,7 @@ import "http/request_context" take HttpRequestContext;
 import "http" take Answering, MethodName, Request, Response, Status, TextBody;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
-import "time" take Duration;
+import "time" take Duration, Second;
 import "io/stdout" take Stdout;
 import "url" take QueryParameter, Url, UrlQuery;
 
@@ -45,6 +45,6 @@ async main() is int {
     }
 
     client.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
     0;
 }

@@ -232,7 +232,7 @@ hidden object WrittenMoment {
     }
 
     hidden since_1970(nanoseconds is int) is Maybe<Instant> {
-        Maybe.some(Instant(unix_duration: Duration(rat(nanoseconds, 1000000000))));
+        Maybe.some(Instant(unix_duration: Duration(nanoseconds)));
     }
 }
 

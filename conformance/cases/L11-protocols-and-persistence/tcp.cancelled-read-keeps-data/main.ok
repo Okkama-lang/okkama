@@ -13,7 +13,7 @@ import "strings" take Number;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "async/timeout" take Within, TimedOut;
 import "async/atomic" take Atomic;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 
 object Reader {
     has connection is TcpConnection;
@@ -35,7 +35,7 @@ async main() is int {
     let timed = try {
         await Within(
             origin: Reader(connection: connection).bytes(),
-            limit: Duration(seconds: rat(1, 10)),
+            limit: Duration(100 * Millisecond),
             clock: SystemClock()
         ).outcome();
         "read early";

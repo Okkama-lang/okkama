@@ -5,7 +5,7 @@ import "crypto/jwt" take JwtKey, JwtKeys, JwtToken, JwtVerified, JwtError;
 import "crypto/key" take Ed25519PrivateKey;
 import "io/stdout" take Stdout;
 import "json" take Json, JsonField;
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Hour, Instant, Minute, MonotonicInstant, Second, Timing;
 
 // JSON Web Tokens: a session token signed with a shared HMAC secret, then
 // tokens an auth service signs with Ed25519 and an API checks with only the
@@ -18,9 +18,9 @@ object FixedClock does Timing {
         self.seconds = seconds;
     }
 
-    instant() is Instant { Instant(Duration(seconds: seconds.rat())); }
+    instant() is Instant { Instant(Duration(seconds * Second)); }
 
-    monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 0.rat())); }
+    monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(0)); }
 
     async wait(duration is Duration) is void {}
 }
@@ -61,7 +61,7 @@ main() is int {
     let token = JwtToken(
         Json(JsonField("sub", "user-7"), JsonField("role", "admin")),
         session,
-        Duration(seconds: 900.rat()),
+        Duration(15 * Minute),
         now
     )
         .string();
@@ -89,7 +89,7 @@ main() is int {
             token: token,
             key: session,
             clock: FixedClock(1700000920),
-            leeway: Duration(seconds: 30.rat())
+            leeway: Duration(30 * Second)
         )
     );
     let parts = token.split(".");
@@ -107,7 +107,7 @@ main() is int {
     let access = JwtToken(
         Json(JsonField("sub", "user-7"), JsonField("aud", "orders"), JsonField("iss", "auth")),
         signer,
-        Duration(seconds: 3600.rat()),
+        Duration(Hour),
         now
     )
         .string();

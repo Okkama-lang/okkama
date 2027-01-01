@@ -22,7 +22,7 @@ import "net/dns" take Resolving, SystemResolution;
 import "net/failure" take NetworkError;
 import "net/tcp" take TcpConnecting, TcpConnection;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsConnection, TlsError;
-import "time" take Duration, SystemClock, Timing;
+import "time" take Duration, Second, SystemClock, Timing;
 
 // What went wrong with a connection; the protocol above says at which step.
 enum LinkError is Error = (
@@ -391,7 +391,7 @@ hidden object LinkTest {
             ByteBodyInput(Latin1Encoded(text).bytes()),
             sink,
             sink,
-            Duration(seconds: 1.rat()),
+            Duration(Second),
             SystemClock()
         );
     }
@@ -451,7 +451,7 @@ test "a server has a name and a port" {
                 MailSecurity.plaintext,
                 TrustedCertificates(),
                 SystemResolution(),
-                Duration(seconds: 1.rat()),
+                Duration(Second),
                 SystemClock()
             );
         };
@@ -480,7 +480,7 @@ async test "a part has as many bytes as it says" {
             LinkTestParts("ab\r\ncd\r\n", size),
             sink,
             sink,
-            Duration(seconds: 5.rat()),
+            Duration(5 * Second),
             SystemClock()
         );
         test.is(await link.part(0), []);
@@ -499,7 +499,7 @@ async test "a block ends with a line of one dot, however it comes" {
             LinkTestParts(".\r\n..a\r\n...\r\nb.\r\n\r\n.\r\nrest\r\n.x\r\n.\r\n", size),
             sink,
             sink,
-            Duration(seconds: 5.rat()),
+            Duration(5 * Second),
             SystemClock()
         );
         test.is(await link.block(0), []);

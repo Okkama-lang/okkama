@@ -3,7 +3,7 @@ module bible/backoff v1.0.0;
 // A retry policy with doubling waits, tested without waiting: the clock is a
 // fake that records each wait and returns at once, and the source is a stub
 // that answers from a script.
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Instant, MonotonicInstant, Second, Timing;
 import "testing" take RecordedCalls, Stub;
 
 enum Down is Error = (unavailable(attempt is int));
@@ -19,7 +19,7 @@ object Backoff {
     Backoff(:timing, :attempts);
 
     async fetched(source is Source) is string {
-        await self.attempt(source, 1, Duration(seconds: 1.rat()));
+        await self.attempt(source, 1, Duration(Second));
     }
 
     async attempt(source is Source, number is int, delay is Duration) is string {
@@ -40,8 +40,8 @@ object Recording does Timing {
 
     Recording(:waits);
 
-    instant() is Instant { Instant(Duration(seconds: 0.rat())); }
-    monotonic_instant() is MonotonicInstant { MonotonicInstant(reading: Duration(seconds: 0.rat())); }
+    instant() is Instant { Instant(Duration(0)); }
+    monotonic_instant() is MonotonicInstant { MonotonicInstant(reading: Duration(0)); }
     async wait(duration is Duration) is void { waits.record(duration); }
 }
 
@@ -64,7 +64,7 @@ async test "two failures cost one and then two seconds" {
     let source = Scripted(answers: Stub("down", "down", "ready"));
     test.is(await backoff.fetched(source), "ready");
     test.is(waits.size(), 2);
-    test.is(waits.items(), [Duration(seconds: 1.rat()), Duration(seconds: 2.rat())]);
+    test.is(waits.items(), [Duration(Second), Duration(2 * Second)]);
 }
 
 async test "the first answer needs no wait" {

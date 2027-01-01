@@ -648,14 +648,14 @@ fn sub_cases_are_reported_under_their_test_and_selected_by_name() {
 /// Unequal objects, variants and nested values in a failing check show their values, not heap
 /// identities (#756); Champ's test mode shows the same text (`champ_cases_tests.rs`).
 const SHOWN_VALUES: &str = "module app v1.0.0;\n\
-    import \"time\" take Duration;\n\
+    import \"time\" take Duration, Second;\n\
     enum Shape = (dot, rect(w is int, h is int));\n\
     enum Down is Error = (unavailable(code is int));\n\
     object Point { has x is int; has label is string; Point(:x, :label); }\n\
     object Box<T> { has v is T; Box(:v); }\n\
     object Cached { has n is int; Cached(:n); twice() is int { once let doubled = n * 2; doubled; } }\n\
     test \"values\" {\n\
-    \x20   test.is(Duration(seconds: 1.rat()), Duration(seconds: 2.rat()));\n\
+    \x20   test.is(Duration(Second), Duration(2 * Second));\n\
     \x20   test.is(Point(x: 1, label: \"a\\\"b\"), Point(x: 2, label: \"c\"));\n\
     \x20   test.is(Box(v: Shape.rect(1, 2)), Box(v: Shape.dot));\n\
     \x20   test.is(Box(v: [1, 2]), Box(v: [3]));\n\
@@ -669,7 +669,7 @@ const SHOWN_VALUES: &str = "module app v1.0.0;\n\
 
 const SHOWN_VALUES_REPORT: &str = "=== RUN   values\n\
     --- FAIL: values\n\
-    \x20   expected Duration(seconds: 2), got Duration(seconds: 1)\n\
+    \x20   expected Duration(nanoseconds: 2000000000), got Duration(nanoseconds: 1000000000)\n\
     \x20   expected Point(x: 2, label: \"c\"), got Point(x: 1, label: \"a\\\"b\")\n\
     \x20   expected Box<Shape>(v: Shape.dot), got Box<Shape>(v: Shape.rect(1, 2))\n\
     \x20   expected Box<@int>(v: [3]), got Box<@int>(v: [1, 2])\n\
@@ -1988,7 +1988,7 @@ fn an_uncaught_error_text_keeps_its_payload_on_one_line() {
 fn a_cancelled_worker_stops_before_its_future_settles() {
     let source = "module app v1.0.0;\n\
         import \"io/stdout\" take Stdout;\n\
-        import \"time\" take Duration, SystemClock;\n\
+        import \"time\" take Duration, Second, SystemClock;\n\
         object W {\n    W();\n\
             noisy() is int { Stdout().writeln(\"worker ran\"); 1; }\n\
             slow(count is int) is int { (0..count).reduce(0) -> total, i { total + i; }; }\n}\n\
@@ -1997,11 +1997,11 @@ fn a_cancelled_worker_stops_before_its_future_settles() {
             early.cancel();\n\
             let first = try { await early; } catch e is Cancelled { -1; };\n\
             let late = spawn W().slow(count: 100000000000);\n\
-            await SystemClock().wait(Duration(seconds: 1.rat()));\n\
+            await SystemClock().wait(Duration(Second));\n\
             late.cancel();\n\
             let second = try { await late; } catch e is Cancelled { -1; };\n\
             Stdout().writeln(first.string() + \" \" + second.string() + \" \" + early.cancelled().string() + \" \" + late.cancelled().string());\n\
-            await SystemClock().wait(Duration(seconds: 2.rat()));\n\
+            await SystemClock().wait(Duration(2 * Second));\n\
             Stdout().writeln(\"end\");\n\
             0;\n}\n";
     let file = TempFile::new("cancelled-worker.ok", source.as_bytes());
@@ -3323,8 +3323,8 @@ fn devtrace_counts_futures_left_to_the_root() {
     let source = TempFile::new(
         "root-detach.ok",
         b"module app v1.0.0;\nimport \"async/atomic\" take Atomic;\nimport \"async/scope\" take FutureGroup;\n\
-        import \"time\" take Duration, SystemClock;\n\
-        object Slow {\n    Slow();\n    async later() is int { await SystemClock().wait(Duration(seconds: rat(1, 1000))); 1; }\n\
+        import \"time\" take Duration, Millisecond, SystemClock;\n\
+        object Slow {\n    Slow();\n    async later() is int { await SystemClock().wait(Duration(Millisecond)); 1; }\n\
             destroy { }\n}\n\
         object Starter {\n    has groups is Atomic<@FutureGroup<int>>;\n\
             Starter() { let group is FutureGroup<int> = FutureGroup(); groups = Atomic([group]); }\n\
@@ -3532,7 +3532,7 @@ import "collections/sequence" take Sequencing;
 import "net/dns" take Resolving;
 import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
 import "net/ip" take IpAddress;
-import "time" take Duration, Instant, MonotonicInstant, SystemClock, Timing;
+import "time" take Duration, Instant, Millisecond, Minute, MonotonicInstant, Second, SystemClock, Timing;
 import "io/stdout" take Stdout;
 
 // A clock of the program's own, with a destroy.
@@ -3569,7 +3569,7 @@ object SlowResolver does Resolving {
     }
 
     async addresses(host is HostEndpoint) is @IpEndpoint {
-        await clock.wait(Duration(seconds: 60.rat()));
+        await clock.wait(Duration(Minute));
         // Reached only when no failed request's close cancelled the opening that asked.
         Stdout().writeln("resolver answered");
         Stdout().flush();
@@ -3610,9 +3610,9 @@ object Attempts {
             endpoints: LoopbackEndpoints(),
             protocols: protocols,
             timeouts: ClientTimeouts(
-                connection: Duration(seconds: rat(50, 1000)),
-                headers: Duration(seconds: 5.rat()),
-                body_idle: Duration(seconds: 5.rat())
+                connection: Duration(50 * Millisecond),
+                headers: Duration(5 * Second),
+                body_idle: Duration(5 * Second)
             ),
             clock: MarkedClock()
         );
@@ -3627,9 +3627,9 @@ object Attempts {
             endpoints: LoopbackEndpoints(),
             protocols: protocols,
             timeouts: ClientTimeouts(
-                connection: Duration(seconds: rat(50, 1000)),
-                headers: Duration(seconds: 5.rat()),
-                body_idle: Duration(seconds: 5.rat())
+                connection: Duration(50 * Millisecond),
+                headers: Duration(5 * Second),
+                body_idle: Duration(5 * Second)
             ),
             clock: MarkedClock()
         );
@@ -3699,7 +3699,7 @@ import "net/dns" take Resolving;
 import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
 import "net/ip" take IpAddress;
 import "async/event" take Event;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, Second, SystemClock;
 import "io/stdout" take Stdout;
 
 object Hello does Handling {
@@ -3771,10 +3771,10 @@ object Case {
     async run(cancelled is bool) is string {
         let gate = Event();
         let limit = if cancelled {
-            Duration(seconds: 10.rat());
+            Duration(10 * Second);
         }
         else {
-            Duration(seconds: 4.rat());
+            Duration(4 * Second);
         };
         let client = HttpClient(
             resolver: GatedResolver(gate),
@@ -3783,8 +3783,8 @@ object Case {
             connections: 1,
             timeouts: ClientTimeouts(
                 connection: limit,
-                headers: Duration(seconds: 10.rat()),
-                body_idle: Duration(seconds: 10.rat())
+                headers: Duration(10 * Second),
+                body_idle: Duration(10 * Second)
             )
         );
         let clock = SystemClock();
@@ -3792,15 +3792,15 @@ object Case {
         let started = clock.monotonic_instant();
         let a = spawn get(base + "/a", Headers());
         if cancelled {
-            await clock.wait(Duration(seconds: rat(2, 10)));
+            await clock.wait(Duration(200 * Millisecond));
         }
         else {
-            await clock.wait(Duration(seconds: rat(7, 2)));
+            await clock.wait(Duration(3500 * Millisecond));
         }
         let b_started = clock.monotonic_instant();
         let b = spawn get(base + "/b", Headers());
         if cancelled {
-            await clock.wait(Duration(seconds: rat(2, 10)));
+            await clock.wait(Duration(200 * Millisecond));
             a.cancel();
         }
         let first = await Left(a).text();
@@ -3845,7 +3845,7 @@ object Served {
         Stdout().writeln(
             name + " cancel: " + (await Case(base: base, protocols: protocols).run(true))
         );
-        await serving.drain(limit: Duration(seconds: 2.rat()));
+        await serving.drain(limit: Duration(2 * Second));
     }
 }
 
@@ -3886,7 +3886,7 @@ import "http" take Answering, HttpVersion, Request, Response, Status, TextBody;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
-import "time" take Duration;
+import "time" take Duration, Second;
 import "io/stdout" take Stdout;
 
 // Panics on /boom, answers hello otherwise.
@@ -3928,7 +3928,7 @@ async main() is int {
     ).started();
     Stdout().writeln("boom: " + (await Asking(base: base).text("/boom")));
     Stdout().writeln("next: " + (await Asking(base: base).text("/next")));
-    await serving.drain(limit: Duration(seconds: 2.rat()));
+    await serving.drain(limit: Duration(2 * Second));
     Stdout().writeln("drained");
     0;
 }
@@ -4074,7 +4074,7 @@ import "net/tcp" take TcpListening;
 import "net/dns" take Resolving;
 import "net/endpoint" take HostName, HostEndpoint, IpEndpoint;
 import "net/ip" take IpAddress;
-import "time" take Duration, Instant, MonotonicInstant, SystemClock, Timing;
+import "time" take Duration, Instant, Millisecond, Minute, MonotonicInstant, Second, SystemClock, Timing;
 import "io/stdout" take Stdout;
 
 object Hello does Handling {
@@ -4181,7 +4181,7 @@ object Served {
         let policy = ServerPolicy(protocols: server);
         let serving = HttpServer(listener: listener, handling: Hello(), policy: policy).started();
         let total = await Clients(base: base, protocols: client).rounds(count);
-        await serving.drain(limit: Duration(seconds: 2.rat()));
+        await serving.drain(limit: Duration(2 * Second));
         total;
     }
 }

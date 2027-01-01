@@ -30,7 +30,7 @@ import "http" take Answering, BodyOpening, BodyReading, ByteBody, Content, Heade
     HttpError, MediaType, Responding, Response, Status, TextBody, Upgrading;
 import "json" take Json, ParsedJson;
 import "strings" take Number;
-import "time" take Duration, SystemClock, Timing;
+import "time" take Duration, Microsecond, Millisecond, Second, SystemClock, Timing;
 
 // Why a response gives no events, or stops giving them.
 enum ServerEventsError is Error = (
@@ -46,7 +46,7 @@ enum ServerEventsError is Error = (
 //
 //     ServerEvent("tick")
 //     ServerEvent(data: order.json().string(), event: "order", id: "42")
-//     ServerEvent(data: "", event: "bye", retry: Duration(seconds: 30.rat()))
+//     ServerEvent(data: "", event: "bye", retry: Duration(30 * Second))
 object ServerEvent {
     has data, event, id, comment is string;
     has retry is Maybe<Duration>;
@@ -160,7 +160,7 @@ hidden object ServerEventWire {
 // The answer that sends the events of a channel, each as soon as it comes, until the channel closes.
 //
 //     EventStream(events.receiving())
-//     EventStream(events: events.receiving(), heartbeat: Duration(seconds: 5.rat()))
+//     EventStream(events: events.receiving(), heartbeat: Duration(5 * Second))
 //
 // Its fields keep caches and proxies from holding events back: `Cache-Control: no-cache` and `X-Accel-Buffering: no`. When
 // nothing has come for as long as heartbeat, an empty comment is sent: proxies do not take the connection for a dead one, and a
@@ -176,7 +176,7 @@ object EventStream does Answering, Responding {
     EventStream(
         events is Receiving<ServerEvent>,
         headers is Headers = Headers(),
-        heartbeat is Duration = Duration(seconds: 15.rat()),
+        heartbeat is Duration = Duration(15 * Second),
         clock is Timing = SystemClock()
     ) {
         confirm heartbeat.seconds() > 0.rat()
@@ -458,7 +458,7 @@ hidden object ServerEventParsing {
             case "retry" {
                 if value =~ m/^[0-9]+$/ {
                     let milliseconds = Number(value).int();
-                    wait.replace(Maybe.some(Duration(seconds: rat(milliseconds, 1000))));
+                    wait.replace(Maybe.some(Duration(milliseconds * Millisecond)));
                 }
             }
             else {}
@@ -650,7 +650,7 @@ async test "an event is written with the fields it has" {
                 data: "один\r\nдва\rтри\n",
                 event: "update",
                 id: "42",
-                retry: Duration(seconds: rat(5, 2)),
+                retry: Duration(2500 * Millisecond),
                 comment: "hi"
             ),
             ServerEvent(data: "")
@@ -668,9 +668,9 @@ async test "an event is written with the fields it has" {
             ServerEvent(data: "", comment: text);
         };
     }
-    for [-1.rat(), rat(1, 1000000)] -> seconds {
+    for [-Second, Microsecond] -> wait {
         test.throws(InvalidArgument) {
-            ServerEvent(data: "", retry: Duration(seconds: seconds));
+            ServerEvent(data: "", retry: Duration(wait));
         };
     }
 }
@@ -719,10 +719,10 @@ async test "a client learns where to go on from and how long to wait" {
     for await events -> event {
         test.is(event.json().int("n"), 2);
         test.is(event::Event::id, "1");
-        test.ok(event::Event::retry == Maybe.some(Duration(seconds: rat(5, 2))));
+        test.ok(event::Event::retry == Maybe.some(Duration(2500 * Millisecond)));
     }
     test.is(events.last_id(), "2");
-    test.ok(events.retry() == Maybe.some(Duration(seconds: rat(5, 2))));
+    test.ok(events.retry() == Maybe.some(Duration(2500 * Millisecond)));
     test.ok(await events.next() == Maybe<ServerEvent>.none);
 }
 
@@ -800,12 +800,12 @@ test "a stream keeps its type" {
             .response();
     };
     test.throws(InvalidArgument) {
-        EventStream(events: channel.receiving(), heartbeat: Duration(seconds: 0.rat()));
+        EventStream(events: channel.receiving(), heartbeat: Duration(0));
     };
 }
 
 async test "a quiet stream sends an empty comment, and no event is lost to it" {
-    let pause = Duration(seconds: rat(1, 1000));
+    let pause = Duration(Millisecond);
     let channel is Channel<ServerEvent> = Channel(0);
     let input = EventStream(events: channel.receiving(), heartbeat: pause)
         .response()

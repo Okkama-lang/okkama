@@ -4,14 +4,14 @@ module app v1.0.0;
 // it has fired and main waits for an event nobody sets, nothing can (#342).
 import "io/stdout" take Stdout;
 import "async/event" take Event;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 
 object Alarm {
     has rung is Event;
     Alarm(:rung);
 
     async ring() is void {
-        await SystemClock().wait(Duration(seconds: rat(20, 1000)));
+        await SystemClock().wait(Duration(20 * Millisecond));
         Stdout().writeln("alarm: rang");
         rung.set();
     }

@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "async/timeout" take Within;
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Instant, MonotonicInstant, Second, Timing;
 import "async/event" take Event;
 
 object Sum {
@@ -18,7 +18,7 @@ object Bench {
     async run(n is int) is int {
         let sum = Sum(total: 0);
         for 0..n -> i {
-            let value = await Within(origin: Job(value: i).result(), limit: Duration(seconds: 5.rat()), clock: StillClock()).outcome();
+            let value = await Within(origin: Job(value: i).result(), limit: Duration(5 * Second), clock: StillClock()).outcome();
             sum = sum.add(value % 7);
         }
         sum.total();
@@ -36,11 +36,11 @@ object StillClock does Timing {
     StillClock();
 
     instant() is Instant {
-        Instant(Duration(seconds: 0.rat()));
+        Instant(Duration(0));
     }
 
     monotonic_instant() is MonotonicInstant {
-        MonotonicInstant(reading: Duration(seconds: 0.rat()));
+        MonotonicInstant(reading: Duration(0));
     }
 
     async wait(duration is Duration) is void {

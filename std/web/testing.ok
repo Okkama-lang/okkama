@@ -68,7 +68,7 @@ import "json" take Json, JsonField;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "net/tcp" take TcpListening;
-import "time" take Duration;
+import "time" take Duration, Second;
 import "web/around" take BearerAuth;
 import "web" take Around, CreatedReply, Delete, Exception, Get, JsonReply, Post, RedirectReply,
     Resource, Surrounding, TextReply, WebRequest, WebRoutes;
@@ -604,5 +604,5 @@ async test "a test client answers a failure as an HTTP server does (#1269)" {
     test.is(await answered.text(), await sent.text());
     test.is(await sent.text(), "");
     wire.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
 }

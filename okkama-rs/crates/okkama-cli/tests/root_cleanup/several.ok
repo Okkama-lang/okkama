@@ -7,7 +7,7 @@ import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "os/environment" take Environment;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 
 enum Refused is Error = (because(reason is string));
 
@@ -32,7 +32,7 @@ object Helper {
 
     async reads(pool is Pool, name is string) is int {
         try {
-            await SystemClock().wait(Duration(seconds: rat(1, 200)));
+            await SystemClock().wait(Duration(5 * Millisecond));
             Stdout().writeln("helper " + name + " reads " + pool.label());
         }
         catch e is Cancelled {
@@ -66,7 +66,7 @@ object Slow {
 
     async destroy {
         Stdout().writeln("closing " + name + " of " + pool.label());
-        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        await SystemClock().wait(Duration(Millisecond));
         if shape == "leaves_child" {
             let child = spawn Helper().reads(pool, name);
         }

@@ -12,7 +12,7 @@ import "compare" take Comparing, Order;
 import "error" take InvalidArgument;
 import "mail/error" take MailError;
 import "strings" take Number;
-import "time" take Date, Duration, Instant, TimeError;
+import "time" take Date, Duration, Instant, Millisecond, Second, TimeError;
 import "time/zone" take FixedZone, ZonedDateTime;
 
 hidden const WEEKDAYS = "MonTueWedThuFriSatSun";
@@ -77,7 +77,7 @@ object MailDate does Comparing<MailDate> {
     zoned() is ZonedDateTime {
         ZonedDateTime(
             instant: self.instant(),
-            zone: FixedZone(name: "mail", offset: Duration(seconds: (offset * 60).rat()))
+            zone: FixedZone(name: "mail", offset: Duration((offset * 60) * Second))
         );
     }
 
@@ -194,7 +194,7 @@ test "a date is written with its offset" {
     let there = (minutes is int) is ZonedDateTime {
         ZonedDateTime(
             instant: instant,
-            zone: FixedZone(name: "there", offset: Duration(seconds: (minutes * 60).rat()))
+            zone: FixedZone(name: "there", offset: Duration((minutes * 60) * Second))
         );
     };
     test.is(MailDate(there(300)).string(), "Thu, 12 Nov 2026 20:26:19 +0500");
@@ -202,12 +202,12 @@ test "a date is written with its offset" {
     test.is(MailDate(there(300), offset_known: false).string(), "Thu, 12 Nov 2026 15:26:19 -0000");
     // A second and a half before 1970, and zones whose offset once had seconds.
     test.is(
-        MailDate(Instant(Duration(seconds: rat(-3, 2)))).string(),
+        MailDate(Instant(Duration(-1500 * Millisecond))).string(),
         "Wed, 31 Dec 1969 23:59:58 +0000"
     );
     let old = ZonedDateTime(
         instant: instant,
-        zone: FixedZone(name: "old", offset: Duration(seconds: 3208.rat()))
+        zone: FixedZone(name: "old", offset: Duration(3208 * Second))
     );
     test.is(MailDate(old).string(), "Thu, 12 Nov 2026 16:19:19 +0053");
     test.throws(InvalidArgument) {

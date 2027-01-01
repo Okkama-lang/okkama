@@ -45,7 +45,7 @@ import "runtime/buffer" take BufferState, buffer_state_append, buffer_state_byte
     buffer_state_size;
 import "runtime/bytes" take bytes_find, bytes_join;
 import "size" take Sizing;
-import "time" take Duration, MonotonicInstant, SystemClock, Timing;
+import "time" take Duration, Millisecond, MonotonicInstant, Second, SystemClock, Timing;
 
 // Bytes in memory: written at the end, read from the front.
 object ByteBuffer does Reading, Writing, Sizing, Closing {
@@ -611,7 +611,7 @@ object TimedAsyncReading does AsyncReading {
     ) {
         self.origin = origin;
         each = false;
-        limit = Duration(seconds: 0.rat());
+        limit = Duration(0);
         self.deadline = deadline;
         self.clock = clock;
     }
@@ -1251,20 +1251,20 @@ async test "a timed async reading: per read, a shared deadline, and nothing read
     test.throws(InvalidArgument) {
         let negative = TimedAsyncReading(
             origin: DecoratorTestPieces([]),
-            limit: Duration(seconds: -1.rat()),
+            limit: Duration(-Second),
             clock: clock
         );
     };
     let quick = TimedAsyncReading(
         origin: DecoratorTestPieces([[byte(1)]]),
-        limit: Duration(seconds: 30.rat()),
+        limit: Duration(30 * Second),
         clock: clock
     );
     test.is(await quick.bytes(4), [byte(1)]);
     test.is((await quick.bytes(4)).size(), 0);
     let failing = TimedAsyncReading(
         origin: DecoratorTestPieces(pieces: [[byte(1)]], fail_at: 0),
-        limit: Duration(seconds: 30.rat()),
+        limit: Duration(30 * Second),
         clock: clock
     );
     test.is(
@@ -1281,7 +1281,7 @@ async test "a timed async reading: per read, a shared deadline, and nothing read
     let held = DecoratorTestPieces(pieces: [[byte(7)], [byte(8)]], gate: gate);
     let timed = TimedAsyncReading(
         origin: held,
-        limit: Duration(seconds: rat(20, 1000)),
+        limit: Duration(20 * Millisecond),
         clock: clock
     );
     let late = timed.bytes(4);
@@ -1306,7 +1306,7 @@ async test "a timed async reading: per read, a shared deadline, and nothing read
         "timed out"
     );
     test.is(held.count(), 0);
-    let zero = TimedAsyncReading(origin: held, limit: Duration(seconds: 0.rat()), clock: clock);
+    let zero = TimedAsyncReading(origin: held, limit: Duration(0), clock: clock);
     test.is(
         try {
             await zero.bytes(4);
@@ -1324,7 +1324,7 @@ async test "a timed async reading: per read, a shared deadline, and nothing read
     let started = clock.monotonic_instant();
     let passed = TimedAsyncReading(
         origin: waiting,
-        deadline: started + Duration(seconds: rat(30, 1000)),
+        deadline: started + Duration(30 * Millisecond),
         clock: clock
     );
     test.is(
@@ -1352,7 +1352,7 @@ async test "a timed async reading: per read, a shared deadline, and nothing read
     test.is(waiting.count(), 0);
     let ahead = TimedAsyncReading(
         origin: DecoratorTestPieces([[byte(1)], [byte(2)]]),
-        deadline: clock.monotonic_instant() + Duration(seconds: 30.rat()),
+        deadline: clock.monotonic_instant() + Duration(30 * Second),
         clock: clock
     );
     test.is(await ahead.bytes(4), [byte(1)]);

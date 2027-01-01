@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "crypto/x509" take Certificate, CertificateChain, TrustedCertificates, VerifiedCertificateChain;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 
 object Bench {
     has leaf is Certificate;
@@ -18,7 +18,7 @@ object Bench {
             chain: CertificateChain(leaf),
             host: "localhost",
             trust: trust,
-            at: Instant(Duration(seconds: (1900000000 + i).rat()))
+            at: Instant(Duration((1900000000 + i) * Second))
         );
         let subject = verified.leaf().subject().values("2.5.4.3").first();
         self.run(i + 1, n, acc + (subject.length() + i % 3) % 7);

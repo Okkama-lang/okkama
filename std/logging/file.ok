@@ -20,7 +20,7 @@ import "io/stream" take ByteSource, Closing, IoError, Writing;
 import "runtime/fs";
 import "strings" take Number;
 import "testing/time" take ManualClock;
-import "time" take Duration, Instant, SystemClock, Timing;
+import "time" take Day, Duration, Instant, Minute, Second, SystemClock, Timing;
 import "time/zone" take FixedZone, TimeZone, ZonedDateTime;
 
 // When a log file rotates, and what its old file is called.
@@ -62,7 +62,7 @@ object IntervalRotation does Rotating {
     // from the start of 1970.
     IntervalRotation(
         interval is Duration,
-        zone is TimeZone = FixedZone(Duration(seconds: 0.rat()))
+        zone is TimeZone = FixedZone(Duration(0))
     ) {
         confirm interval.seconds() > 0.rat()
             else throw InvalidArgument.because("a log file rotates after more than no time");
@@ -411,7 +411,7 @@ test "a size and the clock decide when to rotate" {
         SizeRotation(0);
     };
     // 22:13:20 in UTC, 03:43:20 the next day in India.
-    let day = Duration(seconds: 86400.rat());
+    let day = Duration(Day);
     let utc = IntervalRotation(day);
     let midnight = Instant(unix_seconds: 1700006400);
     test.ok(!utc.needed(1, start, Instant(unix_seconds: 1700006399)));
@@ -420,13 +420,13 @@ test "a size and the clock decide when to rotate" {
     test.is(utc.suffix(start), "2023-11-14T22-13-20Z");
     let india = IntervalRotation(
         interval: day,
-        zone: FixedZone(name: "IST", offset: Duration(seconds: 19800.rat()))
+        zone: FixedZone(name: "IST", offset: Duration(330 * Minute))
     );
     test.ok(!india.needed(1, start, midnight));
-    test.ok(india.needed(1, start, start + Duration(seconds: 73000.rat())));
+    test.ok(india.needed(1, start, start + Duration(73000 * Second)));
     test.is(india.suffix(start), "2023-11-15T03-43-20+05-30");
     test.throws(InvalidArgument) {
-        IntervalRotation(Duration(seconds: 0.rat()));
+        IntervalRotation(Duration(0));
     };
 }
 
@@ -472,7 +472,7 @@ test "a file that rotates by size keeps the newest old files" {
 test "a file that rotates by time follows the clock, also after a restart" {
     let scratch = TemporaryDirectory(prefix: "logging-rotation-test-");
     let path = scratch.path().child("app.log");
-    let minute = Duration(seconds: 60.rat());
+    let minute = Duration(Minute);
     // 22:13:20 on the day this file was not yet written.
     let clock = ManualClock(Instant(unix_seconds: 1700000000));
     let logs = LogFile(
@@ -482,16 +482,16 @@ test "a file that rotates by time follows the clock, also after a restart" {
         clock: clock
     );
     logs.write(Utf8Encoded("one\n").bytes());
-    clock.advance(Duration(seconds: 39.rat()));
+    clock.advance(Duration(39 * Second));
     logs.write(Utf8Encoded("two\n").bytes());
-    clock.advance(Duration(seconds: 1.rat()));
+    clock.advance(Duration(Second));
     logs.write(Utf8Encoded("three\n").bytes());
     logs.close();
     let archive = scratch.path().child("app.log.archive.1.2023-11-14T22-14-00Z");
     test.is(File(archive).text(), "one\ntwo\n");
     test.is(File(path).text(), "three\n");
     // A program started two minutes after the file's last change.
-    let later = ManualClock(File(path).stat().modified() + Duration(seconds: 120.rat()));
+    let later = ManualClock(File(path).stat().modified() + Duration(2 * Minute));
     let restarted = LogFile(path: path, rotation: IntervalRotation(minute), clock: later);
     restarted.write(Utf8Encoded("four\n").bytes());
     restarted.close();

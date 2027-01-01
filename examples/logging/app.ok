@@ -7,7 +7,7 @@ import "logging/redact" take RedactedLogs;
 import "logging/stream" take StreamLogs;
 import "logging/write" take BroadcastLogs, CollectedLogs;
 import "json" take JsonField;
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Instant, MonotonicInstant, Second, Timing;
 import "io/stdout" take Stdout;
 
 // A program logs through a Logger: a name and where records go. Records pass
@@ -19,9 +19,9 @@ import "io/stdout" take Stdout;
 object FixedClock does Timing {
     FixedClock();
 
-    instant() is Instant { Instant(Duration(seconds: 1700000000.rat())); }
+    instant() is Instant { Instant(Duration(1700000000 * Second)); }
 
-    monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 0.rat())); }
+    monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(0)); }
 
     async wait(duration is Duration) is void {}
 }

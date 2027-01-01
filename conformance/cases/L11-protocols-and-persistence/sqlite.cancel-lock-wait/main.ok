@@ -9,7 +9,7 @@ import "db/sqlite" take SqliteDatabase, SqliteConnection, SqliteOptions,
     SqliteTransactionMode;
 import "db" take DbError, TransactionOptions;
 import "fs" take TemporaryDirectory;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, Minute, SystemClock;
 
 object Insert {
     has connection is SqliteConnection;
@@ -36,7 +36,7 @@ async main() is int {
     defer scratch.close();
     let database = SqliteDatabase(
         path: scratch.path().child("locked.db"),
-        options: SqliteOptions(busy_timeout: Duration(seconds: 60.rat()))
+        options: SqliteOptions(busy_timeout: Duration(Minute))
     );
     let holder = await database.connection();
     let waiting = await database.connection();
@@ -47,7 +47,7 @@ async main() is int {
         mode: SqliteTransactionMode.immediate
     );
     let pending = spawn Insert(waiting).run(1);
-    await clock.wait(Duration(seconds: 1.rat() / 10.rat()));
+    await clock.wait(Duration(100 * Millisecond));
     pending.cancel();
     out.writeln("cancelled: ", try {
         await pending;
@@ -57,7 +57,7 @@ async main() is int {
     });
 
     let second = spawn Insert(waiting).run(2);
-    await clock.wait(Duration(seconds: 1.rat() / 10.rat()));
+    await clock.wait(Duration(100 * Millisecond));
     await held.commit();
     out.writeln("next: ", await second);
     out.writeln("rows: ", (await waiting.query("SELECT count(*) AS n FROM t").one()).int("n"));

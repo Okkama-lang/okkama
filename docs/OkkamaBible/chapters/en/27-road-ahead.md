@@ -68,7 +68,7 @@ caught, each where an example did something ordinary.
 - **A failed test could not say why (#756, fixed).** When `test.is`
   compared two objects that differ, the report printed their heap
   identities, `Duration@52e44f14340`, instead of their values
-  (Section 15.8). Since 0.6.0 it prints `Duration(origin: 2)`.
+  (Section 15.8). Since 0.6.0 it prints `Duration(nanoseconds: 2000000000)`.
 
 The first changed what programs see, and the second settled a question
 the rule had left open; both took the owner's decision. All three are

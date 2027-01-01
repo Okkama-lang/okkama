@@ -7,7 +7,7 @@ import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "os/environment" take Environment;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 
 enum Refused is Error = (because(reason is string));
 
@@ -17,13 +17,13 @@ object Helper {
     Helper();
 
     async tick(name is string) is int {
-        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        await SystemClock().wait(Duration(Millisecond));
         Stdout().writeln("helper " + name + " runs");
         1;
     }
 
     async reads(lamp is Lamp, done is Event) is int {
-        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        await SystemClock().wait(Duration(Millisecond));
         Stdout().writeln("helper reads " + lamp.label());
         done.set();
         1;
@@ -78,7 +78,7 @@ object Slow {
 
     async destroy {
         Stdout().writeln("closing " + name);
-        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        await SystemClock().wait(Duration(Millisecond));
         if shape == "helper" {
             let group is FutureGroup<int> = FutureGroup();
             group.start(Helper().tick("a"));

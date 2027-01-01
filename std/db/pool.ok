@@ -48,7 +48,7 @@ import "db" take Column, DbConnecting, DbConnection, DbError, DbExecuting, DbFai
     Statement, Transaction, TransactionOptions;
 import "error" take InvalidArgument;
 import "io/stream" take Closing;
-import "time" take Duration, MonotonicInstant, SystemClock, Timing;
+import "time" take Duration, Millisecond, Minute, MonotonicInstant, Second, SystemClock, Timing;
 
 // How large a pool is and how long connections live; every part has a default:
 // `PoolOptions(maximum: 32)`.
@@ -63,9 +63,9 @@ object PoolOptions {
     PoolOptions(
         minimum is int = 0,
         maximum is int = 10,
-        idle_timeout is Duration = Duration(seconds: 600.rat()),
-        lifetime is Duration = Duration(seconds: 1800.rat()),
-        acquisition_timeout is Duration = Duration(seconds: 30.rat())
+        idle_timeout is Duration = Duration(10 * Minute),
+        lifetime is Duration = Duration(30 * Minute),
+        acquisition_timeout is Duration = Duration(30 * Second)
     ) {
         confirm maximum > 0 && maximum <= 64 && minimum >= 0 && minimum <= maximum
             else throw InvalidArgument.because(
@@ -1018,8 +1018,8 @@ test "a pool has sensible bounds, and defaults" {
     let options = PoolOptions();
     test.is(options::Settings::minimum, 0);
     test.is(options::Settings::maximum, 10);
-    let one = Duration(seconds: 1.rat());
-    let zero = Duration(seconds: 0.rat());
+    let one = Duration(Second);
+    let zero = Duration(0);
     test.is(PoolOptions(maximum: 2, lifetime: one)::Settings::lifetime, one);
     test.throws(InvalidArgument) {
         PoolOptions(minimum: 2, maximum: 1);
@@ -1182,15 +1182,15 @@ hidden object ProbePool {
     pool(
         minimum is int,
         maximum is int,
-        lifetime is Duration = Duration(seconds: 0.rat()),
-        acquisition is Duration = Duration(seconds: 5.rat())
+        lifetime is Duration = Duration(0),
+        acquisition is Duration = Duration(5 * Second)
     ) is DbPool {
         DbPool(
             origin: driver,
             options: PoolOptions(
                 minimum: minimum,
                 maximum: maximum,
-                idle_timeout: Duration(seconds: 0.rat()),
+                idle_timeout: Duration(0),
                 lifetime: lifetime,
                 acquisition_timeout: acquisition
             ),
@@ -1226,7 +1226,7 @@ hidden object ProbeUser {
 
 async test "leases share the pool's connections, whenever the driver settles (#1665)" {
     let at_once = ProbeDriver();
-    let later = ProbeDriver(settling: [Duration(seconds: rat(1, 1000))]);
+    let later = ProbeDriver(settling: [Duration(Millisecond)]);
     for [at_once, later] -> driver {
         {
             let pool = ProbePool(driver).pool(minimum: 0, maximum: 1);
@@ -1266,8 +1266,8 @@ async test "a lease nobody closed returns its connection with its scope" {
 
 async test "concurrent leases never pass the maximum while connections reset" {
     let driver = ProbeDriver(
-        opening: [Duration(seconds: rat(1, 1000))],
-        settling: [Duration(seconds: rat(2, 1000))]
+        opening: [Duration(Millisecond)],
+        settling: [Duration(2 * Millisecond)]
     );
     let pool = ProbePool(driver).pool(minimum: 0, maximum: 3);
     defer await pool.settled();
@@ -1290,11 +1290,10 @@ async test "refused and expired connections close and are replaced" {
     test.is(driver.counts(), "3 opened, 0 open");
 
     let aging = ProbeDriver();
-    let pool = ProbePool(aging)
-        .pool(minimum: 0, maximum: 1, lifetime: Duration(seconds: rat(1, 1000)));
+    let pool = ProbePool(aging).pool(minimum: 0, maximum: 1, lifetime: Duration(Millisecond));
     for 0..3 -> _i {
         let db = await pool.connection();
-        await SystemClock().wait(Duration(seconds: rat(3, 1000)));
+        await SystemClock().wait(Duration(3 * Millisecond));
         db.close();
     }
     await pool.settled();
@@ -1303,9 +1302,8 @@ async test "refused and expired connections close and are replaced" {
     await pool.settled();
 
     // Shorter than the opening itself: each request still gets a connection.
-    let slow = ProbeDriver(opening: [Duration(seconds: rat(2, 1000))]);
-    let brief = ProbePool(slow)
-        .pool(minimum: 0, maximum: 1, lifetime: Duration(seconds: rat(1, 1000)));
+    let slow = ProbeDriver(opening: [Duration(2 * Millisecond)]);
+    let brief = ProbePool(slow).pool(minimum: 0, maximum: 1, lifetime: Duration(Millisecond));
     await ProbeUser(brief).leases(2);
     brief.close();
     await brief.settled();
@@ -1319,7 +1317,7 @@ async test "a request that leaves while its connection opens gives its place bac
     defer await pool.settled();
     defer pool.close();
     let asking = spawn ProbeUser(pool).leases(1);
-    await SystemClock().wait(Duration(seconds: rat(2, 1000)));
+    await SystemClock().wait(Duration(2 * Millisecond));
     asking.cancel();
     test.throws(Cancelled) {
         await asking;
@@ -1332,7 +1330,7 @@ async test "a request that leaves while its connection opens gives its place bac
 async test "a request waits for a connection as long as the pool says" {
     let driver = ProbeDriver(gate: Event());
     let pool = ProbePool(driver)
-        .pool(minimum: 0, maximum: 1, acquisition: Duration(seconds: rat(20, 1000)));
+        .pool(minimum: 0, maximum: 1, acquisition: Duration(20 * Millisecond));
     defer await pool.settled();
     defer pool.close();
     test.throws(TimedOut) {
@@ -1342,7 +1340,7 @@ async test "a request waits for a connection as long as the pool says" {
 }
 
 async test "closing a pool closes lent, resetting and opening connections" {
-    let driver = ProbeDriver(settling: [Duration(seconds: rat(2, 1000))]);
+    let driver = ProbeDriver(settling: [Duration(2 * Millisecond)]);
     let pool = ProbePool(driver).pool(minimum: 0, maximum: 3);
     let lent = await pool.connection();
     let resetting = await pool.connection();
@@ -1366,7 +1364,7 @@ async test "closing a pool closes lent, resetting and opening connections" {
     let stuck = ProbeDriver(gate: never);
     let waiting = ProbePool(stuck).pool(minimum: 0, maximum: 1);
     let asking = spawn ProbeUser(waiting).leases(1);
-    await SystemClock().wait(Duration(seconds: rat(2, 1000)));
+    await SystemClock().wait(Duration(2 * Millisecond));
     waiting.close();
     test.is(
         try {
@@ -1382,7 +1380,7 @@ async test "closing a pool closes lent, resetting and opening connections" {
 }
 
 async test "a pool dropped without settled() closes its connections" {
-    let driver = ProbeDriver(settling: [Duration(seconds: rat(2, 1000))]);
+    let driver = ProbeDriver(settling: [Duration(2 * Millisecond)]);
     {
         let pool = ProbePool(driver).pool(minimum: 2, maximum: 2);
         await ProbeUser(pool).leases(3);
@@ -1390,7 +1388,7 @@ async test "a pool dropped without settled() closes its connections" {
     // Both were still being reset when the pool went.
     for 0..500 -> _i {
         last if driver.counts() == "2 opened, 0 open";
-        await SystemClock().wait(Duration(seconds: rat(10, 1000)));
+        await SystemClock().wait(Duration(10 * Millisecond));
     }
     test.is(driver.counts(), "2 opened, 0 open");
 }

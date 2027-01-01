@@ -9,7 +9,7 @@ import "fs" take File, TemporaryDirectory;
 import "fs/path" take Path;
 import "runtime/process" take process_current_id;
 import "runtime/system" take system_cpu_count, system_platform;
-import "time" take Duration;
+import "time" take Duration, Millisecond, Second;
 
 // Work on many items at once, in processes, so that it uses all the processors.
 //
@@ -185,7 +185,7 @@ hidden object NeverWorker {
 async test "a run that is cancelled stops its workers first" {
     let endless = ParallelMap([1, 2, 3, 4], NeverWorker().run, workers: 2);
     test.throws(TimedOut) {
-        await Within(origin: endless.results(), limit: Duration(seconds: rat(100, 1000))).outcome();
+        await Within(origin: endless.results(), limit: Duration(100 * Millisecond)).outcome();
     };
 }
 
@@ -240,7 +240,7 @@ async test "a slow item does not hold up the other worker" {
     test.is(
         await Within(
             origin: ParallelMap([0, 1, 2, 3, 4, 5], patient.run, workers: 2).results(),
-            limit: Duration(seconds: 30.rat())
+            limit: Duration(30 * Second)
         )
             .outcome(),
         [0, 1, 2, 3, 4, 5]

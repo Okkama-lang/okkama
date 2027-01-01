@@ -17,7 +17,7 @@ import "io/stream" take AsyncWriting, ByteSource, Closing;
 import "mail/internal/link" take LinkError, MailLink;
 import "operators" take Adding;
 import "strings" take Number;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Second, SystemClock;
 
 // A list of 100000 numbers has 700 KB in one line.
 hidden const LONGEST_LINE = 16777216;
@@ -605,7 +605,7 @@ hidden object ImapTestChannel {
                 ByteBodyInput(Utf8Encoded(text).bytes()),
                 sink,
                 sink,
-                Duration(seconds: 1.rat()),
+                Duration(Second),
                 SystemClock()
             )
         );
@@ -717,7 +717,7 @@ async test "a channel numbers its commands and closes with its link" {
     let sink = ImapTestSink();
     let input = ByteBodyInput(Utf8Encoded("O2 OK x\r\n").bytes());
     let channel = ImapChannel(
-        MailLink(input, sink, input, Duration(seconds: 1.rat()), SystemClock())
+        MailLink(input, sink, input, Duration(Second), SystemClock())
     );
     test.is([channel.tag(), channel.tag()], ["O1", "O2"]);
     await channel.send("O2 NOOP\r\n");

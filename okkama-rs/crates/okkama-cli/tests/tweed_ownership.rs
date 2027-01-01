@@ -2274,7 +2274,7 @@ fn a_discarding_groups_running_child_at_its_close_goes_to_the_root() {
 import "io/stdout" take Stdout;
 import "async/internal/discarding" take DiscardingFutureGroup;
 import "async/event" take Event;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 object Res { has name is string; Res(:name); destroy { Stdout().writeln("destroy " + name); } }
 object Holding {
     Holding();
@@ -2286,7 +2286,7 @@ object Helper {
         let group is DiscardingFutureGroup<Res> = DiscardingFutureGroup();
         group.start(Holding().held("running", gate));
         group.start(Holding().held("finished", Event(ready: true)));
-        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        await SystemClock().wait(Duration(Millisecond));
         Stdout().writeln("owner closes");
     }
 }
@@ -2294,7 +2294,7 @@ async main() is int {
     let gate = Event();
     await Helper().go(gate);
     gate.set();
-    await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+    await SystemClock().wait(Duration(Millisecond));
     Stdout().writeln("main ends");
     0;
 }
@@ -2309,7 +2309,7 @@ const LINGERING: &str = r#"module app v1.0.0;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "async/internal/discarding" take DiscardingFutureGroup;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 import "io/stdout" take Stdout;
 enum Broken is Error = (cleanup);
 object Res { has name is string; Res(:name); name() is string { name; } destroy { Stdout().writeln("destroyed " + name); } }
@@ -2372,7 +2372,7 @@ async main() is int {
 /// `OKKAMA_DEV=runtime`: the exit status, stdout, stderr and the devtrace summary of each run; both runs must agree.
 /// `main` pauses after the round, so the worker ends before the program does.
 fn lingering(worker: &str, close: &str) -> (i32, String, String, String) {
-    lingering_with(worker, close, "await SystemClock().wait(Duration(seconds: rat(1, 200)));")
+    lingering_with(worker, close, "await SystemClock().wait(Duration(5 * Millisecond));")
 }
 
 /// `lingering` with `pause` after the round (empty: the worker ends while shutdown settles the tasks).
@@ -2550,7 +2550,7 @@ fn constructor_self_future(name: &str, body: &str) -> (String, String) {
 import "io/stdout" take Stdout;
 import "async/scope" take FutureGroup;
 import "async/event" take Event;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 object Res { has name is string; Res(:name); label() is string { name; } destroy { Stdout().writeln("destroy " + name); } }
 object Stream {
     has group is FutureGroup<bool>;
@@ -2627,7 +2627,7 @@ fn a_running_child_of_a_constructor_made_group_keeps_the_objects_resource() {
         Stdout().writeln("scope ends");
     }
     gate.set();
-    await SystemClock().wait(Duration(seconds: rat(1, 100)));"#);
+    await SystemClock().wait(Duration(10 * Millisecond));"#);
     assert_eq!(stdout, "scope ends\nchild reads res\nmain ends\ndestroy res\n");
     assert!(summary.contains("future detached to the root: Stream.run"), "{summary}");
 }
@@ -2806,7 +2806,7 @@ fn a_completed_object_with_an_async_destroy_is_still_refused_in_a_synchronous_sc
 const LENT_AT_FAILURE: &str = r#"module app v1.0.0;
 import "io/stdout" take Stdout;
 import "async/event" take Event;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 enum Refused is Error = (because(reason is string));
 enum Broken is Error = (cleanup);
 object Lamp {
@@ -2847,7 +2847,7 @@ async main() is int {
     let gate = Event();
     await Desk().lend(gate, FAILING);
     if "CHILD" == "early" { gate.set(); }
-    await SystemClock().wait(Duration(seconds: rat(1, 200)));
+    await SystemClock().wait(Duration(5 * Millisecond));
     Stdout().writeln("main ends");
     END
 }
@@ -3039,7 +3039,7 @@ fn a_lent_value_is_destroyed_once_when_main_and_a_spawned_child_both_fail() {
 const LET_GO: &str = r#"module app v1.0.0;
 import "async/event" take Event;
 import "async/internal/discarding" take DiscardingFutureGroup;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 import "io/stdout" take Stdout;
 enum Refused is Error = (because(reason is string));
 enum Broken is Error = (cleanup);
@@ -3058,7 +3058,7 @@ object Worker {
     Worker(:stopped, :spoiled, :ended);
     async run() is Outcome {
         try { await stopped.wait(); } catch e is Cancelled {
-            await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+            await SystemClock().wait(Duration(Millisecond));
         }
         ended.set();
         Outcome(spoiled: spoiled);
@@ -3225,14 +3225,14 @@ async main() is int { User().use(Slow()) - 1; }
 const LIVE_LET_GO: &str = r#"module app v1.0.0;
 import "async/event" take Event;
 import "async/internal/discarding" take DiscardingFutureGroup;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 import "io/stdout" take Stdout;
 enum Broken is Error = (cleanup);
 object Outcome { Outcome(); destroy { Stdout().writeln("outcome destroyed"); throw Broken.cleanup; } }
 object Worker {
     has ended is Event;
     Worker(:ended);
-    async run() is Outcome { await SystemClock().wait(Duration(seconds: rat(1, 1000))); ended.set(); Outcome(); }
+    async run() is Outcome { await SystemClock().wait(Duration(Millisecond)); ended.set(); Outcome(); }
 }
 object Owner {
     has group is DiscardingFutureGroup<Outcome>;
@@ -3281,7 +3281,7 @@ fn a_live_groups_let_go_failure_that_wait_reports_is_not_reported_again() {
 const LENT_LET_GO: &str = r#"module app v1.0.0;
 import "async/event" take Event;
 import "async/internal/discarding" take DiscardingFutureGroup;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 import "io/stdout" take Stdout;
 enum Broken is Error = (cleanup);
 object Outcome { Outcome(); destroy { Stdout().writeln("outcome destroyed"); throw Broken.cleanup; } }
@@ -3291,7 +3291,7 @@ object Worker {
     Worker(:stopped, :ended);
     async run() is Outcome {
         try { await stopped.wait(); } catch e is Cancelled {
-            await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+            await SystemClock().wait(Duration(Millisecond));
         }
         ended.set();
         Outcome();
@@ -3330,7 +3330,7 @@ async main() is int {
     await Round().one(gate, ended);
     await ended.wait();
     gate.set();
-    await SystemClock().wait(Duration(seconds: rat(1, 50)));
+    await SystemClock().wait(Duration(20 * Millisecond));
     Stdout().writeln("main ends");
     0;
 }
@@ -3682,7 +3682,7 @@ import "io/stdout" take Stdout;
 import "async/collect" take AllFutures, Raced, FirstSuccessful;
 import "async/scope" take FutureGroup;
 import "async/timeout" take Within;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, Second, SystemClock;
 enum Refused is Error = (because(reason is string));
 object Source {
     Source();
@@ -3692,7 +3692,7 @@ object Source {
 object Wrap {
     Wrap();
     bounded() is Within<int> {
-        Within(origin: Source().broken(), limit: Duration(seconds: rat(10, 1)), clock: SystemClock());
+        Within(origin: Source().broken(), limit: Duration(10 * Second), clock: SystemClock());
     }
 }
 async main() is int {
@@ -3755,18 +3755,18 @@ fn a_timed_out_wrapper_cancelled_at_the_end_of_the_run_is_not_reported() {
 import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/timeout" take Within;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, Second, SystemClock;
 object Origin {
     has gate is Event;
     Origin(:gate);
     async slow() is int {
-        defer await SystemClock().wait(Duration(seconds: rat(50, 1000)));
+        defer await SystemClock().wait(Duration(50 * Millisecond));
         await gate.wait();
         7;
     }
 }
 async main() is int {
-    let bounded is Within<int> = Within(origin: Origin(gate: Event()).slow(), limit: Duration(seconds: 0.rat()),
+    let bounded is Within<int> = Within(origin: Origin(gate: Event()).slow(), limit: Duration(0),
         clock: SystemClock());
     let outcome is async () is int = bounded.outcome;
     let task = spawn outcome();
@@ -4282,7 +4282,7 @@ async main() is int {
     }
     gate.set();
     await group.wait();
-    await SystemClock().wait(Duration(seconds: rat(1, 200)));
+    await SystemClock().wait(Duration(5 * Millisecond));
     Stdout().writeln("main ends");
     0;
 }
@@ -4294,7 +4294,7 @@ async main() is int {
 #[test]
 fn a_dropped_result_a_child_reads_through_a_pin_keeps_its_parts() {
     let program = PINNED_RESULT.replace("import \"io/stdout\"",
-        "import \"time\" take Duration, SystemClock;\nimport \"io/stdout\"");
+        "import \"time\" take Duration, Millisecond, SystemClock;\nimport \"io/stdout\"");
     for (shape, name) in [("dropped", "pinned"), ("bound", "pinned"), ("argument", "pinned"),
         ("spawned_dropped", "spawned"), ("spawned_bound", "spawned")]
     {

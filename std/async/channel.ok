@@ -6,7 +6,7 @@ import "async/collect" take Raced, FirstSuccessful;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "async/timeout" take Within, Before, TimedOut;
-import "time" take Duration, Instant, MonotonicInstant, SystemClock, Timing;
+import "time" take Duration, Instant, Millisecond, MonotonicInstant, Second, SystemClock, Timing;
 
 // Bounded typed channels for cooperative async work.
 //
@@ -373,7 +373,7 @@ async test "selection cancellation withdraws every alternative without losing me
         try {
             await Within(
                 origin: selected.item(),
-                limit: Duration(seconds: rat(1, 1000)),
+                limit: Duration(Millisecond),
                 clock: SystemClock()
             )
                 .outcome();
@@ -510,11 +510,7 @@ async test "Within and Before withdraw all selection registrations" {
     let clock = SystemClock();
     test.is(
         try {
-            await Within(
-                origin: selected.item(),
-                limit: Duration(seconds: rat(1, 1000)),
-                clock: clock
-            )
+            await Within(origin: selected.item(), limit: Duration(Millisecond), clock: clock)
                 .outcome();
             false;
         }
@@ -527,7 +523,7 @@ async test "Within and Before withdraw all selection registrations" {
         try {
             await Before(
                 origin: selected.item(),
-                deadline: clock.monotonic_instant() + Duration(seconds: rat(1, 1000)),
+                deadline: clock.monotonic_instant() + Duration(Millisecond),
                 clock: clock
             )
                 .outcome();
@@ -605,17 +601,13 @@ async test "a committed selection wins over a timer settled before publication" 
         receivers: [a.receiving(), b.receiving()]
     );
     let clock = SelectionSendingClock(output: b.sending());
-    let within = await Within(
-        origin: selected.item(),
-        limit: Duration(seconds: 1.rat()),
-        clock: clock
-    )
+    let within = await Within(origin: selected.item(), limit: Duration(Second), clock: clock)
         .outcome();
     test.is(within.source(), 1);
     test.is(within.value(), 47);
     let before = await Before(
         origin: selected.item(),
-        deadline: clock.monotonic_instant() + Duration(seconds: 1.rat()),
+        deadline: clock.monotonic_instant() + Duration(Second),
         clock: clock
     )
         .outcome();
@@ -727,7 +719,7 @@ hidden object NextAwaitReceiver {
 
     async run(form is string) is void {
         let clock = SystemClock();
-        let limit = Duration(seconds: 30.rat());
+        let limit = Duration(30 * Second);
         let selection is SelectedReceiving<int> = SelectedReceiving(
             receivers: [channel.receiving()]
         );
@@ -843,14 +835,13 @@ async test "a committed plain receive wins over a timer settled before publicati
     let a is Channel<int> = Channel(capacity: 0);
     let clock = SelectionSendingClock(output: a.sending());
     test.is(
-        await Within(origin: a.receiving().item(), limit: Duration(seconds: 1.rat()), clock: clock)
-            .outcome(),
+        await Within(origin: a.receiving().item(), limit: Duration(Second), clock: clock).outcome(),
         47
     );
     test.is(
         await Before(
             origin: a.receiving().item(),
-            deadline: clock.monotonic_instant() + Duration(seconds: 1.rat()),
+            deadline: clock.monotonic_instant() + Duration(Second),
             clock: clock
         )
             .outcome(),

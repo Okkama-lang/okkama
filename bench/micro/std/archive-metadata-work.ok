@@ -22,7 +22,7 @@ object Bench {
         let metadata = ArchiveMetadata(
             mode: mode,
             owner: ArchiveOwner(user: "u", group: "g", user_id: v, group_id: 2),
-            modified: Instant(Duration(seconds: 0.rat()))
+            modified: Instant(Duration(0))
         );
         let device = ArchiveDevice(
             path: "dev" + x,

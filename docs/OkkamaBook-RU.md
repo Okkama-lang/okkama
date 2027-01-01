@@ -5723,7 +5723,7 @@ WebSocket. `HttpServer(listener:, handling:)` говорит по HTTP/1.1, а
 `HttpServer(listener:, handling:, tls: TlsServerPolicy(identity: TlsIdentity(certificates:, key:)))`
 говорит по HTTPS и предлагает HTTP/2 и HTTP/1.1 через ALPN. Лимиты, таймауты и
 протоколы задаёт `policy:`, где пишут только то, что отличается:
-`ServerPolicy(timeouts: ServerTimeouts(handling: Duration(seconds: 5.rat())), protocols: HttpProtocols.http_1_1)`.
+`ServerPolicy(timeouts: ServerTimeouts(handling: Duration(5 * Second)), protocols: HttpProtocols.http_1_1)`.
 `serve()` обслуживает, пока сервер не остановят, `started()` делает это в фоне,
 а `await server.drain(limit:)` перестаёт принимать соединения, даёт
 закончить начатые запросы и закрывает сервер. WebSocket-серверу нужен ещё
@@ -5879,9 +5879,9 @@ quoted-printable, ASCII и Latin-1 устроены так же: `…Encoded`/`�
 `"cbf43926"`.
 
 `time` разделяет длительности, моменты, даты и зоны; каждое значение само пишет себя и читает свой
-текст. Длительность — это точные секунды рациональным числом, `Duration(seconds: 90.rat())`,
-`Duration(seconds: rat(250, 1000))`, или текст с единицами, `Duration("1h30m")`; такой же текст даёт
-`d.string()`. `d * 2` удлиняет её, `d / other` сравнивает с другой. `Instant("2026-08-11T12:30:45+02:00")` —
+текст. Длительность — это число, умноженное на единицу: `Duration(90 * Second)`,
+`Duration(250 * Millisecond)`, `Duration(Hour + 30 * Minute)`, с точностью до наносекунды. Единицы — от `Nanosecond` до `Day`,
+а число без единицы — наносекунды. Или это текст, `Duration("1h30m")`; такой же текст даёт `d.string()`. `d * 2` удлиняет её, `d / other` сравнивает с другой. `Instant("2026-08-11T12:30:45+02:00")` —
 момент, его `string()` — RFC 3339 в UTC; `Now().instant()` — момент сейчас. `Date(2026, 8, 11)` или `Date("2026-08-11")`
 сама считает дни: `date.plus_days(30)`, `release.days_until(deadline)`,
 `date.day_number()` и `Date(day_number: n)`, и месяцы: `date.plus_months(n)` и `date.plus_years(n)`

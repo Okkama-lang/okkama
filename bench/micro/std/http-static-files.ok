@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 import "fs" take TemporaryDirectory;
 import "fs/root" take FileRoot;
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Instant, MonotonicInstant, Second, Timing;
 import "http/request_context" take HttpRequestContext;
 import "http/exchange" take ExchangeDetails;
 import "http" take HttpVersion, Request;
@@ -18,11 +18,11 @@ object FixedClock does Timing {
     FixedClock();
 
     instant() is Instant {
-        Instant(Duration(seconds: 100.rat()));
+        Instant(Duration(100 * Second));
     }
 
     monotonic_instant() is MonotonicInstant {
-        MonotonicInstant(Duration(seconds: 100.rat()));
+        MonotonicInstant(Duration(100 * Second));
     }
 
     async wait(duration is Duration) is void {}

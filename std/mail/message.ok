@@ -44,7 +44,7 @@ import "mime/word" take DecodedWords, EncodedWord;
 import "operators" take Adding, Subtracting;
 import "random" take PcgRandom, Randomizing, SecureRandom;
 import "testing/time" take ManualClock;
-import "time" take Duration, Instant, SystemClock, Timing;
+import "time" take Duration, Instant, Millisecond, Second, SystemClock, Timing;
 
 // An e-mail: header fields and a MIME body.
 object MailMessage does ByteSource, Adding<MessageHeader, MailMessage>,
@@ -545,7 +545,7 @@ test "an ASCII line over 998 octets goes out quoted-printable; 998 stays 7bit (#
 
 test "a message from its fields drops the fraction of the clock's second (#518)" {
     let late = ManualClock(
-        Instant(Duration(seconds: 1700000000.rat()).plus(Duration(seconds: rat(750, 1000))))
+        Instant(Duration(1700000000 * Second).plus(Duration(750 * Millisecond)))
     );
     let message = MailMessage(
         from: "ada@example.test",
@@ -557,7 +557,7 @@ test "a message from its fields drops the fraction of the clock's second (#518)"
     );
     test.is(message.headers().text("Date"), "Tue, 14 Nov 2023 22:13:20 +0000");
     let early = ManualClock(
-        Instant(Duration(seconds: -1.rat()).plus(Duration(seconds: rat(250, 1000))))
+        Instant(Duration(-Second).plus(Duration(250 * Millisecond)))
     );
     let before = MailMessage(
         from: "ada@example.test",

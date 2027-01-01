@@ -15,7 +15,7 @@ import "logging/level" take LogLevel, LogLevelName;
 import "encoding/utf" take Utf8Decoded;
 import "math/decimal" take Decimal;
 import "runtime/json" take log_line, json_quoted;
-import "time" take Duration, Instant;
+import "time" take Duration, Hour, Instant, Millisecond, Minute, Nanosecond, Second;
 import "time/zone" take FixedZone, TimeZone, ZonedDateTime;
 
 // One log record.
@@ -72,7 +72,7 @@ object LogRecord {
     // `2026-12-27T10:00:00Z level=INFO name="shop" process=8 message="…" fields={…}`,
     // and ` cause="…"` when there is one.
     text_line(
-        zone is TimeZone = FixedZone(Duration(seconds: 0.rat()))
+        zone is TimeZone = FixedZone(Duration(0))
     ) is string {
         let line = self.encoded(json: false, zone: zone);
         Utf8Decoded(line.slice(0, line.size() - 1)).string();
@@ -91,7 +91,7 @@ object LogRecord {
     // InvalidArgument for a year outside 1 to 9999.
     encoded(
         json is bool = false,
-        zone is TimeZone = FixedZone(Duration(seconds: 0.rat()))
+        zone is TimeZone = FixedZone(Duration(0))
     ) is @byte {
         let offset = if json: 0 else: zone.offset(time).seconds().int();
         let text = match cause {
@@ -178,8 +178,8 @@ test "a record says what it was made of" {
 }
 
 test "text and JSON lines: levels, field kinds, controls, zones" {
-    let east = FixedZone(name: "IST", offset: Duration(seconds: 19800.rat()));
-    let west = FixedZone(name: "PST", offset: Duration(seconds: (-28800).rat()));
+    let east = FixedZone(name: "IST", offset: Duration(330 * Minute));
+    let west = FixedZone(name: "PST", offset: Duration(-8 * Hour));
     let kinds = Json(
         JsonField("int", -42),
         JsonField("str", "a \"b\" \\c"),
@@ -194,7 +194,7 @@ test "text and JSON lines: levels, field kinds, controls, zones" {
         JsonField("big", 123456789012345678901.0)
     );
     let typed = LogRecord(
-        time: Instant(Duration(seconds: rat(1700000000123456789, 1000000000))),
+        time: Instant(Duration(1700000000123456789 * Nanosecond)),
         level: LogLevel.debug,
         name: "shop.db.pool",
         message: "привет 🙂 «ok» 中文",
@@ -210,7 +210,7 @@ test "text and JSON lines: levels, field kinds, controls, zones" {
         "{\"time\":\"2023-11-14T22:13:20.123456789Z\",\"level\":\"DEBUG\",\"name\":\"shop.db.pool\",\"process\":123456,\"message\":\"привет 🙂 «ok» 中文\",\"fields\":{\"int\":-42,\"str\":\"a \\\"b\\\" \\\\c\",\"yes\":true,\"no\":false,\"float\":1.5,\"tiny\":1e-7,\"dec\":12.5,\"null\":null,\"obj\":{\"k\":[1,2,{\"z\":null}]},\"arr\":[1,\"x\"],\"big\":123456789012345680000}}"
     );
     let controls = LogRecord(
-        time: Instant(Duration(seconds: rat(17000000005, 10))),
+        time: Instant(Duration(1700000000500 * Millisecond)),
         level: LogLevel.warning,
         name: "web",
         message: "a\nb\rc\td\u{0}\u{1b}\"q\" \\ /",
@@ -229,7 +229,7 @@ test "text and JSON lines: levels, field kinds, controls, zones" {
     );
     let separated = "x\u{7f}\u{85}\u{9f}\u{a0}\u{2028}\u{2029}y";
     let separators = LogRecord(
-        time: Instant(Duration(seconds: rat(-1000000001, 1000000000))),
+        time: Instant(Duration(-1000000001 * Nanosecond)),
         level: LogLevel.error,
         name: "srv",
         message: separated,
@@ -250,7 +250,7 @@ test "text and JSON lines: levels, field kinds, controls, zones" {
 // The line against the same pieces put together by Json, ZonedDateTime and json_quoted.
 test "a line is its pieces, whatever they are" {
     let zones is @FixedZone = [0, 18000, -12600]
-        .map() -> seconds { FixedZone(name: "zone", offset: Duration(seconds: seconds.rat())); };
+        .map() -> seconds { FixedZone(name: "zone", offset: Duration(seconds * Second)); };
     let fields = [
         Json(fields: []),
         Json(JsonField("ms", 900)),
@@ -295,14 +295,14 @@ test "a line is its pieces, whatever they are" {
 
 test "times from year 1 to 9999, offsets to the second, ids of any size" {
     let written is @string = [
-        rat(-62135596800, 1),
-        rat(9223372036854775807, 1000000000),
-        rat(9223372036854775808, 1000000000),
-        rat(-9223372036854775807, 1000000000),
-        rat(253402300799, 1)
-    ].map() -> seconds {
+        -62135596800 * Second,
+        9223372036854775807,
+        9223372036854775808,
+        -9223372036854775807,
+        253402300799 * Second
+    ].map() -> count {
         let line = LogRecord(
-            time: Instant(Duration(seconds: seconds)),
+            time: Instant(Duration(count)),
             level: LogLevel.info,
             name: "app",
             message: "m"
@@ -339,7 +339,7 @@ test "times from year 1 to 9999, offsets to the second, ids of any size" {
     );
     test.ok(early.json_line().contains(",\"process\":1234567890123456789012,"));
     test.ok(
-        early.text_line(FixedZone(Duration(seconds: 61.rat())))
+        early.text_line(FixedZone(Duration(61 * Second)))
             .starts_with("1970-01-01T00:01:01+00:01:01 ")
     );
 }

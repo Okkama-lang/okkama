@@ -36,7 +36,7 @@ import "http/server_policy" take ServerPolicy, ServerTimeouts;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/endpoint" take IpEndpoint;
 import "net/failure" take NetworkError;
-import "time" take Duration, MonotonicInstant, SystemClock, Timing;
+import "time" take Duration, Millisecond, MonotonicInstant, SystemClock, Timing;
 
 // One connection.
 object Http2ServerSession does Closing, Http2Side {
@@ -868,7 +868,7 @@ async test "a client that breaks the rules is told so (RFC 9113 §5.4.1)" {
     let group is FutureGroup<bool> = FutureGroup();
     group.start(cut.served());
     cut.peer().say(cut.start() + cut.head(1, "/").slice(0, 20));
-    await SystemClock().wait(Duration(seconds: rat(1, 100)));
+    await SystemClock().wait(Duration(10 * Millisecond));
     await cut.over(group);
     test.is((await cut.peer().frame(H2_GOAWAY, 0)).number(4), H2_PROTOCOL_ERROR);
 }
@@ -938,8 +938,8 @@ async test "a body is read as it comes, and one that is wrong, too long or late 
     let testing = ServerTesting(
         HttpLimits(body_size: 10),
         ServerTimeouts(
-            body_idle: Duration(seconds: rat(1, 20)),
-            handling: Duration(seconds: rat(1, 5))
+            body_idle: Duration(50 * Millisecond),
+            handling: Duration(200 * Millisecond)
         )
     );
     let peer = testing.peer();
@@ -982,13 +982,13 @@ async test "a client that waits for 100 is told to go on when the body is read, 
 async test "a connection is kept for as long as the policy says" {
     let testing = ServerTesting(
         HttpLimits(),
-        ServerTimeouts(keep_alive: Duration(seconds: rat(1, 20)))
+        ServerTimeouts(keep_alive: Duration(50 * Millisecond))
     );
     let peer = testing.peer();
     let group is FutureGroup<bool> = FutureGroup();
     group.start(testing.served());
     peer.say(testing.start() + testing.head(1, "/wait"));
-    await SystemClock().wait(Duration(seconds: rat(1, 10)));
+    await SystemClock().wait(Duration(100 * Millisecond));
     test.ok(!testing.session().closed());
     testing.probe().open();
     test.is(await peer.status(1), "200");
@@ -1007,8 +1007,8 @@ async test "a head that stops halfway has the time of a head (#1305)" {
         let slow = ServerTesting(
             HttpLimits(),
             ServerTimeouts(
-                headers: Duration(seconds: rat(1, 20)),
-                keep_alive: Duration(seconds: rat(1, 50))
+                headers: Duration(50 * Millisecond),
+                keep_alive: Duration(20 * Millisecond)
             )
         );
         let group is FutureGroup<bool> = FutureGroup();

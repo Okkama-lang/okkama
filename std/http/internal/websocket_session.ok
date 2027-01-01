@@ -22,7 +22,7 @@ import "io" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "json" take Json, JsonField;
 import "random" take PcgRandom, Randomizing, SecureRandom;
-import "time" take Duration, SystemClock, Timing;
+import "time" take Duration, Millisecond, Second, SystemClock, Timing;
 
 // An open connection. The transport closes with it, and with the object.
 object WebSocketSession does WebSocketConnection {
@@ -38,7 +38,7 @@ object WebSocketSession does WebSocketConnection {
         client is bool,
         protocol is Maybe<string> = Maybe<string>.none,
         limits is WebSocketLimits = WebSocketLimits(),
-        closing is Duration = Duration(seconds: 5.rat()),
+        closing is Duration = Duration(5 * Second),
         random is Randomizing = SecureRandom(),
         clock is Timing = SystemClock()
     ) {
@@ -522,7 +522,7 @@ hidden object TestConnection does Closing {
             owner: self,
             client: true,
             limits: limits,
-            closing: Duration(seconds: rat(1, 10)),
+            closing: Duration(100 * Millisecond),
             random: PcgRandom(seed: 1)
         );
     }
@@ -535,7 +535,7 @@ hidden object TestConnection does Closing {
             client: false,
             protocol: Maybe.some("chat"),
             limits: limits,
-            closing: Duration(seconds: rat(1, 10))
+            closing: Duration(100 * Millisecond)
         );
     }
 

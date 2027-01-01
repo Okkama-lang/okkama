@@ -26,7 +26,7 @@ module os/command v1.0.0;
 // What a command writes is kept in memory, up to its limit. Cancelling the
 // waiting, as Within does when its time is over, kills the command:
 //
-//     await Within(command.text(), Duration(seconds: 10)).outcome();
+//     await Within(command.text(), Duration(10 * Second)).outcome();
 //
 // Code that takes a Commanding can be tested with a FixedCommand.
 

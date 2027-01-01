@@ -26,7 +26,7 @@ import "http" take Header, HeaderField, Headers, HttpError, Method, Request, Sta
 import "http/date" take HttpDate;
 import "http/internal/optional_space" take OptionalSpace;
 import "strings" take Number;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Millisecond;
 
 // The name of one version of a content, `"v42"` or `W/"v42"`: the field ETag.
 object EntityTag does HeaderField {
@@ -530,9 +530,8 @@ test "If-Match lets a writer change only the version that it read" {
 }
 
 test "dates are compared to the second, and a tag goes before them" {
-    let modified = HttpDate("Sun, 27 Dec 2026 10:00:00 GMT").instant() + Duration(
-        seconds: 1.rat() / 2.rat()
-    );
+    let modified = HttpDate("Sun, 27 Dec 2026 10:00:00 GMT")
+        .instant() + Duration(500 * Millisecond);
     let same = HttpDate(modified).string();
     let earlier = "Sun, 27 Dec 2026 09:59:59 GMT";
     let reader = AskedWith();

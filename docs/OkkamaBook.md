@@ -5512,7 +5512,7 @@ WebSocket. `HttpServer(listener:, handling:)` speaks HTTP/1.1;
 `HttpServer(listener:, handling:, tls: TlsServerPolicy(identity: TlsIdentity(certificates:, key:)))`
 speaks HTTPS and offers HTTP/2 and HTTP/1.1 by ALPN. Limits, timeouts and
 protocols are its `policy:`, where only what differs is named:
-`ServerPolicy(timeouts: ServerTimeouts(handling: Duration(seconds: 5.rat())), protocols: HttpProtocols.http_1_1)`.
+`ServerPolicy(timeouts: ServerTimeouts(handling: Duration(5 * Second)), protocols: HttpProtocols.http_1_1)`.
 `serve()` serves until the server is stopped, `started()` does it in the background,
 and `await server.drain(limit:)` stops accepting, lets requests in flight
 finish and closes. A WebSocket server also takes `url:`, its own URL, to check
@@ -5665,8 +5665,9 @@ the shortest decimal that reads back as the same float: `Decimal(0.1)` is 0.1. `
 text: `Crc32("123456789").checksum()` is `3421780262`, its `hex()` is `"cbf43926"`.
 
 `time` keeps durations, instants, dates and zones apart, and every value writes itself and reads its
-own text. A duration is exact rational seconds, `Duration(seconds: 90.rat())`, `Duration(seconds:
-rat(250, 1000))`, or a text with units, `Duration("1h30m")`, which is also what `d.string()` gives; `d * 2` and
+own text. A duration is a number times a unit, `Duration(90 * Second)`, `Duration(250 * Millisecond)`,
+`Duration(Hour + 30 * Minute)`, exact to the nanosecond; the units go from `Nanosecond` to `Day`, and a number alone is
+nanoseconds. Or it is a text, `Duration("1h30m")`, which is also what `d.string()` gives; `d * 2` and
 `d / other` scale it and compare it. `Instant("2026-08-11T12:30:45+02:00")` is a moment, and its
 `string()` RFC 3339 in UTC; `Now().instant()` is the present one. `Date(2026, 8, 11)` or `Date("2026-08-11")` counts
 its own days: `date.plus_days(30)`, `release.days_until(deadline)`,

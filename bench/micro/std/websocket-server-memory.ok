@@ -17,10 +17,10 @@ import "http/websocket_origin" take SameOriginWebSockets;
 import "http/websocket_server" take WebSocketUpgrade;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/endpoint" take IpEndpoint;
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Instant, MonotonicInstant, Second, Timing;
 import "url" take Url;
 
-object Sink does AsyncWriting { has sum is Atomic<int>; Sink() { sum=Atomic(0); } async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); } async write(bytes is @byte) is AsyncWriting { sum.replace(sum.value()+bytes.reduce(0) -> s,b { s+b.int(); }); self; } checksum() is int { sum.value(); } }object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void { await Event().wait(); } }object Input does AsyncReading, Closing { has source is ByteBodyInput; has stop is Event; Input(bytes is @byte) { source=ByteBodyInput(bytes); stop=Event(); } async bytes(limit is int) is @byte { let bytes=await source.bytes(limit); if bytes.size()>0 { return bytes; } await stop.wait(); []; } close() is void { source.close(); stop.set(); } closed() is bool { stop.ready(); } }
+object Sink does AsyncWriting { has sum is Atomic<int>; Sink() { sum=Atomic(0); } async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); } async write(bytes is @byte) is AsyncWriting { sum.replace(sum.value()+bytes.reduce(0) -> s,b { s+b.int(); }); self; } checksum() is int { sum.value(); } }object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(100 * Second)); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(100 * Second)); } async wait(duration is Duration) is void { await Event().wait(); } }object Input does AsyncReading, Closing { has source is ByteBodyInput; has stop is Event; Input(bytes is @byte) { source=ByteBodyInput(bytes); stop=Event(); } async bytes(limit is int) is @byte { let bytes=await source.bytes(limit); if bytes.size()>0 { return bytes; } await stop.wait(); []; } close() is void { source.close(); stop.set(); } closed() is bool { stop.ready(); } }
 object Context { Context(); value() is HttpRequestContext {
     HttpRequestContext(details:ExchangeDetails(local: IpEndpoint("127.0.0.1:80"), remote: IpEndpoint("127.0.0.1:50000"), version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());
 } }
@@ -40,7 +40,7 @@ object Bench {
             let closing = WebSocketFrame(8,true,[3.byte(),232.byte()]).bytes([1.byte(),2.byte(),3.byte(),4.byte()]);
             let input = Input(closing);
             let application = Quiet();
-            let upgrade = WebSocketUpgrade(application: application, context: Context().value(), protocols: WebSocketProtocols("p"+x), limits: WebSocketLimits(), access: SameOriginWebSockets(), closing: Duration(seconds: 1.rat()), clock: FixedClock());
+            let upgrade = WebSocketUpgrade(application: application, context: Context().value(), protocols: WebSocketProtocols("p"+x), limits: WebSocketLimits(), access: SameOriginWebSockets(), closing: Duration(Second), clock: FixedClock());
             await upgrade.upgraded(UpgradedConnection(request,Url("http://example.test/"),input,Sink(),input));
             let contribution = application.count()*v;
             input.close();

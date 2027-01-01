@@ -4,7 +4,7 @@ module http/client_policy v1.0.0;
 //
 //     HttpClient(
 //         limits: HttpLimits(body_size: 10485760),
-//         timeouts: ClientTimeouts(headers: Duration(seconds: 5.rat())),
+//         timeouts: ClientTimeouts(headers: Duration(5 * Second)),
 //         protocols: HttpProtocols.both,
 //     );
 //
@@ -13,7 +13,7 @@ module http/client_policy v1.0.0;
 
 import "error" take InvalidArgument;
 import "http/endpoint" take EndpointAllowing, PublicEndpoints;
-import "time" take Duration;
+import "time" take Duration, Second;
 
 // How much of a message is read, by a client and by a server.
 object HttpLimits {
@@ -55,9 +55,9 @@ object ClientTimeouts {
     // To connect, TLS included; from sending a request to the end of the response head; for each pause in the body. 30
     // seconds each, and 0 waits without end.
     ClientTimeouts(
-        connection is Duration = Duration(seconds: 30.rat()),
-        headers is Duration = Duration(seconds: 30.rat()),
-        body_idle is Duration = Duration(seconds: 30.rat())
+        connection is Duration = Duration(30 * Second),
+        headers is Duration = Duration(30 * Second),
+        body_idle is Duration = Duration(30 * Second)
     ) {
         confirm connection.seconds() >= 0.rat()
             && headers.seconds() >= 0.rat()
@@ -129,7 +129,7 @@ test "a policy has a default for every part" {
     let limits = HttpLimits(body_size: 1000);
     test.is(limits::Limits::body_size, 1000);
     test.is(limits::Limits::header_size, 65536);
-    let timeouts = ClientTimeouts(headers: Duration(seconds: 5.rat()));
+    let timeouts = ClientTimeouts(headers: Duration(5 * Second));
     test.is(timeouts::Timeouts::headers.seconds(), 5.rat());
     test.is(timeouts::Timeouts::connection.seconds(), 30.rat());
 }
@@ -142,7 +142,7 @@ test "a limit or a timeout that cannot be kept is refused" {
         HttpLimits(body_size: 0);
     };
     test.throws(InvalidArgument) {
-        ClientTimeouts(headers: Duration(seconds: (-1).rat()));
+        ClientTimeouts(headers: Duration(-Second));
     };
     test.throws(InvalidArgument) {
         ClientPolicy(connections: 0);

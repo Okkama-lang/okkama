@@ -17,7 +17,7 @@ import "http/request_context" take HttpRequestContext, ExchangeEnd;
 import "http/internal/failure_response" take FailureStatus;
 import "http/exchange" take ExchangeDetails;
 import "io/stream" take WritingText;
-import "time" take Duration, Instant, SystemClock, Timing;
+import "time" take Duration, Instant, Microsecond, SystemClock, Timing;
 import "crypto" take ConstantTimeEqual;
 import "encoding/utf" take Utf8Encoded;
 import "async/atomic" take Atomic;
@@ -467,12 +467,12 @@ hidden object TimedAccessProbe {
     }
 
     async answer(request is WebRequest) is Responding {
-        clock.advance(Duration(seconds: 1234567 / 1000000));
+        clock.advance(Duration(1234567 * Microsecond));
         Response(status: Status.created);
     }
 
     async failed(request is WebRequest) is Responding {
-        clock.advance(Duration(seconds: 412 / 1000000));
+        clock.advance(Duration(412 * Microsecond));
         throw AccessLogFailure.broken;
     }
 

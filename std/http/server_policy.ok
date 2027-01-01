@@ -7,7 +7,7 @@ module http/server_policy v1.0.0;
 //         handling: app,
 //         policy: ServerPolicy(
 //             limits: HttpLimits(body_size: 10485760),
-//             timeouts: ServerTimeouts(handling: Duration(seconds: 5.rat())),
+//             timeouts: ServerTimeouts(handling: Duration(5 * Second)),
 //             connections: 256,
 //         ),
 //     );
@@ -18,7 +18,7 @@ module http/server_policy v1.0.0;
 
 import "error" take InvalidArgument;
 import "http/client_policy" take HttpLimits, HttpProtocols;
-import "time" take Duration;
+import "time" take Duration, Second;
 
 // How long a server waits.
 object ServerTimeouts {
@@ -27,10 +27,10 @@ object ServerTimeouts {
     // For the head of a request; for each pause in its body; for the next request on an idle connection; for the handler.
     // 0 waits without end.
     ServerTimeouts(
-        headers is Duration = Duration(seconds: 30.rat()),
-        body_idle is Duration = Duration(seconds: 30.rat()),
-        keep_alive is Duration = Duration(seconds: 5.rat()),
-        handling is Duration = Duration(seconds: 30.rat())
+        headers is Duration = Duration(30 * Second),
+        body_idle is Duration = Duration(30 * Second),
+        keep_alive is Duration = Duration(5 * Second),
+        handling is Duration = Duration(30 * Second)
     ) {
         confirm headers.seconds() >= 0.rat()
             && body_idle.seconds() >= 0.rat()
@@ -108,7 +108,7 @@ test "a policy has a default for every part" {
 test "one part is given and the others stay" {
     let policy = ServerPolicy(
         protocols: HttpProtocols.http_1_1,
-        timeouts: ServerTimeouts(handling: Duration(seconds: 0.rat()))
+        timeouts: ServerTimeouts(handling: Duration(0))
     );
     test.is(policy::Policy::protocols, HttpProtocols.http_1_1);
     test.is(policy::Policy::timeouts::Timeouts::handling.seconds(), 0.rat());
@@ -124,6 +124,6 @@ test "a budget out of range is refused" {
         ServerPolicy(connections: 1025);
     };
     test.throws(InvalidArgument) {
-        ServerTimeouts(keep_alive: Duration(seconds: -1.rat()));
+        ServerTimeouts(keep_alive: Duration(-Second));
     };
 }

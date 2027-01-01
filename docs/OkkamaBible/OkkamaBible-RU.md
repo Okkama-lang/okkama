@@ -14950,7 +14950,7 @@ module bible/backoff v1.0.0;
 // A retry policy with doubling waits, tested without waiting: the clock is a
 // fake that records each wait and returns at once, and the source is a stub
 // that answers from a script.
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Instant, MonotonicInstant, Second, Timing;
 import "testing" take RecordedCalls, Stub;
 
 enum Down is Error = (unavailable(attempt is int));
@@ -14966,7 +14966,7 @@ object Backoff {
     Backoff(:timing, :attempts);
 
     async fetched(source is Source) is string {
-        await self.attempt(source, 1, Duration(seconds: 1.rat()));
+        await self.attempt(source, 1, Duration(Second));
     }
 
     async attempt(source is Source, number is int, delay is Duration) is string {
@@ -14987,8 +14987,8 @@ object Recording does Timing {
 
     Recording(:waits);
 
-    instant() is Instant { Instant(Duration(seconds: 0.rat())); }
-    monotonic_instant() is MonotonicInstant { MonotonicInstant(reading: Duration(seconds: 0.rat())); }
+    instant() is Instant { Instant(Duration(0)); }
+    monotonic_instant() is MonotonicInstant { MonotonicInstant(reading: Duration(0)); }
     async wait(duration is Duration) is void { waits.record(duration); }
 }
 
@@ -15011,7 +15011,7 @@ async test "two failures cost one and then two seconds" {
     let source = Scripted(answers: Stub("down", "down", "ready"));
     test.is(await backoff.fetched(source), "ready");
     test.is(waits.size(), 2);
-    test.is(waits.items(), [Duration(seconds: 1.rat()), Duration(seconds: 2.rat())]);
+    test.is(waits.items(), [Duration(Second), Duration(2 * Second)]);
 }
 
 async test "the first answer needs no wait" {
@@ -15075,7 +15075,7 @@ PASS
 не проходят.
 
 Проваленное сравнение двух `Duration` показывает оба значения по полям,
-`expected Duration(origin: 2), got Duration(origin: 1)`.
+`expected Duration(nanoseconds: 2000000000), got Duration(nanoseconds: 1000000000)`.
 До 0.6.0 отчёт печатал адреса в куче (#756).
 
 ## 15.9 Остальной инструментарий
@@ -20490,7 +20490,7 @@ import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/collect" take AllFutures;
 import "async/timeout" take Within, TimedOut;
-import "time" take Duration;
+import "time" take Duration, Millisecond;
 
 object Supplier {
     has name is string;
@@ -20524,7 +20524,7 @@ async main() is int {
     Stdout().writeln("quotes: " + prices.size().string());
     let bounded is Within<int> = Within(
         origin: Courier(never: Event()).eta(),
-        limit: Duration(seconds: rat(20, 1000)),
+        limit: Duration(20 * Millisecond),
     );
     let eta = try {
         await bounded.outcome();
@@ -20589,7 +20589,7 @@ future и делайте ему `await` после `TimedOut`.
 module bible/deadline_void v1.0.0;
 
 import "async/timeout" take Within, TimedOut;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, Second, SystemClock;
 import "io/stdout" take Stdout;
 
 object Journal {
@@ -20599,12 +20599,12 @@ object Journal {
     }
     async stall() is void {
         defer Stdout().writeln("journal: flush withdrawn");
-        await SystemClock().wait(Duration(seconds: 30.rat()));
+        await SystemClock().wait(Duration(30 * Second));
     }
 }
 
 async main() is int {
-    let limit = Duration(seconds: rat(20, 1000));
+    let limit = Duration(20 * Millisecond);
     let journal = Journal();
     await Within(origin: journal.flush(), limit: limit).outcome();
     let second = try {
@@ -21820,7 +21820,7 @@ module bible/deadline v1.0.0;
 
 import "async/event" take Event;
 import "async/timeout" take Within, TimedOut;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 import "testing/time" take ManualClock;
 
 object Courier {
@@ -21842,7 +21842,7 @@ object Dispatch {
     async eta() is int {
         let bounded is Within<int> = Within(
             origin: Courier(never: Event()).eta(),
-            limit: Duration(seconds: 30.rat()),
+            limit: Duration(30 * Second),
             clock: clock,
         );
         try {
@@ -21855,13 +21855,13 @@ object Dispatch {
 }
 
 async test "a courier that never answers times out after thirty seconds" {
-    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let clock = ManualClock(Instant(Duration(0)));
     defer clock.close();
     let eta = spawn Dispatch(clock: clock).eta();
     test.is(clock.pending(), 1);
-    clock.advance(Duration(seconds: 29.rat()));
+    clock.advance(Duration(29 * Second));
     test.ok(!eta.done());
-    clock.advance(Duration(seconds: 1.rat()));
+    clock.advance(Duration(Second));
     test.is(await eta, -1);
 }
 ```
@@ -22561,7 +22561,7 @@ module bible/authority v1.0.0;
 
 import "io/stdout" take Stdout;
 import "os/environment" take Environment;
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Hour, Instant, MonotonicInstant, Timing;
 
 // A clock that always reads the same instant: what a test or a replay
 // hands to code that asks for the time.
@@ -22594,7 +22594,7 @@ object Greeting {
 }
 
 main() is int {
-    let noon = Instant(Duration(seconds: 43200.rat()));
+    let noon = Instant(Duration(12 * Hour));
     let clock = FixedClock(at: noon);
     Stdout().writeln(Greeting(environment: Environment(values: ["USER": "ada"]), clock: clock).text());
     Stdout().writeln(Greeting(environment: Environment(values: [:]), clock: clock).text());
@@ -22804,7 +22804,7 @@ try {
         method: "resize",
         payload: Json(JsonField("width", 200)),
         bytes: photo,
-        timeout: Duration(seconds: 2.rat()),
+        timeout: Duration(2 * Second),
     );
     Stdout().writeln("thumbnail: ", reply.bytes().size(), " bytes, ", reply.json().text("format"));
 }
@@ -29289,7 +29289,7 @@ in the updated map: ada 700
 - **Проваленный тест не мог сказать, почему (#756, исправлен).** Когда
   `test.is` сравнивал два различающихся объекта, отчёт печатал их адреса в
   куче, `Duration@52e44f14340`, а не значения (раздел 15.8). С 0.6.0 он
-  печатает `Duration(origin: 2)`.
+  печатает `Duration(nanoseconds: 2000000000)`.
 
 Первый пробел изменил то, что видят программы, а второй закрыл вопрос,
 который правило оставляло открытым; оба потребовали решения владельца. Все

@@ -6,7 +6,7 @@ module app v2.0.0;
 // waits for the next change and reports the new geometry.
 import "terminal" take Terminal, TerminalStream;
 import "async/timeout" take Within, TimedOut;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 
 object Reader {
     has terminal is Terminal;
@@ -19,7 +19,7 @@ async main() is int {
     defer terminal.close();
     let resizes = terminal.resizes();
     let timed = try {
-        await Within(Reader(terminal: terminal).line(), Duration(seconds: rat(1, 5)), SystemClock()).outcome();
+        await Within(Reader(terminal: terminal).line(), Duration(200 * Millisecond), SystemClock()).outcome();
         "read early";
     } catch TimedOut.elapsed { "timed out"; };
     terminal.writeln(timed);

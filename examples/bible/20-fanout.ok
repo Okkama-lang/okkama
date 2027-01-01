@@ -4,7 +4,7 @@ import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/collect" take AllFutures;
 import "async/timeout" take Within, TimedOut;
-import "time" take Duration;
+import "time" take Duration, Millisecond;
 
 object Supplier {
     has name is string;
@@ -38,7 +38,7 @@ async main() is int {
     Stdout().writeln("quotes: " + prices.size().string());
     let bounded is Within<int> = Within(
         origin: Courier(never: Event()).eta(),
-        limit: Duration(seconds: rat(20, 1000)),
+        limit: Duration(20 * Millisecond),
     );
     let eta = try {
         await bounded.outcome();

@@ -9,7 +9,7 @@ import "http/websocket" take WebSocketConnection;
 import "http/websocket_client" take WebSocketConnecting;
 import "http/endpoint" take LoopbackEndpoints;
 import "json" take Json, JsonField;
-import "time" take Duration;
+import "time" take Duration, Second;
 import "io/stdout" take Stdout;
 
 // A WebSocket conversation in JSON, walked with `for await`: the server
@@ -56,6 +56,6 @@ async main() is int {
         out.writeln("< ", message.json().text("text"));
     }
     out.writeln("closed");
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
     0;
 }

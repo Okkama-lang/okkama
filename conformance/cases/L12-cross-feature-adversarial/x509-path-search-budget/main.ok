@@ -8,7 +8,7 @@ module app v1.0.0;
 import "io/stdout" take Stdout;
 import "encoding/hex" take HexDecoded;
 import "crypto/x509" take Certificate, CertificateChain, CertificateError, TrustedCertificates, VerifiedCertificateChain;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 
 object Search {
     Search();
@@ -49,7 +49,7 @@ object Search {
     // The verified path by fixture names, or the refusal.
     outcome(names is @string) is string {
         let chain is @Certificate = names.map()->name{ self.certificate(name); };
-        let at = Instant(Duration(seconds: 1893456000.rat()));
+        let at = Instant(Duration(1893456000 * Second));
         let request = VerifiedCertificateChain(chain: CertificateChain(chain), host: "search.invalid",
             trust: TrustedCertificates(self.certificate("root")), at: at);
         try {

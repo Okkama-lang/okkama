@@ -7,14 +7,14 @@ import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "os/environment" take Environment;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 
 object Flusher {
     Flusher();
 
     async flush(name is string) is int {
         try {
-            await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+            await SystemClock().wait(Duration(Millisecond));
             Stdout().writeln("flushed " + name);
         }
         catch e is Cancelled {
@@ -48,7 +48,7 @@ object Slow {
         if shape == "grouped_left_waits" {
             let group is FutureGroup<int> = FutureGroup();
             group.start(pending);
-            await SystemClock().wait(Duration(seconds: rat(1, 100)));
+            await SystemClock().wait(Duration(10 * Millisecond));
         }
         if shape == "grouped" {
             let group is FutureGroup<int> = FutureGroup();

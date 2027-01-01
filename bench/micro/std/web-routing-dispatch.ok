@@ -6,7 +6,7 @@ import "http/exchange" take ExchangeDetails;
 import "http" take HttpVersion, Request, Responding, Status, StatusClass, StatusCode;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Instant, MonotonicInstant, Second, Timing;
 import "web" take ExceptionScope, Get, ProblemReply, RouteChain, RoutingExtras, Surrounding, TextReply, WebRequest, WebRoutes, WebSocket;
 import "web/around" take AccessLog;
 import "http/handler" take WebSocketHandling;
@@ -15,7 +15,7 @@ import "io/stream" take WritingText;
 import "async/atomic" take Atomic;
 object Context { Context(); value() is HttpRequestContext {
     HttpRequestContext(details:ExchangeDetails(local: IpEndpoint("127.0.0.1:80"), remote: IpEndpoint("127.0.0.1:50000"), version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());
-} }object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }object Endpoint { Endpoint(); async answer(request is WebRequest) is Responding { TextReply("ok"); } }object Through does Surrounding, ExceptionScope {
+} }object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(100 * Second)); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(100 * Second)); } async wait(duration is Duration) is void {} }object Endpoint { Endpoint(); async answer(request is WebRequest) is Responding { TextReply("ok"); } }object Through does Surrounding, ExceptionScope {
     Through();
     async around(request is WebRequest, inner is async (WebRequest) is Responding) is Responding { await inner(request); }
     async scoped(request is WebRequest, endpoint is async (WebRequest) is Responding) is Responding { await endpoint(request); }

@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "locale/date" take LocaleDates, DateStyle;
-import "time" take Date, Duration, Instant, LocalDateTime, TimeOfDay;
+import "time" take Date, Duration, Hour, Instant, LocalDateTime, Second, TimeOfDay;
 import "time/zone" take FixedZone, Zone, ZonedDateTime;
 
 // The sum of the code points of a text.
@@ -21,11 +21,11 @@ object Bench {
         if i == n { return acc; }
         let dates = LocaleDates(["en", "de", "fr"][i % 3], DateStyle.short, DateStyle.short);
         let time = TimeOfDay(i % 24, i * 7 % 60, 0, 0);
-        let instant = Instant(Duration(seconds: (1767600000 + i * 1234567).rat()));
+        let instant = Instant(Duration((1767600000 + i * 1234567) * Second));
         let berlin = ZonedDateTime(instant, Zone("Europe/Berlin"));
         let c = Codes();
         let total = c.of(dates.text(time)) + c.of(dates.text(LocalDateTime(Date(2026, i % 12 + 1, i % 28 + 1), time)))
-            + c.of(dates.text(ZonedDateTime(instant, FixedZone(Duration(seconds: 10800.rat()), "X")))) + c.of(dates.text(berlin)) + c.of(dates.zone(berlin));
+            + c.of(dates.text(ZonedDateTime(instant, FixedZone(Duration(3 * Hour), "X")))) + c.of(dates.text(berlin)) + c.of(dates.zone(berlin));
         self.run(i + 1, n, acc + total % 7);
     }
 }

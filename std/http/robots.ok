@@ -4,7 +4,7 @@ module http/robots v1.0.0;
 //
 //     let robots = await FetchedRobots(origin: client, site: "https://example.com", agent: "okkabot").policy();
 //     robots.allowed("https://example.com/private/x");
-//     robots.delay() else Duration(seconds: 1.rat());
+//     robots.delay() else Duration(Second);
 //     robots.sitemaps();                                            // ["https://example.com/sitemap.xml"]
 //
 //     RobotsPolicy(text: text, agent: "okkabot");                   // a file that is here already
@@ -24,7 +24,7 @@ import "io" take ByteBuffer;
 import "net/endpoint" take IpEndpoint;
 import "runtime/collections" take string_star_match;
 import "strings" take Number;
-import "time" take Duration;
+import "time" take Duration, Millisecond, Second;
 import "url" take PercentNormalized, Url, UrlComponent, UrlError;
 
 // Why the robots.txt of a site is not known.
@@ -245,10 +245,7 @@ hidden object RobotsReading {
         if value =~ m/^(?<whole>[0-9]{1,5})(?:\.(?<part>[0-9]{1,9}))?$/ {
             let digits = part else "";
             let time = Duration(
-                seconds: rat(
-                    Number(whole + digits).int(),
-                    Number("1" + "0".repeat(digits.length())).int()
-                )
+                Number(whole + digits).int() * Second / 10.pow(digits.length())
             );
             if mine.value() {
                 own_delay.replace(self.longer(own_delay.value(), time));
@@ -467,11 +464,11 @@ test "a delay belongs to its group, sitemaps to everybody" {
     let text = "\u{feff}User-agent: *\r\nCrawl-delay: 2.5\r\nSitemap: https://a.test/one.xml\rUser-agent: slow\nCrawl-delay: 7\nCrawl-delay: x\n" +
         "Crawl-delay: 5\nsitemap: /relative\nSITEMAP: http://a.test/\u{e9}\nDisallow: /\n";
     let policy = RobotsPolicy(text: text, agent: "okkabot");
-    test.ok(policy.delay() == Maybe.some(Duration(seconds: rat(5, 2))));
+    test.ok(policy.delay() == Maybe.some(Duration(2500 * Millisecond)));
     test.is(policy.sitemaps(), ["https://a.test/one.xml", "http://a.test/%C3%A9"]);
     test.ok(policy.allowed("https://a.test/"));
     let slow = RobotsPolicy(text: text, agent: "slow");
-    test.ok(slow.delay() == Maybe.some(Duration(seconds: 7.rat())));
+    test.ok(slow.delay() == Maybe.some(Duration(7 * Second)));
     test.ok(!slow.allowed("https://a.test/"));
     test.ok(RobotsPolicy(text: "", agent: "a").delay() == Maybe<Duration>.none);
 }

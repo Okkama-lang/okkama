@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1930 — a duration is a number times a unit (2027-01-01)
+
+- `std/time.ok`: constants `Nanosecond`, `Microsecond`, `Millisecond`, `Second`, `Minute`, `Hour`, `Day`; `Duration` holds `nanoseconds is int` and not seconds as a rat. The whole
+  repository is moved over.
+
 ## #1892 — one name for one thing in std (2027-01-01)
 
 - Names only, no mechanism: `boolean`, `items`/`names`, `zoned`/`local`, `maximum_*`/`limit`, `TomlField`/`PlistField`, `malformed`/`wrong_value`/`wrong_kind`, `…_size` of the

@@ -378,7 +378,7 @@ try {
         method: "resize",
         payload: Json(JsonField("width", 200)),
         bytes: photo,
-        timeout: Duration(seconds: 2.rat()),
+        timeout: Duration(2 * Second),
     );
     Stdout().writeln("thumbnail: ", reply.bytes().size(), " bytes, ", reply.json().text("format"));
 }

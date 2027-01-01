@@ -145,7 +145,8 @@ import "io/stream" take Closing;
 import "math/decimal" take Decimal;
 import "runtime/database" as sqlite;
 import "runtime/fs" take path_encode;
-import "time" take Duration, MonotonicInstant, SystemClock, Timing;
+import "time" take Duration, Microsecond, Millisecond, Minute, MonotonicInstant, Second,
+    SystemClock, Timing;
 
 // The journal mode a connection sets when it opens: default_mode sets none (a
 // new file gets SQLite's rollback journal, an existing file keeps its mode, WAL
@@ -159,7 +160,7 @@ enum SqliteTransactionMode = (deferred, immediate, exclusive);
 
 // How a SQLite database is opened; every part has a default:
 //
-//     SqliteOptions(busy_timeout: Duration(seconds: 5.rat()), journal: SqliteJournal.wal)
+//     SqliteOptions(busy_timeout: Duration(5 * Second), journal: SqliteJournal.wal)
 object SqliteOptions {
     has read_only, create, foreign_keys is bool;
     has busy_timeout is Duration;
@@ -174,7 +175,7 @@ object SqliteOptions {
         read_only is bool = false,
         create is bool = true,
         foreign_keys is bool = true,
-        busy_timeout is Duration = Duration(seconds: 0.rat()),
+        busy_timeout is Duration = Duration(0),
         journal is SqliteJournal = SqliteJournal.default_mode,
         transactions is SqliteTransactionMode = SqliteTransactionMode.deferred
     ) {
@@ -430,7 +431,7 @@ object SqliteConnection does DbConnection, DbExecuting, DbRowSource, Closing {
     async backup(
         target is Path,
         pages is int = 100,
-        timeout is Duration = Duration(seconds: 60.rat()),
+        timeout is Duration = Duration(Minute),
         clock is Timing = SystemClock()
     ) is int {
         confirm pages >= 1 && pages <= 256
@@ -724,10 +725,10 @@ test "SQLite options have defaults and refuse impossible busy timeouts" {
     test.is(options::Settings::transactions, SqliteTransactionMode.deferred);
     test.ok(!SqliteOptions(read_only: true)::Settings::create);
     test.throws(InvalidArgument) {
-        SqliteOptions(busy_timeout: Duration(seconds: rat(500, 1000000)));
+        SqliteOptions(busy_timeout: Duration(500 * Microsecond));
     };
     test.throws(InvalidArgument) {
-        SqliteOptions(busy_timeout: Duration(seconds: 61.rat()));
+        SqliteOptions(busy_timeout: Duration(61 * Second));
     };
     test.throws(InvalidArgument) {
         SqliteMemory(SqliteOptions(read_only: true));
@@ -1056,7 +1057,7 @@ hidden object SqliteLockScratch {
         SqliteDatabase(
             path: directory.path().child("locks.db"),
             options: SqliteOptions(
-                busy_timeout: Duration(seconds: rat(busy_ms, 1000)),
+                busy_timeout: Duration(busy_ms * Millisecond),
                 journal: journal,
                 transactions: transactions
             )
@@ -1181,7 +1182,7 @@ async test "another connection waits for the write lock within the busy timeout"
     let waiting = spawn wait();
     // Other tasks keep running while it waits.
     for 0..10 -> tick {
-        await clock.wait(Duration(seconds: rat(10, 1000)));
+        await clock.wait(Duration(10 * Millisecond));
     }
     let committed = clock.monotonic_instant();
     await change.commit();
@@ -1364,7 +1365,7 @@ async test "a cancelled wait for BEGIN IMMEDIATE leaves the pool usable (#1510)"
     let outcome = try {
         await Within(
             origin: SqlitePoolUser(pool).begun(),
-            limit: Duration(seconds: rat(50, 1000)),
+            limit: Duration(50 * Millisecond),
             clock: clock
         )
             .outcome();

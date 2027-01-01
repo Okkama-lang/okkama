@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "crypto/x509" take Certificate, CertificateChain, CertificateError, CertificateIdentity, VerifiedCertificateChain, TrustedCertificates;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 
 // A leaf verified up to a trusted CA for localhost, or refused for another host.
 object Bench {
@@ -16,7 +16,7 @@ object Bench {
         if i == n { return acc; }
         let hosts is @string = ["localhost", "example.org"];
         let verified = VerifiedCertificateChain(chain: CertificateChain(leaf), host: CertificateIdentity(hosts[i % 2]),
-            trust: TrustedCertificates(ca), at: Instant(Duration(seconds: (1900000000 + i).rat())));
+            trust: TrustedCertificates(ca), at: Instant(Duration((1900000000 + i) * Second)));
         let path = try { verified.certificates().size(); } catch CertificateError.wrong_name { 100; };
         let total = path + 10 * CertificateChain(leaf, ca).certificates().size();
         self.run(i + 1, n, acc + total % 7);

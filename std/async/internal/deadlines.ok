@@ -8,7 +8,7 @@ import "async/channel" take Channel;
 import "async/event" take Event;
 import "async/timeout" take Within, Before, TimedOut;
 import "testing/time" take ManualClock;
-import "time" take Duration, Instant, SystemClock;
+import "time" take Duration, Instant, Millisecond, Second, SystemClock;
 
 // An origin that settles when released: with a value or a failure.
 hidden object HeldOrigin {
@@ -54,7 +54,7 @@ hidden object GatedSender {
 async test "an origin that settles with its timer wins over Within and Before" {
     let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
-    let limit = Duration(seconds: 1.rat());
+    let limit = Duration(Second);
     let held = HeldOrigin();
     let within is Within<int> = Within(origin: held.value(), limit: limit, clock: clock);
     let within_outcome is async () is int = within.outcome;
@@ -100,7 +100,7 @@ async test "an origin that settles with its timer wins over Within and Before" {
 async test "a channel receive that settles with its timer wins over Within" {
     let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
-    let limit = Duration(seconds: 1.rat());
+    let limit = Duration(Second);
     let channel is Channel<int> = Channel(capacity: 0);
     let gate = Event();
     let send is async () is void = GatedSender(gate: gate, channel: channel).run;
@@ -129,7 +129,7 @@ async test "a channel receive that settles with its timer wins over Within" {
 async test "an origin still running when its timer settles is cancelled" {
     let clock = ManualClock(Instant(unix_seconds: 0));
     defer clock.close();
-    let limit = Duration(seconds: 1.rat());
+    let limit = Duration(Second);
     let held = HeldOrigin();
     let origin = held.value();
     let within is Within<int> = Within(origin: origin, limit: limit, clock: clock);
@@ -294,14 +294,14 @@ hidden object Deadlines {
 hidden object Seconds {
     Seconds();
 
-    of(count is int) is Duration { Duration(seconds: count.rat()); }
+    of(count is int) is Duration { Duration(count * Second); }
 }
 
 // Lets every task woken so far run to its next suspension.
 hidden object Turns {
     Turns();
 
-    async drained() is void { await SystemClock().wait(Duration(seconds: rat(1, 1000))); }
+    async drained() is void { await SystemClock().wait(Duration(Millisecond)); }
 }
 
 // #1335 (owner, 2026-12-05): the deadline asks the origin to stop; an origin

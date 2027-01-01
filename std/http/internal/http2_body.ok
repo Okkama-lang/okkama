@@ -37,7 +37,7 @@ object Http2Body does BodyReading {
         connection is Http2Connection,
         stream is Http2Stream,
         most is int,
-        idle is Duration = Duration(seconds: 0.rat()),
+        idle is Duration = Duration(0),
         clock is Timing = SystemClock(),
         waiting is Maybe<() is void> = Maybe<() is void>.none
     ) {

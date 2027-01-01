@@ -2,7 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "time" take Duration, Instant, MonotonicInstant;
+import "time" take Duration, Instant, MonotonicInstant, Second;
 import "compare" take Order;
 
 object Bench {
@@ -13,11 +13,11 @@ object Bench {
             return acc;
         }
         let v = i % 23 + 1;
-        let a = Instant(Duration(seconds: v.rat()));
-        let b = Instant(Duration(seconds: 0.rat()));
-        let m = MonotonicInstant(Duration(seconds: v.rat()));
-        let z = MonotonicInstant(Duration(seconds: 0.rat()));
-        let result = a.minus(b).nanoseconds() + a.string().length() + m.plus(Duration(seconds: 1.rat())).minus(
+        let a = Instant(Duration(v * Second));
+        let b = Instant(Duration(0));
+        let m = MonotonicInstant(Duration(v * Second));
+        let z = MonotonicInstant(Duration(0));
+        let result = a.minus(b).nanoseconds() + a.string().length() + m.plus(Duration(Second)).minus(
             z
         ).nanoseconds() + (if a.order(b) == Order.greater {
             1;

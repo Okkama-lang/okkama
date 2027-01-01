@@ -7,7 +7,7 @@ import "web/around" take BearerAuth;
 import "http" take Header, Headers, Method, MethodName, Request, Responding;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
-import "time" take Duration;
+import "time" take Duration, Second;
 import "io/stdout" take Stdout;
 
 // An admin area behind a bearer token, one path with two methods written as
@@ -66,7 +66,7 @@ async main() is int {
     }
 
     client.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
     out.writeln("drained");
     0;
 }

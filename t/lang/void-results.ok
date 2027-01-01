@@ -14,7 +14,7 @@ import "async/timeout" take Within, Before, TimedOut;
 import "async/collect" take Raced, FirstSuccessful, FutureCompletions;
 import "async/scope" take FutureScope, Supervising;
 import "async/atomic" take Atomic;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, Second, SystemClock;
 
 enum Broken is Error = (refused);
 
@@ -25,13 +25,13 @@ object Job {
     Job(:done, :cleaned);
 
     async run() is void {
-        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        await SystemClock().wait(Duration(Millisecond));
         self.done.replace(self.done.value() + 1);
     }
 
     async stall() is void {
         defer self.cleaned.replace(self.cleaned.value() + 1);
-        await SystemClock().wait(Duration(seconds: 30.rat()));
+        await SystemClock().wait(Duration(30 * Second));
         self.done.replace(100);
     }
 
@@ -51,7 +51,7 @@ object Relay<T> {
     Relay(:origin);
 
     limited() is Within<T> {
-        Within(origin: self.origin, limit: Duration(seconds: 30.rat()), clock: SystemClock());
+        Within(origin: self.origin, limit: Duration(30 * Second), clock: SystemClock());
     }
 }
 
@@ -94,7 +94,7 @@ object Batch {
 async main() is int {
     let t = Tap(16);
     let clock = SystemClock();
-    let long = Duration(seconds: 30.rat());
+    let long = Duration(30 * Second);
     let done = Atomic(0);
     let cleaned = Atomic(0);
     let job = Job(done: done, cleaned: cleaned);
@@ -113,7 +113,7 @@ async main() is int {
     };
     t = t.is(failed, "refused", "the void action's own error arrives as itself");
 
-    let short = Duration(seconds: rat(20, 1000));
+    let short = Duration(20 * Millisecond);
     let timed = try {
         await Within(origin: job.stall(), limit: short, clock: clock).outcome();
         "completed";

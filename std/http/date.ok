@@ -12,7 +12,7 @@ import "compare" take Comparing, Order;
 import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidArgument;
 import "http" take HttpError;
-import "time" take Date, Duration, Instant, TimeError;
+import "time" take Date, Duration, Instant, Millisecond, TimeError;
 
 // A date as HTTP writes it: a whole second in GMT.
 object HttpDate does Comparing<HttpDate> {
@@ -164,11 +164,11 @@ test "an HTTP date is a whole second in GMT, before 1970 too" {
         test.is(HttpDate(HttpDate(text).instant()), HttpDate(text));
     }
     test.is(
-        HttpDate(Instant(Duration(seconds: rat(3, 2)))).string(),
+        HttpDate(Instant(Duration(1500 * Millisecond))).string(),
         "Thu, 01 Jan 1970 00:00:01 GMT"
     );
     test.is(
-        HttpDate(Instant(Duration(seconds: rat(-1, 2)))).string(),
+        HttpDate(Instant(Duration(-500 * Millisecond))).string(),
         "Wed, 31 Dec 1969 23:59:59 GMT"
     );
     test.is(zero.order(HttpDate("Sun, 06 Nov 1994 08:49:37 GMT")), Order.less);

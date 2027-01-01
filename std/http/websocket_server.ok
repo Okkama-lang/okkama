@@ -44,7 +44,7 @@ import "http/websocket_origin" take SameOriginWebSockets, WebSocketAllowing;
 import "io" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/endpoint" take IpEndpoint;
-import "time" take Duration, SystemClock, Timing;
+import "time" take Duration, Millisecond, Second, SystemClock, Timing;
 import "url" take Url;
 
 // The answer that turns a request into a WebSocket connection and gives it to an application.
@@ -66,8 +66,8 @@ object WebSocketUpgrade does Answering, Upgrading {
         protocols is WebSocketProtocols = WebSocketProtocols(),
         limits is WebSocketLimits = WebSocketLimits(),
         access is WebSocketAllowing = SameOriginWebSockets(),
-        opening is Duration = Duration(seconds: 5.rat()),
-        closing is Duration = Duration(seconds: 5.rat()),
+        opening is Duration = Duration(5 * Second),
+        closing is Duration = Duration(5 * Second),
         clock is Timing = SystemClock()
     ) {
         confirm opening.seconds() > 0.rat() && closing.seconds() > 0.rat()
@@ -289,7 +289,7 @@ hidden object UpgradeTestExchange {
             application: application,
             context: self.context(),
             protocols: protocols,
-            closing: Duration(seconds: rat(1, 5))
+            closing: Duration(200 * Millisecond)
         );
         await upgrade.upgraded(
             UpgradedConnection(
@@ -324,7 +324,7 @@ test "an upgrade answers with 101 and takes the connection; its times are over 0
         WebSocketUpgrade(
             application: UpgradeTestApplication(false),
             context: exchange.context(),
-            opening: Duration(seconds: 0.rat())
+            opening: Duration(0)
         );
     };
 }

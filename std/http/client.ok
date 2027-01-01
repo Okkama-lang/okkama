@@ -16,7 +16,7 @@ module http/client v1.0.0;
 // Every part is replaced by name:
 //
 //     HttpClient(redirects: 5, cookies: MemoryCookieJar());
-//     HttpClient(timeouts: ClientTimeouts(headers: Duration(seconds: 5.rat())), protocols: HttpProtocols.both);
+//     HttpClient(timeouts: ClientTimeouts(headers: Duration(5 * Second)), protocols: HttpProtocols.both);
 //     HttpClient(endpoints: LoopbackEndpoints());                                     // a server on this machine
 //     HttpClient(proxy: Proxy("http://proxy.internal:3128"));                         // or EnvironmentProxy(), see http/proxy
 //
@@ -70,7 +70,7 @@ import "net/tcp" take TcpConnection, TcpListener, TcpListening;
 import "net/tls" take TlsClientPolicy;
 import "os/environment" take Environment;
 import "strings" take Number;
-import "time" take Duration, SystemClock, Timing;
+import "time" take Duration, Millisecond, Second, SystemClock, Timing;
 import "url" take QueryParameter, Url;
 
 // An HTTP client.
@@ -800,7 +800,7 @@ async test "a mixed client opens a second connection while the first body is unr
     let second_getting = spawn get(base + "/b", Headers());
     let accepted is Within<TcpConnection> = Within(
         origin: second_accepted,
-        limit: Duration(seconds: 10.rat()),
+        limit: Duration(10 * Second),
         clock: SystemClock()
     );
     let two = await accepted.outcome();
@@ -833,12 +833,12 @@ async test "at its connection limit a mixed client waits for the conversation in
     await one.write(Utf8Encoded("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfir").bytes());
     let first = await first_getting;
     let second_getting = spawn get(base + "/b", Headers());
-    await SystemClock().wait(Duration(seconds: rat(1, 10)));
+    await SystemClock().wait(Duration(100 * Millisecond));
     await one.write(Utf8Encoded("st").bytes());
     test.is(await first.text(), "first");
     let asked is Within<string> = Within(
         origin: LoopbackRequest(one).text(),
-        limit: Duration(seconds: 10.rat()),
+        limit: Duration(10 * Second),
         clock: SystemClock()
     );
     test.ok((await asked.outcome()).starts_with("GET /b HTTP/1.1\r\n"));

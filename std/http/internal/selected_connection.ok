@@ -29,7 +29,7 @@ import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsIdentity, TlsServerHandshake,
     TlsServerPolicy, TlsVersion;
 import "testing/time" take ManualClock;
-import "time" take Duration, Instant, SystemClock, Timing;
+import "time" take Duration, Instant, Millisecond, Second, SystemClock, Timing;
 import "url" take Url, UrlHost;
 
 // Opens a connection to the server of a URL, or to a proxy for it, and speaks what ALPN selected or the version for http.
@@ -490,10 +490,10 @@ async test "a session waits for a 100 on the clock its connection is given" {
     let pending = spawn exchanging(request);
     for 0..5000 -> attempt {
         last if clock.pending() > 0;
-        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        await SystemClock().wait(Duration(Millisecond));
     }
     test.is(clock.pending(), 1);
-    clock.advance(Duration(seconds: 1.rat()));
+    clock.advance(Duration(Second));
     test.ok(try {
         await pending;
         false;

@@ -6,7 +6,8 @@ import "async/event" take Event;
 import "async/lock" take Lock;
 import "async/timeout" take Before, Within, TimedOut;
 import "io" take ByteBuffer, ByteInput;
-import "time" take Duration, Instant, MonotonicInstant, SystemClock, Timing;
+import "time" take Duration, Hour, Instant, Millisecond, MonotonicInstant, Second, SystemClock,
+    Timing;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "encoding/binary" take IntegerBytes;
 import "json" take Json, JsonField, ParsedJson, JsonError, JsonKind;
@@ -136,7 +137,7 @@ object Port {
         method is string,
         payload is Json = Json(),
         bytes is @byte = [],
-        timeout is Duration = Duration(seconds: 30.rat()),
+        timeout is Duration = Duration(30 * Second),
     ) is PortReply {
         await self.ask(PortRequest(method, PortJsonPayload(payload), bytes), timeout);
     }
@@ -147,7 +148,7 @@ object Port {
         method is string,
         payload is Cbor,
         bytes is @byte = [],
-        timeout is Duration = Duration(seconds: 30.rat()),
+        timeout is Duration = Duration(30 * Second),
     ) is PortReply {
         await self.ask(PortRequest(method, PortCborPayload(payload), bytes), timeout);
     }
@@ -668,7 +669,7 @@ hidden object PortSession {
         // Give the error stream a moment to reach its end.
         let draining is Before<Event> = Before(
             origin: drained.wait(),
-            deadline: clock.monotonic_instant() + Duration(seconds: rat(200, 1000)),
+            deadline: clock.monotonic_instant() + Duration(200 * Millisecond),
             clock: clock,
         );
         try {
@@ -1051,7 +1052,7 @@ hidden object PortTestCall {
     has method is string;
     has timeout is Duration;
 
-    PortTestCall(port is Port, method is string, timeout is Duration = Duration(seconds: 5.rat())) {
+    PortTestCall(port is Port, method is string, timeout is Duration = Duration(5 * Second)) {
         self.port = port;
         self.method = method;
         self.timeout = timeout;
@@ -1268,7 +1269,7 @@ async test "a hung helper times out, is stopped and replaced; calls in flight th
     defer port.close();
     let waiting = spawn PortTestCall(port: port, method: "slow").error();
     test.is(
-        await PortTestCall(port: port, method: "hang", timeout: Duration(seconds: rat(200, 1000)))
+        await PortTestCall(port: port, method: "hang", timeout: Duration(200 * Millisecond))
             .error(),
         PortError.timed_out("hang")
     );
@@ -1289,20 +1290,15 @@ async test "a port's timeouts run on the clock it was given" {
     let port = Port(command: script.command(), clock: clock);
     defer port.close();
     test.is(await PortTestCall(port: port, method: "ping").run(), "\"up\"");
-    let waiting = spawn PortTestCall(
-        port: port,
-        method: "hang",
-        timeout: Duration(seconds: 3600.rat())
-    )
-        .error();
+    let waiting = spawn PortTestCall(port: port, method: "hang", timeout: Duration(Hour)).error();
     loop {
         last if clock.pending() > 0;
-        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        await SystemClock().wait(Duration(Millisecond));
     }
-    clock.advance(Duration(seconds: 3601.rat()));
+    clock.advance(Duration(3601 * Second));
     let bounded is Within<PortError> = Within(
         origin: waiting,
-        limit: Duration(seconds: 10.rat()),
+        limit: Duration(10 * Second),
         clock: SystemClock()
     );
     test.is(await bounded.outcome(), PortError.timed_out("hang"));
@@ -1314,11 +1310,7 @@ async test "a helper that does not read its input times out on a large write" {
     let upload is @byte = (0..262144).map() -> n { byte(n % 256); };
     test.is(
         try {
-            await port.call(
-                method: "upload",
-                bytes: upload,
-                timeout: Duration(seconds: rat(300, 1000))
-            );
+            await port.call(method: "upload", bytes: upload, timeout: Duration(300 * Millisecond));
             PortError.closed;
         }
         catch e is PortError {
@@ -1344,9 +1336,9 @@ async test "a helper whose request was cut short is replaced" {
     defer port.close();
     let upload is @byte = (0..262144).map() -> n { byte(n % 256); };
     let call is async (string, Json, @byte, Duration) is PortReply = port.call;
-    let sending = spawn call("upload", Json(), upload, Duration(seconds: 20.rat()));
+    let sending = spawn call("upload", Json(), upload, Duration(20 * Second));
     let waiting = spawn PortTestCall(port: port, method: "slow").error();
-    await SystemClock().wait(Duration(seconds: rat(200, 1000)));
+    await SystemClock().wait(Duration(200 * Millisecond));
     sending.cancel();
     test.is(await waiting, PortError.crashed("slow", "stopped: a request to it was cut short"));
     test.is(await PortTestCall(port: port, method: "ping").run(), "\"fresh\"");
@@ -1359,10 +1351,8 @@ async test "a pool sends a call to the helper with the fewest calls in flight" {
         .says(Json(JsonField("kind", "reply"), JsonField("id", 1), JsonField("payload", "one")));
     let pool = Port(command: script.command(), instances: 2);
     defer pool.close();
-    let left = spawn PortTestCall(port: pool, method: "ping", timeout: Duration(seconds: 2.rat()))
-        .run();
-    let right = spawn PortTestCall(port: pool, method: "ping", timeout: Duration(seconds: 2.rat()))
-        .run();
+    let left = spawn PortTestCall(port: pool, method: "ping", timeout: Duration(2 * Second)).run();
+    let right = spawn PortTestCall(port: pool, method: "ping", timeout: Duration(2 * Second)).run();
     test.is(await left, "\"one\"");
     test.is(await right, "\"one\"");
 }

@@ -4,7 +4,7 @@ import "mail/message" take MailMessage, ParsedMail;
 import "mail/mailbox" take Maildir;
 import "fs" take TemporaryDirectory;
 import "random" take PcgRandom;
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Instant, MonotonicInstant, Second, Timing;
 import "io/stdout" take Stdout;
 
 // An e-mail from its fields: MailMessage(from:, to:, subject:, text:) adds
@@ -17,9 +17,9 @@ import "io/stdout" take Stdout;
 object FixedClock does Timing {
     FixedClock();
 
-    instant() is Instant { Instant(Duration(seconds: 1700000000.rat())); }
+    instant() is Instant { Instant(Duration(1700000000 * Second)); }
 
-    monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 0.rat())); }
+    monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(0)); }
 
     async wait(duration is Duration) is void {}
 }

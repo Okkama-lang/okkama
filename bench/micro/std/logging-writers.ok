@@ -4,7 +4,7 @@ import "../support/harness" take Measurement;
 
 import "logging/record" take LogRecord;
 import "logging/level" take LogLevel;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 import "json" take Json, JsonField;
 import "logging/write" take CollectedLogs, BroadcastLogs, BestEffortLogs, FallbackLogs;
 import "logging/filter" take AllowedLogs;
@@ -19,7 +19,7 @@ object Bench {
         let x = v.string();
         let levels is @LogLevel = [LogLevel.debug, LogLevel.info, LogLevel.warning, LogLevel.error, LogLevel.critical];
         let level = levels[i % 5];
-        let record = LogRecord(time: Instant(Duration(seconds: (1700000000 + i).rat())), level: level, name: "app." + ["db", "web"][i % 2], message: "m" + x,
+        let record = LogRecord(time: Instant(Duration((1700000000 + i) * Second)), level: level, name: "app." + ["db", "web"][i % 2], message: "m" + x,
             fields: Json(JsonField("password", "s" + x), JsonField("id", v)), process: 42);
         let kept = CollectedLogs();
         let other = CollectedLogs();

@@ -40,7 +40,7 @@ import "net/dns" take Resolving, SystemResolution;
 import "net/tcp" take TcpConnecting, TcpListening;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsIdentity, TlsServerPolicy, TlsVersion;
 import "random" take SecureRandom;
-import "time" take Duration, SystemClock, Timing;
+import "time" take Duration, Millisecond, Second, SystemClock, Timing;
 import "url" take Url, UrlHost;
 
 // Opens connections to one address.
@@ -65,8 +65,8 @@ object WebSocketConnecting {
         trust is TrustStore = SystemTrustStore(),
         endpoints is EndpointAllowing = PublicEndpoints(),
         limits is WebSocketLimits = WebSocketLimits(),
-        opening is Duration = Duration(seconds: 30.rat()),
-        closing is Duration = Duration(seconds: 5.rat()),
+        opening is Duration = Duration(30 * Second),
+        closing is Duration = Duration(5 * Second),
         clock is Timing = SystemClock()
     ) {
         let parts = Url(url);
@@ -96,8 +96,8 @@ object WebSocketConnecting {
         resolver is Resolving = SystemResolution(),
         endpoints is EndpointAllowing = PublicEndpoints(),
         limits is WebSocketLimits = WebSocketLimits(),
-        opening is Duration = Duration(seconds: 30.rat()),
-        closing is Duration = Duration(seconds: 5.rat()),
+        opening is Duration = Duration(30 * Second),
+        closing is Duration = Duration(5 * Second),
         clock is Timing = SystemClock()
     ) {
         let parts = Url(url);
@@ -301,7 +301,7 @@ async test "a client talks to a server over loopback and closes" {
     };
     test.is(await refused("/closed", page), Status.unauthorized);
     test.is(await refused("/echo", Headers()), Status.forbidden);
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
 }
 
 // A certificate of localhost and 127.0.0.1 for tests, and the authority that signed it.
@@ -342,7 +342,7 @@ async test "a client speaks TLS to a wss address, and checks the server" {
         )
             .connection();
     };
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
 }
 
 async test "a client reaches public addresses only, unless it is told otherwise" {
@@ -357,7 +357,7 @@ async test "a server that keeps silent is not waited for" {
         await WebSocketConnecting(
             url: "ws://127.0.0.1:" + listener.port().string() + "/",
             endpoints: LoopbackEndpoints(),
-            opening: Duration(seconds: rat(1, 20))
+            opening: Duration(50 * Millisecond)
         )
             .connection();
     };
@@ -370,7 +370,7 @@ test "an address and a time that cannot be kept are refused at once" {
         };
     }
     test.throws(InvalidArgument) {
-        WebSocketConnecting(url: "wss://example.test/", closing: Duration(seconds: 0.rat()));
+        WebSocketConnecting(url: "wss://example.test/", closing: Duration(0));
     };
     test.throws(InvalidArgument) {
         WebSocketConnecting(

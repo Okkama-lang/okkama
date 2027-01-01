@@ -46,7 +46,7 @@ import "error" take InvalidArgument, InvalidState;
 import "fs" take PermissionMode;
 import "io" take ByteBuffer;
 import "io/stream" take Closing, Writing;
-import "time" take Date, Duration, Instant, TimeError;
+import "time" take Date, Duration, Instant, Millisecond, TimeError;
 
 // How files are written.
 //
@@ -1202,7 +1202,7 @@ test "a comment and a byte of an end record in it do not hide the end of the arc
 }
 
 test "a written ZIP archive reads back with everything ZIP holds" {
-    let at = Instant(Duration(seconds: rat(3400000001, 2)));
+    let at = Instant(Duration(1700000000500 * Millisecond));
     let old = Instant(unix_seconds: -5);
     let far = Instant(unix_seconds: 4000000000);
     let bytes = ZipArchive(

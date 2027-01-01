@@ -4,7 +4,7 @@ import "../support/harness" take Measurement;
 
 import "logging/record" take LogRecord;
 import "logging/level" take LogLevel;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 import "json" take Json, JsonField;
 import "logging/queue" take QueuedLogs, LogOverflow;
 import "logging/write" take CollectedLogs;
@@ -38,7 +38,7 @@ object QueueRound {
         let queued = QueuedLogs(origin: collected, capacity: 8, overflow: LogOverflow.reject, scope: scope);
         let fields = Json(JsonField("n", round));
         for (0..1 + round % 3) -> k {
-            queued.write(LogRecord(time: Instant(Duration(seconds: 1700000000.rat())), level: LogLevel.info, name: "app", message: "m" + k.string(), fields: fields, process: 1));
+            queued.write(LogRecord(time: Instant(Duration(1700000000 * Second)), level: LogLevel.info, name: "app", message: "m" + k.string(), fields: fields, process: 1));
         }
         await queued.drain();
         queued.close();

@@ -26,7 +26,7 @@ import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/failure" take NetworkError;
 import "net/tls" take TlsError;
 import "testing/time" take ManualClock;
-import "time" take Duration, Instant, SystemClock, Timing;
+import "time" take Duration, Instant, Millisecond, Second, SystemClock, Timing;
 
 // One connection.
 object Http1Conversation does HttpConversation, Closing {
@@ -47,7 +47,7 @@ object Http1Conversation does HttpConversation, Closing {
         owner is Closing,
         limits is HttpLimits = HttpLimits(),
         forward is Maybe<Headers> = Maybe<Headers>.none,
-        continue_wait is Duration = Duration(seconds: 1.rat()),
+        continue_wait is Duration = Duration(Second),
         clock is Timing = SystemClock()
     ) {
         confirm continue_wait.seconds() >= 0.rat()
@@ -474,9 +474,9 @@ async test "a wait for 100 has an end" {
     ));
     for 0..5000 -> _attempt {
         last if clock.pending() > 0;
-        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        await SystemClock().wait(Duration(Millisecond));
     }
-    clock.advance(Duration(seconds: 1.rat()));
+    clock.advance(Duration(Second));
     test.throws(TimedOut) {
         await pending;
     };

@@ -6,7 +6,7 @@ module app v1.0.0;
 import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "os/environment" take Environment;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 
 object Pool {
     has name is string;
@@ -32,7 +32,7 @@ object Tail {
 
     async destroy {
         Stdout().writeln("closing tail");
-        await SystemClock().wait(Duration(seconds: rat(1, 100)));
+        await SystemClock().wait(Duration(10 * Millisecond));
         Stdout().writeln("off: tail");
     }
 }

@@ -1,10 +1,10 @@
 import "async/timeout" take Within, TimedOut;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 
 // Blocking calls that never poll learn of the limit's cancellation from the watcher (#1289): its callback wakes a
 // condition, its future wakes a parked thread; each returns well before its 10 s limit.
 async main() is int {
-    let limit = Duration(seconds: rat(50, 1000));
+    let limit = Duration(50 * Millisecond);
     let watched = try {
         await Within(origin: wait_watched(limit_ms: 10000), limit: limit, clock: SystemClock()).outcome();
         "completed";

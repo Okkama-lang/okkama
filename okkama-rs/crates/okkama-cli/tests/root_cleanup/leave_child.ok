@@ -15,7 +15,7 @@ import "async/event" take Event;
 import "async/timeout" take Within, TimedOut;
 import "async/collect" take Raced;
 import "os/environment" take Environment;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 
 object Keeper {
     Keeper();
@@ -39,7 +39,7 @@ object Sleeper {
     Sleeper();
 
     async sleeps(ms is int) is int {
-        await SystemClock().wait(Duration(seconds: rat(ms, 1000)));
+        await SystemClock().wait(Duration(ms * Millisecond));
         ms;
     }
 }
@@ -52,7 +52,7 @@ object Diver {
 
     async dive(depth is int, child is Future<int>) is int {
         if depth == 0 {
-            await SystemClock().wait(Duration(seconds: rat(1, 100)));
+            await SystemClock().wait(Duration(10 * Millisecond));
             return 0;
         }
         let below = await self.dive(depth - 1, child);
@@ -70,7 +70,7 @@ object Diver {
             Stdout().writeln("at " + at.string() + ": " + left);
         }
         if shape == "within_end" || shape == "within_scope" {
-            let bounded is Within<int> = Within(origin: Keeper().holds(child), limit: Duration(seconds: rat(1, 200)),
+            let bounded is Within<int> = Within(origin: Keeper().holds(child), limit: Duration(5 * Millisecond),
                 clock: SystemClock());
             let left = try { (await bounded.outcome()).string(); } catch e is TimedOut { "within timed out"; };
             Stdout().writeln("at " + at.string() + ": " + left);

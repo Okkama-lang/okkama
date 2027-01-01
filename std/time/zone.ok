@@ -19,8 +19,8 @@ import "error" take InvalidArgument;
 import "runtime/calendar" take calendar_read, instant_text;
 import "runtime/time_zone" take timezone_abbreviation, timezone_daylight, timezone_instants,
     timezone_known, timezone_offset, timezone_version;
-import "time" take Date, Duration, Instant, LocalDateTime, MonotonicInstant, SystemClock, TimeError,
-    Timing;
+import "time" take Date, Duration, Instant, LocalDateTime, MonotonicInstant, Second, SystemClock,
+    TimeError, Timing;
 
 // Which of two moments when clocks go back and show an hour twice.
 enum Fold = (earlier, later);
@@ -53,7 +53,9 @@ object Zone does TimeZone {
     name() is string { name; }
 
     // How far its clocks are ahead of UTC at that moment.
-    offset(at is Instant) is Duration { Duration(timezone_offset(name, at.unix_seconds()).rat()); }
+    offset(at is Instant) is Duration {
+        Duration(timezone_offset(name, at.unix_seconds()) * Second);
+    }
 
     // Whether daylight saving time is in effect then.
     daylight_saving(at is Instant) is bool { timezone_daylight(name, at.unix_seconds()); }
@@ -70,7 +72,7 @@ object Zone does TimeZone {
         let found = timezone_instants(name, seconds);
         confirm found.size() > 0 else throw TimeError.skipped(name);
         let moment = if fold == Fold.later: found[found.size() - 1] else: found[0];
-        shown + Duration((moment - seconds).rat());
+        shown + Duration((moment - seconds) * Second);
     }
 }
 
@@ -148,7 +150,7 @@ object ZonedDateTime does Comparing<ZonedDateTime> {
     ZonedDateTime(text is string) {
         instant = Instant(text);
         let read = calendar_read(text, "%Y-%m-%dT%H:%M:%S%.f%z", 7);
-        zone = FixedZone(Duration(read[7].rat()));
+        zone = FixedZone(Duration(read[7] * Second));
     }
 
     // The moment.

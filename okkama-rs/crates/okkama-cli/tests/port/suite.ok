@@ -6,7 +6,7 @@ import "os/port" take Port, PortError, PortCodec;
 import "json" take Json, JsonField;
 import "cbor" take Cbor, CborEntry;
 import "async/atomic" take Atomic;
-import "time" take Duration;
+import "time" take Duration, Millisecond, Second;
 import "io/stdout" take Stdout;
 
 // std's os/port against a real Rust helper (#1081): okkama-port's
@@ -132,7 +132,7 @@ hidden object PortErrorName {
 async main() is int {
     let out = Stdout();
     let helper = Environment().text("OKKAMA_PORT_TEST_HELPER");
-    let short = Duration(seconds: rat(300, 1000));
+    let short = Duration(300 * Millisecond);
     let port = Port(command: Command(helper));
     defer port.close();
 
@@ -196,7 +196,7 @@ async main() is int {
     let waiting = spawn Outcome(
         port: port,
         method: "sleep",
-        timeout: Duration(seconds: 5.rat()),
+        timeout: Duration(5 * Second),
         payload: Json(JsonField("ms", 2000)),
     ).run();
     out.writeln(await Outcome(port: port, method: "hang", timeout: short).run());

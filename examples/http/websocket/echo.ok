@@ -10,7 +10,7 @@ import "http/websocket_client" take WebSocketConnecting;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
 import "url" take Url;
-import "time" take Duration;
+import "time" take Duration, Second;
 import "io/stdout" take Stdout;
 
 // A WebSocket server and client in one program. The handler answers with a
@@ -57,6 +57,6 @@ async main() is int {
     await connection.close();
     out.writeln("closed: ", connection.closed());
 
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
     0;
 }

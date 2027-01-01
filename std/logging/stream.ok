@@ -19,7 +19,7 @@ import "logging/write" take LogWriting;
 import "runtime/stdio" take log_write, log_drain, log_dropped, log_buffer_limit;
 import "terminal" take Terminal, TerminalStream;
 import "terminal/style" take Color, ColorPolicy, StyledText, TextStyle;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Millisecond, Minute;
 import "time/zone" take FixedZone, TimeZone;
 
 // Records as text or JSON lines on standard error, without waiting for the sink.
@@ -38,7 +38,7 @@ object StderrLogs does LogWriting {
     // Captures and the threadless playground ignore the limit.
     StderrLogs(
         json is bool = false,
-        zone is TimeZone = FixedZone(Duration(seconds: 0.rat())),
+        zone is TimeZone = FixedZone(Duration(0)),
         limit is int = 1048576
     ) {
         self.json = json;
@@ -79,7 +79,7 @@ object StreamLogs does LogWriting {
     StreamLogs(
         origin is Writing,
         json is bool = false,
-        zone is TimeZone = FixedZone(Duration(seconds: 0.rat()))
+        zone is TimeZone = FixedZone(Duration(0))
     ) {
         self.origin = origin;
         self.json = json;
@@ -116,7 +116,7 @@ object TerminalLogs does LogWriting {
             LogLevel.critical: TextStyle(Color.red, bold: true)
         ],
         json is bool = false,
-        zone is TimeZone = FixedZone(Duration(seconds: 0.rat()))
+        zone is TimeZone = FixedZone(Duration(0))
     ) {
         self.terminal = terminal;
         self.styles = styles;
@@ -142,7 +142,7 @@ hidden object StreamLogRecords {
     StreamLogRecords();
 
     records() is @LogRecord {
-        let time = Instant(Duration(seconds: rat(1700000000123, 1000)));
+        let time = Instant(Duration(1700000000123 * Millisecond));
         let fields = Json(JsonField("ключ", "значение"), JsonField("count", 7));
         let failed = Maybe<Error>.some(InvalidState.because("closed"));
         let quiet = Maybe<Error>.none;
@@ -169,7 +169,7 @@ test "a stream gets one line per record, text or JSON" {
     let objects is @string = records.map() -> record { record.json_line() + "\n"; };
     test.is(Utf8Decoded(json.content()).string(), objects.join(""));
     let east = ByteBuffer();
-    StreamLogs(origin: east, zone: FixedZone(name: "east", offset: Duration(seconds: 19800.rat())))
+    StreamLogs(origin: east, zone: FixedZone(name: "east", offset: Duration(330 * Minute)))
         .write(records[1]);
     test.ok(Utf8Decoded(east.content()).string().starts_with("2023-11-15T03:43:20.123+05:30 "));
     test.ok(StreamLogs(text).enabled("app", LogLevel.debug));
@@ -179,8 +179,8 @@ test "a stream gets one line per record, text or JSON" {
 async test "stderr text matches synchronous streams" {
     let records = StreamLogRecords().records();
     for [
-        FixedZone(Duration(seconds: 0.rat())),
-        FixedZone(name: "east", offset: Duration(seconds: 19800.rat()))
+        FixedZone(Duration(0)),
+        FixedZone(name: "east", offset: Duration(330 * Minute))
     ] -> zone {
         let synchronous = StreamLogs(origin: Stderr(), zone: zone);
         let buffered = StderrLogs(zone: zone);
@@ -201,7 +201,7 @@ async test "stderr JSON matches synchronous streams" {
     let synchronous = StreamLogs(origin: Stderr(), json: true);
     let buffered = StderrLogs(
         json: true,
-        zone: FixedZone(name: "east", offset: Duration(seconds: 19800.rat()))
+        zone: FixedZone(name: "east", offset: Duration(330 * Minute))
     );
     for records -> record {
         synchronous.write(record);

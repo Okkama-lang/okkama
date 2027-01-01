@@ -28,7 +28,7 @@ fn compile(body: &str) -> okkama_sparrow::Program {
         import "async/internal/discarding" take DiscardingFutureGroup;
         import "db/sqlite" take SqliteMemory;
         import "db/pool" take DbPool, PoolOptions;
-        import "time" take Duration, SystemClock;
+        import "time" take Duration, Millisecond, SystemClock;
         object Res {{
             has name is string;
             has log is Atomic<string>;
@@ -112,7 +112,7 @@ fn compile(body: &str) -> okkama_sparrow::Program {
             async step(gate is Event, done is Event, log is Atomic<string>) is Res {{
                 await gate.wait(); done.set(); Res(name: "", log: log);
             }}
-            async pause() is void {{ await SystemClock().wait(Duration(seconds: rat(1, 1000))); }}
+            async pause() is void {{ await SystemClock().wait(Duration(Millisecond)); }}
             async quick(lamp is Res, log is Atomic<string>) is Res {{ lamp.label(); Res(name: "C", log: log); }}
             async waits(group is DiscardingFutureGroup<Res>, done is Event) is void {{ await group.wait(); done.set(); }}
         }}

@@ -24,7 +24,7 @@ import "net/dns" take FixedResolution, Resolving;
 import "net/endpoint" take IpEndpoint;
 import "net/tls" take TlsClientPolicy;
 import "testing/time" take ManualClock;
-import "time" take Duration, Instant, SystemClock, Timing;
+import "time" take Duration, Instant, Millisecond, Second, SystemClock, Timing;
 import "url" take Url;
 
 // The conversations of a client. Every one holds one of connections. An HTTP/1.1 conversation in use, or one still connecting
@@ -1056,7 +1056,7 @@ hidden object PoolTesting {
         await operation.acquisition(
             host,
             Url("http://" + host + "/"),
-            Duration(seconds: 5.rat()),
+            Duration(5 * Second),
             SystemClock()
         );
     }
@@ -1151,7 +1151,7 @@ async test "a step that takes longer than its timeout names the step" {
     let clock = ManualClock(Instant(unix_seconds: 0));
     let deadline is ClientDeadline<int> = ClientDeadline(
         origin: spawn waiting(),
-        limit: Duration(seconds: 2.rat()),
+        limit: Duration(2 * Second),
         clock: clock,
         phase: "headers"
     );
@@ -1159,9 +1159,9 @@ async test "a step that takes longer than its timeout names the step" {
     let pending = spawn outcome();
     for 0..1000 -> attempt {
         last if clock.pending() > 0;
-        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        await SystemClock().wait(Duration(Millisecond));
     }
-    clock.advance(Duration(seconds: 2.rat()));
+    clock.advance(Duration(2 * Second));
     let phase = try {
         await pending;
         "";

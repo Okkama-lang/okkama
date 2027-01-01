@@ -13,7 +13,7 @@ module http/server v1.0.0;
 //     let listener = await TcpListening(port: 8080).listener();
 //     let server = HttpServer(listener: listener, handling: Hello()).started();
 //     …
-//     await server.drain(limit: Duration(seconds: 5.rat()));
+//     await server.drain(limit: Duration(5 * Second));
 //
 // The server speaks HTTP/1.1; with tls: it speaks HTTPS and offers HTTP/2 and HTTP/1.1 by ALPN, unless its ServerPolicy
 // names one of them. With url: it also takes WebSocket upgrades, whose Origin must match that URL. started() serves in the
@@ -69,7 +69,7 @@ import "net/failure" take NetworkError;
 import "net/ip" take IpAddress;
 import "net/tcp" take TcpConnecting, TcpConnection, TcpListener, TcpListening;
 import "net/tls" take TlsConnection, TlsError, TlsIdentity, TlsServerHandshake, TlsServerPolicy;
-import "time" take Duration, SystemClock, Timing;
+import "time" take Duration, Millisecond, Minute, Second, SystemClock, Timing;
 import "url" take Url;
 
 // An HTTP server on one listener.
@@ -665,7 +665,7 @@ hidden object HttpServerPeer {
     async finished(stream is HttpServerStream) is bool {
         let deadline is HttpServerDeadline<bool> = HttpServerDeadline(
             waiting: stream.finish(),
-            limit: Duration(seconds: 1.rat()),
+            limit: Duration(Second),
             clock: clock
         );
         let closing = deadline.outcome();
@@ -1382,15 +1382,15 @@ hidden object EndsApplication does Handling {
         let path = request::Head::target.path();
         context.watch(EndsRecord(ends: ends, path: path));
         if path == "/slow" {
-            await clock.wait(Duration(seconds: 5.rat()));
+            await clock.wait(Duration(5 * Second));
         }
         if path == "/held" {
             held.set();
-            await clock.wait(Duration(seconds: 60.rat()));
+            await clock.wait(Duration(Minute));
         }
         if path == "/failing" {
             held.set();
-            await clock.wait(Duration(seconds: rat(1, 10)));
+            await clock.wait(Duration(100 * Millisecond));
             throw InvalidState.because("broken on purpose");
         }
         if path == "/broken" {
@@ -1403,7 +1403,7 @@ hidden object EndsApplication does Handling {
     async reported(count is int) is @string {
         for 0..500 -> _attempt {
             last if ends.value().size() >= count;
-            await clock.wait(Duration(seconds: rat(1, 100)));
+            await clock.wait(Duration(10 * Millisecond));
         }
         ends.value();
     }
@@ -1458,10 +1458,10 @@ async test "the server reports what it wrote for each request (#1281)" {
     let clock = SystemClock();
     let application = EndsApplication(clock);
     let timeouts = ServerTimeouts(
-        headers: Duration(seconds: 30.rat()),
-        body_idle: Duration(seconds: 30.rat()),
-        keep_alive: Duration(seconds: 5.rat()),
-        handling: Duration(seconds: rat(3, 10))
+        headers: Duration(30 * Second),
+        body_idle: Duration(30 * Second),
+        keep_alive: Duration(5 * Second),
+        handling: Duration(300 * Millisecond)
     );
     let policy = ServerPolicy(
         protocols: HttpProtocols.http_1_1,
@@ -1487,7 +1487,7 @@ async test "the server reports what it wrote for each request (#1281)" {
         ["/ok answered 200", "/slow answered 503", "/broken cut 200"]
     );
     client.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
 }
 
 async test "the HTTP/2 server reports what it wrote for each stream (#1281)" {
@@ -1497,10 +1497,10 @@ async test "the HTTP/2 server reports what it wrote for each stream (#1281)" {
     let policy = ServerPolicy(
         protocols: HttpProtocols.http_2,
         timeouts: ServerTimeouts(
-            headers: Duration(seconds: 30.rat()),
-            body_idle: Duration(seconds: 30.rat()),
-            keep_alive: Duration(seconds: 5.rat()),
-            handling: Duration(seconds: rat(3, 10))
+            headers: Duration(30 * Second),
+            body_idle: Duration(30 * Second),
+            keep_alive: Duration(5 * Second),
+            handling: Duration(300 * Millisecond)
         ),
         connections: 8
     );
@@ -1523,7 +1523,7 @@ async test "the HTTP/2 server reports what it wrote for each stream (#1281)" {
         ["/ok answered 200", "/slow answered 503", "/broken cut 200"]
     );
     client.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
 }
 
 // A client's request of url, and what came of it.
@@ -1587,12 +1587,12 @@ async test "a request in flight when the server stops ends as shutdown (#1533)" 
     for [HttpProtocols.http_1_1, HttpProtocols.http_2] -> protocols {
         let exchange = StoppingExchange(protocols);
         test.is(
-            await exchange.end("/held", Duration(seconds: rat(1, 5))),
+            await exchange.end("/held", Duration(200 * Millisecond)),
             "/held shutdown; client cut off; out of time"
         );
         // A handler that fails by itself during the drain is answered.
         test.is(
-            await exchange.end("/failing", Duration(seconds: 30.rat())),
+            await exchange.end("/failing", Duration(30 * Second)),
             "/failing answered 500; client 500; drained"
         );
     }
@@ -1625,9 +1625,9 @@ async test "a server checks its URL and starts once" {
         await server.serve();
     };
     test.throws(InvalidArgument) {
-        await server.drain(limit: Duration(seconds: -1.rat()));
+        await server.drain(limit: Duration(-Second));
     };
-    await server.drain(limit: Duration(seconds: 1.rat()));
+    await server.drain(limit: Duration(Second));
     test.ok(server.closed());
 }
 
@@ -1661,7 +1661,7 @@ async test "a server answers over loopback, reads bodies, and drains" {
     test.ok(answer.value().starts_with("HTTP/1.1 200 OK\r\n"));
     test.ok(answer.value().ends_with("GET /absolute?y=2 "));
     client.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
     test.is(server.closed(), true);
 }
 
@@ -1693,7 +1693,7 @@ async test "a server speaks HTTP/2 over cleartext and multiplexes one connection
     test.is(await posted.text(), "POST /notes h2 body");
     test.is((await client.get(base + "/missing"))::Head::status, Status.not_found);
     client.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
     test.is(server.closed(), true);
 }
 
@@ -1731,7 +1731,7 @@ async test "a server answers HTTP/1.0 and keeps its connection only when asked" 
         test.ok(reply.value().contains("\r\nConnection: keep-alive\r\n"));
     }
     kept.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
     test.is(server.closed(), true);
 }
 
@@ -1740,10 +1740,10 @@ async test "a request body that pauses past the idle timeout is answered with 40
     let policy = ServerPolicy(
         protocols: HttpProtocols.http_1_1,
         timeouts: ServerTimeouts(
-            headers: Duration(seconds: 30.rat()),
-            body_idle: Duration(seconds: rat(100, 1000)),
-            keep_alive: Duration(seconds: 5.rat()),
-            handling: Duration(seconds: 30.rat())
+            headers: Duration(30 * Second),
+            body_idle: Duration(100 * Millisecond),
+            keep_alive: Duration(5 * Second),
+            handling: Duration(30 * Second)
         ),
         connections: 8
     );
@@ -1782,7 +1782,7 @@ async test "a request body that pauses past the idle timeout is answered with 40
     slow.close();
     test.ok(refusal.value().starts_with("HTTP/1.1 408 "));
     test.ok(refusal.value().contains("\r\nConnection: close\r\n"));
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
 }
 
 // The test CA of net/tls and its server certificate for 127.0.0.1.
@@ -1827,7 +1827,7 @@ async test "a server speaks HTTPS and offers HTTP/2 and HTTP/1.1 by ALPN" {
     test.is(plain::Head::version == HttpVersion.http_1_1, true);
     test.is(await plain.text(), "GET /two ");
     older.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
     test.is(server.closed(), true);
 }
 
@@ -1848,13 +1848,13 @@ async test "plain HTTP to an HTTPS server is refused with an alert at once (#102
     // 30-second headers timeout, but an alert (21) and the end at once.
     let answer is Within<@byte> = Within(
         origin: HttpServerRawAnswer(raw).bytes(),
-        limit: Duration(seconds: 1.rat()),
+        limit: Duration(Second),
         clock: SystemClock()
     );
     let received = await answer.outcome();
     test.ok(received.size() > 0 && received[0] == 21.byte());
     raw.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
 }
 
 // Everything a raw connection receives until its end.
@@ -1898,14 +1898,14 @@ async test "a TLS client that never speaks delays nobody else's handshake" {
     );
     let page is Within<ClientResponse> = Within(
         origin: client.get("https://127.0.0.1:" + server.port().string() + "/next"),
-        limit: Duration(seconds: 10.rat()),
+        limit: Duration(10 * Second),
         clock: SystemClock()
     );
     let answer = await page.outcome();
     test.is(await answer.text(), "GET /next ");
     client.close();
     silent.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
 }
 
 // A handshake that fails as a peer that hangs up does, once gate is set; it
@@ -1942,7 +1942,7 @@ hidden object HttpServerHandshakeDrain {
         let gate = Event();
         let handshake = HttpServerHandshake(
             waiting: HttpServerFailingHandshake(gate, Event()).connection(),
-            limit: Duration(seconds: 30.rat()),
+            limit: Duration(30 * Second),
             clock: SystemClock()
         );
         let peers is FutureGroup<@TlsConnection> = FutureGroup();
@@ -1968,7 +1968,7 @@ hidden object HttpServerHandshakeDrain {
 async test "a failed handshake closes its connection and fails nothing" {
     let failed = HttpServerHandshake(
         waiting: HttpServerFailingHandshake(Event(ready: true), Event()).connection(),
-        limit: Duration(seconds: 30.rat()),
+        limit: Duration(30 * Second),
         clock: SystemClock()
     );
     test.is((await failed.connections()).size(), 0);
@@ -1986,12 +1986,12 @@ async test "the handshake under the deadline keeps a failure it already saw out 
     let failing = Event();
     let handshake = HttpServerHandshake(
         waiting: HttpServerFailingHandshake(gate, failing).connection(),
-        limit: Duration(seconds: 30.rat()),
+        limit: Duration(30 * Second),
         clock: SystemClock()
     );
     let deadline is HttpServerDeadline<@TlsConnection> = HttpServerDeadline(
         waiting: handshake.secured(),
-        limit: Duration(seconds: 30.rat()),
+        limit: Duration(30 * Second),
         clock: SystemClock()
     );
     let peers is FutureGroup<@TlsConnection> = FutureGroup();
@@ -2033,7 +2033,7 @@ hidden object HttpServerDrainedPeer {
     async body() is @byte {
         let timed = TimedAsyncReading(
             origin: HttpServerRefusingInput(gate),
-            limit: Duration(seconds: 30.rat()),
+            limit: Duration(30 * Second),
             clock: SystemClock()
         );
         let reading = timed.bytes(16);
@@ -2063,7 +2063,7 @@ hidden object HttpServerDrainedPeer {
                 else {
                     self.refusal();
                 },
-                limit: Duration(seconds: 30.rat()),
+                limit: Duration(30 * Second),
                 clock: SystemClock()
             );
             deadline.outcome();
@@ -2205,7 +2205,7 @@ async test "an HTTP/1 server hands handling only HTTP/1 requests (#1270)" {
     test.ok(replies.value()[7].starts_with("HTTP/1.1 200 OK\r\n"));
     test.ok(replies.value()[7].ends_with("HTTP/1.1"));
     test.is(seen.value().join(" "), "HTTP/1.1");
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
 }
 
 // One request head written on a fresh connection, and all the server says
@@ -2266,10 +2266,10 @@ hidden object HttpLeavingOpener {
     async text(cancelled is bool) is string {
         let gate = Event();
         let limit = if cancelled {
-            Duration(seconds: 10.rat());
+            Duration(10 * Second);
         }
         else {
-            Duration(seconds: 3.rat());
+            Duration(3 * Second);
         };
         let client = HttpClient(
             resolver: HttpGatedResolution(gate),
@@ -2278,8 +2278,8 @@ hidden object HttpLeavingOpener {
             connections: 1,
             timeouts: ClientTimeouts(
                 connection: limit,
-                headers: Duration(seconds: 10.rat()),
-                body_idle: Duration(seconds: 10.rat())
+                headers: Duration(10 * Second),
+                body_idle: Duration(10 * Second)
             )
         );
         defer client.close();
@@ -2288,15 +2288,15 @@ hidden object HttpLeavingOpener {
         let started = clock.monotonic_instant();
         let first = spawn get(base + "/first", Headers());
         if cancelled {
-            await clock.wait(Duration(seconds: rat(2, 10)));
+            await clock.wait(Duration(200 * Millisecond));
         }
         else {
-            await clock.wait(Duration(seconds: rat(5, 2)));
+            await clock.wait(Duration(2500 * Millisecond));
         }
         let second_started = clock.monotonic_instant();
         let second = spawn get(base + "/second", Headers());
         if cancelled {
-            await clock.wait(Duration(seconds: rat(2, 10)));
+            await clock.wait(Duration(200 * Millisecond));
             first.cancel();
         }
         let left = try {
@@ -2343,7 +2343,7 @@ async test "a request waiting for the connection another opens is answered after
     );
     test.is(await h2.text(false), "timed out in time; GET /second ; GET /third ");
     test.is(await h2.text(true), "cancelled in time; GET /second ; GET /third ");
-    await multiplexed.drain(limit: Duration(seconds: 5.rat()));
+    await multiplexed.drain(limit: Duration(5 * Second));
     let plain = HttpServer(
         listener: await TcpListening(port: 0).listener(),
         handling: EchoApplication()
@@ -2355,7 +2355,7 @@ async test "a request waiting for the connection another opens is answered after
     );
     test.is(await mixed.text(false), "timed out in time; GET /second ; GET /third ");
     test.is(await mixed.text(true), "cancelled in time; GET /second ; GET /third ");
-    await plain.drain(limit: Duration(seconds: 5.rat()));
+    await plain.drain(limit: Duration(5 * Second));
 }
 
 test "a response says that the connection ends, whatever the handler said" {

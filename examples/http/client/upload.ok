@@ -9,7 +9,7 @@ import "http/endpoint" take LoopbackEndpoints;
 import "http/form" take FileBody, FormPart, MultipartBody, MultipartForm;
 import "fs" take File, TemporaryDirectory;
 import "net/tcp" take TcpListening;
-import "time" take Duration;
+import "time" take Duration, Second;
 import "io/stdout" take Stdout;
 
 // Send a form with a file, and a file by itself. A file is read while it is sent, so its size does not matter. The server is a
@@ -74,6 +74,6 @@ async main() is int {
     let kept = await client.put(site + "/backup", FileBody(photo, "application/x-backup"));
     Stdout().writeln(await kept.text());
 
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
     0;
 }

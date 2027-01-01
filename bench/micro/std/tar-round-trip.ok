@@ -4,7 +4,7 @@ import "../support/harness" take Measurement;
 import "archive" take ArchiveEntry, ArchiveFile, ArchiveLimits, ArchiveMetadata;
 import "archive/tar" take ParsedTar, TarArchive;
 import "fs" take PermissionMode;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 
 object Bench {
     Bench();
@@ -15,7 +15,7 @@ object Bench {
         }
         let metadata = ArchiveMetadata(
             mode: PermissionMode(420),
-            modified: Instant(Duration(seconds: (1762000000 + i).rat()))
+            modified: Instant(Duration((1762000000 + i) * Second))
         );
         let bytes = TarArchive(
             ArchiveFile(path: "a.txt", text: "hello " + i.string(), metadata: metadata),

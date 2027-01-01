@@ -29,7 +29,7 @@ import "http/internal/http2_stream" take Http2Signal, Http2Stream;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "net/failure" take NetworkError;
 import "net/tls" take TlsError;
-import "time" take Duration, SystemClock, Timing;
+import "time" take Duration, Millisecond, SystemClock, Timing;
 
 // One connection.
 object Http2Conversation does HttpConversation, Closing, Http2Side {
@@ -644,7 +644,7 @@ async test "requests wait for a stream when the server takes few of them" {
     peer.say(testing.settings(1));
     await peer.frame(H2_SETTINGS, 0);
     for ["b", "c"] -> name {
-        await SystemClock().wait(Duration(seconds: rat(1, 100)));
+        await SystemClock().wait(Duration(10 * Millisecond));
         group.start(testing.asked(name));
     }
     test.is(conversation.active(), 1);
@@ -686,7 +686,7 @@ async test "a connection that ends says whether the server read the request" {
     waiting.start(gone.asked("b"));
     gone.peer().say(gone.settings(), gone.head(3, 200, false, 9), gone.data(3, 4, false));
     await gone.peer().frame(H2_SETTINGS, 0);
-    await SystemClock().wait(Duration(seconds: rat(1, 100)));
+    await SystemClock().wait(Duration(10 * Millisecond));
     gone.peer().close();
     await waiting.wait();
     test.is(gone.outcome("a"), "gone");

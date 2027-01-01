@@ -5,7 +5,7 @@ import "../support/harness" take Measurement;
 import "io" take ByteBuffer;
 import "logging/record" take LogRecord;
 import "logging/level" take LogLevel;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 import "json" take Json, JsonField;
 import "logging/stream" take StreamLogs;
 
@@ -17,7 +17,7 @@ object Bench {
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let buffer = ByteBuffer();
-        let record = LogRecord(time: Instant(Duration(seconds: (1700000000 + i).rat())), level: levels[i % 5], name: "app.http", message: "request " + i.string(), fields: Json(JsonField("id", i)), process: 42);
+        let record = LogRecord(time: Instant(Duration((1700000000 + i) * Second)), level: levels[i % 5], name: "app.http", message: "request " + i.string(), fields: Json(JsonField("id", i)), process: 42);
         StreamLogs(origin: buffer, json: true).write(record);
         let bytes = buffer.content();
         self.run(i + 1, n, acc + (bytes.size() + bytes[bytes.size() - 1].int()) % 7);

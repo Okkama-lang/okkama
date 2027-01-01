@@ -5,7 +5,7 @@ module app v1.0.0;
 // runtime helper must take the one that gives a Duration.
 import "io/stdout" take Stdout;
 import "async/timeout" take Within, Before;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Second, SystemClock;
 
 object Answer {
     has value is int;
@@ -16,7 +16,7 @@ object Answer {
 async main() is int {
     let out = Stdout();
     let clock = SystemClock();
-    let budget = Duration(seconds: 30.rat());
+    let budget = Duration(30 * Second);
     let within is Within<int> = Within(origin: Answer(value: 41).compute(), limit: budget, clock: clock);
     let deadline = clock.monotonic_instant() + budget;
     let before is Before<int> = Before(origin: Answer(value: 1).compute(), deadline: deadline, clock: clock);

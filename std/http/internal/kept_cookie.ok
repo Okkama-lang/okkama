@@ -16,7 +16,7 @@ import "net/endpoint" take HostName;
 import "net/ip" take InvalidAddress;
 import "net/public_suffix" take PublicSuffixList;
 import "strings" take Number;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 
 // A cookie, where it goes and until when. Everything but the turn it was last sent in stays as it was set.
 object KeptCookie does Comparing<KeptCookie> {
@@ -357,13 +357,13 @@ hidden object ReceivedAttributes {
     expires(now is Instant) is Maybe<Instant> {
         match age {
             case Maybe.some(seconds) {
-                return Maybe.some(now.plus(Duration(seconds: seconds.rat())));
+                return Maybe.some(now.plus(Duration(seconds * Second)));
             }
             else {}
         };
         match date {
             case Maybe.some(end) {
-                let longest = now.plus(Duration(seconds: COOKIE_LONGEST.rat()));
+                let longest = now.plus(Duration(COOKIE_LONGEST * Second));
                 Maybe.some(if end.order(longest) == Order.greater: longest else: end);
             }
             else { Maybe<Instant>.none; }

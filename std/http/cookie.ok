@@ -4,7 +4,7 @@ module http/cookie v1.0.0;
 //
 //     Response(status: Status.ok, headers: Headers(
 //         SetCookie(name: "sid", value: token),
-//         SetCookie(name: "theme", value: "dark", max_age: Duration(seconds: (30 * 86400).rat()), http_only: false),
+//         SetCookie(name: "theme", value: "dark", max_age: Duration(30 * Day), http_only: false),
 //         ExpiredCookie("old")                                       // removes it
 //     ));
 //
@@ -26,7 +26,7 @@ import "http/internal/optional_space" take OptionalSpace;
 import "net/endpoint" take HostName;
 import "net/ip" take InvalidAddress;
 import "strings" take StringsError, Number;
-import "time" take Duration, Instant;
+import "time" take Day, Duration, Instant, Second;
 
 // Whether a cookie goes along when another site leads to the request. cross_site is written `None` and needs Secure;
 // unspecified writes nothing, and browsers take it for lax.
@@ -472,9 +472,7 @@ test "Set-Cookie is safe unless told otherwise" {
     );
     test.is(SetCookie(name: "sid", value: "abc").header().name(), "Set-Cookie");
     test.is(
-        SetCookie(name: "theme", value: "dark", max_age: Duration(seconds: (30 * 86400).rat()))
-            .header()
-            .value(),
+        SetCookie(name: "theme", value: "dark", max_age: Duration(30 * Day)).header().value(),
         "theme=dark; Path=/; SameSite=Lax; Secure; HttpOnly; Max-Age=2592000"
     );
     test.is(
@@ -539,7 +537,7 @@ test "a server cannot set a cookie that browsers refuse" {
         SetCookie(name: "id", value: "x".repeat(4095));
     };
     test.throws(InvalidArgument) {
-        SetCookie(name: "id", value: "x", max_age: Duration(seconds: (-1).rat()));
+        SetCookie(name: "id", value: "x", max_age: Duration(-Second));
     };
     test.throws(InvalidArgument) {
         SetCookie(name: "id", value: "x", path: "docs");

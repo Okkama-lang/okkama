@@ -380,7 +380,7 @@ moves it. That is `ManualClock` from `testing/time`, and Section 20.11
 uses it to time out a courier after thirty seconds that never pass.
 
 A failed comparison of two `Duration`s reports both values by their
-fields, `expected Duration(origin: 2), got Duration(origin: 1)`. Before 0.6.0 it printed heap identities (#756).
+fields, `expected Duration(nanoseconds: 2000000000), got Duration(nanoseconds: 1000000000)`. Before 0.6.0 it printed heap identities (#756).
 
 ## 15.9 The rest of the toolbox
 

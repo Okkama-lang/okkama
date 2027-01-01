@@ -13,8 +13,8 @@ import "json" take Json, JsonField;
 // A clock whose waits never end on their own: nothing here reads real time.
 hidden object StillClock does Timing {
     StillClock();
-    instant() is Instant { Instant(Duration(seconds: 0.rat())); }
-    monotonic_instant() is MonotonicInstant { MonotonicInstant(reading: Duration(seconds: 0.rat())); }
+    instant() is Instant { Instant(Duration(0)); }
+    monotonic_instant() is MonotonicInstant { MonotonicInstant(reading: Duration(0)); }
     async wait(duration is Duration) is void { await Event().wait(); }
 }
 

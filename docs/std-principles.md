@@ -71,7 +71,7 @@ So:
   `confirm` checks of the arguments, so an invalid object never exists;
   the object's own runtime state (a buffer, a PRNG, an `Atomic`); and a
   canonical form that `==` depends on (a reduced `BigRational`, the
-  canonical text of `Decimal` and `BigInt`, a `Duration` in seconds),
+  canonical text of `Decimal` and `BigInt`, a `Duration` in nanoseconds),
   because `once` slots are not part of equality.
 - **No mutators.** A successor or a "with" action that changes one field is
   a mutator in disguise. Prefer an action that does the operation the change
@@ -177,6 +177,7 @@ actions should still be the questions callers actually ask
   | A text that is not of its format | `malformed(…, reason)` |
   | A value that is not what was asked for | `wrong_value(…, expected, value)`; of another kind of the format, `wrong_kind(…, expected, actual)` |
   | Nothing of that name | `missing(…)`; a name given twice, `duplicate…` |
+  | A length of time | `Duration(30 * Second)`: a number times a unit of `time` |
   | A source of randomness, a clock | `random`, `clock`, last and with the system's as the default |
 
   A word of the domain wins over the common one: a directory has `entries()`.

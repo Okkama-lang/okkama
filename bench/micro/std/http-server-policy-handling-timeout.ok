@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/server_policy" take ServerTimeouts;
-import "time" take Duration;
+import "time" take Duration, Second;
 
 
 
@@ -14,7 +14,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let contribution = ServerTimeouts(Duration(seconds: 1.rat()),Duration(seconds: 2.rat()),Duration(seconds: 3.rat()),Duration(seconds: v.rat()))::Timeouts::handling.seconds().int();
+        let contribution = ServerTimeouts(Duration(Second),Duration(2 * Second),Duration(3 * Second),Duration(v * Second))::Timeouts::handling.seconds().int();
         self.run(i + 1, n, acc + contribution);
     }
 }

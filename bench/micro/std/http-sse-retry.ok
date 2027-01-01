@@ -4,7 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "http/sse" take ServerEvent;
-import "time" take Duration;
+import "time" take Duration, Second;
 
 
 
@@ -14,7 +14,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let contribution = (ServerEvent(data: "data"+x, event: "update", id: x, retry: Duration(seconds: v.rat()))::Event::retry else Duration(seconds: 0.rat())).seconds().int();
+        let contribution = (ServerEvent(data: "data"+x, event: "update", id: x, retry: Duration(v * Second))::Event::retry else Duration(0)).seconds().int();
         self.run(i + 1, n, acc + contribution);
     }
 }

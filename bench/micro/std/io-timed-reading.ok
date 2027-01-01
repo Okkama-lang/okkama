@@ -5,7 +5,7 @@ import "../support/harness" take Measurement;
 import "async/atomic" take Atomic;
 import "io" take ByteBuffer, TimedAsyncReading;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource;
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Instant, MonotonicInstant, Second, Timing;
 import "async/event" take Event;
 
 object MemoryReading does AsyncReading {
@@ -44,11 +44,11 @@ object StillClock does Timing {
     StillClock();
 
     instant() is Instant {
-        Instant(Duration(seconds: 0.rat()));
+        Instant(Duration(0));
     }
 
     monotonic_instant() is MonotonicInstant {
-        MonotonicInstant(Duration(seconds: 0.rat()));
+        MonotonicInstant(Duration(0));
     }
 
     async wait(duration is Duration) is void {
@@ -65,7 +65,7 @@ object Bench {
             let v = i % 23 + 1;
             let input = TimedAsyncReading(
                 MemoryReading([byte(v)]),
-                Duration(seconds: 1.rat()),
+                Duration(Second),
                 StillClock()
             );
             let data = await input.bytes(1);

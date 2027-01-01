@@ -1,5 +1,12 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A duration is a number times a unit (#1930, the owner, 2027-01-01)
+
+- `time` has the constants `Nanosecond` … `Day`, whole nanoseconds, and `Duration(nanoseconds)` takes an int or a rat. The constants are ints because `int * rat` is
+  no operation, while `int / int` is an exact rat: `Duration(3 * Hour / 2)`.
+- `Duration(seconds:)` is gone: a rat in seconds and a rat in nanoseconds cannot be told apart. Old code stops to compile and does not change its meaning.
+- Known and accepted: `Duration(30)` is 30 nanoseconds.
+
 ## One name for one thing (#1892, 2027-01-01)
 
 - `malformed` is a text that is not of its format, `wrong_value` a value that is not what was asked for, `wrong_kind` a value of another kind of the format.
@@ -77,8 +84,8 @@ Details in docs/std-revision-log.md.
 
 ## A value of `time` reads and writes its own text (#1850, 2027-01-01)
 
-ISO 8601 by itself, a pattern when told; no readers, writers or formatters beside the values. `Duration(seconds is rat)` stays the only numeric constructor
-(#1018); `Duration("1h30m")` is text. Times that clocks skip are an error. Details in docs/std-revision-log.md.
+ISO 8601 by itself, a pattern when told; no readers, writers or formatters beside the values. A duration is a number times a unit, `Duration(30 * Second)`
+(#1930), or a text, `Duration("1h30m")`. Times that clocks skip are an error. Details in docs/std-revision-log.md.
 
 ## Laid out text keeps its paragraphs (#1849, 2027-01-01)
 
@@ -4719,6 +4726,8 @@ every declaration is open (#1005, owner decision).
   of the old path is refused (`SQLITE_FLOAT_RANGE`) instead of becoming 0.0.
 
 ## One Duration constructor (#1018, owner decision on #1005, 2026-11-23)
+
+- Replaced by #1930 for how a duration is written; unit factories and wrapper objects stay out.
 
 - `Duration(seconds is rat)` is the only constructor of `time/duration`
   Duration: exact seconds, a whole number of nanoseconds or `InvalidDuration`,

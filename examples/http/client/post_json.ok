@@ -8,7 +8,7 @@ import "http" take Answering, JsonBody, MethodName, Request, Response, Status;
 import "http/endpoint" take LoopbackEndpoints;
 import "json" take Json, JsonField, ParsedJson;
 import "net/tcp" take TcpListening;
-import "time" take Duration;
+import "time" take Duration, Second;
 import "io/stdout" take Stdout;
 import "url" take Url;
 
@@ -52,6 +52,6 @@ async main() is int {
     Stdout().writeln("order ", created.int("id"), " is ", created.text("state"));
 
     client.close();
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
     0;
 }

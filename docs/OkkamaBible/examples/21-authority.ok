@@ -2,7 +2,7 @@ module bible/authority v1.0.0;
 
 import "io/stdout" take Stdout;
 import "os/environment" take Environment;
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Hour, Instant, MonotonicInstant, Timing;
 
 // A clock that always reads the same instant: what a test or a replay
 // hands to code that asks for the time.
@@ -35,7 +35,7 @@ object Greeting {
 }
 
 main() is int {
-    let noon = Instant(Duration(seconds: 43200.rat()));
+    let noon = Instant(Duration(12 * Hour));
     let clock = FixedClock(at: noon);
     Stdout().writeln(Greeting(environment: Environment(values: ["USER": "ada"]), clock: clock).text());
     Stdout().writeln(Greeting(environment: Environment(values: [:]), clock: clock).text());

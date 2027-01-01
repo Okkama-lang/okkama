@@ -48,24 +48,47 @@ enum TimeError is Error = (
     skipped(zone is string)
 );
 
-// A length of time, exact to the nanosecond.
+// The units of a length of time, in nanoseconds: Duration(30 * Second). A day is 24 hours.
+const Nanosecond = 1;
+
+const Microsecond = 1000;
+
+const Millisecond = 1000000;
+
+const Second = 1000000000;
+
+const Minute = 60000000000;
+
+const Hour = 3600000000000;
+
+const Day = 86400000000000;
+
+// A length of time, exact to the nanosecond: a number times a unit. A number alone is nanoseconds, so Duration(30) is next
+// to nothing.
 //
-//     Duration(seconds: 30.rat());
-//     Duration(seconds: rat(250, 1000));                   // 250 milliseconds
-//     Duration("1h30m") / Duration("15m");                 // 6
+//     Duration(30 * Second);
+//     Duration(250 * Millisecond);
+//     Duration(Hour + 30 * Minute);                        // 1h30m
+//     Duration(3 * Hour / 2);                              // 1h30m too
+//     Duration("1h30m") / Duration(15 * Minute);           // 6
 //     Duration("1.5s") * 2;                                // 3 seconds
 //
-// A day here is 86,400 seconds. For days of the calendar see Date.
+// For days of the calendar see Date.
 object Duration does Comparing<Duration>, Adding<Duration, Duration>,
     Subtracting<Duration, Duration>, Multiplying<int, Duration>, Multiplying<rat, Duration>,
     Dividing<Duration, rat>, Negating<Duration> {
-    has seconds is rat;
+    has nanoseconds is int;
 
-    // So many seconds, a whole number of nanoseconds.
-    Duration(seconds is rat) {
-        confirm 1000000000 % seconds.denominator() == 0
+    // So many nanoseconds, written with a unit: 30 * Second.
+    Duration(nanoseconds is int) {
+        self.nanoseconds = nanoseconds;
+    }
+
+    // A part of a unit, such as Second / 4; InvalidArgument when it is no whole number of nanoseconds.
+    Duration(nanoseconds is rat) {
+        confirm nanoseconds.denominator() == 1
             else throw InvalidArgument.because("a duration is a whole number of nanoseconds");
-        self.seconds = seconds;
+        self.nanoseconds = nanoseconds.numerator();
     }
 
     // Numbers with units one after another, such as `1h30m`, `1.5s`, `250ms`
@@ -74,41 +97,41 @@ object Duration does Comparing<Duration>, Adding<Duration, Duration>,
         let read = duration_read(text);
         confirm read.size() == 1
             else throw TimeError.malformed(read[1], "a duration such as 1h30m or 250ms");
-        seconds = rat(read[0], 1000000000);
+        nanoseconds = read[0];
     }
 
     // Its seconds.
-    seconds() is rat { seconds; }
+    seconds() is rat { rat(nanoseconds, 1000000000); }
 
     // Its nanoseconds.
-    nanoseconds() is int { (1000000000 / seconds.denominator()).int() * seconds.numerator(); }
+    nanoseconds() is int { nanoseconds; }
 
     // The sum.
-    plus(other is Duration) is Duration { Duration(seconds + other.seconds()); }
+    plus(other is Duration) is Duration { Duration(nanoseconds + other.nanoseconds()); }
 
     // The difference.
-    minus(other is Duration) is Duration { Duration(seconds - other.seconds()); }
+    minus(other is Duration) is Duration { Duration(nanoseconds - other.nanoseconds()); }
 
     // So many times as long.
-    times(factor is int) is Duration { Duration(seconds * factor.rat()); }
+    times(factor is int) is Duration { Duration(nanoseconds * factor); }
 
     // So many times as long; InvalidArgument when that is no whole number of
     // nanoseconds.
-    times(factor is rat) is Duration { Duration(seconds * factor); }
+    times(factor is rat) is Duration { Duration(nanoseconds.rat() * factor); }
 
     // How many times other goes into it.
-    divided(other is Duration) is rat { seconds / other.seconds(); }
+    divided(other is Duration) is rat { nanoseconds / other.nanoseconds(); }
 
     // The same length back.
-    negated() is Duration { Duration(-seconds); }
+    negated() is Duration { Duration(-nanoseconds); }
 
     // Shorter first.
-    order(other is Duration) is Order { seconds.order(other.seconds()); }
+    order(other is Duration) is Order { nanoseconds.order(other.nanoseconds()); }
 
     // `1h30m`, `1.5s`, `250ms`; Duration reads it back.
     string() is string {
-        let size = self.nanoseconds().abs();
-        let sign = if seconds < 0.rat(): "-" else: "";
+        let size = nanoseconds.abs();
+        let sign = if nanoseconds < 0: "-" else: "";
         if size == 0 {
             return "0s";
         }
@@ -160,7 +183,7 @@ object Instant does Comparing<Instant>, Adding<Duration, Instant>, Subtracting<D
 
     // So many seconds after the beginning of 1970 in UTC.
     Instant(unix_seconds is int) {
-        since = Duration(unix_seconds.rat());
+        since = Duration(unix_seconds * Second);
     }
 
     // The moment of an RFC 3339 text: `2026-08-11T12:30:45.125Z`, or with an
@@ -169,7 +192,7 @@ object Instant does Comparing<Instant>, Adding<Duration, Instant>, Subtracting<D
         let read = WrittenTime(text, "%Y-%m-%dT%H:%M:%S%.f%z", 7).fields();
         let days = Date(read[0], read[1], read[2]).day_number() - 719163;
         let seconds = days * 86400 + read[3] * 3600 + read[4] * 60 + read[5] - read[7];
-        since = Duration(rat(seconds * 1000000000 + read[6], 1000000000));
+        since = Duration(seconds * Second + read[6]);
     }
 
     // The time since the beginning of 1970 in UTC.
@@ -178,9 +201,9 @@ object Instant does Comparing<Instant>, Adding<Duration, Instant>, Subtracting<D
     // The whole seconds since then. A moment within a second has that of its
     // beginning, before 1970 too.
     unix_seconds() is int {
-        let seconds = since.seconds();
-        let whole = seconds.int();
-        if seconds < whole.rat(): whole - 1 else: whole;
+        let count = since.nanoseconds();
+        let whole = (count / Second).int();
+        if count < whole * Second: whole - 1 else: whole;
     }
 
     // Later by duration.
@@ -495,7 +518,7 @@ object LocalDateTime does Comparing<LocalDateTime>, Adding<Duration, LocalDateTi
 
     // The time from other to this one.
     minus(other is LocalDateTime) is Duration {
-        Duration(rat(LocalNanoseconds(self).count() - LocalNanoseconds(other).count(), 1000000000));
+        Duration(LocalNanoseconds(self).count() - LocalNanoseconds(other).count());
     }
 
     // Earlier first.
@@ -636,11 +659,11 @@ object SystemClock does Timing {
     SystemClock();
 
     // The moment now.
-    instant() is Instant { Instant(Duration(rat(wall_clock(), 1000000000))); }
+    instant() is Instant { Instant(Duration(wall_clock())); }
 
     // A reading to measure time with.
     monotonic_instant() is MonotonicInstant {
-        MonotonicInstant(Duration(rat(monotonic_clock(), 1000000000)), "system");
+        MonotonicInstant(Duration(monotonic_clock()), "system");
     }
 
     // Waits while other tasks go on.
@@ -665,15 +688,15 @@ object Now {
 }
 
 test "seconds are exact: whole, fractional and one nanosecond" {
-    test.is(Duration(seconds: 30.rat()).nanoseconds(), 30000000000);
-    let quarter = Duration(seconds: rat(1, 4));
+    test.is(Duration(30 * Second).nanoseconds(), 30000000000);
+    let quarter = Duration(250 * Millisecond);
     test.is(quarter.seconds(), rat(1, 4));
     test.is(quarter.nanoseconds(), 250000000);
-    test.is(Duration(seconds: rat(1, 1000000000)).nanoseconds(), 1);
-    test.is(Duration(seconds: rat(-1, 1000000000)).nanoseconds(), -1);
-    test.ok(Duration(seconds: rat(250, 1000)) == quarter);
+    test.is(Duration(Nanosecond).nanoseconds(), 1);
+    test.is(Duration(-Nanosecond).nanoseconds(), -1);
+    test.ok(Duration(250 * Millisecond) == quarter);
     for [0, 1, -1, 123456789012345678901234567890, -123456789012345678901234567890] -> count {
-        test.is(Duration(seconds: rat(count, 1000000000)).nanoseconds(), count);
+        test.is(Duration(count).nanoseconds(), count);
     }
     for [
         rat(1, 3),
@@ -682,14 +705,31 @@ test "seconds are exact: whole, fractional and one nanosecond" {
         rat(1000000001, 10000000000)
     ] -> finer {
         test.throws(InvalidArgument) {
-            Duration(seconds: finer);
+            Duration(finer * Second.rat());
         };
     }
 }
 
+test "a duration is a number times a unit" {
+    for [
+        [Duration(7 * Nanosecond), Duration("7ns")],
+        [Duration(7 * Microsecond), Duration("7us")],
+        [Duration(250 * Millisecond), Duration("250ms")],
+        [Duration(30 * Second), Duration("30s")],
+        [Duration(Hour + 30 * Minute), Duration("1h30m")],
+        [Duration(3 * Hour / 2), Duration("1h30m")],
+        [Duration(Second / 4), Duration("250ms")],
+        [Duration(2 * Day), Duration("48h")],
+        [Duration(-5 * Minute), Duration("-5m")],
+        [Duration(30), Duration("30ns")]
+    ] -> pair {
+        test.is(pair[0], pair[1]);
+    }
+}
+
 test "durations add, scale, divide and compare" {
-    let second = Duration(seconds: 1.rat());
-    let half = Duration(seconds: rat(1, 2));
+    let second = Duration(Second);
+    let half = Duration(500 * Millisecond);
     test.is((second + half).seconds(), rat(3, 2));
     test.is((half - second).seconds(), rat(-1, 2));
     test.is((-half).nanoseconds(), -500000000);
@@ -698,9 +738,9 @@ test "durations add, scale, divide and compare" {
     test.is(second / half, 2.rat());
     test.is(half / second, rat(1, 2));
     test.ok(half < second && -second < half);
-    test.is(half.order(Duration(seconds: rat(500, 1000))), Order.equal);
+    test.is(half.order(Duration(500 * Millisecond)), Order.equal);
     test.throws(InvalidArgument) {
-        Duration(seconds: rat(1, 1000000000)) * rat(1, 2);
+        Duration(Nanosecond) * rat(1, 2);
     };
 }
 
@@ -724,12 +764,12 @@ test "a duration writes units and reads them back" {
         test.is([pair[0], read.seconds().string()], pair);
         test.ok(Duration(read.string()) == read);
     }
-    test.is(Duration(seconds: 5415.rat()).string(), "1h30m15s");
-    test.is(Duration(seconds: 3601.rat()).string(), "1h1s");
-    test.is(Duration(seconds: -172800.rat()).string(), "-48h");
-    test.is(Duration(seconds: rat(1201, 20)).string(), "1m0.05s");
-    test.is(Duration(seconds: rat(3, 2000000)).string(), "1.5us");
-    test.is(Duration(seconds: 0.rat()).string(), "0s");
+    test.is(Duration(5415 * Second).string(), "1h30m15s");
+    test.is(Duration(3601 * Second).string(), "1h1s");
+    test.is(Duration(-2 * Day).string(), "-48h");
+    test.is(Duration(60050 * Millisecond).string(), "1m0.05s");
+    test.is(Duration(1500 * Nanosecond).string(), "1.5us");
+    test.is(Duration(0).string(), "0s");
     test.is(Duration("2d3h").string(), "51h");
     test.is(Duration("7µs").nanoseconds(), 7000);
     for [
@@ -754,14 +794,14 @@ test "a duration writes units and reads them back" {
 }
 
 test "an instant is a length of time from 1970" {
-    let second = Duration(seconds: 1.rat());
+    let second = Duration(Second);
     let epoch = Instant(unix_seconds: 0);
     let later = epoch + second;
     test.ok(later.unix_duration() == second);
     test.ok(later - epoch == second);
     test.ok(later - second == epoch && epoch < later);
-    test.is(Instant(Duration(seconds: rat(-1, 2))).unix_seconds(), -1);
-    test.is(Instant(Duration(seconds: rat(5, 2))).unix_seconds(), 2);
+    test.is(Instant(Duration(-500 * Millisecond)).unix_seconds(), -1);
+    test.is(Instant(Duration(2500 * Millisecond)).unix_seconds(), 2);
     test.is(Instant(unix_seconds: -7).unix_seconds(), -7);
 }
 

@@ -61,6 +61,20 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **A duration is a number times a unit (#1930).** `time` has `Nanosecond`, `Microsecond`, `Millisecond`, `Second`, `Minute`, `Hour` and `Day`:
+
+  ```okkama
+  import "time" take Duration, Hour, Millisecond, Minute, Second;
+
+  Duration(30 * Second)
+  Duration(250 * Millisecond)
+  Duration(Hour + 30 * Minute)
+  Duration(3 * Hour / 2)           // exact: a part of a unit is a rat
+  ```
+
+  A number alone is nanoseconds, so `Duration(30)` is next to nothing. Breaking: `Duration(seconds: 30.rat())` is gone, and the compiler tells where it was.
+  `Duration("1h30m")` stays. Durations and instants hold whole numbers now: a sum of two takes 7 ns instead of 153, a moved `Instant` 12 instead of 104.
+
 - **One thing has one name in the whole library (#1892).** Breaking, and only names change:
 
   | Before | Now |

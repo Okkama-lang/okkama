@@ -4,7 +4,7 @@ import "../support/harness" take Measurement;
 import "http/cache_control" take CacheControl;
 import "http/date" take HttpDate;
 import "http" take Header, Headers;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 import "compare" take Order;
 
 object Bench {
@@ -15,7 +15,7 @@ object Bench {
         let x = v.string();
         let control = CacheControl(Headers(Header("Cache-Control","max-age="+x+", public")));
         let seconds = (control.maybe("max-age").int() else 0);
-        let date = HttpDate(Instant(Duration(seconds: v.rat())));
+        let date = HttpDate(Instant(Duration(v * Second)));
         let contribution = seconds+(if control.has("public") { 1; } else { 0; })+(if date.order(date)==Order.equal { 1; } else { 0; });
         self.run(i + 1, n, acc + contribution);
     }

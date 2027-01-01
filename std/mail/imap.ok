@@ -60,7 +60,7 @@ import "mail/message" take MailMessage, ParsedMail;
 import "net/dns" take Resolving, SystemResolution;
 import "net/tcp" take TcpListening;
 import "strings" take Number;
-import "time" take Duration, SystemClock, Timing;
+import "time" take Duration, Millisecond, Minute, Second, SystemClock, Timing;
 
 // The steps of a session, as errors name them.
 enum ImapStep = (
@@ -148,7 +148,7 @@ object ImapConnecting {
         security is MailSecurity = MailSecurity.implicit_tls,
         trust is TrustStore = SystemTrustStore(),
         resolver is Resolving = SystemResolution(),
-        timeout is Duration = Duration(seconds: 300.rat()),
+        timeout is Duration = Duration(5 * Minute),
         clock is Timing = SystemClock()
     ) {
         let port = if security == MailSecurity.implicit_tls: 993 else: 143;
@@ -164,7 +164,7 @@ object ImapConnecting {
         security is MailSecurity = MailSecurity.implicit_tls,
         trust is TrustStore = SystemTrustStore(),
         resolver is Resolving = SystemResolution(),
-        timeout is Duration = Duration(seconds: 300.rat()),
+        timeout is Duration = Duration(5 * Minute),
         clock is Timing = SystemClock()
     ) {
         server = MailServer(host, port, security, trust, resolver, timeout, clock);
@@ -187,7 +187,7 @@ object ImapSession does Closing {
         output is AsyncWriting,
         owner is Closing,
         capabilities is ImapCapabilities = ImapCapabilities("IMAP4rev1"),
-        timeout is Duration = Duration(seconds: 300.rat()),
+        timeout is Duration = Duration(5 * Minute),
         clock is Timing = SystemClock()
     ) {
         let link = MailLink(input, output, owner, timeout, clock);
@@ -519,7 +519,7 @@ object ImapMailbox {
     // did, waits until something does (IDLE). Other commands of the session go on meanwhile.
     async changes() is @ImapChange {
         loop {
-            let happened = await self.round(Duration(seconds: LONGEST_WAIT.rat()));
+            let happened = await self.round(Duration(LONGEST_WAIT * Second));
             if happened.size() > 0 {
                 return happened;
             }
@@ -530,11 +530,10 @@ object ImapMailbox {
     async changes(limit is Duration) is @ImapChange {
         let start = wire.clock().monotonic_instant();
         loop {
-            let rest = limit.seconds() -
-                wire.clock().monotonic_instant().minus(start).seconds();
-            let turn = if rest < LONGEST_WAIT.rat(): rest else: LONGEST_WAIT.rat();
-            let happened = await self.round(Duration(seconds: turn));
-            if happened.size() > 0 || rest <= 0.rat() {
+            let rest = limit - (wire.clock().monotonic_instant() - start);
+            let longest = Duration(LONGEST_WAIT * Second);
+            let happened = await self.round(if rest < longest: rest else: longest);
+            if happened.size() > 0 || rest <= Duration(0) {
                 return happened;
             }
         }
@@ -1306,7 +1305,7 @@ object ImapWire does Closing {
                 let ending = ImapIdleEnd(channel, stop, clock, limit);
                 defer ending.close();
                 channel.wait_longer(limit);
-                defer channel.wait_longer(Duration(seconds: 0.rat()));
+                defer channel.wait_longer(Duration(0));
                 loop {
                     let response = await channel.response();
                     if response.tag() == tag {
@@ -1725,7 +1724,7 @@ hidden object ImapTestTrial {
                 login: login,
                 security: security,
                 trust: TrustedCertificates(MAIL_TEST_CA),
-                timeout: Duration(seconds: rat(1, 2))
+                timeout: Duration(500 * Millisecond)
             )
                 .session();
             defer session.close();
@@ -2021,14 +2020,14 @@ async test "a mailbox tells what happens in it, and a command does not wait for 
     let shared = await ImapTestTrial(quiet).inside(async (inbox is ImapMailbox) is string {
         let watch is async () is @ImapChange = inbox.changes;
         let watching = spawn watch();
-        await SystemClock().wait(Duration(seconds: rat(1, 20)));
+        await SystemClock().wait(Duration(50 * Millisecond));
         let count = (await inbox.refresh())::Mailbox::count;
         let happened = (await watching).map() -> change { ImapTestChange(change).string(); };
         count.string() + " " + happened.join(" ");
     });
     test.is(shared, "3 flagged 1 17 \\Seen | open | O3 IDLE / DONE / O4 NOOP / O5 IDLE / DONE");
     let short = await ImapTestTrial(quiet).inside(async (inbox is ImapMailbox) is string {
-        (await inbox.changes(Duration(seconds: rat(1, 20)))).size().string();
+        (await inbox.changes(Duration(50 * Millisecond))).size().string();
     });
     test.is(short, "0 | open | O3 IDLE / DONE");
 }
@@ -2254,7 +2253,7 @@ async test "commands that are started together do not mix; a cancelled one close
         async (inbox is ImapMailbox) is string {
             let ask is async () is ImapState = inbox.refresh;
             let slow = spawn ask();
-            await SystemClock().wait(Duration(seconds: rat(1, 20)));
+            await SystemClock().wait(Duration(50 * Millisecond));
             slow.cancel();
             try {
                 await slow;
@@ -2326,7 +2325,7 @@ async test "the wire knows which mailbox is open and what happened there" {
         )
             .bytes()
     );
-    let link = MailLink(input, ImapTestSink(), input, Duration(seconds: 1.rat()), SystemClock());
+    let link = MailLink(input, ImapTestSink(), input, Duration(Second), SystemClock());
     let wire = ImapWire(ImapChannel(link), ImapCapabilities("IMAP4rev1"), SystemClock());
     let serial = await wire.open(ImapPhrase("SELECT INBOX"), "INBOX", false);
     test.ok(wire.holds(serial) && !wire.holds(serial + 1));

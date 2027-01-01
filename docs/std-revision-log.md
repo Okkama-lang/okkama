@@ -8,6 +8,33 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `time`, a duration is a number times a unit: #1930. Done 2027-01-01
+
+**What was wrong.** 30 seconds were `Duration(seconds: 30.rat())`, and what anybody writes first, `Duration(seconds: 30)`, did not compile. It was the owner's
+decision in #1018; the owner replaced it on 2027-01-01.
+
+**API.**
+
+| Before | Now |
+|---|---|
+| `Duration(seconds: 30.rat())` | `Duration(30 * Second)` |
+| `Duration(seconds: rat(250, 1000))` | `Duration(250 * Millisecond)` |
+| `Duration(seconds: (90 * 60).rat())` | `Duration(90 * Minute)`, `Duration(Hour + 30 * Minute)`, `Duration(3 * Hour / 2)` |
+| `Duration(seconds: seconds)`, a rat | `Duration(seconds * Second.rat())` |
+| none | `Nanosecond`, `Microsecond`, `Millisecond`, `Second`, `Minute`, `Hour`, `Day` of `time`: ints, in nanoseconds |
+
+`Duration("1h30m")`, `seconds()` and `nanoseconds()` stay.
+
+**Behaves differently.** A failed check shows `Duration(nanoseconds: 2000000000)`, the field that a duration has now.
+
+**Speed**, 100,000 rounds: a sum 153 → 7 ns, an `Instant` moved 104 → 12, a difference with its text and a comparison 272 → 66.
+
+**Decided.**
+- The units are ints and not rats: the language has no `int * rat`, and `int / int` is an exact rat.
+- `Duration(30)` is 30 nanoseconds. Known and accepted; the comment of `Duration` says it first.
+- `Duration(seconds:)` did not stay beside it: a rat in seconds and a rat in nanoseconds look alike, and `Duration(Second / 4)` would be wrong.
+- No unit factories and no wrapper objects, as before.
+
 ## Second pass, the names of the whole library: #1892. Done 2027-01-01
 
 **What was wrong.** The modules were revised one by one, so the same thing could have another name in another module. The worst were two names of failures:
@@ -532,7 +559,7 @@ A duration is written slower because its text has units now; before it was the f
 and `%z`. Arithmetic of local times goes by nanoseconds from 1970, so the numbers stay small. A zone is asked by whole seconds and gives every moment that
 shows a local time; which one is meant is decided in `time/zone`.
 
-**Decided.** `Duration(seconds is rat)` is the only numeric constructor (#1018, the owner): no int, no units by name. Names of months and days are in
+**Decided.** How a duration is written was changed by #1930. Names of months and days are in
 `locale/date`. A time that clocks skip is an error and never moved. `==` of two `ZonedDateTime` does not compile, as its zone is a role; compare the instants.
 `time/zone` has a small clock of its own for its tests, as `testing/time` would be read by every program that uses a zone.
 

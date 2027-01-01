@@ -2,7 +2,7 @@
 
 2270 of 4730 public action targets measured across 293 non-runtime modules.
 
-Work actions: 1747 of 2546 measured, 299 excluded (they need a server, a socket, a terminal, a test context or a host resource; reasons in excluded.json). 2184 accessors, one-call wrappers and signatures without a body are covered through the benchmarks of their callers (#244, owner 2026-11-22); `--todo` lists the work actions still to measure.
+Work actions: 1746 of 2545 measured, 299 excluded (they need a server, a socket, a terminal, a test context or a host resource; reasons in excluded.json). 2185 accessors, one-call wrappers and signatures without a body are covered through the benchmarks of their callers (#244, owner 2026-11-22); `--todo` lists the work actions still to measure.
 
 Targets group overloads by name; a measured target does not imply all overloads are measured. Object constructors use `Object.new`; payload enum constructors use `Enum.case`. Role signatures are listed separately from implementations. Hidden declarations, caps, enum constants and runtime modules are excluded. Builtin targets stay in manifest.json.
 
@@ -5627,7 +5627,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `text:Wrapped.new` | work | `Wrapped.new(text is string, width is int) is Wrapped` | text-layout-new |
 | `text:Wrapped.string` | wrapper | `Wrapped.string() is string` | via callers |
 
-## time — 32/55 measured, work 26/31
+## time — 32/55 measured, work 25/30
 
 | target | class | public signatures | measured by |
 |---|---|---|---|
@@ -5642,12 +5642,12 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `time:Date.weekday` | work | `Date.weekday() is Weekday` | time-weekday |
 | `time:Duration.divided` | wrapper | `Duration.divided(other is Duration) is rat` | via callers |
 | `time:Duration.minus` | work | `Duration.minus(other is Duration) is Duration` | time-duration-work |
-| `time:Duration.nanoseconds` | work | `Duration.nanoseconds() is int` | duration-add, fixed-zone, instant-shift, rfc3339-parse |
+| `time:Duration.nanoseconds` | accessor | `Duration.nanoseconds() is int` | duration-add, fixed-zone, instant-shift, rfc3339-parse |
 | `time:Duration.negated` | wrapper | `Duration.negated() is Duration` | via callers |
-| `time:Duration.new` | work | `Duration.new(seconds is rat) is Duration`<br>`Duration.new(text is string) is Duration` | duration-add, fixed-zone, http-server-policy-handling-timeout, http-sse-retry, instant-shift, local-datetime-shift, websocket-server-protocols |
+| `time:Duration.new` | work | `Duration.new(nanoseconds is int) is Duration`<br>`Duration.new(nanoseconds is rat) is Duration`<br>`Duration.new(text is string) is Duration` | duration-add, fixed-zone, http-server-policy-handling-timeout, http-sse-retry, instant-shift, local-datetime-shift, websocket-server-protocols |
 | `time:Duration.order` | work | `Duration.order(other is Duration) is Order` | time-duration-work |
 | `time:Duration.plus` | work | `Duration.plus(other is Duration) is Duration` | duration-add |
-| `time:Duration.seconds` | accessor | `Duration.seconds() is rat` | via callers |
+| `time:Duration.seconds` | wrapper | `Duration.seconds() is rat` | via callers |
 | `time:Duration.string` | work | `Duration.string() is string` | time-duration-work |
 | `time:Duration.times` | work | `Duration.times(factor is int) is Duration`<br>`Duration.times(factor is rat) is Duration` | — |
 | `time:Instant.minus` | wrapper | `Instant.minus(duration is Duration) is Instant`<br>`Instant.minus(other is Instant) is Duration` | time-clock-work |

@@ -57,7 +57,7 @@ import "net/tcp" take TcpListening;
 import "net/tls" take TlsError;
 import "strings" take Number;
 import "testing/time" take ManualClock;
-import "time" take Duration, Instant, SystemClock, Timing;
+import "time" take Duration, Instant, Millisecond, Minute, SystemClock, Timing;
 
 // The steps of a session, as errors name them.
 enum SmtpStep = (
@@ -117,7 +117,7 @@ object SmtpConnecting does MailSending {
         client is string = "localhost",
         trust is TrustStore = SystemTrustStore(),
         resolver is Resolving = SystemResolution(),
-        timeout is Duration = Duration(seconds: 300.rat()),
+        timeout is Duration = Duration(5 * Minute),
         clock is Timing = SystemClock()
     ) {
         SmtpClient(client, login, security);
@@ -140,7 +140,7 @@ object SmtpConnecting does MailSending {
         client is string = "localhost",
         trust is TrustStore = SystemTrustStore(),
         resolver is Resolving = SystemResolution(),
-        timeout is Duration = Duration(seconds: 300.rat()),
+        timeout is Duration = Duration(5 * Minute),
         clock is Timing = SystemClock()
     ) {
         SmtpClient(client, login, security);
@@ -197,7 +197,7 @@ object SmtpSession does MailSending, Closing {
         output is AsyncWriting,
         owner is Closing,
         capabilities is SmtpCapabilities,
-        timeout is Duration = Duration(seconds: 300.rat()),
+        timeout is Duration = Duration(5 * Minute),
         clock is Timing = SystemClock()
     ) {
         wire = SmtpWire(MailLink(input, output, owner, timeout, clock));
@@ -818,7 +818,7 @@ hidden object SmtpTestTrial {
                 host: "127.0.0.1",
                 port: listener.port(),
                 security: MailSecurity.plaintext,
-                timeout: Duration(seconds: rat(1, 2))
+                timeout: Duration(500 * Millisecond)
             )
                 .session();
             defer session.close();
@@ -1282,7 +1282,7 @@ async test "submissions that are started together go one after another; a cancel
         let second = spawn submit(message, "grace@x.test", "alan@x.test");
         let both = (await first).complete() && (await second).complete();
         let slow = spawn submit(message, "slow@x.test", "alan@x.test");
-        await SystemClock().wait(Duration(seconds: rat(1, 20)));
+        await SystemClock().wait(Duration(50 * Millisecond));
         slow.cancel();
         let stopped = try {
             await slow;

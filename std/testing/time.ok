@@ -4,13 +4,13 @@ module testing/time v2.0.0;
 //
 //     let clock = ManualClock();
 //     let waiting = cache.expire_later(clock);
-//     clock.advance(Duration(seconds: (5 * 60).rat()));        // wakes what waited up to then
+//     clock.advance(Duration(5 * Minute));        // wakes what waited up to then
 //
 // What takes a Timing takes it in place of SystemClock(). It works only while a test runs; elsewhere it is
 // TestingError.outside_test.
 
 import "testing/context" take TestContext;
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Instant, MonotonicInstant, Second, Timing;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "compare" take Order;
@@ -33,7 +33,7 @@ object ManualClock does Timing {
         TestContext().require();
         domain = clock_domain();
         wall = Atomic(start);
-        elapsed = Atomic(Duration(seconds: 0.rat()));
+        elapsed = Atomic(Duration(0));
         let nothing is @ManualWait = [];
         waits = Atomic(nothing);
         count = Atomic(0);
@@ -154,14 +154,14 @@ hidden object ManualWait {
 test "a manual clock stands until it is moved" {
     let clock = ManualClock();
     test.is(clock.instant(), Instant(unix_seconds: 0));
-    clock.advance(Duration(seconds: 2.rat()));
+    clock.advance(Duration(2 * Second));
     test.is(clock.monotonic_instant().reading().seconds(), 2.rat());
     clock.set_wall(Instant(unix_seconds: 100));
-    clock.advance(Duration(seconds: 1.rat()));
+    clock.advance(Duration(Second));
     test.is(clock.instant(), Instant(unix_seconds: 101));
     test.is(clock.monotonic_instant().reading().seconds(), 3.rat());
     test.throws(InvalidArgument) {
-        clock.advance(Duration(seconds: -1.rat()));
+        clock.advance(Duration(-Second));
     };
     clock.close();
     clock.close();
@@ -175,18 +175,18 @@ async test "waits end in the order of their deadlines, and a cancelled one is no
     let clock = ManualClock();
     let ended = Atomic("");
     let waiting = async (name is string, seconds is int) is void {
-        await clock.wait(Duration(seconds: seconds.rat()));
+        await clock.wait(Duration(seconds * Second));
         ended.replace(ended.value() + name);
     };
     let late = spawn waiting("late ", 3);
     let early = spawn waiting("early ", 1);
     let middle = spawn waiting("middle ", 2);
     let never = spawn waiting("never ", 9);
-    await clock.wait(Duration(seconds: 0.rat()));
+    await clock.wait(Duration(0));
     await Event(ready: true).wait();
     test.is(clock.pending(), 4);
     never.cancel();
-    clock.advance(Duration(seconds: 5.rat()));
+    clock.advance(Duration(5 * Second));
     await early;
     await middle;
     await late;

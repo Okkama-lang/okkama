@@ -6,7 +6,7 @@ module app v1.0.0;
 import "async/event" take Event;
 import "async/internal/discarding" take DiscardingFutureGroup;
 import "os/environment" take Environment;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 import "io/stdout" take Stdout;
 
 enum Refused is Error = (because(reason is string));
@@ -32,7 +32,7 @@ object Worker {
             await stopped.wait();
         }
         catch e is Cancelled {
-            await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+            await SystemClock().wait(Duration(Millisecond));
         }
         Outcome();
     }
@@ -77,7 +77,7 @@ object Slow {
     }
 
     async destroy {
-        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        await SystemClock().wait(Duration(Millisecond));
         Stdout().writeln("off: " + name);
         throw Broken.slow;
     }

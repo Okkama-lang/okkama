@@ -5,7 +5,7 @@ import "io/stream" take AsyncWriting, ByteSource;
 import "async/atomic" take Atomic;
 import "http" take ByteBodyInput;
 import "encoding/utf" take Utf8Encoded;
-import "time" take Duration, Instant, MonotonicInstant, Timing;
+import "time" take Duration, Instant, MonotonicInstant, Second, Timing;
 import "async/event" take Event;
 import "mail/smtp" take SmtpCapabilities, SmtpSession;
 import "mail/smtp_reply" take SmtpReply;
@@ -13,7 +13,7 @@ import "mail/message" take MailMessage;
 import "message/header" take MessageHeader, MessageHeaders;
 import "mime/part" take MimePart;
 import "net/dns" take FixedResolution;
-object Sink does AsyncWriting { has sum is Atomic<int>; Sink() { sum=Atomic(0); } async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); } async write(bytes is @byte) is AsyncWriting { sum.replace(sum.value()+bytes.reduce(0) -> s,b { s+b.int(); }); self; } checksum() is int { sum.value(); } }object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void { await Event().wait(); } }
+object Sink does AsyncWriting { has sum is Atomic<int>; Sink() { sum=Atomic(0); } async write(source is ByteSource) is AsyncWriting { await self.write(source.bytes()); } async write(bytes is @byte) is AsyncWriting { sum.replace(sum.value()+bytes.reduce(0) -> s,b { s+b.int(); }); self; } checksum() is int { sum.value(); } }object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(100 * Second)); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(100 * Second)); } async wait(duration is Duration) is void { await Event().wait(); } }
 object Sum { has total is int; Sum(:total); add(value is int) is ^Sum { ^total = total + value; } total() is int { total; } }
 
 object Bench {
@@ -26,7 +26,7 @@ object Bench {
             let input = ByteBodyInput(Utf8Encoded("250 ok\r\n250 ok\r\n354 send\r\n250 saved\r\n221 bye\r\n").bytes());
             let sink = Sink();
             let caps = SmtpCapabilities(SmtpReply(250, "server"));
-            let session = SmtpSession(input,sink,input,caps,Duration(seconds: 10.rat()),FixedClock());
+            let session = SmtpSession(input,sink,input,caps,Duration(10 * Second),FixedClock());
             let mail = MailMessage(MessageHeaders(MessageHeader("Subject",x)),MimePart("hello\n", "text/plain; charset=us-ascii"));
             let result = await session.submission(mail,"a@example.test","b@example.test");
             await session.quit();

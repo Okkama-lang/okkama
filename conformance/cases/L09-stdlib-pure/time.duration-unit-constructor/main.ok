@@ -3,7 +3,7 @@ module app v1.0.0;
 import "time" take Duration;
 
 main() is int {
-    // Minutes are arithmetic at the call site: Duration(seconds: (5 * 60).rat()).
+    // A duration is a number times a unit: Duration(5 * Minute).
     let wait = Duration(minutes: 5);
     0;
 }

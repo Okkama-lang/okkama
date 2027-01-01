@@ -3,7 +3,7 @@ module crypto/jwt v1.0.0;
 // JSON Web Tokens (RFC 7519): claims signed by one service and trusted by another.
 //
 //     let key = JwtKey(SecretBytes(config.text("jwt.secret")));              // HS256, both sides know the secret
-//     let token = JwtToken(Json(JsonField("sub", "user-7")), key, Duration(seconds: 900.rat())).string();
+//     let token = JwtToken(Json(JsonField("sub", "user-7")), key, Duration(15 * Minute)).string();
 //
 //     let claims = JwtVerified(token, key).claims();                         // JwtError says why not
 //     claims.text("sub");
@@ -32,7 +32,7 @@ import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "error" take InvalidArgument, InvalidState;
 import "json" take Json, JsonField, JsonKind, ParsedJson, JsonError;
 import "testing/time" take ManualClock;
-import "time" take Duration, Instant, SystemClock, Timing;
+import "time" take Duration, Instant, Minute, Second, SystemClock, Timing;
 
 // Why a token is not taken.
 enum JwtError is Error = (
@@ -190,7 +190,7 @@ object JwtVerified {
         key is JwtKey,
         audience is string = "",
         issuer is string = "",
-        leeway is Duration = Duration(seconds: 0.rat()),
+        leeway is Duration = Duration(0),
         clock is Timing = SystemClock()
     ) {
         self.token = token;
@@ -207,7 +207,7 @@ object JwtVerified {
         keys is JwtKeys,
         audience is string = "",
         issuer is string = "",
-        leeway is Duration = Duration(seconds: 0.rat()),
+        leeway is Duration = Duration(0),
         clock is Timing = SystemClock()
     ) {
         self.token = token;
@@ -680,7 +680,7 @@ test "JWT verifies the RFC 7515 HS256 example" {
             token: v.hs256(),
             key: v.hs256_key(),
             clock: v.clock(1300819385),
-            leeway: Duration(seconds: 6.rat())
+            leeway: Duration(6 * Second)
         )
             .claims()
             .int("exp"),
@@ -747,7 +747,7 @@ test "the key says the algorithm" {
         let token = JwtToken(
             Json(JsonField("sub", "user-7")),
             key,
-            Duration(seconds: 900.rat()),
+            Duration(15 * Minute),
             v.clock(1700000000)
         )
             .string();
@@ -864,7 +864,7 @@ test "a token has its times, its audience and its issuer" {
     );
     test.is(JwtVerified(token: early, key: hs, clock: v.clock(1000)).claims().int("nbf"), 1000);
     test.is(
-        JwtVerified(token: early, key: hs, leeway: Duration(seconds: 5.rat()), clock: v.clock(995))
+        JwtVerified(token: early, key: hs, leeway: Duration(5 * Second), clock: v.clock(995))
             .claims()
             .int("nbf"),
         1000

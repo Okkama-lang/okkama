@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L09.time.duration-unit-constructor",
   "title": "a Duration has no unit constructors",
-  "purpose": "Duration(seconds is rat) is the only numeric constructor; `Duration(minutes: 5)` names no constructor.",
+  "purpose": "`Duration(minutes: 5)` names no constructor; five minutes are `Duration(5 * Minute)`.",
   "level": "L09",
   "contracts": [
     {
@@ -36,8 +36,8 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #1018 (part of #1005)",
-    "expected_basis": "time (#1018, owner decision of 2026-11-23 on #1005): one numeric constructor, Duration(seconds is rat); the unit constructors were removed, minutes are written as `(5 * 60).rat()` seconds."
+    "origin": "authored for #1018 (part of #1005), changed for #1930",
+    "expected_basis": "time (#1930, owner decision of 2027-01-01): a duration is a number times a unit, Duration(5 * Minute); no argument names a unit."
   },
   "status": "mandatory"
 }

@@ -20,7 +20,7 @@ module testing/report v2.0.0;
 import "error" take InvalidArgument;
 import "json" take Json, JsonError, JsonField, ParsedJson;
 import "testing/context" take TestingError;
-import "time" take Duration;
+import "time" take Duration, Millisecond;
 
 // How a test ended.
 enum TestOutcome = (
@@ -277,7 +277,7 @@ hidden object RecordedResult {
             output: self.written("stdout"),
             errors: self.written("stderr"),
             duration: match origin.maybe("duration_ns").int() {
-                case Maybe.some(count): Maybe.some(Duration(seconds: rat(count, 1000000000)));
+                case Maybe.some(count): Maybe.some(Duration(count));
                 else { Maybe<Duration>.none; }
             }
         );
@@ -586,7 +586,7 @@ test "a report as people, TAP and JUnit read it" {
 
 test "a report of results of your own reads back as it was" {
     let results = [
-        TestResult("disk", TestOutcome.passed, duration: Maybe.some(Duration(seconds: rat(1, 4)))),
+        TestResult("disk", TestOutcome.passed, duration: Maybe.some(Duration(250 * Millisecond))),
         TestResult("net \u{1}", TestOutcome.crashed("signal 9"), errors: "gone")
     ];
     let report = TestReport(results, suite: "health");

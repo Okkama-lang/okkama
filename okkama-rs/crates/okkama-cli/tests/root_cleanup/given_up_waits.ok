@@ -11,7 +11,7 @@ import "async/event" take Event;
 import "fs/path" take Path;
 import "fs/watch" take FileWatch;
 import "os/environment" take Environment;
-import "time" take Duration, SystemClock;
+import "time" take Day, Duration, Millisecond, SystemClock;
 
 enum Refused is Error = (because(reason is string));
 
@@ -19,7 +19,7 @@ object Waiter {
     Waiter();
 
     async sleeps() is int {
-        await SystemClock().wait(Duration(seconds: rat(86400, 1)));
+        await SystemClock().wait(Duration(Day));
         Stdout().writeln("sleeper woke");
         1;
     }
@@ -32,7 +32,7 @@ object Waiter {
     }
 
     async ticks(name is string) is int {
-        await SystemClock().wait(Duration(seconds: rat(1, 50)));
+        await SystemClock().wait(Duration(20 * Millisecond));
         Stdout().writeln(name + " runs");
         1;
     }
@@ -76,7 +76,7 @@ object Slow {
 
     async destroy {
         Stdout().writeln("closing " + name);
-        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        await SystemClock().wait(Duration(Millisecond));
         if shape == "helper" {
             let helper = spawn Waiter().ticks("helper");
             await helper;

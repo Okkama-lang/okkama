@@ -13,7 +13,7 @@ import "operators" take Adding, Subtracting;
 import "plist/internal/tree" take PlistNode, PlistPlace;
 import "runtime/bytes" take bytes_find, bytes_float, bytes_integer, bytes_text, bytes_utf8_invalid;
 import "runtime/number_text" take float_parse, float_parse_valid, int_parse, int_parse_valid;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Millisecond, Nanosecond;
 
 // Property lists, the settings files of Apple's systems, as XML or binary.
 //
@@ -1316,7 +1316,7 @@ hidden object PlistBinaryReader {
                 // Seconds since 2001; an Instant has whole nanoseconds.
                 let seconds = self.float(start + 1, 8).rat() + 978307200.rat();
                 let nanoseconds = (seconds * 1000000000.rat()).int();
-                PlistNode.date(Instant(Duration(seconds: rat(nanoseconds, 1000000000))));
+                PlistNode.date(Instant(Duration(nanoseconds)));
             }
             case 4 {
                 let from = self.first(start);
@@ -1938,12 +1938,12 @@ test "what a form cannot hold is refused" {
 }
 
 test "a moment of now is written: whole seconds in XML, the nearest float in the binary form" {
-    let moment = Instant(Duration(seconds: rat(1794564000123456789, 1000000000)));
+    let moment = Instant(Duration(1794564000123456789 * Nanosecond));
     test.is(ParsedPlist(Plist(moment).xml()).root().date().string(), "2026-11-13T10:00:00Z");
     let read = ParsedPlist(Plist(moment).binary()).root().date();
     let apart = (read - moment).nanoseconds();
     test.ok(apart > -1000 && apart < 1000);
-    let early = Instant(Duration(seconds: rat(-1, 2)));
+    let early = Instant(Duration(-500 * Millisecond));
     test.is(ParsedPlist(Plist(early).xml()).root().date().string(), "1969-12-31T23:59:59Z");
 }
 

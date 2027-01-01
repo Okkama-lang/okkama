@@ -5,7 +5,7 @@ module http/internal/cache_rules v1.0.0;
 import "http" take Header, HeaderField, Headers, HttpError;
 import "http/cache_control" take CacheControl;
 import "http/date" take HttpDate;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Second;
 
 // Fields that belong to one connection and are not kept.
 const CONNECTION is @string = [
@@ -281,7 +281,7 @@ hidden object LifeTesting {
 
     life(fields is ...HeaderField) is ResponseLife {
         let given is @HeaderField = fields...;
-        ResponseLife(Headers(given...), received, Duration(seconds: 2.rat()));
+        ResponseLife(Headers(given...), received, Duration(2 * Second));
     }
 
     // Whether life answers a request with this Cache-Control, "" for none, after some seconds.
@@ -292,7 +292,7 @@ hidden object LifeTesting {
         );
     }
 
-    later(seconds is int) is Instant { received + Duration(seconds: seconds.rat()); }
+    later(seconds is int) is Instant { received + Duration(seconds * Second); }
 }
 
 test "a response lasts for max-age, or until Expires, counted from its Date" {

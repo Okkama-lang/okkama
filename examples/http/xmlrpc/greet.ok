@@ -7,7 +7,7 @@ import "http/server" take HttpServer;
 import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening;
-import "time" take Duration;
+import "time" take Duration, Second;
 import "io/stdout" take Stdout;
 
 // An XML-RPC server and client in one program. Greeting answers the method
@@ -52,6 +52,6 @@ async main() is int {
         }
     }
 
-    await server.drain(limit: Duration(seconds: 5.rat()));
+    await server.drain(limit: Duration(5 * Second));
     0;
 }

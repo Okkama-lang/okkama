@@ -56,7 +56,7 @@ import "fs" take PermissionMode;
 import "io" take ByteBuffer;
 import "io/stream" take ByteSource, Closing, Reading, Writing;
 import "strings" take Number;
-import "time" take Duration, Instant;
+import "time" take Duration, Instant, Millisecond, Nanosecond, Second;
 
 // How the headers are written.
 //
@@ -1103,12 +1103,12 @@ hidden object TarMember {
 
     hidden modified() is Instant {
         let given = self.given("mtime");
-        Instant(Duration(seconds: if given == "" {
-            header.number(136, 12).rat();
+        Instant(if given == "" {
+            Duration(header.number(136, 12) * Second);
         }
         else {
-            TarDecimal(given).rat();
-        }));
+            Duration(TarDecimal(given).rat() * Second.rat());
+        });
     }
 
     hidden device(
@@ -1299,7 +1299,7 @@ test "a written TAR archive reads back with everything in it" {
     let full = ArchiveMetadata(
         mode: PermissionMode(3072),
         owner: owner,
-        modified: Instant(Duration(seconds: rat(-1, 1000000000))),
+        modified: Instant(Duration(-Nanosecond)),
         comment: "заметка\nв две строки"
     );
     let deep = "d".repeat(90) + "/" + "f".repeat(90);
@@ -1352,7 +1352,7 @@ test "an entry that fits has a plain header, and USTAR allows no other" {
     let plain is @ArchiveEntry = [ArchiveFile("d".repeat(90) + "/" + "f".repeat(90), "x")];
     test.is(TarArchive(plain).bytes().size(), 2048);
     test.is(TarArchive(plain, TarFormat.ustar).bytes(), TarArchive(plain).bytes());
-    let half = Instant(Duration(seconds: rat(1, 2)));
+    let half = Instant(Duration(500 * Millisecond));
     let others is @ArchiveEntry = [
         ArchiveFile("чай", ""),
         ArchiveFile("l".repeat(101), ""),

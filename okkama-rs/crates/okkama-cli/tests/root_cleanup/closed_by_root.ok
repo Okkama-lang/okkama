@@ -7,7 +7,7 @@ import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "os/environment" take Environment;
-import "time" take Duration, SystemClock;
+import "time" take Duration, Millisecond, SystemClock;
 
 object Lamp {
     has name is string;
@@ -27,7 +27,7 @@ object Helper {
     Helper();
 
     async reads(lamp is Lamp) is int {
-        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+        await SystemClock().wait(Duration(Millisecond));
         Stdout().writeln("helper reads " + lamp.label());
         1;
     }
@@ -69,7 +69,7 @@ object Slow {
 
     async destroy {
         Stdout().writeln("closing " + name);
-        await SystemClock().wait(Duration(seconds: rat(1, 50)));
+        await SystemClock().wait(Duration(20 * Millisecond));
         Stdout().writeln("off: " + name);
     }
 }
