@@ -154,11 +154,11 @@ The digest and crypto examples use host cryptography built into Sparrow.
 | `locale/formats.ok` | choose a locale from the user's ranges; write numbers, money, dates and lists four ways; read a number back; plural categories |
 | `i18n/messages.ok` | messages by id and context, plural forms for English and Russian, a gettext PO file read, asked and printed |
 
-## strings/parse
+## strings
 
 | Program | Task |
 |---|---|
-| `strings/parse/numbers.ok` | read integers in a base, floats, rationals, bytes and truth values; fall back on bad input |
+| `strings/numbers.ok` | read integers in a base, floats, rationals, bytes and truth values; fall back on bad input |
 
 ## time
 

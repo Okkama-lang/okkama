@@ -1,10 +1,10 @@
 //! Text natives Sparrow routes here (`host/native_origin.rs`):
-//! `runtime/hpack` (Huffman decoding), `runtime/collections` (star match, map
-//! snapshot) and the float half of `runtime/number_text`. `runtime/binary` and
-//! the integer half of `runtime/number_text` are Sparrow's own providers.
+//! `runtime/hpack` (Huffman decoding) and `runtime/collections` (star match,
+//! map snapshot). `runtime/binary` and `runtime/number_text` are Sparrow's own
+//! providers.
 use super::Error;
 use super::support::{
-    byte_array, bytes, failed, failure, int, items, string, string_map,
+    byte_array, bytes, failure, int, items, string, string_map,
 };
 use crate::{IntValue, Value, abi::Native};
 
@@ -170,43 +170,9 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
             int(&args[3])?,
         )?)),
         "string_map_snapshot" => map_snapshot(native, args),
-        "float_parse_valid" => Ok(Value::Bool(float_parse(string(&args[0])?).is_some())),
-        "float_parse" => float_parse(string(&args[0])?)
-            .map(Value::Float)
-            .ok_or_else(|| failed(native)),
         _ => Err(Error::Unsupported(format!(
             "native provider is not implemented: {}",
             native.symbol()
         ))),
-    }
-}
-
-// ---- runtime/number_text ----
-
-/// Дробное в записи `strings/parse::Number.float` (#170): необязательный `-`,
-/// цифры, `.` и цифры; без экспоненты и `+`. Ближайшее `f64`.
-fn float_parse(text: &str) -> Option<f64> {
-    let unsigned = text.strip_prefix('-').unwrap_or(text);
-    let (whole, fraction) = unsigned.split_once('.')?;
-    let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
-    if !digits(whole) || !digits(fraction) {
-        return None;
-    }
-    // Language floats are finite (#986): a literal past f64::MAX is the nearest
-    // finite float, never infinity (std's Decimal.float relies on that).
-    text.parse::<f64>().ok().map(|value| value.clamp(f64::MIN, f64::MAX))
-}
-
-#[cfg(test)]
-mod number_text_tests {
-    use super::*;
-
-    /// #986: a float literal past f64::MAX saturates to the nearest finite float.
-    #[test]
-    fn float_literals_parse_only_to_finite_values() {
-        assert_eq!(float_parse(&format!("{}.0", "9".repeat(400))), Some(f64::MAX));
-        assert_eq!(float_parse(&format!("-{}.0", "9".repeat(400))), Some(f64::MIN));
-        assert_eq!(float_parse("1.5"), Some(1.5));
-        assert!(float_parse(&format!("{}.0", "9".repeat(300))).is_some_and(f64::is_finite));
     }
 }

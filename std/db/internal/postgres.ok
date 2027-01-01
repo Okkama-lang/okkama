@@ -25,7 +25,7 @@ import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "io/stream" take Closing;
 import "math/decimal" take Decimal;
 import "runtime/postgres" as native_pg;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // Asks the server to stop what a backend process runs. cancel() returns once
 // the server has taken the request, so it cannot hit a later statement.

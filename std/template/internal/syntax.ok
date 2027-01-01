@@ -1,7 +1,7 @@
 module template/internal/syntax v1.0.0;
 
 import "error" take InvalidArgument;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "collections/list" take List, EmptyList;
 import "async/atomic" take Atomic;
 

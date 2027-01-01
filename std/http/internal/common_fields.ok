@@ -6,7 +6,7 @@ module http/internal/common_fields v1.0.0;
 
 import "http" take HttpError;
 import "http/internal/optional_space" take OptionalSpace;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "url/value" take InvalidUrl, UrlParts;
 
 // The values of Content-Length: one length, which may be written several times (RFC 9110 §8.6).

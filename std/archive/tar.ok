@@ -55,7 +55,7 @@ import "error" take InvalidState;
 import "fs" take PermissionMode;
 import "io" take ByteBuffer;
 import "io/stream" take ByteSource, Closing, Reading, Writing;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 

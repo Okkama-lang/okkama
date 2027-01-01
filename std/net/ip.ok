@@ -16,7 +16,7 @@ import "runtime/net" take ip_parse, ip_format;
 import "compare" take Comparing, Order;
 import "operators" take Membership;
 import "net/ip_registry" take IpClassification;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "error" take InvalidArgument;
 import "collections/iteration" take Cursor, Iterating, IterationEnded;
 

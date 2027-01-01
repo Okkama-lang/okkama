@@ -4,7 +4,7 @@ module locale/internal/gregorian v1.0.0;
 // tools/generate-cldr-dates.py. The tables are runtime data
 // (cldr-dates.dat, #223).
 import "runtime/cldr" take cldr_fields, cldr_field, cldr_size;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // CLDR Gregorian calendar patterns and names by locale.
 object CldrGregorian {

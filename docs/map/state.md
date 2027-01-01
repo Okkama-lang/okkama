@@ -1,10 +1,16 @@
 # State (update at the end of every task)
 
+## #1842, #1841 — std `strings` (2027-01-01)
+
+- One module, `StringsError`. `runtime/number_text` is served whole by `sparrow-core/src/natives.rs`; `float_parse` reads whole numbers and
+  exponents. The fix of `Number.float` for 309 digits still has to go to main (#1841, v0.12.8).
+- `template` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+
 ## #1840, #1839 — std `statistics` (2027-01-01)
 
 - `Sample`, `Population`, `Pairs`, `Modes` take arrays. The natives moved from runtime-core to `sparrow-core/src/host/native_statistics.rs`;
   the mean is exactly rounded there. 570 natives. The fix of the mean still has to go to main (#1839, v0.12.8).
-- `size` needed nothing. `strings` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+- `size` needed nothing. The API, numbers and decisions are in `docs/std-revision-log.md`.
 
 ## #1838 — std `representation` (2027-01-01)
 

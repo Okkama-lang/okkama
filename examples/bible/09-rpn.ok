@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/parse" take Number, InvalidInteger;
+import "strings" take Number, StringsError;
 
 enum Bad is Error = (token(text is string), underflow(op is string), leftover(count is int));
 
@@ -19,7 +19,7 @@ object Calculator {
                 let rest = items.take(items.size() - 2);
                 rest + [if t == "+" { left + right; } else { if t == "-" { left - right; } else { left * right; } }];
             } else {
-                items + [try { Number(t).int(); } catch failure is InvalidInteger { throw Bad.token(t); }];
+                items + [try { Number(t).int(); } catch failure is StringsError { throw Bad.token(t); }];
             }
         };
         confirm stack.size() == 1 else throw Bad.leftover(stack.size());

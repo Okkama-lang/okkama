@@ -3,7 +3,7 @@ module bible/policy v1.0.0;
 // What a Lisp restart offers, as a role: the code that meets a bad amount
 // asks a policy the caller passed in, and the caller's policy decides.
 import "io/stdout" take Stdout;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 enum AmountError is Error = (invalid(text is string));
 

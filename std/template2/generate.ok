@@ -32,7 +32,7 @@ import "template/internal/syntax" take FilterCode, SourcePosition, FilterChain, 
     TemplateIdentifier, QuotedTemplateString;
 import "template/filter" take TemplateFilter, HtmlFilter, UrlFilter, JsonFilter, JsFilter,
     SafeUrlFilter;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 import "cell" take Cell;
 import "async/atomic" take Atomic;
 import "cli/arguments" take ProcessArguments;
@@ -357,7 +357,7 @@ object GeneratedTemplate {
         emitter.line("module " + TemplateModule(module_name).string() + ";");
         emitter.line("import \"template2/html\" take Html, HtmlRendering, HtmlOut;");
         emitter.line("import \"io/stream\" take WritingText;");
-        emitter.line("import \"strings/buffer\" take TextBuffer;");
+        emitter.line("import \"strings\" take TextBuffer;");
         emitter.line("import \"template2/html\" as template2_runtime;");
         emitter.line("import \"template/filter\" as template2_filters;");
         for templates.keys() -> template2_name {

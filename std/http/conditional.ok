@@ -25,7 +25,7 @@ import "error" take InvalidArgument;
 import "http" take Header, HeaderField, Headers, HttpError, Method, Request, Status;
 import "http/date" take HttpDate;
 import "http/internal/optional_space" take OptionalSpace;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 

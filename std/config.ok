@@ -18,7 +18,7 @@ module config v1.0.0;
 // A key is a dotted name, `server.port`: a table and its member, a section and its entry. A later source wins over an
 // earlier one, key by key and with all the values of the key. Every value remembers which source gave it.
 
-import "strings/parse" take Number, Truth, InvalidInteger, InvalidFloat, InvalidBoolean;
+import "strings" take Number, Truth, StringsError;
 
 // Something that gives settings: a default, a file, the environment, a command line, a service.
 role SettingSource {
@@ -367,7 +367,7 @@ hidden object SettingRead {
         try {
             Number(text).int();
         }
-        catch e is InvalidInteger {
+        catch e is StringsError {
             throw self.failure("an integer", text);
         }
     }
@@ -377,7 +377,7 @@ hidden object SettingRead {
         try {
             Number(text).float();
         }
-        catch e is InvalidFloat {
+        catch e is StringsError {
             throw self.failure("a number", text);
         }
     }
@@ -387,7 +387,7 @@ hidden object SettingRead {
         try {
             Truth(text).bool();
         }
-        catch e is InvalidBoolean {
+        catch e is StringsError {
             throw self.failure("true or false", text);
         }
     }

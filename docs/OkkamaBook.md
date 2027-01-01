@@ -998,7 +998,7 @@ Rounding goes to the nearest value, ties to even. The price still equals
 `2.665` after printing. `Decimal` stays exact, while `float` rounds the
 actual binary64 value. A negative sign survives rounding to zero. Expanding
 a decimal exponent by more than 10000 whole places fails at runtime.
-For a pattern supplied at runtime, use `Formatted` from `strings/format`.
+For a pattern supplied at runtime, use `Formatted` from `strings`.
 
 ## Chapter 7. Booleans and the Absence of Null
 
@@ -2158,7 +2158,7 @@ integer() is int {
         try {
             last Number(text).int();
         }
-        catch error is InvalidInteger {
+        catch error is StringsError {
             output.writeln("Not a valid integer");
         }
     }
@@ -5569,13 +5569,13 @@ login: MailLogin("ada", "secret")).session()` opens a POP3 mailbox in TLS:
 `examples/mail/` composes a message, keeps it in a Maildir, sends one, fetches
 others and watches a mailbox.
 
-`strings/parse` reads text as the type asked for: `Number("42").int()`,
-`Number("ff").int(16)`, `Number("6/8").rat()`, `Number("3.0").float()`,
+`strings` reads text as the type asked for: `Number("42").int()`,
+`Number("ff").int(16)`, `Number("6/8").rat()`, `Number("1.5e3").float()`,
 `Number("255").byte()` and `Truth("true").bool()`. Nothing is trimmed and a
-leading `+` is refused; each failure (`InvalidInteger`, …) carries the exact
-text.
+leading `+` is refused; a failure, `StringsError.not_int(text)` for one, carries
+the exact text.
 
-`strings/split` cuts text once: `SplitFirst(origin: "name=John=Doe",
+It cuts text once: `SplitFirst(origin: "name=John=Doe",
 separator: "=")` gives `left()` `"name"` and `right()` `Maybe.some("John=Doe")`,
 `SplitLast` cuts at the last separator. Without the separator `left()` is the
 whole text and `right()` is none, so `"path"` and `"path?"` stay apart.

@@ -3,7 +3,7 @@ module examples/csv/rows v1.0.0;
 import "csv" take Csv, CsvDialect, CsvError, CsvReading, CsvRecords, CsvRows;
 import "io" take ByteBuffer;
 import "io/stdout" take Stdout;
-import "strings/format" take Formatted;
+import "strings" take Formatted;
 
 // Read CSV by the names of its columns or row by row, write rows back, use another delimiter, and read a source that
 // is too long to hold a batch at a time. CsvRecords takes the first row as the names, CsvRows takes it as any other.

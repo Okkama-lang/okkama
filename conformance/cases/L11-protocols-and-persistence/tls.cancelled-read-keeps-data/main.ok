@@ -9,7 +9,7 @@ import "net/ip" take IpAddress;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsConnection;
 import "crypto/x509" take CertificateIdentity, TrustedCertificates;
 import "cli/arguments" take ProcessArguments;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "encoding/utf" take Utf8Decoded;
 import "async/timeout" take Within, TimedOut;
 import "time/duration" take Duration;

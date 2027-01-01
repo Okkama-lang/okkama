@@ -1,7 +1,7 @@
 module bible/text_buffer v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 
 // A page assembled piece by piece: each write appends to text the runtime
 // keeps, and string() hands out the finished, immutable result.

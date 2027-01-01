@@ -13,7 +13,7 @@ module terminal/capability v1.0.0;
 // gives true color and a TERM with 256color gives 256 colors.
 
 import "os/environment" take Environment;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // How many colors: none, 8, 256 or true color.
 enum TerminalColorDepth = (disabled, basic, indexed, true_color);

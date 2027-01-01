@@ -12,7 +12,7 @@ import "http/client_policy" take HttpLimits;
 import "http/internal/common_fields" take HostField;
 import "http/internal/hpack" take HpackField;
 import "http/internal/trailers" take HttpTrailerRules;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // Fields about one connection, which HTTP/2 says in its own way (RFC 9113 §8.2.2).
 hidden const H2_NOT_CARRIED = [

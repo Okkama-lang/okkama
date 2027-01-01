@@ -319,7 +319,7 @@ fn the_playground_runs_tests_as_okkama_run_t() {
     let mut cases: Vec<(Case, String)> = names.into_iter().map(|name| (Case { dir: examples.clone(), name }, std_dir.clone())).collect();
     let root = canonical(&tree::root());
     let modules = [
-        "json", "csv", "diff", "statistics", "calendar", "cell", "strings/join", "strings/format", "strings/buffer", "toml/parse",
+        "json", "csv", "diff", "statistics", "calendar", "cell", "strings", "toml/parse",
         "toml/value", "plist", "crypto/hmac", "crypto/kdf", "crypto", "crypto/blake2", "digest",
         "uuid/value", "uuid/generation", "checksum", "parallel/map",
     ];

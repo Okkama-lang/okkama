@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 
 
 object Bench {

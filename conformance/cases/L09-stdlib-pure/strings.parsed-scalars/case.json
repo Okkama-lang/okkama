@@ -6,7 +6,7 @@
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.STRINGS.PARSE",
+      "contract": "STD.STRINGS",
       "aspects": [
         "normal",
         "boundary"
@@ -28,18 +28,18 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - decimal\nok 2 - negative\nok 3 - base 16\nok 4 - base 0 prefix\nok 5 - byte base 2\nok 6 - rat\nok 7 - bool true\nok 8 - float\nchecks: 8, failed: 0\n"
+      "text": "ok 1 - decimal\nok 2 - negative\nok 3 - base 16\nok 4 - base 0 prefix\nok 5 - byte base 2\nok 6 - rat\nok 7 - bool true\nok 8 - float\nok 9 - float with an exponent\nok 10 - a printed float\nok 11 - decimal rat\nchecks: 11, failed: 0\n"
     }
   },
   "spec_refs": [
-    "std/strings/parse.ok"
+    "std/strings.ok"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "strings/parse header: decimal default, explicit bases 2..36, base 0 recognises 0x; ParsedRat normalises 6/8 to 3/4."
+    "expected_basis": "strings header: decimal default, explicit bases 2..36, base 0 recognises 0x; a rat is reduced, 6/8 is 3/4, and 1.25 is 5/4; float reads what a float prints, an exponent included."
   },
   "status": "mandatory"
 }

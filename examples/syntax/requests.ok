@@ -1,7 +1,7 @@
 module requests v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 enum LogError is Error = (line(text is string));
 

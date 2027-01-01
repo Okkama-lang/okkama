@@ -32,7 +32,7 @@ import "net/internal/failure" take SocketFailure;
 import "net/ip" take IpAddress;
 import "runtime/net" take ip_endpoint, ip_parse;
 import "runtime/network" as network;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "testing/time" take ManualClock;
 import "time/clock" take Instant, MonotonicInstant, SystemClock, Timing;
 import "time/duration" take Duration;

@@ -127,6 +127,10 @@
     "What a list of numbers has in the middle, how far it spreads, and how two lists go together."
    ],
    [
+    "strings",
+    "Texts read as values, cut in two, and put together."
+   ],
+   [
     "template",
     "Runtime EPL templates over flat string bindings."
    ]
@@ -842,7 +846,7 @@
    ],
    [
     "runtime/buffer",
-    "The native layer under io, io/stream, strings/buffer and what http and db write to the wire: the calls those modules make into the host runtime."
+    "The native layer under io, io/stream, strings and what http and db write to the wire: the calls those modules make into the host runtime."
    ],
    [
     "runtime/bytes",
@@ -962,7 +966,7 @@
    ],
    [
     "runtime/number_text",
-    "The native layer under json, math/decimal, strings/parse, toml/parse: the calls those modules make into the host runtime."
+    "The native layer under json, plist, strings and toml/parse: the calls those modules make into the host runtime."
    ],
    [
     "runtime/ordering",
@@ -1067,28 +1071,6 @@
    [
     "runtime/x509",
     "The native layer under crypto/x509: the calls that module makes into the host runtime."
-   ]
-  ],
-  "strings": [
-   [
-    "strings/buffer",
-    "Text built up piece by piece and kept by the runtime: a write does not copy what is already there, and string() gives the text so far."
-   ],
-   [
-    "strings/format",
-    "Exact, typed interpolation: only {} denotes a slot; other braces are literal."
-   ],
-   [
-    "strings/join",
-    "Strings joined with a separator, within limits."
-   ],
-   [
-    "strings/parse",
-    "Strict readings of numbers and truth values written as text."
-   ],
-   [
-    "strings/split",
-    "Text cut in two at one occurrence of a separator: the first one (SplitFirst) or the last one (SplitLast)."
    ]
   ],
   "template": [

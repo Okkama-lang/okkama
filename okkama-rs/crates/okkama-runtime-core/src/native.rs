@@ -209,7 +209,6 @@ fn route(native: Native) -> Option<Provider> {
         "runtime/time_zone" => Provider::Time,
         "runtime/pem" | "runtime/template" => Provider::Formats,
         "runtime/hpack" | "runtime/collections" => Provider::Text,
-        "runtime/number_text" if name.starts_with("float_parse") => Provider::Text,
         _ if compression::handles(native) => Provider::Compression,
         #[cfg(feature = "host")]
         _ if signal::handles(native) => Provider::Signal,

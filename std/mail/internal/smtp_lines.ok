@@ -5,7 +5,7 @@ module mail/internal/smtp_lines v1.0.0;
 // Internal to the mail modules; programs do not import it.
 
 import "mail/error" take MailError;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // The lines of a reply taken apart: each begins with the same code, and all but the last have a `-` after it.
 object SmtpReplyLines {

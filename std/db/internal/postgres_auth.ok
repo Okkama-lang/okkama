@@ -22,7 +22,7 @@ import "digest" take Md5, Sha256;
 import "encoding/base64" take Base64Encoded, Base64Decoded;
 import "encoding/hex" take HexEncoded;
 import "encoding/utf" take Utf8Encoded;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // One SCRAM-SHA-256 exchange.
 object ScramExchange {

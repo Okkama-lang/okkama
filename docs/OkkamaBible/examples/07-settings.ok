@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/parse" take Number, InvalidInteger;
+import "strings" take Number, StringsError;
 
 enum SettingError is Error = (malformed(name is string, text is string));
 
@@ -20,7 +20,7 @@ object Settings {
         match self.text(name) {
             case Maybe.some(raw): Maybe.some(try {
             Number(raw).int();
-        } catch failure is InvalidInteger {
+        } catch failure is StringsError {
             throw SettingError.malformed(name, raw);
         });
             case Maybe.none: Maybe<int>.none;

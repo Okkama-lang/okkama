@@ -15,7 +15,7 @@ import "http/internal/optional_space" take OptionalSpace;
 import "net/endpoint" take HostName;
 import "net/ip" take InvalidAddress;
 import "net/public_suffix" take PublicSuffixList;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 

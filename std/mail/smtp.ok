@@ -55,7 +55,7 @@ import "mail/smtp_reply" take SmtpReply;
 import "net/dns" take FixedResolution, Resolving, SystemResolution;
 import "net/tcp" take TcpListening;
 import "net/tls" take TlsError;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "testing/time" take ManualClock;
 import "time/clock" take Instant, SystemClock, Timing;
 import "time/duration" take Duration;

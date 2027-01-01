@@ -23,7 +23,7 @@ import "http/request_context" take HttpRequestContext;
 import "http/cookie" take Cookies;
 import "http/routing" take RoutePattern;
 import "error" take InvalidArgument;
-import "strings/parse" take Number, Truth, InvalidInteger, InvalidBoolean;
+import "strings" take Number, Truth, StringsError;
 
 import "url/query" take QueryParameters, QueryLimitExceeded;
 import "url/form" take ParsedForm, InvalidFormEncoding;
@@ -315,7 +315,7 @@ hidden object RequestValueText {
         try {
             Number(value).int();
         }
-        catch failure is InvalidInteger {
+        catch failure is StringsError {
             throw Exception.status(400, kind + " " + name + " must be an integer");
         };
     }
@@ -324,7 +324,7 @@ hidden object RequestValueText {
         try {
             Truth(value).bool();
         }
-        catch failure is InvalidBoolean {
+        catch failure is StringsError {
             throw Exception.status(400, kind + " " + name + " must be true or false");
         };
     }

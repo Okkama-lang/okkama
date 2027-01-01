@@ -311,7 +311,7 @@ Okkama добавляет предупреждение при каждом ст�
 enum LineError is Error = (
     blank(line is int),
     shape(line is int, text is string),
-    amount(line is int, cause is InvalidInteger)
+    amount(line is int, cause is StringsError)
 );
 enum LedgerError is Error = (line(cause is LineError), overdraft(account is string, short is int));
 ```
@@ -331,7 +331,7 @@ enum LedgerError is Error = (line(cause is LineError), overdraft(account is stri
   ресурс.
 - **`text()` генерируется.** Он записывает случай так, как его записал бы
   исходник: `LineError.blank(2)`,
-  `LineError.amount(2, InvalidInteger.source("sixty"))`. Строки
+  `LineError.amount(2, StringsError.not_int("sixty"))`. Строки
   записываются литералами Okkama, с экранированием: нагрузка с кавычкой и
   переводом строки печатается как `Ferr.text("a \"q\"\n")`, ровно как в
   исходнике, поэтому одна нагрузка не читается как два аргумента, а отчёт
@@ -390,7 +390,7 @@ throw;                            // повторно бросить обраб�
 
 ```typescript okkama
 let amount = try { Number(parts[1]).int(); }
-             catch e is InvalidInteger { throw LineError.amount(number, e); };
+             catch e is StringsError { throw LineError.amount(number, e); };
 ```
 
 `try` даёт `int`. Тело `catch` значения не даёт: оно бросает.
@@ -540,8 +540,8 @@ confirm amount <= balance else panic "Overdrawn";     // ошибка прогр
 - **`confirm … else throw`** — предусловие публичного действия, проверяемое
   на данных, которые дал вызывающий. Ложное условие бросает указанную
   ошибку, и вызывающий может её поймать. Большинство ошибок стандартной
-  библиотеки поднимается именно так. `Number(text).int()` начинается с
-  `confirm source.length() > 0 && source != "-" … else throw InvalidInteger.source(source);`.
+  библиотеки поднимается именно так. `Number(text).float()` начинается с
+  `confirm float_parse_valid(source) else throw StringsError.not_float(source);`.
 - **`confirm … else panic`** — инвариант, заслуживающий фразы в отчёте.
 
 `else` на верхнем уровне условия принадлежит `confirm`, даже когда условие

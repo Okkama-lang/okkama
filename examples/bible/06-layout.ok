@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/format" take Formatted, InvalidFormat;
+import "strings" take Formatted, StringsError;
 import "text/layout" take Wrapped, Indented, Shortened;
 
 main() is int {
@@ -16,7 +16,7 @@ main() is int {
     // A paragraph wrapped to a width and indented as a block.
     out.writeln(Indented(origin: Wrapped(origin: body, width: 36).string(), prefix: "  ").string());
     // A pattern whose slots do not match its values is an error, not a silent blank.
-    let broken = try { Formatted("{} and {}", "one").string(); } catch error is InvalidFormat { "pattern and values disagree"; };
+    let broken = try { Formatted("{} and {}", "one").string(); } catch error is StringsError { "pattern and values disagree"; };
     out.writeln(broken);
     0;
 }

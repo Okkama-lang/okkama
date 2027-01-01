@@ -25,7 +25,7 @@ import "net/internal/failure" take SocketFailure;
 import "net/ip" take IpAddress, IpVersion;
 import "runtime/net" take ip_endpoint, ip_parse;
 import "runtime/network" as network;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // What came in one piece: the bytes and who sent them.
 object Datagram does ByteSource {

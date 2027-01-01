@@ -13,7 +13,7 @@ import "error" take InvalidArgument;
 import "locale/internal/plurals" take CldrPlurals;
 import "locale" take Locale;
 import "math/decimal" take Decimal;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // The categories. Each language uses some of them, and every one has other.
 enum PluralCategory = (zero, one, two, few, many, other);

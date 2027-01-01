@@ -17,7 +17,7 @@ import "collections/list" take List, EmptyList;
 import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "error" take InvalidArgument;
-import "strings/parse" take Number, Truth, InvalidInteger, InvalidBoolean;
+import "strings" take Number, Truth, StringsError;
 
 // One parameter of a query.
 object QueryParameter {
@@ -204,7 +204,7 @@ object QueryMaybeValue {
                 Maybe.some(try {
                     Number(text).int();
                 }
-                catch failure is InvalidInteger {
+                catch failure is StringsError {
                     throw InvalidQueryValue.named(name, text, "an integer");
                 });
             }
@@ -219,7 +219,7 @@ object QueryMaybeValue {
                 Maybe.some(try {
                     Truth(text).bool();
                 }
-                catch failure is InvalidBoolean {
+                catch failure is StringsError {
                     throw InvalidQueryValue.named(name, text, "true or false");
                 });
             }

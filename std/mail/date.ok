@@ -11,7 +11,7 @@ module mail/date v1.0.0;
 import "compare" take Comparing, Order;
 import "error" take InvalidArgument;
 import "mail/error" take MailError;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "time/clock" take Instant;
 import "time/date" take Date, InvalidDate;
 import "time/duration" take Duration;

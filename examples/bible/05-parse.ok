@@ -1,7 +1,7 @@
 module bible/parse v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/parse" take Number, InvalidInteger, InvalidRational;
+import "strings" take Number, StringsError;
 
 // Reads a quantity typed by a person, and says why it is not one.
 object Quantity {
@@ -13,7 +13,7 @@ object Quantity {
         try {
             text + " -> " + Number(text).int().string();
         }
-        catch InvalidInteger.source(source) {
+        catch StringsError.not_int(source) {
             text + " -> not an integer: '" + source + "'";
         };
     }
@@ -28,7 +28,7 @@ main() is int {
     for ["17", " 17", "+17", "1_000", "-0"] -> text {
         out.writeln(Quantity(text: text).described());
     }
-    let ratio = try { Number("1/0").rat().string(); } catch e is InvalidRational { "1/0 is not a rat"; };
+    let ratio = try { Number("1/0").rat().string(); } catch e is StringsError { "1/0 is not a rat"; };
     out.writeln(ratio);
     0;
 }

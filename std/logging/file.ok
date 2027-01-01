@@ -18,7 +18,7 @@ import "fs" take Directory, File, FileFailure, FileKind, PermissionMode, Tempora
 import "fs/path" take Path;
 import "io/stream" take ByteSource, Closing, IoError, Writing;
 import "runtime/fs";
-import "strings/parse" take Number;
+import "strings" take Number;
 import "testing/time" take ManualClock;
 import "time/clock" take Instant, SystemClock, Timing;
 import "time/duration" take Duration;

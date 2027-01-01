@@ -36,7 +36,7 @@ import "support/harness" take Measurement;
 import "template2" take Template2;
 import "views/page0000" as page;
 import "template" take HtmlTemplate;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 
 object Bench {
     has templates is Template2;

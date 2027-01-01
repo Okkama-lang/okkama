@@ -25039,172 +25039,14 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.STRINGS.BUFFER",
-   "discrepancies": [],
-   "family": "Standard library: strings",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/strings/buffer.ok"
-   ],
-   "status": "mandatory",
-   "title": "std strings/buffer public contract (TextBuffer)"
-  },
-  {
-   "aspects": {
-    "boundary": {
      "cases": [
-      "L09.strings.formatted"
-     ],
-     "mandatory_cases": [
-      "L09.strings.formatted"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L09.strings.formatted"
-     ],
-     "mandatory_cases": [
-      "L09.strings.formatted"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.strings.formatted"
-     ],
-     "mandatory_cases": [
-      "L09.strings.formatted"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.STRINGS.FORMAT",
-   "discrepancies": [],
-   "family": "Standard library: strings",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/strings/format.ok"
-   ],
-   "status": "mandatory",
-   "title": "std strings/format public contract (FormatProbe, Formatted, InvalidFormat)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.STRINGS.JOIN",
-   "discrepancies": [],
-   "family": "Standard library: strings",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/strings/join.ok"
-   ],
-   "status": "mandatory",
-   "title": "std strings/join public contract (InvalidJoinLimits, JoinLimit, JoinLimitExceeded, Joined, JoinedParts)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L09.strings.parsed-scalars"
-     ],
-     "mandatory_cases": [
-      "L09.strings.parsed-scalars"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L09.strings.parse-rejections"
-     ],
-     "mandatory_cases": [
-      "L09.strings.parse-rejections"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.strings.parsed-scalars"
-     ],
-     "mandatory_cases": [
-      "L09.strings.parsed-scalars"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.STRINGS.PARSE",
-   "discrepancies": [],
-   "family": "Standard library: strings",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/strings/parse.ok"
-   ],
-   "status": "mandatory",
-   "title": "std strings/parse public contract (InvalidBoolean, InvalidByte, InvalidFloat, InvalidInteger, InvalidRational, Number, Truth)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
+      "L09.strings.formatted",
+      "L09.strings.parsed-scalars",
       "L09.strings.split-first-last"
      ],
      "mandatory_cases": [
+      "L09.strings.formatted",
+      "L09.strings.parsed-scalars",
       "L09.strings.split-first-last"
      ],
      "requirement": "required"
@@ -25216,32 +25058,40 @@
     },
     "invalid": {
      "cases": [
+      "L09.strings.formatted",
+      "L09.strings.parse-rejections",
       "L09.strings.split-first-last"
      ],
      "mandatory_cases": [
+      "L09.strings.formatted",
+      "L09.strings.parse-rejections",
       "L09.strings.split-first-last"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
+      "L09.strings.formatted",
+      "L09.strings.parsed-scalars",
       "L09.strings.split-first-last"
      ],
      "mandatory_cases": [
+      "L09.strings.formatted",
+      "L09.strings.parsed-scalars",
       "L09.strings.split-first-last"
      ],
      "requirement": "required"
     }
    },
-   "contract": "STD.STRINGS.SPLIT",
+   "contract": "STD.STRINGS",
    "discrepancies": [],
    "family": "Standard library: strings",
    "scope": "stdlib",
    "spec_refs": [
-    "std/strings/split.ok"
+    "std/strings.ok"
    ],
    "status": "mandatory",
-   "title": "std strings/split public contract (SplitFirst, SplitLast)"
+   "title": "std strings public contract (Formatted, Joined, Number, SplitFirst, SplitLast, StringsError, TextBuffer, Truth)"
   },
   {
    "aspects": {
@@ -32323,12 +32173,6 @@
    "STD.SIZE [normal]",
    "STD.SIZE [boundary]",
    "STD.SIZE [invalid]",
-   "STD.STRINGS.BUFFER [normal]",
-   "STD.STRINGS.BUFFER [boundary]",
-   "STD.STRINGS.BUFFER [invalid]",
-   "STD.STRINGS.JOIN [normal]",
-   "STD.STRINGS.JOIN [boundary]",
-   "STD.STRINGS.JOIN [invalid]",
    "STD.TEMPLATE2.GENERATE [normal]",
    "STD.TEMPLATE2.GENERATE [boundary]",
    "STD.TEMPLATE2.GENERATE [invalid]",
@@ -32670,8 +32514,6 @@
    "STD.PLIST",
    "STD.PLIST.INTERNAL.TREE",
    "STD.SIZE",
-   "STD.STRINGS.BUFFER",
-   "STD.STRINGS.JOIN",
    "STD.TEMPLATE2.GENERATE",
    "STD.TERMINAL.CAPABILITY",
    "STD.TERMINAL.ERROR",
@@ -32720,5 +32562,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "186211459d842e5c6f24697199ab362ca4c761e810d2c63298577bd9a2120a53"
+ "suite_tree_sha256": "3cb0cee7e8b17fac441ad5aeeab37e8063657b9fcc09a5202bbcb572b8aa41b7"
 }

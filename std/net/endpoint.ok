@@ -12,7 +12,7 @@ module net/endpoint v1.0.0;
 
 import "net/ip" take InvalidAddress, IpAddress, IpVersion;
 import "compare" take Comparing, Order;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "runtime/idna" take hostname_ascii, hostname_unicode;
 
 // The name of a host. A name with letters outside ASCII is written on the wire

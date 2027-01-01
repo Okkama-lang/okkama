@@ -67,7 +67,7 @@ points are not what a reader calls a character in every case, and
 Section 6.8 shows the price; but they are the largest unit an operation can
 rely on without consulting tables that change every year.
 
-**Why immutable.** A string passed to another object keeps its code points. To assemble text piece by piece, use `TextBuffer` from `strings/buffer`: each `write` appends without copying all preceding text, and `string()` returns the finished immutable result [@gosling2023].
+**Why immutable.** A string passed to another object keeps its code points. To assemble text piece by piece, use `TextBuffer` from `strings`: each `write` appends without copying all preceding text, and `string()` returns the finished immutable result [@gosling2023].
 
 {{example:06-buffer}}
 
@@ -285,7 +285,7 @@ slicing is for.
 
 ## 6.9 Laying out text
 
-When the pattern comes from a file or a caller, `strings/format` fills
+When the pattern comes from a file or a caller, `Formatted` from `strings` fills
 its slots at runtime. The objects in `text/layout` shape the result into
 paragraphs.
 
@@ -294,7 +294,7 @@ paragraphs.
 - **`Formatted(pattern, values...)`** fills each `{}` slot, left to right,
   with the next value's own `string()`. Other braces are literal, so `{x}`
   stays `{x}`. A pattern whose slots do not match its values is the error
-  `InvalidFormat`, not a blank or a leftover `{}`.
+  `StringsError.wrong_places`, with both counts, not a blank or a leftover `{}`.
 - **`Wrapped(origin:, width:)`** collapses runs of whitespace between words,
   removes it at both ends, and packs whole words into lines no wider than
   `width`. A word is never split; one longer than the width keeps a line of

@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "regex" take Regex;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // The text of the first match anywhere in the input.
 object Bench {

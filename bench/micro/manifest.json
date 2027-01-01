@@ -561,12 +561,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "strings/parse"
+      "strings"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "strings/parse:Number.int",
-      "strings/parse:Number.new"
+      "strings:Number.int",
+      "strings:Number.new"
     ]
   },
   "json-parse": {
@@ -870,12 +870,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "strings/parse"
+      "strings"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "strings/parse:Number.int",
-      "strings/parse:Number.new"
+      "strings:Number.int",
+      "strings:Number.new"
     ]
   },
   "hmac-sha256": {
@@ -1241,12 +1241,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "strings/join"
+      "strings"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "strings/join:Joined.new",
-      "strings/join:Joined.string"
+      "strings:Joined.new",
+      "strings:Joined.string"
     ]
   },
   "form-parse": {
@@ -1375,14 +1375,14 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "strings/buffer"
+      "strings"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "strings/buffer:TextBuffer.new",
-      "strings/buffer:TextBuffer.string",
-      "strings/buffer:TextBuffer.write",
-      "strings/buffer:TextBuffer.writeln"
+      "strings:TextBuffer.new",
+      "strings:TextBuffer.string",
+      "strings:TextBuffer.write",
+      "strings:TextBuffer.writeln"
     ]
   },
   "formatted": {
@@ -1391,12 +1391,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "strings/format"
+      "strings"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "strings/format:Formatted.new",
-      "strings/format:Formatted.string"
+      "strings:Formatted.new",
+      "strings:Formatted.string"
     ]
   },
   "aggregate-extremes": {
@@ -8628,12 +8628,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "strings/join"
+      "strings"
     ],
     "actions": [
-      "strings/join:JoinedParts.new",
-      "strings/join:JoinedParts.following",
-      "strings/join:JoinedParts.string"
+      "strings:Joined.new",
+      "strings:Joined.string"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -8643,13 +8642,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "strings/parse"
+      "strings"
     ],
     "actions": [
-      "strings/parse:Number.byte",
-      "strings/parse:Number.float",
-      "strings/parse:Number.rat",
-      "strings/parse:Truth.bool"
+      "strings:Number.byte",
+      "strings:Number.float",
+      "strings:Number.rat",
+      "strings:Truth.bool"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -10416,6 +10415,20 @@
       "os/process:Process.writeln",
       "os/process:ProcessLines.next",
       "os/process:ProcessStream.text"
+    ]
+  },
+  "float-parse": {
+    "path": "std/float-parse.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "strings"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "strings:Number.float",
+      "strings:Number.new"
     ]
   }
 }

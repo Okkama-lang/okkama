@@ -6,7 +6,7 @@
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.STRINGS.PARSE",
+      "contract": "STD.STRINGS",
       "aspects": [
         "invalid"
       ]
@@ -31,14 +31,14 @@
     }
   },
   "spec_refs": [
-    "std/strings/parse.ok"
+    "std/strings.ok"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "strings/parse: constructors never trim whitespace or accept `+`; errors retain the exact source string; only lowercase true/false are booleans."
+    "expected_basis": "strings: constructors never trim whitespace or accept `+`; errors retain the exact source string; only lowercase true/false are booleans."
   },
   "status": "mandatory"
 }

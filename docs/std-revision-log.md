@@ -8,6 +8,43 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `strings`: #1842. Done 2027-01-01
+
+**What was wrong.** Five modules for one subject. Five enums that all said "this text is not that". `float()` refused an exponent, so it did not read
+what `float.string()` writes, and a whole number of 309 digits stopped the program (#1841, also for the patch). `rat()` refused `1.25`, which its comment
+promised. `Joined` failed past 10,000 items though nobody had asked. `JoinedParts` was an array collected backwards.
+
+**API.** One module. The table is in the changelog. `Number`, `Truth`, `SplitFirst`, `SplitLast`, `Formatted` and `TextBuffer` are called as before.
+
+**Behaves differently.**
+- `Number(text).float()` reads `digits[.digits][e[+-]digits]`. A number past the largest float is the largest one in every spelling (#986).
+- `Number("-0").float()` is -0, as `-0.0` was.
+- `Number(text).rat()` reads a decimal, exactly. No exponent: `1e999999` would be a number of a million digits.
+- A wrong base is `InvalidArgument`.
+
+**Speed.** ns.
+
+| | Before | Now | Python |
+|---|---|---|---|
+| `Number("42.125").float()` | 178 | 37 | 34 |
+| `Number("42").float()` | 44 | 24 | |
+| `Number("12345").int()` | 28 | 29 | 31 |
+| an int of 24 digits | 175 | 125 | 54 |
+| `Formatted` with two values | 123 | 123 | 143 |
+| `SplitFirst`, both sides | 87 | 85 | 49 (`partition`) |
+| `Joined`, 1000 strings | 31000 | 12000 | |
+
+**Natives.** `float_parse` and `float_parse_valid` are in `sparrow-core/src/natives.rs` beside `int_parse`, and read the text in place. `int_parse_valid`
+no longer makes the number.
+
+**Decided.**
+- No `maybe()` on `Number`. In std `maybe(name)` means "it may be absent", and a wrong text fails there too. A default for a wrong text is
+  `try { Number(text).int(); } catch failure is StringsError { 80; }`.
+- `Formatted` stays beside interpolation: its pattern is data, a translation for one.
+- A plist still refuses a real outside a float.
+
+**Left.** `write` of `TextBuffer` calls the runtime once for each value, 38 ns.
+
 ## `size`: nothing to change. 2027-01-01
 
 One role, `Sizing`, with one action. Every collection of std does it; a program rarely names it.

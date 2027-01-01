@@ -2,7 +2,7 @@ module bible/marks v1.0.0;
 
 // try? turns a thrown error into Maybe.none; try! turns it into a panic.
 import "io/stdout" take Stdout;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 main() is int {
     let out = Stdout();

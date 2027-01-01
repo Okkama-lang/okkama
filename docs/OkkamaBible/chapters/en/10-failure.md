@@ -302,7 +302,7 @@ their payloads carry the context.
 enum LineError is Error = (
     blank(line is int),
     shape(line is int, text is string),
-    amount(line is int, cause is InvalidInteger)
+    amount(line is int, cause is StringsError)
 );
 enum LedgerError is Error = (line(cause is LineError), overdraft(account is string, short is int));
 ```
@@ -319,7 +319,7 @@ The rules are short.
   and `any` are rejected. An error must survive the scope that raised it,
   and its owner's resources must not, so an error cannot hold a resource.
 - **`text()` is generated.** It spells the case the way the source would:
-  `LineError.blank(2)`, `LineError.amount(2, InvalidInteger.source("sixty"))`.
+  `LineError.blank(2)`, `LineError.amount(2, StringsError.not_int("sixty"))`.
   Strings are written as Okkama string literals, escapes included: a
   payload with a quote and a line break prints back as
   `Ferr.text("a \"q\"\n")`, exactly as the source wrote it, so one payload
@@ -378,7 +378,7 @@ that:
 
 ```typescript okkama
 let amount = try { Number(parts[1]).int(); }
-             catch e is InvalidInteger { throw LineError.amount(number, e); };
+             catch e is StringsError { throw LineError.amount(number, e); };
 ```
 
 The `try` yields an `int`. The `catch` body never yields, because it throws.
@@ -529,8 +529,8 @@ confirm amount <= balance else panic "Overdrawn";     // a bug, with a sentence
 - **`confirm … else throw`** is a precondition of a public action, checked
   against input the caller supplied. A false condition throws the given
   error, and the caller may catch it. Most errors in the standard library
-  are raised this way. `Number(text).int()` starts with
-  `confirm source.length() > 0 && source != "-" … else throw InvalidInteger.source(source);`.
+  are raised this way. `Number(text).float()` starts with
+  `confirm float_parse_valid(source) else throw StringsError.not_float(source);`.
 - **`confirm … else panic`** is an invariant that deserves a sentence in the
   report.
 

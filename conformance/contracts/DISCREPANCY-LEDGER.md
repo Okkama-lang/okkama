@@ -604,13 +604,13 @@ Summary: 3 deferred, 44 resolved, 2 resolved..
 
 **Formatting API**
 
-- Sources: `docs/okkama-llm-context-1.0.md section 23 (`string Formatted("{}: {}", "Ada", 3)` with any values)`; `std/strings/format.ok (`Formatted(:pattern, :values)` over @string)`
+- Sources: `docs/okkama-llm-context-1.0.md section 23 (`string Formatted("{}: {}", "Ada", 3)` with any values)`; `std/strings.ok (`Formatted(:pattern, :values)` over @string)`
 - Observed: okkama-pl (Perl) at git f1ad6d43: implements the std API.
-- Intended contract: The active std/strings/format module.
+- Intended contract: The active std/strings module.
 - Authority: std/ is the active library.
 - Conformance expectation: L09 strings.formatted case.
 - Resolution: **resolved**
-- Contracts: `STD.STRINGS.FORMAT`
+- Contracts: `STD.STRINGS`
 - Cases: `L09.strings.formatted`
 
 ## D-045

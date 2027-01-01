@@ -12,7 +12,7 @@ import "web/request" take WebRequest;
 import "web/reply" take TextReply;
 import "http" take Responding;
 import "cli/arguments" take ProcessArguments;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "os/environment" take Environment;
 import "time/clock" take SystemClock;
 import "time/duration" take Duration;

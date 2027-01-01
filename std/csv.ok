@@ -22,7 +22,7 @@ import "io/stream" take Reading, AsyncReading, ByteSource;
 import "async/atomic" take Atomic;
 import "error" take InvalidArgument, InvalidState;
 import "math/decimal" take Decimal, DecimalError;
-import "strings/parse" take Number, Truth, InvalidInteger, InvalidFloat, InvalidBoolean;
+import "strings" take Number, Truth, StringsError;
 import "runtime/utf" take utf8_encode;
 import "runtime/csv" take CsvTableState, CsvParserState, csv_table, csv_bytes_table, csv_parser,
     csv_feed, csv_ended, csv_failure, csv_failure_place, csv_size, csv_filled, csv_row, csv_field,
@@ -444,7 +444,7 @@ object CsvRecord {
         try {
             Number(value).int();
         }
-        catch error is InvalidInteger {
+        catch error is StringsError {
             throw CsvError.malformed(self.row(), column, "an integer", value);
         }
     }
@@ -455,7 +455,7 @@ object CsvRecord {
         try {
             Number(value).float();
         }
-        catch error is InvalidFloat {
+        catch error is StringsError {
             throw CsvError.malformed(self.row(), column, "a number", value);
         }
     }
@@ -480,7 +480,7 @@ object CsvRecord {
         try {
             Truth(value).bool();
         }
-        catch error is InvalidBoolean {
+        catch error is StringsError {
             throw CsvError.malformed(self.row(), column, "true or false", value);
         }
     }

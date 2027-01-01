@@ -218,7 +218,7 @@ invents digits.
 ## 5.8 Numbers from text
 
 Numbers that come from outside, a file, a form or a command line, arrive as
-text. The standard library's `strings/parse` reads them strictly:
+text. The standard library's `strings` reads them strictly:
 
 {{example:05-parse}}
 
@@ -228,12 +228,15 @@ text. The standard library's `strings/parse` reads them strictly:
   visible where it is made.
 - **Bases.** `int(base)` reads bases 2 to 36. Base 0 reads the prefixes `0b`,
   `0o` and `0x`. Integers of any size are read exactly.
+- **Fractions.** `float()` takes the nearest float, with an exponent too:
+  whatever a float prints, `1e+20` included, is read back. `rat()` is exact
+  and reads `5/4`, `1.25` and `3`.
 - **Strictness.** Nothing is trimmed, a leading `+` is not accepted, and
   digit separators such as `1_000` are not either. `" 17"` is not a number:
   the space is in the text, and a program that wants to accept it trims it
   first, in code that says so.
 - **Errors.** A text that is not a number of the asked type throws
-  `InvalidInteger`, `InvalidRational`, `InvalidFloat` or `InvalidByte`, each
+  a `StringsError`: `not_int`, `not_float`, `not_rat` or `not_byte`, each
   carrying the exact source text. They are ordinary errors a caller catches
   (Chapter 10), unlike a division by zero, which is a bug.
 

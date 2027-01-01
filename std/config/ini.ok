@@ -18,7 +18,7 @@ module config/ini v1.0.0;
 import "cell" take Cell;
 import "compare" take Comparing;
 import "collections/list" take List, EmptyList;
-import "strings/parse" take Number, Truth, InvalidInteger, InvalidFloat, InvalidBoolean;
+import "strings" take Number, Truth, StringsError;
 
 // One `name = value` line: IniEntry("port", 8080).
 object IniEntry {
@@ -328,7 +328,7 @@ hidden object IniRead {
         try {
             Number(text).int();
         }
-        catch e is InvalidInteger {
+        catch e is StringsError {
             throw IniError.malformed(section, name, "an integer", text);
         }
     }
@@ -337,7 +337,7 @@ hidden object IniRead {
         try {
             Number(text).float();
         }
-        catch e is InvalidFloat {
+        catch e is StringsError {
             throw IniError.malformed(section, name, "a number", text);
         }
     }
@@ -346,7 +346,7 @@ hidden object IniRead {
         try {
             Truth(text).bool();
         }
-        catch e is InvalidBoolean {
+        catch e is StringsError {
             throw IniError.malformed(section, name, "true or false", text);
         }
     }

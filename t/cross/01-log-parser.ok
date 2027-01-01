@@ -1,6 +1,6 @@
 module cross/p01_log_parser;
 import "tap" take Tap;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "async/atomic" take Atomic;
 
 object LogRecord {

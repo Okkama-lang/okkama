@@ -15,7 +15,7 @@ import "fs/path" take Path;
 import "cli/arguments" take ProcessArguments;
 import "io/stdout" take Stdout;
 import "time/clock" take SystemClock;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 object Cases {
     has directory is Path;

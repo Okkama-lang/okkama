@@ -32,7 +32,7 @@ import "error" take InvalidArgument;
 import "i18n" take Translating, TranslationError, Translations;
 import "i18n/plural" take PluralNumber;
 import "operators" take Adding;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // A file that is not what it should be.
 enum GettextError is Error = (

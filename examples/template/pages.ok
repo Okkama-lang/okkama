@@ -3,7 +3,7 @@ module examples/template/pages v1.0.0;
 import "template" take TextTemplate, HtmlTemplate;
 import "io/stdout" take Stdout;
 import "io/stream" take WritingText;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 import "fs" take File;
 
 // Flat string bindings, explicit includes, and the same filter syntax in text

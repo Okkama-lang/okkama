@@ -19,7 +19,7 @@ import "encoding/utf" take Utf8Encoded;
 import "io/stream" take Closing;
 import "runtime/database" as sqlite;
 import "runtime/db" as native_db;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "time/clock" take Timing;
 import "time/duration" take Duration;
 

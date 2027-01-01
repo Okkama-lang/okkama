@@ -2,13 +2,13 @@ module regex v1.0.0;
 
 import "collections/iteration" take Cursor, Iterating, IterationEnded;
 import "error" take InvalidArgument;
-import "strings/parse" take Number, InvalidInteger;
-import "runtime/regex" take RegexState, RegexMatchState, RegexQueryState, regex_escape,
-    regex_match_capture_count, regex_match_capture_end, regex_match_capture_index,
-    regex_match_capture_start, regex_match_capture_text, regex_query_create, regex_query_found,
-    regex_query_match, regex_state_all, regex_state_create, regex_state_group_count,
-    regex_state_group_names, regex_state_parts, regex_state_prepare, regex_state_replaced,
-    regex_state_template, regex_state_test;
+import "strings" take Number, StringsError;
+import "runtime/regex" take RegexState, RegexMatchState, regex_escape, regex_match_capture_count,
+    regex_match_capture_end, regex_match_capture_index, regex_match_capture_start,
+    regex_match_capture_text, regex_query_create, regex_query_found, regex_query_match,
+    regex_state_all, regex_state_create, regex_state_group_count, regex_state_group_names,
+    regex_state_parts, regex_state_prepare, regex_state_replaced, regex_state_template,
+    regex_state_test;
 
 // A regex that the program knows is a literal of the language (#1546):
 // `text =~ m/…/`, `text =~ s/…/…/` and `qr/…/`, which is a Regex; a mistake in
@@ -455,7 +455,7 @@ object RegexMatch {
         try {
             Number(text).int();
         }
-        catch failure is InvalidInteger {
+        catch failure is StringsError {
             throw RegexError.number(group, text);
         }
     }
@@ -498,7 +498,7 @@ object RegexMaybeReader {
                 try {
                     Maybe.some(Number(text).int());
                 }
-                catch failure is InvalidInteger {
+                catch failure is StringsError {
                     throw RegexError.number(name, text);
                 }
             }

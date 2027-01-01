@@ -4,7 +4,7 @@ module template2/html v1.0.0;
 // in every context. URL checks and other encodings require explicit filters.
 import "io/stream" take WritingText;
 import "html" take EscapedHtml;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 import "template/filter" take TemplateFilter;
 import "async/atomic" take Atomic;
 import "error" take InvalidArgument;

@@ -7,7 +7,7 @@ module t v1.0.0;
 // characters in written order. On a hit, left + separator + right is the original. An empty separator is
 // an InvalidArgument. Either action may come first and any number of times.
 import "tap" take Tap;
-import "strings/split" take SplitFirst, SplitLast;
+import "strings" take SplitFirst, SplitLast;
 import "error" take InvalidArgument;
 
 // "left|right" or "left|-" for none.

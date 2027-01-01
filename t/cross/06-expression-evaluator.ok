@@ -1,6 +1,6 @@
 module cross/p06_expression_evaluator;
 import "tap" take Tap;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "async/atomic" take Atomic;
 
 // Grammar: atom (operator expression)?; both operators associate right.

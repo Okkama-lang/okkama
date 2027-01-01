@@ -146,7 +146,7 @@ class Template2(unittest.TestCase):
 
     def test_review_compile_regressions(self):
         cases = [
-            ('% import "strings/buffer" take TextBuffer;\n% params ();\n'
+            ('% import "strings" take TextBuffer;\n% params ();\n'
              '% let destination = TextBuffer();\n% let out = "middle";\nbefore<%= out %>after',
              'Template2().render(=> "page")', 'beforemiddleafter'),
             ('% params (out, destination is string);\n<%= out %><%= destination %>',

@@ -1,7 +1,6 @@
 module template v1.0.0;
 
-import "strings/buffer" take TextBuffer;
-import "strings/parse" take Number;
+import "strings" take TextBuffer, Number;
 import "template/filter" take TemplateFilter, HtmlFilter, UrlFilter, JsonFilter, JsFilter,
     SafeUrlFilter;
 import "template/internal/syntax" take SourcePosition, SyntaxPosition, TemplateIdentifier,

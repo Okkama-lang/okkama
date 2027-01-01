@@ -61,6 +61,21 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`strings` is one module with one error, and every float that is printed can be read back (#1842).** `Number(text).float()` takes
+  an exponent and is almost five times faster, 37 ns instead of 178. `Number("1.25").rat()` is 5/4. Joining has no hidden limit.
+
+  | Before | Now |
+  |---|---|
+  | `"strings/parse"`, `"strings/split"`, `"strings/join"`, `"strings/format"`, `"strings/buffer"` | `"strings"` |
+  | `InvalidInteger.source(text)`, `InvalidFloat`, `InvalidRational`, `InvalidByte`, `InvalidBoolean` | `StringsError.not_int(text)`, `not_float`, `not_rat`, `not_byte`, `not_bool` |
+  | `Number("1").int(37)` threw `InvalidInteger` | `InvalidArgument` |
+  | `Number("1e+20").float()` threw `InvalidFloat` | 1e+20 |
+  | `Number("-0").float()` was 0 | -0, as for `-0.0` |
+  | `InvalidFormat.invalid` | `StringsError.wrong_places(places, values)` |
+  | `Joined(separator:, values:)` of at most 10,000 items and 1,048,576 characters | no limit; `maximum_items:` and `maximum_length:` set one |
+  | `JoinLimitExceeded.kind(JoinLimit.items)`, `InvalidJoinLimits` | `StringsError.too_many(maximum_items)`, `too_long(maximum_length)`, `InvalidArgument` |
+  | `JoinedParts(…).following(part)` | gone: `parts + [part]` and `parts.join(separator)` |
+
 - **`statistics` takes arrays of floats or ints, a `Population` answers everything a `Sample` does, and errors say what is missing (#1840).** The
   mean of 1000 values takes 1.7 µs instead of 18, a fitted line 6.5 instead of 92. Means are exact to the last digit (#1839)
   and variances within one unit of it.

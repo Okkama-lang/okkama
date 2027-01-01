@@ -2872,13 +2872,13 @@ invents digits.
 ## 5.8 Numbers from text
 
 Numbers that come from outside, a file, a form or a command line, arrive as
-text. The standard library's `strings/parse` reads them strictly:
+text. The standard library's `strings` reads them strictly:
 
 ```typescript okkama
 module bible/parse v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/parse" take Number, InvalidInteger, InvalidRational;
+import "strings" take Number, StringsError;
 
 // Reads a quantity typed by a person, and says why it is not one.
 object Quantity {
@@ -2890,7 +2890,7 @@ object Quantity {
         try {
             text + " -> " + Number(text).int().string();
         }
-        catch InvalidInteger.source(source) {
+        catch StringsError.not_int(source) {
             text + " -> not an integer: '" + source + "'";
         };
     }
@@ -2905,7 +2905,7 @@ main() is int {
     for ["17", " 17", "+17", "1_000", "-0"] -> text {
         out.writeln(Quantity(text: text).described());
     }
-    let ratio = try { Number("1/0").rat().string(); } catch e is InvalidRational { "1/0 is not a rat"; };
+    let ratio = try { Number("1/0").rat().string(); } catch e is StringsError { "1/0 is not a rat"; };
     out.writeln(ratio);
     0;
 }
@@ -2932,12 +2932,15 @@ Output:
   visible where it is made.
 - **Bases.** `int(base)` reads bases 2 to 36. Base 0 reads the prefixes `0b`,
   `0o` and `0x`. Integers of any size are read exactly.
+- **Fractions.** `float()` takes the nearest float, with an exponent too:
+  whatever a float prints, `1e+20` included, is read back. `rat()` is exact
+  and reads `5/4`, `1.25` and `3`.
 - **Strictness.** Nothing is trimmed, a leading `+` is not accepted, and
   digit separators such as `1_000` are not either. `" 17"` is not a number:
   the space is in the text, and a program that wants to accept it trims it
   first, in code that says so.
 - **Errors.** A text that is not a number of the asked type throws
-  `InvalidInteger`, `InvalidRational`, `InvalidFloat` or `InvalidByte`, each
+  a `StringsError`: `not_int`, `not_float`, `not_rat` or `not_byte`, each
   carrying the exact source text. They are ordinary errors a caller catches
   (Chapter 10), unlike a division by zero, which is a bug.
 
@@ -3485,13 +3488,13 @@ points are not what a reader calls a character in every case, and
 Section 6.8 shows the price; but they are the largest unit an operation can
 rely on without consulting tables that change every year.
 
-**Why immutable.** A string passed to another object keeps its code points. To assemble text piece by piece, use `TextBuffer` from `strings/buffer`: each `write` appends without copying all preceding text, and `string()` returns the finished immutable result [[Gosling 2023](#ref-gosling2023)].
+**Why immutable.** A string passed to another object keeps its code points. To assemble text piece by piece, use `TextBuffer` from `strings`: each `write` appends without copying all preceding text, and `string()` returns the finished immutable result [[Gosling 2023](#ref-gosling2023)].
 
 ```typescript okkama
 module bible/text_buffer v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 
 // A page assembled piece by piece: each write appends to text the runtime
 // keeps, and string() hands out the finished, immutable result.
@@ -3759,7 +3762,7 @@ slicing is for.
 
 ## 6.9 Laying out text
 
-When the pattern comes from a file or a caller, `strings/format` fills
+When the pattern comes from a file or a caller, `Formatted` from `strings` fills
 its slots at runtime. The objects in `text/layout` shape the result into
 paragraphs.
 
@@ -3767,7 +3770,7 @@ paragraphs.
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/format" take Formatted, InvalidFormat;
+import "strings" take Formatted, StringsError;
 import "text/layout" take Wrapped, Indented, Shortened;
 
 main() is int {
@@ -3782,7 +3785,7 @@ main() is int {
     // A paragraph wrapped to a width and indented as a block.
     out.writeln(Indented(origin: Wrapped(origin: body, width: 36).string(), prefix: "  ").string());
     // A pattern whose slots do not match its values is an error, not a silent blank.
-    let broken = try { Formatted("{} and {}", "one").string(); } catch error is InvalidFormat { "pattern and values disagree"; };
+    let broken = try { Formatted("{} and {}", "one").string(); } catch error is StringsError { "pattern and values disagree"; };
     out.writeln(broken);
     0;
 }
@@ -3803,7 +3806,7 @@ pattern and values disagree
 - **`Formatted(pattern, values...)`** fills each `{}` slot, left to right,
   with the next value's own `string()`. Other braces are literal, so `{x}`
   stays `{x}`. A pattern whose slots do not match its values is the error
-  `InvalidFormat`, not a blank or a leftover `{}`.
+  `StringsError.wrong_places`, with both counts, not a blank or a leftover `{}`.
 - **`Wrapped(origin:, width:)`** collapses runs of whitespace between words,
   removes it at both ends, and packs whole words into lines no wider than
   `width`. A word is never split; one longer than the width keeps a line of
@@ -4567,7 +4570,7 @@ decides, per setting, what absence means.
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/parse" take Number, InvalidInteger;
+import "strings" take Number, StringsError;
 
 enum SettingError is Error = (malformed(name is string, text is string));
 
@@ -4586,7 +4589,7 @@ object Settings {
         match self.text(name) {
             case Maybe.some(raw): Maybe.some(try {
             Number(raw).int();
-        } catch failure is InvalidInteger {
+        } catch failure is StringsError {
             throw SettingError.malformed(name, raw);
         });
             case Maybe.none: Maybe<int>.none;
@@ -7490,7 +7493,7 @@ result.
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/parse" take Number, InvalidInteger;
+import "strings" take Number, StringsError;
 
 enum Bad is Error = (token(text is string), underflow(op is string), leftover(count is int));
 
@@ -7508,7 +7511,7 @@ object Calculator {
                 let rest = items.take(items.size() - 2);
                 rest + [if t == "+" { left + right; } else { if t == "-" { left - right; } else { left * right; } }];
             } else {
-                items + [try { Number(t).int(); } catch failure is InvalidInteger { throw Bad.token(t); }];
+                items + [try { Number(t).int(); } catch failure is StringsError { throw Bad.token(t); }];
             }
         };
         confirm stack.size() == 1 else throw Bad.leftover(stack.size());
@@ -7555,7 +7558,7 @@ Output:
   from a `try` expression. Neither branch "assigns the result somewhere".
 - **Failures carry their reason.** A missing operand is `confirm … else
   throw Bad.underflow(t)`; a token that is not a number turns the parser's
-  `InvalidInteger` into `Bad.token(t)` inside the `try`; leftovers at the
+  `StringsError` into `Bad.token(t)` inside the `try`; leftovers at the
   end are a third case. The caller's `try` matches each case of the error
   enum and prints its own message, so the calculator never decides how an
   error is shown.
@@ -7773,9 +7776,9 @@ module bible/failure v1.0.0;
 // A ledger import: every failure the import can report is a case of one
 // error enum, and the context travels in the payload.
 import "io/stdout" take Stdout;
-import "strings/parse" take Number, InvalidInteger;
+import "strings" take Number, StringsError;
 
-enum LineError is Error = (blank(line is int), shape(line is int, text is string), amount(line is int, cause is InvalidInteger));
+enum LineError is Error = (blank(line is int), shape(line is int, text is string), amount(line is int, cause is StringsError));
 enum LedgerError is Error = (line(cause is LineError), overdraft(account is string, short is int));
 
 object Entry {
@@ -7792,7 +7795,7 @@ object Lines {
         confirm text.length() > 0 else throw LineError.blank(number);
         let parts = text.split(",");
         confirm parts.size() == 2 else throw LineError.shape(number, text);
-        let amount = try { Number(parts[1]).int(); } catch e is InvalidInteger { throw LineError.amount(number, e); };
+        let amount = try { Number(parts[1]).int(); } catch e is StringsError { throw LineError.amount(number, e); };
         Entry(account: parts[0], amount: amount);
     }
 }
@@ -7857,7 +7860,7 @@ Output:
 balance 15
 overdraft on rent by 60
 line 2 is not account,amount: rent -60
-rejected: LineError.amount(2, InvalidInteger.source("sixty"))
+rejected: LineError.amount(2, StringsError.not_int("sixty"))
 rejected: LineError.blank(2)
 quick -1
 ```
@@ -8009,7 +8012,7 @@ module bible/policy v1.0.0;
 // What a Lisp restart offers, as a role: the code that meets a bad amount
 // asks a policy the caller passed in, and the caller's policy decides.
 import "io/stdout" take Stdout;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 enum AmountError is Error = (invalid(text is string));
 
@@ -8263,7 +8266,7 @@ their payloads carry the context.
 enum LineError is Error = (
     blank(line is int),
     shape(line is int, text is string),
-    amount(line is int, cause is InvalidInteger)
+    amount(line is int, cause is StringsError)
 );
 enum LedgerError is Error = (line(cause is LineError), overdraft(account is string, short is int));
 ```
@@ -8280,7 +8283,7 @@ The rules are short.
   and `any` are rejected. An error must survive the scope that raised it,
   and its owner's resources must not, so an error cannot hold a resource.
 - **`text()` is generated.** It spells the case the way the source would:
-  `LineError.blank(2)`, `LineError.amount(2, InvalidInteger.source("sixty"))`.
+  `LineError.blank(2)`, `LineError.amount(2, StringsError.not_int("sixty"))`.
   Strings are written as Okkama string literals, escapes included: a
   payload with a quote and a line break prints back as
   `Ferr.text("a \"q\"\n")`, exactly as the source wrote it, so one payload
@@ -8339,7 +8342,7 @@ that:
 
 ```typescript okkama
 let amount = try { Number(parts[1]).int(); }
-             catch e is InvalidInteger { throw LineError.amount(number, e); };
+             catch e is StringsError { throw LineError.amount(number, e); };
 ```
 
 The `try` yields an `int`. The `catch` body never yields, because it throws.
@@ -8566,8 +8569,8 @@ confirm amount <= balance else panic "Overdrawn";     // a bug, with a sentence
 - **`confirm … else throw`** is a precondition of a public action, checked
   against input the caller supplied. A false condition throws the given
   error, and the caller may catch it. Most errors in the standard library
-  are raised this way. `Number(text).int()` starts with
-  `confirm source.length() > 0 && source != "-" … else throw InvalidInteger.source(source);`.
+  are raised this way. `Number(text).float()` starts with
+  `confirm float_parse_valid(source) else throw StringsError.not_float(source);`.
 - **`confirm … else panic`** is an invariant that deserves a sentence in the
   report.
 
@@ -8592,7 +8595,7 @@ module bible/marks v1.0.0;
 
 // try? turns a thrown error into Maybe.none; try! turns it into a panic.
 import "io/stdout" take Stdout;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 main() is int {
     let out = Stdout();
@@ -18506,7 +18509,7 @@ path, a module's file name is read at every use: `stdout.Stdout()`,
 `basket.Basket(…)`, `path.Path("/tmp")`. Three conventions follow from that,
 and the standard library keeps them.
 - **Paths group by area, files name the thing.** `io/stdout`, `fs/path`,
-  `fs/watch`, `strings/parse`, `http/client`. The directories say where to look,
+  `fs/watch`, `math/decimal`, `http/client`. The directories say where to look,
   and the file name is the noun a namespace reads as.
 - **One noun per module.** A module named after what it holds reads well as a
   namespace (`path.Path`, `json.Json`). A module named `utils` or `helpers`
@@ -30189,7 +30192,7 @@ documented.
 | `runtime/base64` | The native layer under encoding/base64: the calls those modules make into the host runtime. |
 | `runtime/base85` | The native layer under encoding/base85: the calls those modules make into the host runtime. |
 | `runtime/binary` | The native layer under encoding/binary and http/internal/websocket_frame: the calls those modules make into the host runtime. |
-| `runtime/buffer` | The native layer under io, io/stream, strings/buffer and what http and db write to the wire: the calls those modules make into the host runtime. |
+| `runtime/buffer` | The native layer under io, io/stream, strings and what http and db write to the wire: the calls those modules make into the host runtime. |
 | `runtime/bytes` | The native layer under encoding/binary and io: the calls those modules make into the host runtime. |
 | `runtime/cbor` | The native layer under cbor (#1082): the calls that module makes into the host runtime. |
 | `runtime/checksum` | The native layer under checksum: the calls that module makes into the host runtime. |
@@ -30219,7 +30222,7 @@ documented.
 | `runtime/math_aggregate` | The native layer under math/aggregate: the calls that module makes into the host runtime. |
 | `runtime/net` | The native layer under net/ip and the sockets: the calls those modules make into the host runtime. |
 | `runtime/network` | The native layer under net/dns, net/interface, net/tcp, net/udp and net/unix: the calls those modules make into the host runtime. |
-| `runtime/number_text` | The native layer under json, math/decimal, strings/parse, toml/parse: the calls those modules make into the host runtime. |
+| `runtime/number_text` | The native layer under json, plist, strings and toml/parse: the calls those modules make into the host runtime. |
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |
 | `runtime/pem` | The native layer under encoding/pem: the calls those modules make into the host runtime. |
 | `runtime/postgres` | The native layer under db/internal/postgres: the calls that module makes into the host runtime. |
@@ -30246,16 +30249,6 @@ documented.
 | `runtime/utf` | The native layer under encoding/utf, http/sse, io/stdin and json: the calls those modules make into the host runtime. |
 | `runtime/uuid` | The native layer under uuid/generation: the calls that module makes into the host runtime. |
 | `runtime/x509` | The native layer under crypto/x509: the calls that module makes into the host runtime. |
-
-### `strings`
-
-| Module | What it is for |
-|---|---|
-| `strings/buffer` | Text built up piece by piece and kept by the runtime: a write does not copy what is already there, and string() gives the text so far. |
-| `strings/format` | Exact, typed interpolation: only {} denotes a slot; other braces are literal. |
-| `strings/join` | Strings joined with a separator, within limits. |
-| `strings/parse` | Strict readings of numbers and truth values written as text. |
-| `strings/split` | Text cut in two at one occurrence of a separator: the first one (SplitFirst) or the last one (SplitLast). |
 
 ### `template`
 
@@ -30407,6 +30400,7 @@ documented.
 | `representation` | Application data that describes itself to any reader: a JSON reply, a page template, a report. |
 | `size` | A role for things that know how many elements they hold. |
 | `statistics` | What a list of numbers has in the middle, how far it spreads, and how two lists go together. |
+| `strings` | Texts read as values, cut in two, and put together. |
 | `template` | Runtime EPL templates over flat string bindings. |
 
 # Appendix D. Glossary

@@ -7,7 +7,7 @@ import "io/stdout" take Stdout;
 import "fs/file" take File;
 import "fs/path" take Path;
 import "async/atomic" take Atomic;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "cli/arguments" take ProcessArguments;
 import "runtime/xml" take XmlEventsState, xml_events, xml_events_error, xml_events_offset, xml_event_count,
     xml_event_kind, xml_event_name, xml_event_text, xml_attribute_count, xml_attribute_name, xml_attribute_value,

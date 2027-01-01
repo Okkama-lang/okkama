@@ -2,7 +2,7 @@ module bench/support/harness v1.0.0;
 import "io/stdout" take Stdout;
 import "time/clock" take SystemClock, MonotonicInstant;
 import "cli/arguments" take ProcessArguments;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // Protocol v2: one explicitly warmed batch. Reporting is outside the timed span.
 object Measurement {

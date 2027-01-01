@@ -16,7 +16,7 @@ module io/stdout v1.0.0;
 //
 // Both are Writing (bytes) and WritingText (text). Text is written as strict
 // UTF-8, arguments in order with no separators; writeln adds one LF after them.
-// Nothing formats values on its own: write `.string()` or use strings/format.
+// Nothing formats values on its own: write `.string()` or use Formatted from strings.
 // Byte writes keep the exact octets of a ByteSource or an @byte.
 //
 // Standard output is buffered by the runtime, for every Stdout value at once: a

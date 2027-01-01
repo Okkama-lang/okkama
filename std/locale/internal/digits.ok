@@ -4,7 +4,7 @@ module locale/internal/digits v1.0.0;
 
 import "locale" take Locale;
 import "locale/internal/numbers" take CldrNumbers;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // The digits of a locale, and where its signs and its patterns are.
 object LocaleDigits {

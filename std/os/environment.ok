@@ -6,7 +6,7 @@ import "fs/path" take Path;
 import "operators" take Adding, Membership, Subtracting;
 import "runtime/environment" take environment_name, environment_normalize,
     environment_path_separator, environment_program, environment_snapshot;
-import "strings/parse" take InvalidBoolean, InvalidInteger, Number, Truth;
+import "strings" take StringsError, Number, Truth;
 
 // Environment variables. An Environment is a value that never changes: Environment() reads those of the process once,
 // Environment(values: [...]) has nothing but what it is given.
@@ -146,7 +146,7 @@ object EnvironmentMaybeReader {
                 Maybe.some(try {
                     Number(text).int();
                 }
-                catch e is InvalidInteger {
+                catch e is StringsError {
                     throw EnvironmentError.invalid(name, text, "an integer");
                 });
             }
@@ -161,7 +161,7 @@ object EnvironmentMaybeReader {
                 Maybe.some(try {
                     Truth(text).bool();
                 }
-                catch e is InvalidBoolean {
+                catch e is StringsError {
                     throw EnvironmentError.invalid(name, text, "true or false");
                 });
             }

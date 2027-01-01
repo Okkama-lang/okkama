@@ -501,6 +501,22 @@
       }
     },
     {
+      "id": "STD.STRINGS",
+      "title": "std strings public contract (Formatted, Joined, Number, SplitFirst, SplitLast, StringsError, TextBuffer, Truth)",
+      "family": "Standard library: strings",
+      "spec_refs": [
+        "std/strings.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.TEMPLATE",
       "title": "std template public contract (HtmlTemplate, InvalidTemplateLimits, MissingTemplateValue, TemplateFailure, TemplateLimits, TemplatePosition, TextTemplate)",
       "family": "Standard library: template",
@@ -5282,86 +5298,6 @@
         "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
       },
       "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
-    },
-    {
-      "id": "STD.STRINGS.BUFFER",
-      "title": "std strings/buffer public contract (TextBuffer)",
-      "family": "Standard library: strings",
-      "spec_refs": [
-        "std/strings/buffer.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.STRINGS.FORMAT",
-      "title": "std strings/format public contract (FormatProbe, Formatted, InvalidFormat)",
-      "family": "Standard library: strings",
-      "spec_refs": [
-        "std/strings/format.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.STRINGS.JOIN",
-      "title": "std strings/join public contract (InvalidJoinLimits, JoinLimit, JoinLimitExceeded, Joined, JoinedParts)",
-      "family": "Standard library: strings",
-      "spec_refs": [
-        "std/strings/join.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.STRINGS.PARSE",
-      "title": "std strings/parse public contract (InvalidBoolean, InvalidByte, InvalidFloat, InvalidInteger, InvalidRational, Number, Truth)",
-      "family": "Standard library: strings",
-      "spec_refs": [
-        "std/strings/parse.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.STRINGS.SPLIT",
-      "title": "std strings/split public contract (SplitFirst, SplitLast)",
-      "family": "Standard library: strings",
-      "spec_refs": [
-        "std/strings/split.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
     },
     {
       "id": "STD.TEMPLATE.FILTER",

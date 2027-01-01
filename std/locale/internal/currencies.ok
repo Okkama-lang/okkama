@@ -4,7 +4,7 @@ module locale/internal/currencies v1.0.0;
 // tools/generate-cldr-currencies.py. The tables are runtime data
 // (cldr-currencies.dat, #223).
 import "runtime/cldr" take cldr_fields;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // ISO 4217 and CLDR currency data: codes, digits, symbols and names.
 object CldrCurrencies {

@@ -4,7 +4,7 @@ import "tap" take Tap;
 import "template2/html" take Html, HtmlOut;
 import "template2/generate" take GeneratedTemplate;
 import "template/filter" take SafeUrlFilter;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 
 main() is int {
     let tap = Tap(4);

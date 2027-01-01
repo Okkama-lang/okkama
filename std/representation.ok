@@ -6,7 +6,7 @@ import "io/stream" take WritingText;
 import "json" take Json, JsonField, JsonKind, ParsedJson;
 import "math/decimal" take Decimal;
 import "runtime/json" take json_node_write, json_number_node, json_quoted, json_repeated_name;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 
 // Application data that describes itself to any reader: a JSON reply, a page
 // template, a report. Only the fields that are given are seen.

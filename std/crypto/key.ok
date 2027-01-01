@@ -22,7 +22,7 @@ import "encoding/error" take EncodingError;
 import "encoding/pem" take PemEncoded, PemBlock;
 import "encoding/utf" take Utf8Encoded;
 import "encoding/hex" take HexEncoded, HexDecoded;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "error" take InvalidArgument;
 
 // What kind of key a file holds.

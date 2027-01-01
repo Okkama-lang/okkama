@@ -584,7 +584,7 @@ result.
   from a `try` expression. Neither branch "assigns the result somewhere".
 - **Failures carry their reason.** A missing operand is `confirm … else
   throw Bad.underflow(t)`; a token that is not a number turns the parser's
-  `InvalidInteger` into `Bad.token(t)` inside the `try`; leftovers at the
+  `StringsError` into `Bad.token(t)` inside the `try`; leftovers at the
   end are a third case. The caller's `try` matches each case of the error
   enum and prints its own message, so the calculator never decides how an
   error is shown.

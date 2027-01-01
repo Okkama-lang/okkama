@@ -1,6 +1,6 @@
 module runtime/buffer v1.0.0;
 
-// The native layer under io, io/stream, strings/buffer
+// The native layer under io, io/stream, strings
 // and what http and db write to the wire: the calls those modules make into the
 // host runtime. Programs use those modules instead; these declarations may
 // change with the runtime.
@@ -31,7 +31,7 @@ native buffer_state_closed(state is BufferState) is bool;
 // Frees it.
 native buffer_state_close(state is BufferState) is bool;
 
-// Text built up piece by piece for strings/buffer (#139); appending does not
+// Text built up piece by piece for strings (#139); appending does not
 // copy the text so far.
 native object TextBufferState;
 

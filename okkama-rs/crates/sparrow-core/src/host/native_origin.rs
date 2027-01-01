@@ -226,6 +226,8 @@ mod tests {
                 | Native::BytesBytesFloat
                 | Native::BytesBytesInteger
                 | Native::BytesBytesJoin
+                | Native::NumberTextFloatParse
+                | Native::NumberTextFloatParseValid
         )
     }
 

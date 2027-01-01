@@ -6,7 +6,7 @@
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.STRINGS.FORMAT",
+      "contract": "STD.STRINGS",
       "aspects": [
         "normal",
         "boundary",
@@ -33,14 +33,14 @@
     }
   },
   "spec_refs": [
-    "std/strings/format.ok"
+    "std/strings.ok"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "strings/format: only {} is a slot, other braces are literal; slot count must equal value count or InvalidFormat is thrown."
+    "expected_basis": "strings: only {} is a slot, other braces are literal; slot count must equal value count or InvalidFormat is thrown."
   },
   "status": "mandatory",
   "notes": "The LLM context describes a different (variadic any) Formatted API; the active std module governs (D-044)."

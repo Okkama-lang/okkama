@@ -2915,13 +2915,13 @@ float, так что печать никогда не выдумывает ци�
 ## 5.8 Числа из текста
 
 Числа, пришедшие снаружи — из файла, формы, командной строки, — приходят
-текстом. Модуль стандартной библиотеки `strings/parse` читает их строго:
+текстом. Модуль стандартной библиотеки `strings` читает их строго:
 
 ```typescript okkama
 module bible/parse v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/parse" take Number, InvalidInteger, InvalidRational;
+import "strings" take Number, StringsError;
 
 // Reads a quantity typed by a person, and says why it is not one.
 object Quantity {
@@ -2933,7 +2933,7 @@ object Quantity {
         try {
             text + " -> " + Number(text).int().string();
         }
-        catch InvalidInteger.source(source) {
+        catch StringsError.not_int(source) {
             text + " -> not an integer: '" + source + "'";
         };
     }
@@ -2948,7 +2948,7 @@ main() is int {
     for ["17", " 17", "+17", "1_000", "-0"] -> text {
         out.writeln(Quantity(text: text).described());
     }
-    let ratio = try { Number("1/0").rat().string(); } catch e is InvalidRational { "1/0 is not a rat"; };
+    let ratio = try { Number("1/0").rat().string(); } catch e is StringsError { "1/0 is not a rat"; };
     out.writeln(ratio);
     0;
 }
@@ -2975,12 +2975,15 @@ main() is int {
   где он сделан.
 - **Основания.** `int(base)` читает основания от 2 до 36. Основание 0 читает
   приставки `0b`, `0o` и `0x`. Целые любого размера читаются точно.
+- **Дроби.** `float()` берёт ближайший float, в том числе из записи с
+  показателем: всё, что float печатает, включая `1e+20`, читается обратно.
+  `rat()` точен и читает `5/4`, `1.25` и `3`.
 - **Строгость.** Ничего не обрезается, ведущий `+` не принимается, и
   разделители разрядов вроде `1_000` тоже. `" 17"` — не число: пробел есть в
   тексте, и программа, которая хочет его принимать, сначала обрезает его — в
   коде, который это говорит.
 - **Ошибки.** Текст, который не является числом запрошенного типа, бросает
-  `InvalidInteger`, `InvalidRational`, `InvalidFloat` или `InvalidByte`, и
+  `StringsError`: `not_int`, `not_float`, `not_rat` или `not_byte`, и
   каждая несёт точный исходный текст. Это обычные ошибки, которые ловит
   вызывающий (глава 10), в отличие от деления на ноль, которое — ошибка в
   программе.
@@ -3530,13 +3533,13 @@ UTF-16 — обеих, а графемные кластеры — первой, 
 символом, и раздел 6.8 показывает цену; но это наибольшая единица, на которую
 операция может положиться, не сверяясь с ежегодно меняющимися таблицами.
 
-**Почему неизменяемость.** Строка, переданная другому объекту, сохраняет свои кодовые точки. Для сборки текста по частям используйте `TextBuffer` из `strings/buffer`: каждый `write` дописывает текст без копирования всего предыдущего, а `string()` возвращает готовый неизменяемый результат [[Gosling 2023](#ref-gosling2023)].
+**Почему неизменяемость.** Строка, переданная другому объекту, сохраняет свои кодовые точки. Для сборки текста по частям используйте `TextBuffer` из `strings`: каждый `write` дописывает текст без копирования всего предыдущего, а `string()` возвращает готовый неизменяемый результат [[Gosling 2023](#ref-gosling2023)].
 
 ```typescript okkama
 module bible/text_buffer v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 
 // A page assembled piece by piece: each write appends to text the runtime
 // keeps, and string() hands out the finished, immutable result.
@@ -3812,15 +3815,15 @@ Unicode (больше `0x10FFFF` или суррогат), — ошибка вр
 
 ## 6.9 Раскладка текста
 
-Если шаблон пришёл из файла или от вызывающего кода, `strings/format`
-заполнит его во время выполнения. Объекты из `text/layout` помогают
+Если шаблон пришёл из файла или от вызывающего кода, `Formatted` из
+`strings` заполнит его во время выполнения. Объекты из `text/layout` помогают
 разложить текст по абзацам.
 
 ```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/format" take Formatted, InvalidFormat;
+import "strings" take Formatted, StringsError;
 import "text/layout" take Wrapped, Indented, Shortened;
 
 main() is int {
@@ -3835,7 +3838,7 @@ main() is int {
     // A paragraph wrapped to a width and indented as a block.
     out.writeln(Indented(origin: Wrapped(origin: body, width: 36).string(), prefix: "  ").string());
     // A pattern whose slots do not match its values is an error, not a silent blank.
-    let broken = try { Formatted("{} and {}", "one").string(); } catch error is InvalidFormat { "pattern and values disagree"; };
+    let broken = try { Formatted("{} and {}", "one").string(); } catch error is StringsError { "pattern and values disagree"; };
     out.writeln(broken);
     0;
 }
@@ -3856,8 +3859,8 @@ pattern and values disagree
 - **`Formatted(pattern, values...)`** заполняет каждый слот `{}` слева
   направо значением следующего аргумента через его собственный `string()`.
   Остальные фигурные скобки буквальны, `{x}` остаётся `{x}`. Шаблон, слоты
-  которого не совпадают со значениями, — ошибка `InvalidFormat`, а не пустое
-  место или оставшийся `{}`.
+  которого не совпадают со значениями, — ошибка `StringsError.wrong_places`
+  с обоими числами, а не пустое место или оставшийся `{}`.
 - **`Wrapped(origin:, width:)`** схлопывает пробельные промежутки между
   словами, убирает их по краям и укладывает целые слова в строки не шире
   `width`. Слово никогда не разрезается; слово длиннее ширины занимает
@@ -4621,7 +4624,7 @@ main() is int {
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/parse" take Number, InvalidInteger;
+import "strings" take Number, StringsError;
 
 enum SettingError is Error = (malformed(name is string, text is string));
 
@@ -4640,7 +4643,7 @@ object Settings {
         match self.text(name) {
             case Maybe.some(raw): Maybe.some(try {
             Number(raw).int();
-        } catch failure is InvalidInteger {
+        } catch failure is StringsError {
             throw SettingError.malformed(name, raw);
         });
             case Maybe.none: Maybe<int>.none;
@@ -7564,7 +7567,7 @@ C оставляет порядок операндов и аргументов �
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/parse" take Number, InvalidInteger;
+import "strings" take Number, StringsError;
 
 enum Bad is Error = (token(text is string), underflow(op is string), leftover(count is int));
 
@@ -7582,7 +7585,7 @@ object Calculator {
                 let rest = items.take(items.size() - 2);
                 rest + [if t == "+" { left + right; } else { if t == "-" { left - right; } else { left * right; } }];
             } else {
-                items + [try { Number(t).int(); } catch failure is InvalidInteger { throw Bad.token(t); }];
+                items + [try { Number(t).int(); } catch failure is StringsError { throw Bad.token(t); }];
             }
         };
         confirm stack.size() == 1 else throw Bad.leftover(stack.size());
@@ -7630,7 +7633,7 @@ main() is int {
   куда-то».
 - **Отказы несут свою причину.** Недостающий операнд — это `confirm … else
   throw Bad.underflow(t)`; лексема, которая не число, внутри `try` превращает
-  `InvalidInteger` разборщика в `Bad.token(t)`; остаток в конце — третий
+  `StringsError` разборщика в `Bad.token(t)`; остаток в конце — третий
   случай. `try` вызывающего сопоставляет каждый случай перечисления ошибок и
   печатает своё сообщение, так что калькулятор никогда не решает, как
   показать ошибку.
@@ -7847,9 +7850,9 @@ module bible/failure v1.0.0;
 // A ledger import: every failure the import can report is a case of one
 // error enum, and the context travels in the payload.
 import "io/stdout" take Stdout;
-import "strings/parse" take Number, InvalidInteger;
+import "strings" take Number, StringsError;
 
-enum LineError is Error = (blank(line is int), shape(line is int, text is string), amount(line is int, cause is InvalidInteger));
+enum LineError is Error = (blank(line is int), shape(line is int, text is string), amount(line is int, cause is StringsError));
 enum LedgerError is Error = (line(cause is LineError), overdraft(account is string, short is int));
 
 object Entry {
@@ -7866,7 +7869,7 @@ object Lines {
         confirm text.length() > 0 else throw LineError.blank(number);
         let parts = text.split(",");
         confirm parts.size() == 2 else throw LineError.shape(number, text);
-        let amount = try { Number(parts[1]).int(); } catch e is InvalidInteger { throw LineError.amount(number, e); };
+        let amount = try { Number(parts[1]).int(); } catch e is StringsError { throw LineError.amount(number, e); };
         Entry(account: parts[0], amount: amount);
     }
 }
@@ -7931,7 +7934,7 @@ main() is int {
 balance 15
 overdraft on rent by 60
 line 2 is not account,amount: rent -60
-rejected: LineError.amount(2, InvalidInteger.source("sixty"))
+rejected: LineError.amount(2, StringsError.not_int("sixty"))
 rejected: LineError.blank(2)
 quick -1
 ```
@@ -8090,7 +8093,7 @@ module bible/policy v1.0.0;
 // What a Lisp restart offers, as a role: the code that meets a bad amount
 // asks a policy the caller passed in, and the caller's policy decides.
 import "io/stdout" take Stdout;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 enum AmountError is Error = (invalid(text is string));
 
@@ -8346,7 +8349,7 @@ Okkama добавляет предупреждение при каждом ст�
 enum LineError is Error = (
     blank(line is int),
     shape(line is int, text is string),
-    amount(line is int, cause is InvalidInteger)
+    amount(line is int, cause is StringsError)
 );
 enum LedgerError is Error = (line(cause is LineError), overdraft(account is string, short is int));
 ```
@@ -8366,7 +8369,7 @@ enum LedgerError is Error = (line(cause is LineError), overdraft(account is stri
   ресурс.
 - **`text()` генерируется.** Он записывает случай так, как его записал бы
   исходник: `LineError.blank(2)`,
-  `LineError.amount(2, InvalidInteger.source("sixty"))`. Строки
+  `LineError.amount(2, StringsError.not_int("sixty"))`. Строки
   записываются литералами Okkama, с экранированием: нагрузка с кавычкой и
   переводом строки печатается как `Ferr.text("a \"q\"\n")`, ровно как в
   исходнике, поэтому одна нагрузка не читается как два аргумента, а отчёт
@@ -8425,7 +8428,7 @@ throw;                            // повторно бросить обраб�
 
 ```typescript okkama
 let amount = try { Number(parts[1]).int(); }
-             catch e is InvalidInteger { throw LineError.amount(number, e); };
+             catch e is StringsError { throw LineError.amount(number, e); };
 ```
 
 `try` даёт `int`. Тело `catch` значения не даёт: оно бросает.
@@ -8651,8 +8654,8 @@ confirm amount <= balance else panic "Overdrawn";     // ошибка прогр
 - **`confirm … else throw`** — предусловие публичного действия, проверяемое
   на данных, которые дал вызывающий. Ложное условие бросает указанную
   ошибку, и вызывающий может её поймать. Большинство ошибок стандартной
-  библиотеки поднимается именно так. `Number(text).int()` начинается с
-  `confirm source.length() > 0 && source != "-" … else throw InvalidInteger.source(source);`.
+  библиотеки поднимается именно так. `Number(text).float()` начинается с
+  `confirm float_parse_valid(source) else throw StringsError.not_float(source);`.
 - **`confirm … else panic`** — инвариант, заслуживающий фразы в отчёте.
 
 `else` на верхнем уровне условия принадлежит `confirm`, даже когда условие
@@ -8676,7 +8679,7 @@ module bible/marks v1.0.0;
 
 // try? turns a thrown error into Maybe.none; try! turns it into a panic.
 import "io/stdout" take Stdout;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 main() is int {
     let out = Stdout();
@@ -18683,7 +18686,7 @@ semantic error: "std" is reserved for standard library paths (std.io.stdout.Stdo
 `basket.Basket(…)`, `path.Path("/tmp")`. Отсюда три соглашения, и
 стандартная библиотека их соблюдает.
 - **Папки группируют по области, файлы называют вещь.** `io/stdout`,
-  `fs/path`, `fs/watch`, `strings/parse`, `http/client`. Папки говорят, где
+  `fs/path`, `fs/watch`, `math/decimal`, `http/client`. Папки говорят, где
   искать, а имя файла — это существительное, которым читается пространство
   имён.
 - **Одно существительное на модуль.** Модуль, названный по тому, что в нём
@@ -30469,7 +30472,7 @@ is a role`, раздел 4.7).
 | `runtime/base64` | The native layer under encoding/base64: the calls those modules make into the host runtime. |
 | `runtime/base85` | The native layer under encoding/base85: the calls those modules make into the host runtime. |
 | `runtime/binary` | The native layer under encoding/binary and http/internal/websocket_frame: the calls those modules make into the host runtime. |
-| `runtime/buffer` | The native layer under io, io/stream, strings/buffer and what http and db write to the wire: the calls those modules make into the host runtime. |
+| `runtime/buffer` | The native layer under io, io/stream, strings and what http and db write to the wire: the calls those modules make into the host runtime. |
 | `runtime/bytes` | The native layer under encoding/binary and io: the calls those modules make into the host runtime. |
 | `runtime/cbor` | The native layer under cbor (#1082): the calls that module makes into the host runtime. |
 | `runtime/checksum` | The native layer under checksum: the calls that module makes into the host runtime. |
@@ -30499,7 +30502,7 @@ is a role`, раздел 4.7).
 | `runtime/math_aggregate` | The native layer under math/aggregate: the calls that module makes into the host runtime. |
 | `runtime/net` | The native layer under net/ip and the sockets: the calls those modules make into the host runtime. |
 | `runtime/network` | The native layer under net/dns, net/interface, net/tcp, net/udp and net/unix: the calls those modules make into the host runtime. |
-| `runtime/number_text` | The native layer under json, math/decimal, strings/parse, toml/parse: the calls those modules make into the host runtime. |
+| `runtime/number_text` | The native layer under json, plist, strings and toml/parse: the calls those modules make into the host runtime. |
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |
 | `runtime/pem` | The native layer under encoding/pem: the calls those modules make into the host runtime. |
 | `runtime/postgres` | The native layer under db/internal/postgres: the calls that module makes into the host runtime. |
@@ -30526,16 +30529,6 @@ is a role`, раздел 4.7).
 | `runtime/utf` | The native layer under encoding/utf, http/sse, io/stdin and json: the calls those modules make into the host runtime. |
 | `runtime/uuid` | The native layer under uuid/generation: the calls that module makes into the host runtime. |
 | `runtime/x509` | The native layer under crypto/x509: the calls that module makes into the host runtime. |
-
-### `strings`
-
-| Модуль | Для чего |
-|---|---|
-| `strings/buffer` | Text built up piece by piece and kept by the runtime: a write does not copy what is already there, and string() gives the text so far. |
-| `strings/format` | Exact, typed interpolation: only {} denotes a slot; other braces are literal. |
-| `strings/join` | Strings joined with a separator, within limits. |
-| `strings/parse` | Strict readings of numbers and truth values written as text. |
-| `strings/split` | Text cut in two at one occurrence of a separator: the first one (SplitFirst) or the last one (SplitLast). |
 
 ### `template`
 
@@ -30687,6 +30680,7 @@ is a role`, раздел 4.7).
 | `representation` | Application data that describes itself to any reader: a JSON reply, a page template, a report. |
 | `size` | A role for things that know how many elements they hold. |
 | `statistics` | What a list of numbers has in the middle, how far it spreads, and how two lists go together. |
+| `strings` | Texts read as values, cut in two, and put together. |
 | `template` | Runtime EPL templates over flat string bindings. |
 
 # Приложение D. Глоссарий

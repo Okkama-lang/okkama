@@ -4,7 +4,7 @@ import "conformance/check" take Checks;
 import "representation" take Representation, Receiver, Fields, FieldReceiver, Items, ItemReceiver, Field, Record,
     CheckedRepresentation, RepresentationError;
 import "math/decimal" take Decimal;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 
 object Silent does Representation {
     Silent();

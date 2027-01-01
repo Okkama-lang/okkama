@@ -13,7 +13,7 @@ import "collections/iteration" take Cursor, Iterating;
 import "error" take InvalidArgument;
 import "runtime/network" take network_interfaces;
 import "net/internal/failure" take SocketFailure;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // One network interface, as it was when it was read.
 object NetworkInterface {

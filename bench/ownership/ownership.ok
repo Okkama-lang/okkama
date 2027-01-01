@@ -73,7 +73,7 @@ object Store {
 // change the measured program, so it uses the runtime's own primitives:
 // os/environment would bring a destroy into the program and change how its
 // closures and tail calls compile (#285, #292), and cli/arguments,
-// strings/parse and time/clock cost milliseconds of start-up. A cold run
+// strings and time/clock cost milliseconds of start-up. A cold run
 // (no argument) never reads the clock.
 object Repeat {
     Repeat();

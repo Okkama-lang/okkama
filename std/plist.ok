@@ -861,7 +861,9 @@ hidden object PlistXmlReader {
         confirm written.length() <= 4096
             else throw PlistError.malformed(from, "a real of more than 4096 characters");
         let plain = if written.starts_with("+"): written.slice(1, written.length()) else: written;
-        if float_parse_valid(plain) {
+        confirm !written.starts_with("+-") else throw PlistError.malformed(from, "not a real");
+        // An exponent can take the number outside a float, which Decimal tells.
+        if !plain.contains("e") && !plain.contains("E") && float_parse_valid(plain) {
             return float_parse(plain);
         }
         let exact = try {
@@ -870,7 +872,6 @@ hidden object PlistXmlReader {
         catch failure is Error {
             throw PlistError.malformed(from, "not a real");
         };
-        confirm !written.starts_with("+-") else throw PlistError.malformed(from, "not a real");
         let exponent = exact::Parts::exponent;
         confirm exponent >= -8192 && exponent <= 400
             else throw PlistError.malformed(from, "a real outside a float");
@@ -1977,6 +1978,7 @@ test "what is no XML property list is refused with its offset" {
         ["<integer>+-1</integer>", "9: not an integer"],
         ["<integer/>", "10: not an integer"],
         ["<real>1e1x</real>", "6: not a real"],
+        ["<real>+-1.5</real>", "6: not a real"],
         ["<real>1e9999</real>", "6: a real outside a float"],
         ["<date>2026-11-13</date>", "6: a date ends with Z"],
         ["<date>2026-13-13T00:00:00Z</date>", "6: not a date like 2026-11-13T10:00:00Z"],

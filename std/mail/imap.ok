@@ -59,7 +59,7 @@ import "mail/login" take MailAuthenticating, MailLogin, MailSecurity, MailToken;
 import "mail/message" take MailMessage, ParsedMail;
 import "net/dns" take Resolving, SystemResolution;
 import "net/tcp" take TcpListening;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "time/clock" take SystemClock, Timing;
 import "time/duration" take Duration;
 

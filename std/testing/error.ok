@@ -1,9 +1,8 @@
 module testing/error v1.0.0;
 
-import "strings/parse" take Number;
 // Checking that code throws, and what.
 //
-//     Throwing(action: () is int { Number("x").int(); }, matching: ErrorTextMatching("InvalidInteger.source(\"x\")")).check();
+//     Throwing(action: () is int { Number("x").int(); }, matching: ErrorTextMatching("StringsError.not_int(\"x\")")).check();
 //     await AsyncThrowing(action: async () is bool { await client.get(url); }, matching: AnyErrorMatching()).check();
 //
 // test.throws(Type) covers the usual case; these match on the message too.

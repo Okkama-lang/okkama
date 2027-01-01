@@ -2,7 +2,7 @@ module time/duration v1.0.0;
 
 import "compare" take Comparing, Order;
 import "operators" take Adding, Subtracting, Negating;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // Exact immutable durations with nanosecond resolution.
 //

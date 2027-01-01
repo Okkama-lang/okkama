@@ -34,7 +34,7 @@ import "cli/arguments" take ProcessArguments, ArgumentFailure;
 import "config" take Setting, SettingError, SettingSource, Settings;
 import "error" take InvalidArgument;
 import "runtime/utf" take utf8_encode;
-import "strings/parse" take Number, Truth;
+import "strings" take Number, Truth;
 import "terminal/width" take DisplayWidth;
 
 // Why there is no invocation.

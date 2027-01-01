@@ -16,7 +16,7 @@ import "http" take ByteBodyInput;
 import "io/stream" take AsyncWriting, ByteSource, Closing;
 import "mail/internal/link" take LinkError, MailLink;
 import "operators" take Adding;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "time/clock" take SystemClock;
 import "time/duration" take Duration;
 

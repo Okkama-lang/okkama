@@ -6,7 +6,7 @@ import "net/tcp" take TcpConnecting, TcpConnection;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "cli/arguments" take ProcessArguments;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "encoding/utf" take Utf8Decoded;
 
 async main() is int {

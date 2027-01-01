@@ -32,6 +32,8 @@ pub fn supported(native: Native) -> bool {
             | Native::StdoutFlush
             | Native::NumberTextIntParse
             | Native::NumberTextIntParseValid
+            | Native::NumberTextFloatParse
+            | Native::NumberTextFloatParseValid
             | Native::TimeSleepNanoseconds
             | Native::Utf8ValidPrefix
             | Native::Utf8Decode
@@ -137,11 +139,11 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
                         (runtime.heap.int(value), Repr::Int)
                     });
                 }
-            let parsed = radix.and_then(|radix| int_parse(text, radix));
             if native == Native::NumberTextIntParseValid {
-                return Ok((u64::from(parsed.is_some()), Repr::Raw));
+                let valid = radix.is_some_and(|radix| int_digits(text, radix).is_some());
+                return Ok((u64::from(valid), Repr::Raw));
             }
-            match parsed {
+            match radix.and_then(|radix| int_parse(text, radix)) {
                 Some(value) => Ok((runtime.heap.big(value), Repr::Int)),
                 // The provider refuses it too: an engine error (`Native
                 // invocation … failed`), not a NativeFailure; std asks
@@ -149,6 +151,15 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
                 None => host(runtime, native, arguments),
             }
         }
+        Native::NumberTextFloatParseValid => {
+            let parsed = float_parse(runtime.heap.text(arguments[0]));
+            Ok((u64::from(parsed.is_some()), Repr::Raw))
+        }
+        Native::NumberTextFloatParse => match float_parse(runtime.heap.text(arguments[0])) {
+            Some(value) => Ok((value.to_bits(), Repr::Raw)),
+            // As for `int_parse`, an engine error: std asks `float_parse_valid` first.
+            None => Err(Refusal::Failure(FailureKind::Program(format!("Native invocation \"{}\" failed", native.symbol())))),
+        },
         Native::Utf8ValidPrefix | Native::Utf8Decode => {
             let array = arguments[0];
             if !runtime.heap.is_bytes(array) {
@@ -382,8 +393,8 @@ fn small_decimal(text: &str) -> Option<i64> {
     Some(if negative { -value } else { value })
 }
 
-/// Integer text in `radix` (2..=36), or with a 0b/0o/0x prefix when radix is 0.
-fn int_parse(text: &str, radix: i64) -> Option<num_bigint::BigInt> {
+/// The sign, the base and the digits of integer text in `radix` (2..=36), or with a 0b/0o/0x prefix when radix is 0.
+fn int_digits(text: &str, radix: i64) -> Option<(bool, u32, &str)> {
     if radix != 0 && !(2..=36).contains(&radix) {
         return None;
     }
@@ -401,8 +412,47 @@ fn int_parse(text: &str, radix: i64) -> Option<num_bigint::BigInt> {
     if digits.is_empty() || !digits.bytes().all(|b| (b as char).to_digit(36).is_some_and(|d| d < base)) {
         return None;
     }
+    Some((negative, base, digits))
+}
+
+/// The integer that `int_digits` finds.
+fn int_parse(text: &str, radix: i64) -> Option<num_bigint::BigInt> {
+    let (negative, base, digits) = int_digits(text, radix)?;
     let value = num_bigint::BigInt::parse_bytes(digits.as_bytes(), base)?;
     Some(if negative { -value } else { value })
+}
+
+/// A float as `strings::Number.float` reads it: an optional `-`, digits, then
+/// `.` with digits and an exponent, each optional. No `+` before the number.
+/// The nearest `f64`.
+fn float_parse(text: &str) -> Option<f64> {
+    let unsigned = text.strip_prefix('-').unwrap_or(text).as_bytes();
+    let digits = |from: usize| unsigned[from..].iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let mut at = digits(0);
+    if at == 0 {
+        return None;
+    }
+    if unsigned.get(at) == Some(&b'.') {
+        let fraction = digits(at + 1);
+        if fraction == 0 {
+            return None;
+        }
+        at += 1 + fraction;
+    }
+    if matches!(unsigned.get(at), Some(b'e' | b'E')) {
+        at += 1 + usize::from(matches!(unsigned.get(at + 1), Some(b'+' | b'-')));
+        let exponent = digits(at);
+        if exponent == 0 {
+            return None;
+        }
+        at += exponent;
+    }
+    if at != unsigned.len() {
+        return None;
+    }
+    // Language floats are finite (#986): a number past f64::MAX is the nearest
+    // finite float, never infinity, in every spelling (#1841).
+    text.parse::<f64>().ok().map(|value| value.clamp(f64::MIN, f64::MAX))
 }
 
 // Restricted runs keep their refusal even when they skipped loading the library.
@@ -449,5 +499,32 @@ mod tests {
             }
         }
         assert_eq!(super::fixed_integer(&[], true, true), None);
+    }
+}
+
+#[cfg(test)]
+mod number_text_tests {
+    use super::*;
+
+    /// #986: a float literal past f64::MAX saturates to the nearest finite float.
+    #[test]
+    fn float_literals_parse_only_to_finite_values() {
+        assert_eq!(float_parse(&format!("{}.0", "9".repeat(400))), Some(f64::MAX));
+        assert_eq!(float_parse(&format!("-{}.0", "9".repeat(400))), Some(f64::MIN));
+        assert_eq!(float_parse("1.5"), Some(1.5));
+        assert_eq!(float_parse(&"9".repeat(400)), Some(f64::MAX));
+        assert_eq!(float_parse("-1e999"), Some(f64::MIN));
+        assert_eq!(float_parse("1e-999"), Some(0.0));
+        assert!(float_parse(&format!("{}.0", "9".repeat(300))).is_some_and(f64::is_finite));
+    }
+
+    #[test]
+    fn float_spellings() {
+        for (text, value) in [("42", 42.0), ("-0.5", -0.5), ("1e3", 1000.0), ("2.5E-1", 0.25), ("1e+20", 1e20)] {
+            assert_eq!(float_parse(text), Some(value), "{text}");
+        }
+        for text in ["", "-", ".5", "1.", "+1", "1e", "1e+", "1e1.5", "1.e3", "1e5x", " 1", "1 ", "inf", "NaN", "1_0", "--1"] {
+            assert_eq!(float_parse(text), None, "{text}");
+        }
     }
 }

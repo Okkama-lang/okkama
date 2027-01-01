@@ -29,7 +29,7 @@ import "error" take InvalidArgument, InvalidState;
 import "http" take Answering, BodyOpening, BodyReading, ByteBody, Content, Header, Headers,
     HttpError, MediaType, Responding, Response, Status, TextBody, Upgrading;
 import "json" take Json, ParsedJson;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "time/clock" take SystemClock, Timing;
 import "time/duration" take Duration;
 

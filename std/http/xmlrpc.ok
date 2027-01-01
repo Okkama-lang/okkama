@@ -44,7 +44,7 @@ import "http/handler" take Handling;
 import "http/request_context" take HttpRequestContext;
 import "math/decimal" take Decimal;
 import "net/endpoint" take IpEndpoint;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "time/date" take Date;
 import "time/day" take TimeOfDay;
 import "time/local_datetime" take LocalDateTime;

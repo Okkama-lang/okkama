@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "strings/parse" take Number, Truth;
+import "strings" take Number, Truth;
 
 main() is int {
     let c = Checks();
@@ -13,5 +13,8 @@ main() is int {
     c = c.same_text("rat", string(Number("6/8").rat()), "3/4");
     c = c.same_bool("bool true", Truth("true").bool(), true);
     c = c.same_float("float", Number("2.5").float(), 2.5);
+    c = c.same_float("float with an exponent", Number("25e-1").float(), 2.5);
+    c = c.same_float("a printed float", Number(100000000000000000000.0.string()).float(), 100000000000000000000.0);
+    c = c.same_text("decimal rat", string(Number("1.25").rat()), "5/4");
     c.done();
 }

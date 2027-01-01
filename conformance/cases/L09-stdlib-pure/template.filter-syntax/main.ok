@@ -5,7 +5,7 @@ import "template/internal/syntax" take FilterChain, FilterSyntaxFailure, SourceP
     TemplateIdentifier, QuotedTemplateString;
 import "template2/html" take FilterInput, FilterCall, HtmlOut;
 import "template/filter" take UrlFilter, TemplateFilter;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 import "error" take InvalidArgument;
 
 object Counted does TemplateFilter {

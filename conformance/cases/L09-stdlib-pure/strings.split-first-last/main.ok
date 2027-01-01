@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "strings/split" take SplitFirst, SplitLast;
+import "strings" take SplitFirst, SplitLast;
 import "error" take InvalidArgument;
 
 main() is int {

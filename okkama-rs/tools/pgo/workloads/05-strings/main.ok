@@ -1,7 +1,7 @@
 module bench/strings v1.0.0;
 
 // Строки: сборка CSV на 30000 строк, разбор split, замены, длины и разбор чисел.
-import "strings/parse" take Number;
+import "strings" take Number;
 import "io/stdout" take Stdout;
 
 object Records {

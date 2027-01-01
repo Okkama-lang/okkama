@@ -6,7 +6,7 @@ import "time/date" take Date, InvalidDate;
 import "time/day" take TimeOfDay;
 import "time/local_datetime" take LocalDateTime;
 import "time/iso" take IsoText, InvalidIsoLocalDateTime;
-import "strings/parse" take Number, InvalidInteger;
+import "strings" take Number, StringsError;
 import "runtime/time_zone" take rfc3339_text;
 
 // Strict nanosecond-resolution RFC 3339 timestamps.
@@ -152,7 +152,7 @@ object Rfc3339 {
                     seconds: (sign * (hour * 3600 + minute * 60)).rat(),
                 );
             }
-            catch error is InvalidInteger {
+            catch error is StringsError {
                 throw InvalidRfc3339.origin(source);
             }
         };

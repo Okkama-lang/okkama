@@ -1,7 +1,7 @@
 module examples/fs/file/lock v1.0.0;
 
 import "fs" take File, FileLockMode, FileMode;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "io/stdout" take Stdout;
 
 // Locks are whole-file and advisory: they keep out those who lock too.

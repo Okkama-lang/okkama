@@ -22,7 +22,7 @@ import "locale/internal/gregorian" take CldrGregorian;
 import "locale/internal/day_periods" take CldrDayPeriods;
 import "locale/internal/zone_meta" take CldrZoneMeta;
 import "locale/internal/zone_names" take CldrZoneNames;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "time/clock" take Instant;
 import "time/date" take Date, Weekday;
 import "time/day" take TimeOfDay;

@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## What a float prints, `Number` reads, and a text past the range is the nearest float (#1842, #1841, 2027-01-01)
+
+`Number(text).float()` takes `42`, `-42.5` and `1e+20`, and never a leading `+`. Past the largest float every spelling gives the largest one (#986). TOML and
+plist refuse such a number: their documents say so. All failures of `strings` are `StringsError`; a wrong base is `InvalidArgument`.
+
 ## A sample is some of the values, a population is all of them (#1840, 2027-01-01)
 
 That alone decides n − 1 or n and exclusive or inclusive quantiles; there is no enum for the method. Statistics take arrays. A mean is the nearest

@@ -21,7 +21,7 @@ import "locale/internal/numbers" take CldrNumbers;
 import "locale/internal/digits" take LocaleDigits;
 import "locale/internal/currencies" take CldrCurrencies, CurrencySymbolLetters;
 import "math/decimal" take Decimal, Rounding;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "compare" take Comparing, Order;
 import "i18n/plural" take PluralCategory, PluralNumber, PluralRules;
 

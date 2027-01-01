@@ -25,7 +25,7 @@ import "http/date" take HttpDate;
 import "http/internal/optional_space" take OptionalSpace;
 import "net/endpoint" take HostName;
 import "net/ip" take InvalidAddress;
-import "strings/parse" take InvalidInteger, Number;
+import "strings" take StringsError, Number;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 
@@ -186,7 +186,7 @@ object CookieMaybeReader {
                 try {
                     Maybe.some(Number(text).int());
                 }
-                catch failure is InvalidInteger {
+                catch failure is StringsError {
                     throw CookieError.value(name, "a decimal integer is required");
                 }
             }

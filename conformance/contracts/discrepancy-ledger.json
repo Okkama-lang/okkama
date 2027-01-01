@@ -829,10 +829,10 @@
       "subject": "Formatting API",
       "sources": [
         "docs/okkama-llm-context-1.0.md section 23 (`string Formatted(\"{}: {}\", \"Ada\", 3)` with any values)",
-        "std/strings/format.ok (`Formatted(:pattern, :values)` over @string)"
+        "std/strings.ok (`Formatted(:pattern, :values)` over @string)"
       ],
       "observed": "okkama-pl (Perl) at git f1ad6d43: implements the std API.",
-      "intended_contract": "The active std/strings/format module.",
+      "intended_contract": "The active std/strings module.",
       "authority": "std/ is the active library.",
       "conformance_expectation": "L09 strings.formatted case.",
       "resolution": "resolved",
@@ -840,7 +840,7 @@
         "L09.strings.formatted"
       ],
       "contracts": [
-        "STD.STRINGS.FORMAT"
+        "STD.STRINGS"
       ]
     },
     {

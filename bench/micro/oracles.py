@@ -173,7 +173,7 @@ def contribution(name, i):
     if name=='try-catch':return (1 if i%2 else i)%7
     if name=='base64-encode':return base64.b64encode(bytes([i%256,102,111,111,98,97,114,33]))[0]%7
     if name=='hex-encode':return ord(bytes([i%256,1,2,3,250,251,252,253]).hex()[0])%7
-    if name=='int-parse':return (i%100000)%7
+    if name in ('int-parse','float-parse'):return (i%100000)%7
     if name=='json-round-trip':return len(json.dumps({'id':i,'tags':['a','b']},separators=(',',':')))%7
     if name=='regex-first-match':return len(str(i))%7
     if name=='sha256':return hashlib.sha256(bytes([i%256,1,2,3,4,5,6,7])).digest()[0]%7

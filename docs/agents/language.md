@@ -135,7 +135,7 @@ main() is int {
 ```
 
 Use plain substitutions for strings and values accepted by a variadic
-`string` parameter. Use `strings/format.Formatted` for a runtime pattern.
+`string` parameter. Use `strings.Formatted` for a runtime pattern.
 The compiler checks each literal spec against the static type.
 
 - `<N`, `>N`, `^N` align left, right or centre with spaces. Width is a
@@ -212,11 +212,11 @@ by a `std.` path (`std` is reserved).
 ```typescript okkama,run
 module modules;
 
-import "strings/buffer";
+import "strings";
 import "io/stdout" as console take Stdout;
 
 main() is int {
-    let page = buffer.TextBuffer();
+    let page = strings.TextBuffer();
     page.write("built ", "in pieces");
     console.Stdout().writeln(page.string());
     std.io.stdout.Stdout().writeln("no import needed");
@@ -1218,7 +1218,7 @@ compile error everywhere, comparisons included.
 **Conversions are named:** `n.float()`, `n.rat()`, `x.int()` (toward zero),
 `byte(n)`, `n.char()`, `c.code()`, `v.string()`; also `int(x)`, `float(x)`,
 `string(x)`, `char(n)` and `rat(a, b)`. Text becomes a number through
-`strings/parse`: `Number(text).int()` is strict and throws `InvalidInteger`.
+`strings`: `Number(text).int()` is strict and throws `StringsError`.
 
 ```typescript okkama,run
 module numbers;
@@ -1243,7 +1243,7 @@ main() is int {
 **Strings:** `length()` (code points), `slice(start, end)`, `split(sep)`,
 `replace`, `trim`, `contains`, `starts_with`, `find(part)` (`Maybe<int>`),
 `lower()`, `upper()`, `characters()`, `less(other)`, `order(other)`. They take
-text literally; patterns are regexes (4.1). Long text is built with `strings/buffer`'s `TextBuffer` or `strings/format`.
+text literally; patterns are regexes (4.1). Long text is built with `TextBuffer` or `Formatted` from `strings`.
 
 **Arrays `@T`:** `size()`, `xs[i]` (fails out of range; `xs[i] else v`),
 `first()`, `last()`, `slice`, `take(n)`, `drop(n)`, `reversed()`,

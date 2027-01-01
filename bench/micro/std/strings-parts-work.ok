@@ -2,7 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "strings/join" take JoinedParts;
+import "strings" take Joined;
 
 object Bench {
     Bench();
@@ -13,12 +13,13 @@ object Bench {
         }
         let v = i % 23 + 1;
         let x = v.string();
-        let p = JoinedParts(separator: "/", maximum_items: 3, maximum_length: 32).following("a" + x).following(
-            x
+        let p = Joined(
+            separator: "/",
+            values: ["a" + x, x],
+            maximum_items: 3,
+            maximum_length: 32
         );
-        let result = p.string().characters().reduce(0) -> s, c {
-            s + c.code();
-        };
+        let result = p.string().characters().reduce(0) -> s, c { s + c.code(); };
         self.run(i + 1, n, acc + result);
     }
 }

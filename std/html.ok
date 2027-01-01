@@ -25,7 +25,7 @@ module html v1.0.0;
 import "collections/iteration" take Cursor, Iterating, IterationEnded;
 import "async/atomic" take Atomic;
 import "error" take InvalidArgument;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 import "runtime/html" take html_escaped;
 
 // Text made safe to stand in HTML: `&`, `<`, `>` and both quotes become references, so it may go between tags and into a

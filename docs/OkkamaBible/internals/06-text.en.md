@@ -12,7 +12,7 @@ garbage collector without copying, and a substring can share its parent's
 storage. Java made strings immutable in 1995 for the same reasons, and
 `StringBuilder` for the cases where text is assembled piece by piece
 [@gosling2023]. Okkama has both. The second is `TextBuffer` from
-`strings/buffer` (issue #139, since 0.5.5): it keeps the text in the runtime,
+`strings` (issue #139, since 0.5.5): it keeps the text in the runtime,
 each `write` appends without copying what is there, and `string()` hands out
 the finished, immutable result.
 

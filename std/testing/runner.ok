@@ -5,7 +5,7 @@ module testing/runner v1.0.0;
 import "testing/result" take TestReport, TestResult, TestFailure, TestPosition, TestOutput,
     TestStatus, InvalidTestResult;
 import "json" take Json, JsonKind, ParsedJson;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 import "encoding/base64" take Base64Decoded;

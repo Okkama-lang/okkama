@@ -71,7 +71,7 @@ import "net/dns" take FixedResolution, Resolving, SystemResolution;
 import "net/tcp" take TcpConnection, TcpListener, TcpListening;
 import "net/tls" take TlsClientPolicy;
 import "os/environment" take Environment;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "time/clock" take SystemClock, Timing;
 import "time/duration" take Duration;
 import "url/query" take QueryParameter, QueryParameters;

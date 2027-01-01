@@ -1,7 +1,7 @@
 module examples/uuid/ids v1.0.0;
 
 import "io/stdout" take Stdout;
-import "strings/format" take Formatted;
+import "strings" take Formatted;
 import "random" take SecureRandom;
 import "uuid/generation" take Uuid3, Uuid4s, Uuid5, Uuid8;
 import "uuid/value" take InvalidUuid, Uuid, UuidBytes, UuidText, UuidVariant;

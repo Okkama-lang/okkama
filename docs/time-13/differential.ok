@@ -7,7 +7,7 @@ import "io/stdout" take Stdout;
 import "fs/file" take File;
 import "fs/path" take Path;
 import "async/atomic" take Atomic;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "cli/arguments" take ProcessArguments;
 import "runtime/time_format" take time_pattern_invalid_offset, time_format_date, time_format_local,
     time_parse_invalid_offset, time_parse_parts;

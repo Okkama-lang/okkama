@@ -9,7 +9,7 @@ import "http" take Header, Headers, HttpError, HttpVersion, Method, MethodName, 
     RequestTarget, ResponseHead, Status, StatusCode, VersionName;
 import "http/client_policy" take HttpLimits;
 import "http/internal/common_fields" take HostField;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // A head that was read, up to and including its empty line.
 object Http1HeadText {

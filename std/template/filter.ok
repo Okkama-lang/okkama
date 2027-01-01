@@ -4,7 +4,7 @@ import "html" take EscapedHtml, UnescapedHtml;
 import "url/percent" take PercentEncoded, UrlComponent;
 import "json" take Json;
 import "error" take InvalidArgument;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 import "async/atomic" take Atomic;
 
 // EPL filter protocol and independent built-in string transformations.

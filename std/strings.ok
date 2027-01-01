@@ -1,0 +1,633 @@
+module strings v2.0.0;
+
+// Texts read as values, cut in two, and put together.
+//
+//     Number("42").int();                                     // 42
+//     Number("1.5e3").float();                                // 1500
+//     Truth("true").bool();                                   // true
+//     SplitFirst(origin: "name=Ada", separator: "=").left();  // "name"
+//     Formatted("{} of {}", 3, 10).string();                  // "3 of 10"
+//
+//     let page = TextBuffer();
+//     for items -> item {
+//         page.write("<li>", item, "</li>");
+//     }
+//     let html = page.string();
+//
+// A text that is not what it was read as is a StringsError. Nothing is trimmed
+// or corrected: " 42" is not an int.
+
+import "async/atomic" take Atomic;
+import "collections/iteration" take Iterating;
+import "error" take InvalidArgument;
+import "io/stream" take WritingText;
+import "runtime/buffer" take TextBufferState, text_buffer_create, text_buffer_append,
+    text_buffer_text;
+import "runtime/number_text" take int_parse_valid, int_parse, float_parse_valid, float_parse;
+
+// Why a text cannot be read or made.
+//
+// - not_int, not_float, not_rat, not_byte and not_bool hold the text.
+// - wrong_places: a pattern has so many places, and was given so many values.
+// - too_many and too_long: a joined text passed the maximum.
+enum StringsError is Error = (
+    not_int(text is string),
+    not_float(text is string),
+    not_rat(text is string),
+    not_byte(text is string),
+    not_bool(text is string),
+    wrong_places(places is int, values is int),
+    too_many(maximum_items is int),
+    too_long(maximum_length is int)
+);
+
+// ---- reading ----
+
+// A number written as text, read as the type asked for.
+//
+//     Number("42").int();             // 42
+//     Number("ff").int(16);           // 255
+//     Number("0x2A").int(0);          // 42: the prefix names the base
+//     Number("-42.5").float();        // -42.5
+//     Number("6/8").rat().string();   // "3/4"
+//     Number("200").byte();           // byte 200
+//
+// A leading `+` is refused, and so are spaces around the number.
+object Number {
+    has source is string;
+
+    // The text of the number; each action reads it.
+    Number(origin is string) {
+        source = origin;
+    }
+
+    // An int of any size. The base is from 2 to 36, or 0 for a number that
+    // names it with 0b, 0o or 0x.
+    int(base is int = 10) is int {
+        if int_parse_valid(source, base) {
+            return int_parse(source, base);
+        }
+        self.expect(base);
+        throw StringsError.not_int(source);
+    }
+
+    // The nearest float to `42`, `-42.5` or `1e-7`; for a number past the
+    // largest float, the largest one.
+    float() is float {
+        confirm float_parse_valid(source) else throw StringsError.not_float(source);
+        float_parse(source);
+    }
+
+    // The exact rat of `5/4`, `1.25` or `3`. The denominator is positive.
+    rat() is rat {
+        try {
+            match source.find("/") {
+                case Maybe.some(at) {
+                    let denominator = Number(source.slice(at + 1, source.length())).int();
+                    confirm denominator > 0 else throw StringsError.not_rat(source);
+                    rat(Number(source.slice(0, at)).int(), denominator);
+                }
+                case Maybe.none: self.decimal();
+            }
+        }
+        catch StringsError.not_int(_text) {
+            throw StringsError.not_rat(source);
+        }
+    }
+
+    // A byte, 0 to 255, in a base as int() takes it. A sign is refused.
+    byte(base is int = 10) is byte {
+        if !source.starts_with("-") && int_parse_valid(source, base) {
+            let value = int_parse(source, base);
+            if value <= 255 {
+                return value.byte();
+            }
+        }
+        self.expect(base);
+        throw StringsError.not_byte(source);
+    }
+
+    // `1.25` is 125 over 100.
+    hidden decimal() is rat {
+        match source.find(".") {
+            case Maybe.some(at) {
+                let whole = source.slice(0, at);
+                let fraction = source.slice(at + 1, source.length());
+                confirm whole != "" && whole != "-" && fraction != ""
+                    else throw StringsError.not_rat(source);
+                rat(Number(whole + fraction).int(), 10.pow(fraction.length()));
+            }
+            case Maybe.none: rat(self.int(), 1);
+        }
+    }
+
+    hidden expect(base is int) is void {
+        confirm base == 0 || (base >= 2 && base <= 36)
+            else throw InvalidArgument.because("the base must be from 2 to 36, or 0");
+    }
+}
+
+// A truth value written as text: exactly "true" or "false".
+object Truth {
+    has source is string;
+
+    // The text of the truth value.
+    Truth(origin is string) {
+        source = origin;
+    }
+
+    // true for "true", false for "false".
+    bool() is bool {
+        if source == "true" {
+            return true;
+        }
+        confirm source == "false" else throw StringsError.not_bool(source);
+        false;
+    }
+}
+
+// ---- cutting ----
+
+// Text cut in two at the first occurrence of a separator.
+//
+//     let assignment = SplitFirst(origin: "name=John=Doe", separator: "=");
+//     assignment.left();              // "name"
+//     assignment.right();             // Maybe.some("John=Doe")
+//
+// The separator is literal. Without it left() is the whole text and right() is
+// none; a separator at the end gives an empty right(), so "path" and "path?"
+// stay apart. left(), the separator and right() make the text again.
+object SplitFirst {
+    has origin is string;
+    has separator is string;
+
+    // The text to cut. An empty separator is an InvalidArgument.
+    SplitFirst(origin is string, separator is string) {
+        confirm separator != "" else throw InvalidArgument.because("separator must not be empty");
+        self.origin = origin;
+        self.separator = separator;
+    }
+
+    // The text before the separator, or all of it.
+    left() is string {
+        match self.position() {
+            case Maybe.some(at): origin.slice(0, at);
+            case Maybe.none: origin;
+        }
+    }
+
+    // The text after the separator.
+    right() is Maybe<string> {
+        match self.position() {
+            case Maybe.some(at): Maybe.some(origin.slice(at + separator.length(), origin.length()));
+            case Maybe.none: Maybe<string>.none;
+        }
+    }
+
+    hidden position() is Maybe<int> {
+        once let at = origin.find(separator);
+        at;
+    }
+}
+
+// Text cut in two at the last occurrence of a separator, as SplitFirst cuts at
+// the first.
+//
+//     let name = SplitLast(origin: "archive.tar.gz", separator: ".");
+//     name.left();                    // "archive.tar"
+//     name.right();                   // Maybe.some("gz")
+object SplitLast {
+    has origin is string;
+    has separator is string;
+
+    // The text to cut. An empty separator is an InvalidArgument.
+    SplitLast(origin is string, separator is string) {
+        confirm separator != "" else throw InvalidArgument.because("separator must not be empty");
+        self.origin = origin;
+        self.separator = separator;
+    }
+
+    // The text before the separator, or all of it.
+    left() is string {
+        match self.position() {
+            case Maybe.some(at): origin.slice(0, at);
+            case Maybe.none: origin;
+        }
+    }
+
+    // The text after the separator.
+    right() is Maybe<string> {
+        match self.position() {
+            case Maybe.some(at): Maybe.some(origin.slice(at + separator.length(), origin.length()));
+            case Maybe.none: Maybe<string>.none;
+        }
+    }
+
+    hidden position() is Maybe<int> {
+        once let at = origin.find_last(separator);
+        at;
+    }
+}
+
+// ---- putting together ----
+
+// A pattern whose `{}` places take the values in order. Other braces are
+// literal.
+//
+//     Formatted("{} of {} done", done, total).string();
+//
+// It is for a pattern that comes as data, a translation for one. A text
+// written in the program has the values inside: `${done} of ${total} done`.
+object Formatted {
+    has pattern is string;
+    has values is @string;
+
+    // The values, already texts.
+    Formatted(:pattern, :values);
+
+    // The values: numbers, bool, char, or any object with string().
+    Formatted(pattern is string, values is ...string) {
+        self.pattern = pattern;
+        self.values = values...;
+    }
+
+    // The filled text. Places and values must be as many.
+    string() is string {
+        let parts = pattern.split("{}");
+        let places = parts.size() - 1;
+        confirm places == values.size()
+            else throw StringsError.wrong_places(places, values.size());
+        (0..places).reduce(parts[0]) -> text, index { text + values[index] + parts[index + 1]; };
+    }
+}
+
+// The texts of any collection with a separator between them.
+//
+//     Joined(separator: ", ", values: names).string();    // "Ada, Grace"
+//
+// An array has its own join(). A maximum is for values that come from outside:
+// the source is not read past it.
+object Joined {
+    has separator is string;
+    has values is Iterating<string>;
+    has maximum is Maybe<JoinMaximum>;
+
+    // All the values.
+    Joined(separator is string, values is Iterating<string>) {
+        self.separator = separator;
+        self.values = values;
+        maximum = Maybe<JoinMaximum>.none;
+    }
+
+    // The values, or a StringsError when they are more than maximum_items or
+    // the text is longer than maximum_length characters.
+    Joined(
+        separator is string,
+        values is Iterating<string>,
+        maximum_items is int,
+        maximum_length is int
+    ) {
+        self.separator = separator;
+        self.values = values;
+        maximum = Maybe.some(JoinMaximum(items: maximum_items, length: maximum_length));
+    }
+
+    // The joined text.
+    string() is string {
+        match maximum {
+            case Maybe.some(limits): limits.joined(values, separator);
+            case Maybe.none: values.map() -> value { value; }.join(separator);
+        }
+    }
+}
+
+hidden object JoinMaximum {
+    has items, length is int;
+
+    JoinMaximum(items is int, length is int) {
+        confirm items >= 0 && length >= 0
+            else throw InvalidArgument.because("a maximum must not be negative");
+        self.items = items;
+        self.length = length;
+    }
+
+    joined(values is Iterating<string>, separator is string) is string {
+        let taken = Atomic(0);
+        let used = Atomic(0);
+        let text = TextBuffer();
+        for values -> value {
+            confirm taken.value() < items else throw StringsError.too_many(items);
+            let gap = if taken.value() == 0: "" else: separator;
+            used.replace(used.value() + gap.length() + value.length());
+            confirm used.value() <= length else throw StringsError.too_long(length);
+            text.write(gap, value);
+            taken.replace(taken.value() + 1);
+        }
+        text.string();
+    }
+}
+
+// Text built piece by piece: a write does not copy what is already there.
+//
+//     let page = TextBuffer();
+//     page.write("<li>", item, "</li>");
+//     page.writeln();
+//     page.string();
+//
+// It goes wherever text is written. Copies of the object share one text.
+object TextBuffer does WritingText {
+    has state is TextBufferState;
+
+    // No text yet.
+    TextBuffer() {
+        state = text_buffer_create();
+    }
+
+    // Adds the values.
+    write(values is ...string) is void {
+        let parts is @string = values...;
+        for parts -> part {
+            text_buffer_append(state, part);
+        }
+    }
+
+    // Adds the values and ends the line.
+    writeln(values is ...string) is void {
+        let parts is @string = values...;
+        for parts -> part {
+            text_buffer_append(state, part);
+        }
+        text_buffer_append(state, "\n");
+    }
+
+    // The text so far.
+    string() is string { text_buffer_text(state); }
+}
+
+// ---- tests ----
+
+// What an action refuses, or "accepted".
+hidden object Refused {
+    has action is () is string;
+
+    Refused(action is () is string) {
+        self.action = action;
+    }
+
+    string() is string {
+        try {
+            "accepted " + action();
+        }
+        catch failure is StringsError {
+            failure.text();
+        }
+        catch InvalidArgument.because(reason) {
+            reason;
+        }
+    }
+}
+
+test "integers in every base" {
+    test.is(Number("0").int(), 0);
+    test.is(Number("-0042").int(), -42);
+    test.is(Number("123456789012345678901234567890").int(), 123456789012345678901234567890);
+    test.is(Number("ff").int(16), 255);
+    test.is(Number("Z").int(36), 35);
+    test.is(Number("0b101010").int(0), 42);
+    test.is(Number("-0X2A").int(0), -42);
+    for ["", "-", "+1", "1.0", " 1", "1 ", "12x", "1e3", "--1"] -> text {
+        test.is(
+            try {
+                Number(text).int().string();
+            }
+            catch StringsError.not_int(refused) {
+                "not " + refused;
+            },
+            "not " + text
+        );
+    }
+    test.is(
+        Refused(() is string {
+            Number("2").int(2).string();
+        }).string(),
+        "StringsError.not_int(\"2\")"
+    );
+    for [1, 37, -2] -> base {
+        test.is(
+            Refused(() is string {
+                Number("1").int(base).string();
+            }).string(),
+            "the base must be from 2 to 36, or 0"
+        );
+        test.is(
+            Refused(() is string {
+                Number("1").byte(base).int().string();
+            }).string(),
+            "the base must be from 2 to 36, or 0"
+        );
+    }
+}
+
+test "floats, the nearest one" {
+    test.is(Number("42").float(), 42.0);
+    test.is(Number("-42.5").float(), -42.5);
+    test.is(Number("001.050").float(), 1.05);
+    test.is(Number("3.14159265358979323846").float(), 3.141592653589793);
+    test.is(Number("1e3").float(), 1000.0);
+    test.is(Number("-1.5E-3").float(), -0.0015);
+    for [0.1, 100000000000000000000.0, 0.00001, 123456789012345680.0, -2.5] -> value {
+        test.is(Number(value.string()).float(), value);
+    }
+    // Past the largest float, in every spelling (#986, #1841).
+    let largest = Number("1.7976931348623157e+308").float();
+    for ["1e999", "9".repeat(400), "9".repeat(400) + ".0"] -> text {
+        test.is(Number(text).float(), largest);
+        test.is(Number("-" + text).float(), -largest);
+    }
+    test.is(Number("1e-999").float(), 0.0);
+    let wrong = [
+        "",
+        "-",
+        ".5",
+        "1.",
+        "+1.0",
+        "1.2.3",
+        "e3",
+        "1e",
+        "1e+",
+        "1e1.5",
+        "1.e3",
+        " 1.0",
+        "1.0 ",
+        "inf",
+        "NaN",
+        "0x10",
+        "1_000"
+    ];
+    for wrong -> text {
+        test.is(
+            try {
+                Number(text).float().string();
+            }
+            catch StringsError.not_float(refused) {
+                "not " + refused;
+            },
+            "not " + text
+        );
+    }
+}
+
+test "rats are exact" {
+    test.is(Number("42").rat().string(), "42");
+    test.is(Number("-6/8").rat().string(), "-3/4");
+    test.is(Number("1.25").rat().string(), "5/4");
+    test.is(Number("-0.5").rat().string(), "-1/2");
+    test.is(Number("0.1").rat().string(), "1/10");
+    let wrong = [
+        "",
+        "-",
+        "/",
+        "1/",
+        "/2",
+        "1/0",
+        "1/-2",
+        "+1/2",
+        " 1/2",
+        "1/2 ",
+        "1/2/3",
+        ".5",
+        "-.5",
+        "1.",
+        "1.-5",
+        "1.2.3",
+        "1.5/2",
+        "1e3"
+    ];
+    for wrong -> text {
+        test.is(
+            try {
+                Number(text).rat().string();
+            }
+            catch StringsError.not_rat(refused) {
+                "not " + refused;
+            },
+            "not " + text
+        );
+    }
+}
+
+test "bytes" {
+    test.is(Number("0").byte(), byte(0));
+    test.is(Number("000255").byte(), byte(255));
+    test.is(Number("ff").byte(16), byte(255));
+    test.is(Number("0B11111111").byte(0), byte(255));
+    for ["", "-", "-1", "-0", "256", "999999999999999999999", "+1", "1.0", " 1", "1 "] -> text {
+        test.is(
+            try {
+                Number(text).byte().int().string();
+            }
+            catch StringsError.not_byte(refused) {
+                "not " + refused;
+            },
+            "not " + text
+        );
+    }
+}
+
+test "truth values" {
+    test.ok(Truth("true").bool());
+    test.ok(!Truth("false").bool());
+    for ["", "1", "0", "True", "FALSE", " true", "false "] -> text {
+        test.is(
+            try {
+                Truth(text).bool().string();
+            }
+            catch StringsError.not_bool(refused) {
+                "not " + refused;
+            },
+            "not " + text
+        );
+    }
+}
+
+test "the first and the last separator" {
+    let first = SplitFirst(origin: "a=b=c", separator: "=");
+    let final = SplitLast(origin: "a=b=c", separator: "=");
+    test.is(first.left(), "a");
+    test.ok(first.right() == Maybe.some("b=c"));
+    test.is(final.left(), "a=b");
+    test.ok(final.right() == Maybe.some("c"));
+}
+
+test "no separator, one at the end, and an empty one" {
+    test.ok(SplitFirst(origin: "path", separator: "?").right() == Maybe<string>.none);
+    test.is(SplitFirst(origin: "path", separator: "?").left(), "path");
+    test.ok(SplitLast(origin: "path?", separator: "?").right() == Maybe.some(""));
+    test.is(
+        Refused(() is string {
+            SplitFirst(origin: "a", separator: "").left();
+        }).string(),
+        "separator must not be empty"
+    );
+    test.is(
+        Refused(() is string {
+            SplitLast(origin: "a", separator: "").left();
+        }).string(),
+        "separator must not be empty"
+    );
+}
+
+test "places take the values in order" {
+    test.is(Formatted("{} + {} = {}", 1, 2, 3).string(), "1 + 2 = 3");
+    test.is(
+        Formatted("{}, {} and {}: {}", true, 1.5, 'x', Formatted("{}", 3 / 4)).string(),
+        "true, 1.5 and x: 3/4"
+    );
+    test.is(Formatted(pattern: "{x} {}", values: ["a"]).string(), "{x} a");
+    test.is(Formatted("plain").string(), "plain");
+    test.is(Formatted("{}", "{}").string(), "{}");
+    test.is(
+        Refused(() is string {
+            Formatted("{} {}", "one").string();
+        }).string(),
+        "StringsError.wrong_places(2, 1)"
+    );
+    test.is(
+        Refused(() is string {
+            Formatted("none", "extra").string();
+        }).string(),
+        "StringsError.wrong_places(0, 1)"
+    );
+}
+
+test "a collection is joined, within a maximum when there is one" {
+    let words = ["ab", "", "cd"];
+    test.is(Joined(separator: ", ", values: words).string(), "ab, , cd");
+    test.is(Joined(separator: "-", values: @string()).string(), "");
+    let many = (0..20000).map() -> _index { "a"; };
+    test.is(Joined(separator: "", values: many).string().length(), 20000);
+    let bounded = (items is int, length is int) is string {
+        Refused(() is string {
+            Joined(separator: ",", values: words, maximum_items: items, maximum_length: length)
+                .string();
+        }).string();
+    };
+    test.is(bounded(3, 6), "accepted ab,,cd");
+    test.is(bounded(2, 6), "StringsError.too_many(2)");
+    test.is(bounded(3, 5), "StringsError.too_long(5)");
+    test.is(bounded(-1, 5), "a maximum must not be negative");
+}
+
+test "a buffer keeps the order, and copies share it" {
+    let page = TextBuffer();
+    let copy = page;
+    test.is(page.string(), "");
+    page.write("<li>", "tea", "</li>");
+    page.write();
+    page.writeln();
+    copy.writeln("a", "β", "😀", 42);
+    test.is(page.string(), "<li>tea</li>\naβ😀42\n");
+    let out is WritingText = page;
+    out.write("more");
+    test.is(copy.string(), "<li>tea</li>\naβ😀42\nmore");
+}

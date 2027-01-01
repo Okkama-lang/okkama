@@ -2,7 +2,7 @@ module examples/async/channel v1.0.0;
 
 import "async/channel" take Channel, Sending, Receiving;
 import "io/stdout" take Stdout;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 
 // A producer and a consumer share a bounded channel. The producer closes its
 // side when done; the consumer walks the channel with `for await`, which ends

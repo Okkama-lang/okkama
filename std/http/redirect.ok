@@ -22,7 +22,7 @@ import "http/exchange" take ClientError, ClientResponse, ExchangeDetails, Exchan
 import "http/internal/unclaimed_response" take UnclaimedResponse;
 import "http/internal/url_origin" take UrlOrigin;
 import "net/endpoint" take IpEndpoint;
-import "strings/parse" take Number;
+import "strings" take Number;
 import "url/value" take InvalidUrl, ParsedUrl, UrlParts;
 
 // A client that follows redirects.

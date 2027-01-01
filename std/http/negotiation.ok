@@ -17,7 +17,7 @@ module http/negotiation v1.0.0;
 
 import "error" take InvalidArgument;
 import "http" take Header, Headers, HttpError, MediaType;
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // A name and how much it is wanted, an element of the four fields: `text/html;q=0.8`.
 object Preference {

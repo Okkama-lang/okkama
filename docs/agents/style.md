@@ -1257,7 +1257,7 @@ module receipt;
 
 import "io/stdout" take Stdout;
 import "io/stream" take WritingText;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 
 // The receipt of a sale.
 object Receipt {
@@ -1423,7 +1423,7 @@ module report;
 
 import "io/stdout" take Stdout;
 import "io/stream" take WritingText;
-import "strings/buffer" take TextBuffer;
+import "strings" take TextBuffer;
 
 // Lines that go out together.
 object Report {
@@ -2196,7 +2196,7 @@ example.ok:4:24: syntax error at "{": Expect "is" after catch error name.
 ```typescript okkama
 module broad_catch;
 
-import "strings/parse" take Number;
+import "strings" take Number;
 
 // Avoid: every error becomes 0, including the ones that mean a bug.
 object Total {
@@ -2223,7 +2223,7 @@ object Total {
 module totals;
 
 import "io/stdout" take Stdout;
-import "strings/parse" take Number, InvalidInteger;
+import "strings" take Number, StringsError;
 
 // Numbers typed by people, some of them not numbers.
 object Typed {
@@ -2243,7 +2243,7 @@ object Typed {
         try {
             Number(text).int();
         }
-        catch e is InvalidInteger {
+        catch e is StringsError {
             0;
         };
     }
@@ -2274,9 +2274,9 @@ into the domain's error at the module boundary.
 ```typescript okkama
 module leaking;
 
-import "strings/parse" take Number;
+import "strings" take Number;
 
-// Avoid: callers of Settings must know that strings/parse is underneath.
+// Avoid: callers of Settings must know that strings is underneath.
 object Settings {
     has port is string;
 
@@ -2294,7 +2294,7 @@ object Settings {
 module settings;
 
 import "io/stdout" take Stdout;
-import "strings/parse" take Number, InvalidInteger;
+import "strings" take Number, StringsError;
 
 // Settings as they were written in a file.
 object Settings {
@@ -2308,7 +2308,7 @@ object Settings {
         try {
             Number(port).int();
         }
-        catch e is InvalidInteger {
+        catch e is StringsError {
             throw SettingsError.port(port);
         };
     }
