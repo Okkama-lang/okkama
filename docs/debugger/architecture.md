@@ -133,4 +133,4 @@ Remote/attach: explicit opt-in private endpoint, authentication/authorization, s
 3. Confirm source-level steps, all-stop one runtime and native/async boundaries; accept terminal exception snapshot with unavailable locals when safe pre-unwind cannot be proven?
 4. Internal State access to private values; computed Views never evaluate implicitly; P1 explicitly constrained evaluation only?
 5. InternalConsole with input-file for initial F5, or interactive terminal mandatory in P0?
-6. Proposed performance gate/no regression and test platforms; no milestone chosen here.
+6. Proposed performance gate/no regression and test platforms; planning milestone #56 is independent of release target or deadline.

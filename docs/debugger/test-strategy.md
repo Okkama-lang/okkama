@@ -38,6 +38,76 @@ Each fixture has exact source SHA, per-point marker IDs, expected event transcri
 
 Also test zero/max collection count, paging beyond end, huge strings, budget exhaustion, unsupported running command, invalid epoch, rapid breakpoint set replacement, cancellation/resume race. Repeat debug run without breakpoints (normal engine equivalence) and repeated pauses (no hidden root growth). Explicitly test success/failure/cleanup and async scopes. Compiler tests must independently check emitted point mapping; never use debug output as sole oracle.
 
+### Concrete seed for DBG01 / DBG04
+
+The following is a proposed new fixture. Comments mark the oracle, not language additions. The ordinary program output was checked in the limited smoke below; debugger events are not implemented or tested.
+
+```okkama
+module dbg/calls v1.0.0;
+import "io/stdout" take Stdout;
+
+object Counter {
+    has start is int;
+    Counter(:start);
+
+    total(step is int) is int {
+        let n = start + step; // B
+        n; // C
+    }
+}
+
+main() is int {
+    let counter = Counter(start: 5);
+    let total = counter.total(10); // A
+    Stdout().writeln(total.string()); // D
+    0;
+}
+```
+
+Oracle: stdout exactly 15 plus newline, exit 0. Install breakpoint A, run, assert main's counter is Counter with start 5 and total is not yet available. Step into current call (arguments evaluated normally), stop at B with separate Counter.total frame, step=10 and n not yet available. Step over to C, assert n=15 if legally live. Step out, then reach D (possibly an intervening call-return point on A; test metadata explicitly defines one of these locations), assert total=15. Resume to exit with no additional user call. Alternative path A→Step Over reaches next main point; repeated inspection before each resume changes neither trace nor output. Separate nested recursion fixture gives a known depth sequence with different frame IDs for the same action.
+
+### Concrete seed for DBG03 / DBG08
+
+```okkama
+module dbg/failure v1.0.0;
+import "io/stdout" take Stdout;
+
+enum Missing is Error = (value(id is int));
+object Reader {
+    has available is int;
+    Reader(:available);
+    require(id is int) is int {
+        confirm id == available else throw Missing.value(id); // E
+        id;
+    }
+}
+
+main() is int {
+    let reader = Reader(available: 2);
+    let found = try? reader.require(1); // F: recovered
+    match found {
+        case Maybe.some(value): Stdout().writeln(value.string());
+        case Maybe.none: Stdout().writeln("absent");
+    }
+    let value = reader.require(3); // G: uncaught
+    value;
+}
+```
+
+Oracle: absent printed once, terminal Missing.value with id=3; recovered id=1 must not cause an uncaught stop. On terminal stop, test actual active E frame if safe or a clearly labelled postmortem E/G trace with unavailable locals. Continue completes failure exit (category/status matched to normal engine). Test variant where error is caught and returns zero. Golden debugger tests must use the exact fixture and independent output; the smoke below establishes only ordinary execution outcomes.
+
+### Preliminary ordinary-execution smoke (not debugger tests)
+
+Both exact seed programs above were extracted into temporary files, checked using the installed macOS ARM64 Okkama 0.13.0-dev **220d70ec1ad37397b482a3b6bcbaad6a0237edc3**, clean PGO release with its bundled std (408 files; reported SHA prefix 38662f4f512f6dee), then run under three configurations. This differs from the source-audit revision b74645a8; it is limited compatibility/feasibility evidence, not proof of HEAD parity. No compiler installation, sources or runtime were changed.
+
+| Configuration | DBG01 seed | DBG08 seed |
+|---|---|---|
+| Installed default, SPARROW_CORE_* and OKKAMA_IR_PASSES unset | stdout 15 + newline; exit 0; stderr empty | stdout absent + newline; exit 1; diagnostics Missing: Missing.value(3) |
+| SPARROW_CORE_INTERPRET=1 (tier disabled) | same | same |
+| same + OKKAMA_IR_PASSES=none | same | same |
+
+Both check commands passed. The failed program's ordinary trace pointed to Reader.require at E and main at G. These runs validate expected program output/exit and error identity for two examples only; they neither establish debugger steps nor exercise debugger inspection, full differential conformance, pause, or performance. The debug profile still needs independent implementation and tests.
+
 ## 3. Performance and footprint experiment
 
 No numbers from this research. Establish baseline before enabling debug code. Record exact code SHAs, Rust/profile (PGO/LTO), hardware/OS, compiler/stdlib, configs, CPU/thermal load, raw samples and confidence intervals. Define equal-output oracle first.
