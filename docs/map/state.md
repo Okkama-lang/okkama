@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1851 — std `toml` (2027-01-01)
+
+- `toml` (`Toml`, `TomlMember`, `ParsedToml`, `TomlError`) and `toml/internal/tree` instead of `toml/parse` and `toml/value`; reads TOML 1.1 and writes it.
+  `config/document` walks it by kind. `unicode` is next in the revision.
+
 ## #1850 — std `time` (2027-01-01)
 
 - `time` (`std/time.ok`) and `time/zone` instead of nine modules; `TimeError`. Text goes through `runtime/calendar`

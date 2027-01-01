@@ -2,9 +2,9 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "toml/parse" take ParsedToml;
+import "toml" take ParsedToml, Toml;
 
-// Arrays of floats, booleans and tables, directly and through maybe readers.
+// Arrays of floats, booleans, texts and tables: all items, one of them, and an absent array.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
@@ -13,9 +13,9 @@ object Bench {
         let x = v.string();
         let root = ParsedToml("tags = [\"a\", \"b" + x + "\"]\nports = [1, " + x + "]\nweights = [0.5, 1.5]\n" +
             "flags = [true, false, true]\n[[replica]]\nid = 1\n[[replica]]\nid = " + x + "\n").root();
-        let total = root.floats("weights").size() + root.booleans("flags").size() + root.tables("replica")[1].int("id")
-            + (root.maybe("ports").ints() else [0]).size() + (root.maybe("replica").tables() else []).size()
-            + (root.maybe("tags").texts() else []).size() + (root.maybe("absent").ints() else [v]).size();
+        let total = root.list("weights").size() + root.get("flags").items().size() + root.list("replica")[1].int("id")
+            + root.get("ports").size() + root.get("replica").size() + (if root.maybe("absent").list() == Maybe<@Toml>.none { 1; } else { 0; })
+            + root.get("replica").at(0).int("id") + root.get("tags").at(1).text().length();
         self.run(i + 1, n, acc + total % 7);
     }
 }

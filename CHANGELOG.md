@@ -61,6 +61,38 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **TOML is one value, `Toml`, read, built and written, by TOML 1.1 (#1851).** The module `toml` takes the place of `toml/parse` and `toml/value`
+  with their eleven types and ten error enums, and has the words of `json`. Writing is new. Dates and times are those of `time`. Both the reader
+  and the writer pass the official suite toml-test 2.2.0.
+
+  ```okkama
+  import "toml" take ParsedToml, Toml, TomlMember;
+
+  let config = ParsedToml(text).root();
+  config.get("server").int("port");
+  config.maybe("debug").boolean() else false;
+  for config.list("mirror") -> mirror { mirror.text("url"); }
+  (config + TomlMember("title", "shop") - "debug").string();     // the document written
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `import "toml/parse"`, `"toml/value"` | `import "toml"` |
+  | `ParsedToml(origin:, maximum_input:, maximum_depth:, maximum_nodes:)` | `ParsedToml(text, maximum_depth: 128, maximum_items: 1048576, maximum_size: 16777216)`, each by itself |
+  | `TomlTable`, `TomlArray`, `TomlString`, `TomlInteger`, `TomlFloat`, `TomlBoolean` | `Toml(…)` of members, items or a value |
+  | `value.accept(visitor)`, the role `TomlVisitor` | `match value.kind() { case TomlKind.int_value: … }` |
+  | `table.value(name)`, `table.get(name)` | `table.get(name)`, a value of any kind |
+  | `table.texts(name)`, `ints`, `floats`, `booleans`, `tables` | `table.list(name)`, items that are read one by one |
+  | `table.membership(name)`, `member.name()` | `table.has(name)`, `member::Entry::name` |
+  | `table.local_date(name)`, `local_time`, `local_date_time`, `date_time` | `table.date(name)`, `time`, `local`, `zoned`: `Date`, `TimeOfDay`, `LocalDateTime`, `ZonedDateTime` |
+  | `TomlInfinity(negative)`, `TomlNaN()` | `table.special(name)`: `TomlSpecial.infinity`, `negative_infinity`, `nan` |
+  | `InvalidToml.located(offset, line, column, message)` | `TomlError.malformed(offset, line, column, reason)`, the offset in bytes |
+  | `TomlKindMismatch`, `MissingTomlMember`, `DuplicateTomlMember` and the rest | `TomlError.wrong_kind(pointer, expected, actual)`, `missing(pointer)`, `duplicate_member(name)`, … |
+
+  As TOML 1.1 has it, inline tables take several lines and a comma at the end, texts know `\xHH` and `\e`, a time needs no seconds. The year
+  0000 and the second 60 are refused, as `time` has neither; `-00:00` is UTC. A table of many keys is read about three times as fast, a value
+  by its name eight times.
+
 - **Dates and times are two modules, `time` and `time/zone`, and every value reads and writes its own text (#1850).** Nine modules and fifteen error
   enums become two and one. Reading RFC 3339, patterns and the arithmetic of local times are several times faster.
 
@@ -1965,7 +1997,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   New: `shifted`, `contains` and text for months and weeks, `Month(date)`, `Year(date)`, `Week(date)`, `IsoWeek(date)`,
   a year walks its months and an ISO week its dates. Breaking: `YearMonth` and `MonthDates` are `Month`; `CalendarMonth`
   is `month.weeks(first)`; `CalendarWeek(start)` is `Week(date, first)`, which begins on Monday unless told otherwise;
-  `InvalidYearMonth`, `InvalidCalendarMonth` and `InvalidIsoWeek` are `InvalidDate`. Walking a month's rows takes 1.5 µs
+  `InvalidYearMonth`, `InvalidCalendarMonth` and `InvalidIsoWeek` are `TimeError.out_of_range`. Walking a month's rows takes 1.5 µs
   instead of 59, its dates 0.6 instead of 1.0.
 - **`cbor` reads members by key as `json` does (#1689).** `order.int("id")`, `text`, `float`, `rat`, `boolean`, `bytes`
   and `list` take a text or an integer key; before, it was `order.get("id").int()`. An entry with an integer key takes

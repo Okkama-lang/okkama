@@ -23980,7 +23980,7 @@ module bible/toml v1.0.0;
 
 // A configuration file read the way json is read: by name, with the type
 // asked for at the point of use, and absence decided where it is allowed.
-import "toml/parse" take ParsedToml, InvalidToml;
+import "toml" take ParsedToml, TomlError, TomlMember;
 import "io/stdout" take Stdout;
 
 main() is int {
@@ -23992,11 +23992,12 @@ main() is int {
     let server = config.get("server");
     out.writeln(config.text("title") + " on " + server.text("host") + ":" + server.int("port").string());
     out.writeln("debug: " + (config.maybe("debug").boolean() else false).string());
-    for config.tables("mirror") -> mirror {
+    for config.list("mirror") -> mirror {
         out.writeln(mirror.text("url") + " weight " + (mirror.maybe("weight").int() else 1).string());
     }
     out.writeln(try { ParsedToml("port = 80\nport = 81\n").root().int("port").string(); }
-        catch e is InvalidToml { "refused: " + e.text(); });
+        catch e is TomlError { "refused: " + e.text(); });
+    out.write((server + TomlMember("port", 9090)).string());
     0;
 }
 ```
@@ -24008,19 +24009,22 @@ shop on 0.0.0.0:8080
 debug: false
 https://a.example weight 3
 https://b.example weight 1
-refused: InvalidToml.located(10, 2, 1, "duplicate TOML key")
+refused: TomlError.malformed(10, 2, 1, "the key port is there already")
+host = "0.0.0.0"
+port = 9090
 ```
 
 `ParsedToml(text).root()` — таблица, которую читают как объект json: `text`,
 `int` и `get` называют ключ и тип, который программа там ждёт, а ключ,
 которого может не быть, идёт через `maybe`; его ответ — `Maybe`, и программа
-решает его через `else`. Массив таблиц (`[[mirror]]`) — это `tables(name)`,
-обычный массив таблиц, который цикл берёт по одной. При создании объекта
-ничего не разбирается: текст читается при первом вопросе, и ошибка в нём
-(здесь ключ, заданный дважды) — это `InvalidToml` со смещением, строкой и
-столбцом неудачного чтения. `inf` и `nan` из TOML — отдельные значения
-(`TomlInfinity`, `TomlNaN`), а не float, потому что float в Okkama конечны.
-Модуль только читает: писателя TOML в библиотеке нет.
+решает его через `else`. Массив, в том числе таблиц (`[[mirror]]`), — это
+`list(name)`, который цикл берёт по одному. При создании объекта ничего не
+разбирается: текст читает `root()`, и ошибка в нём (здесь ключ, заданный
+дважды) — это `TomlError.malformed` со смещением, строкой и столбцом. Даты и
+время — те же, что в `time`. `inf` и `nan` из TOML читает `special(name)`, а не
+`float`, потому что float в Okkama конечны. Таблица меняется по ключам, как
+объект json: `server + TomlMember("port", 9090)` и `server - "port"`, — а
+`string()` записывает документ; комментарии не сохраняются.
 
 ### Документы: `xml`
 
@@ -30475,7 +30479,7 @@ is a role`, раздел 4.7).
 | `runtime/math_aggregate` | The native layer under math/aggregate: the calls that module makes into the host runtime. |
 | `runtime/net` | The native layer under net/ip and the sockets: the calls those modules make into the host runtime. |
 | `runtime/network` | The native layer under net/dns, net/interface, net/tcp, net/udp and net/unix: the calls those modules make into the host runtime. |
-| `runtime/number_text` | The native layer under json, plist, strings and toml/parse: the calls those modules make into the host runtime. |
+| `runtime/number_text` | The native layer under json, plist, strings and toml: the calls those modules make into the host runtime. |
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |
 | `runtime/pem` | The native layer under encoding/pem: the calls those modules make into the host runtime. |
 | `runtime/postgres` | The native layer under db/internal/postgres: the calls that module makes into the host runtime. |
@@ -30538,13 +30542,6 @@ is a role`, раздел 4.7).
 | Модуль | Для чего |
 |---|---|
 | `time/zone` | Time zones: what the clocks of a place show at a moment, and at which moment they show a time. |
-
-### `toml`
-
-| Модуль | Для чего |
-|---|---|
-| `toml/parse` | Immutable TOML 1.0 document representation; parsing occurs on value(). |
-| `toml/value` | Immutable TOML values; not a TOML document parser or printer. |
 
 ### `unicode`
 
@@ -30632,6 +30629,7 @@ is a role`, раздел 4.7).
 | `testing` | Checks beyond test.is, test.ok and test.throws, and the two parts fakes are made of. |
 | `text` | Plain text laid out: lines filled, indented, or cut short. |
 | `time` | Dates, times, lengths of time, and the clocks. |
+| `toml` | TOML 1.1, the language of settings files. |
 
 # Приложение D. Глоссарий
 

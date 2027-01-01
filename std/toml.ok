@@ -1,0 +1,1882 @@
+module toml v2.0.0;
+
+import "async/atomic" take Atomic;
+import "cell" take Cell;
+import "encoding/utf" take Utf8Encoded;
+import "error" take InvalidArgument;
+import "operators" take Adding, Subtracting;
+import "regex" take RegexMatch;
+import "runtime/bytes" take bytes_text;
+import "runtime/number_text" take float_parse, int_parse;
+import "time" take Date, Duration, Instant, LocalDateTime, TimeError, TimeOfDay;
+import "time/zone" take FixedZone, ZonedDateTime;
+import "toml/internal/tree" take TomlNode, TomlPlace;
+
+// TOML 1.1, the language of settings files.
+//
+// ```okkama,run
+// import "io/stdout" take Stdout;
+// let config = ParsedToml("title = \"shop\"\n[server]\nhost = \"0.0.0.0\"\nport = 8080\n").root();
+// let server = config.get("server");
+// Stdout().writeln(config.text("title"), " on ", server.text("host"), ":", server.int("port"));
+// Stdout().writeln(config.maybe("debug").boolean() else false);
+// let changed = config + TomlMember("server", server + TomlMember("port", 9090));
+// Stdout().write(changed.string());
+// ```
+// ```output
+// shop on 0.0.0.0:8080
+// false
+// title = "shop"
+//
+// [server]
+// host = "0.0.0.0"
+// port = 9090
+// ```
+//
+// One value, Toml, is read from a document or built in code. It is true or false, an integer, a float, a text, a date, a time, both with or
+// without an offset, an array or a table; a document is a table. There is no null: what has no value is not there, and maybe(name) reads it.
+//
+// A read never converts: an integer is not a float. It names the place of a value that does not fit, as an RFC 6901 pointer. Reading is
+// bounded: 16 MiB, 1048576 values and 128 levels unless told otherwise. Integers have 64 bits with the sign, a fraction of a second nine
+// digits, and there are no leap seconds.
+
+// Which kind of value a Toml is.
+//
+// - `boolean_value`: true or false.
+// - `int_value`: An integer.
+// - `float_value`: A float.
+// - `special_value`: An infinity or NaN.
+// - `text_value`: A text.
+// - `date_value`: A day.
+// - `time_value`: A time of day.
+// - `local_value`: A day and a time without an offset.
+// - `zoned_value`: A moment with its offset from UTC.
+// - `array_value`: An array.
+// - `table_value`: A table.
+enum TomlKind = (
+    boolean_value,
+    int_value,
+    float_value,
+    special_value,
+    text_value,
+    date_value,
+    time_value,
+    local_value,
+    zoned_value,
+    array_value,
+    table_value
+);
+
+// A float that is no number.
+//
+// - `infinity`: `inf`.
+// - `negative_infinity`: `-inf`.
+// - `nan`: `nan`, whatever its sign.
+enum TomlSpecial = (infinity, negative_infinity, nan);
+
+// One TOML value, read or built: read it without casts, write it in one call.
+object Toml does Adding<TomlMember, Toml>, Subtracting<string, Toml> {
+    has node is TomlNode;
+    has place is TomlPlace;
+
+    // What it holds, for the modules of toml.
+    shows Tree {
+        // The value without its place.
+        node is TomlNode { node; }
+    }
+
+    // true or false.
+    Toml(value is bool) {
+        node = TomlNode.boolean(value);
+        place = TomlPlace.root;
+    }
+
+    // An integer.
+    Toml(value is int) {
+        node = TomlNode.int(value);
+        place = TomlPlace.root;
+    }
+
+    // A float.
+    Toml(value is float) {
+        node = TomlNode.float(value);
+        place = TomlPlace.root;
+    }
+
+    // An infinity or NaN.
+    Toml(value is TomlSpecial) {
+        node = TomlNode.special(match value {
+            case TomlSpecial.infinity: "inf";
+            case TomlSpecial.negative_infinity: "-inf";
+            case TomlSpecial.nan: "nan";
+        });
+        place = TomlPlace.root;
+    }
+
+    // A text.
+    Toml(value is string) {
+        node = TomlNode.text(value);
+        place = TomlPlace.root;
+    }
+
+    // A day.
+    Toml(value is Date) {
+        node = TomlNode.date(value);
+        place = TomlPlace.root;
+    }
+
+    // A time of day.
+    Toml(value is TimeOfDay) {
+        node = TomlNode.time(value);
+        place = TomlPlace.root;
+    }
+
+    // A day and a time without an offset.
+    Toml(value is LocalDateTime) {
+        node = TomlNode.local(value);
+        place = TomlPlace.root;
+    }
+
+    // A moment with its offset from UTC.
+    Toml(value is ZonedDateTime) {
+        node = TomlNode.zoned(value.instant(), value.offset());
+        place = TomlPlace.root;
+    }
+
+    // An array of any values: Toml(items: [first, second]).
+    Toml(items is @Toml) {
+        node = TomlNode.array(items.map() -> item { item::Tree::node; });
+        place = TomlPlace.root;
+    }
+
+    // An array of texts.
+    Toml(strings is @string) {
+        node = TomlNode.array(strings.map() -> value { TomlNode.text(value); });
+        place = TomlPlace.root;
+    }
+
+    // An array of integers.
+    Toml(ints is @int) {
+        node = TomlNode.array(ints.map() -> value { TomlNode.int(value); });
+        place = TomlPlace.root;
+    }
+
+    // An array of floats.
+    Toml(floats is @float) {
+        node = TomlNode.array(floats.map() -> value { TomlNode.float(value); });
+        place = TomlPlace.root;
+    }
+
+    // An array of booleans.
+    Toml(booleans is @bool) {
+        node = TomlNode.array(booleans.map() -> value { TomlNode.boolean(value); });
+        place = TomlPlace.root;
+    }
+
+    // A table of these members; TomlError.duplicate_member when two have one name.
+    Toml(members is @TomlMember) {
+        node = TomlTableNode(members).node();
+        place = TomlPlace.root;
+    }
+
+    // A table written out: Toml(TomlMember("title", "shop"), TomlMember("port", 8080)).
+    Toml(members is ...TomlMember) {
+        let all is @TomlMember = members...;
+        node = TomlTableNode(all).node();
+        place = TomlPlace.root;
+    }
+
+    // For the modules of toml.
+    Toml(:node, :place);
+
+    // Which kind of value it is.
+    kind() is TomlKind {
+        match node {
+            case TomlNode.boolean(_): TomlKind.boolean_value;
+            case TomlNode.int(_): TomlKind.int_value;
+            case TomlNode.float(_): TomlKind.float_value;
+            case TomlNode.special(_): TomlKind.special_value;
+            case TomlNode.text(_): TomlKind.text_value;
+            case TomlNode.date(_): TomlKind.date_value;
+            case TomlNode.time(_): TomlKind.time_value;
+            case TomlNode.local(_): TomlKind.local_value;
+            case TomlNode.zoned(_, _): TomlKind.zoned_value;
+            case TomlNode.array(_): TomlKind.array_value;
+            case TomlNode.table(_, _, _): TomlKind.table_value;
+        }
+    }
+
+    // Where it was found: an RFC 6901 pointer, empty for the document itself and for a value that was built.
+    pointer() is string { self.spelled(place); }
+
+    // Whether it is true; TomlError.wrong_kind when it is of another kind.
+    boolean() is bool {
+        match node {
+            case TomlNode.boolean(value): value;
+            else { throw self.wrong(TomlKind.boolean_value); }
+        }
+    }
+
+    // Its value as an integer; TomlError.wrong_kind when it is of another kind.
+    int() is int {
+        match node {
+            case TomlNode.int(value): value;
+            else { throw self.wrong(TomlKind.int_value); }
+        }
+    }
+
+    // Its value as a float; TomlError.wrong_kind when it is of another kind.
+    float() is float {
+        match node {
+            case TomlNode.float(value): value;
+            else { throw self.wrong(TomlKind.float_value); }
+        }
+    }
+
+    // Its value as an infinity or NaN; TomlError.wrong_kind when it is of another kind.
+    special() is TomlSpecial {
+        match node {
+            case TomlNode.special(text) {
+                match text {
+                    case "inf": TomlSpecial.infinity;
+                    case "-inf": TomlSpecial.negative_infinity;
+                    else { TomlSpecial.nan; }
+                }
+            }
+            else { throw self.wrong(TomlKind.special_value); }
+        }
+    }
+
+    // Its value as a text; TomlError.wrong_kind when it is of another kind.
+    text() is string {
+        match node {
+            case TomlNode.text(value): value;
+            else { throw self.wrong(TomlKind.text_value); }
+        }
+    }
+
+    // Its value as a day; TomlError.wrong_kind when it is of another kind.
+    date() is Date {
+        match node {
+            case TomlNode.date(value): value;
+            else { throw self.wrong(TomlKind.date_value); }
+        }
+    }
+
+    // Its value as a time of day; TomlError.wrong_kind when it is of another kind.
+    time() is TimeOfDay {
+        match node {
+            case TomlNode.time(value): value;
+            else { throw self.wrong(TomlKind.time_value); }
+        }
+    }
+
+    // Its value as a day and a time; TomlError.wrong_kind when it is of another kind.
+    local() is LocalDateTime {
+        match node {
+            case TomlNode.local(value): value;
+            else { throw self.wrong(TomlKind.local_value); }
+        }
+    }
+
+    // Its value as a moment with its offset; TomlError.wrong_kind when it is of another kind.
+    zoned() is ZonedDateTime {
+        match node {
+            case TomlNode.zoned(value, offset): ZonedDateTime(value, FixedZone(offset));
+            else { throw self.wrong(TomlKind.zoned_value); }
+        }
+    }
+
+    // How many items an array or members a table has.
+    size() is int {
+        match node {
+            case TomlNode.array(items): items.size();
+            case TomlNode.table(names, _, _): names.size();
+            else { throw self.wrong(TomlKind.array_value); }
+        }
+    }
+
+    // The item of an array at index, from 0; TomlError.missing outside of it.
+    at(index is int) is Toml {
+        match node {
+            case TomlNode.array(items) {
+                let here = TomlPlace.item(place, index);
+                confirm index >= 0 && index < items.size()
+                    else throw TomlError.missing(self.spelled(here));
+                Toml(node: items[index], place: here);
+            }
+            else { throw self.wrong(TomlKind.array_value); }
+        }
+    }
+
+    // The items of an array.
+    items() is @Toml {
+        match node {
+            case TomlNode.array(items) {
+                (0..items.size())
+                    .map() -> index {
+                        Toml(node: items[index], place: TomlPlace.item(place, index));
+                    };
+            }
+            else { throw self.wrong(TomlKind.array_value); }
+        }
+    }
+
+    // The names of a table, in order.
+    names() is @string {
+        match node {
+            case TomlNode.table(names, _, _): names;
+            else { throw self.wrong(TomlKind.table_value); }
+        }
+    }
+
+    // The values of a table, in the order of its names.
+    values() is @Toml {
+        match node {
+            case TomlNode.table(names, values, _) {
+                (0..names.size())
+                    .map() -> index {
+                        Toml(node: values[index], place: TomlPlace.member(place, names[index]));
+                    };
+            }
+            else { throw self.wrong(TomlKind.table_value); }
+        }
+    }
+
+    // The members of a table, in order.
+    members() is @TomlMember {
+        let names = self.names();
+        let values = self.values();
+        (0..names.size()).map() -> index { TomlMember(names[index], values[index]); };
+    }
+
+    // This table with the member: a new one is the last, one of the same name takes the place of the old.
+    plus(other is TomlMember) is Toml {
+        let name = other::Entry::name;
+        let value = other::Entry::value::Tree::node;
+        match node {
+            case TomlNode.table(names, values, places) {
+                let found = places[name] else -1;
+                if found < 0 {
+                    return Toml(
+                        node: TomlNode.table(
+                            names + [name],
+                            values + [value],
+                            places + [name: names.size()]
+                        ),
+                        place: TomlPlace.root
+                    );
+                }
+                Toml(
+                    node: TomlNode.table(names, values.replaced(found, value), places),
+                    place: TomlPlace.root
+                );
+            }
+            else { throw self.wrong(TomlKind.table_value); }
+        }
+    }
+
+    // This table without the member called name; the same when it has none.
+    minus(name is string) is Toml {
+        let kept = self.members().filter() -> member { member::Entry::name != name; };
+        Toml(members: kept);
+    }
+
+    // Whether this table has the member.
+    has(name is string) is bool {
+        match node {
+            case TomlNode.table(_, _, places): places.has(name);
+            else { throw self.wrong(TomlKind.table_value); }
+        }
+    }
+
+    // The member called name; TomlError.missing when there is none.
+    get(name is string) is Toml {
+        Toml(node: self.member(name), place: TomlPlace.member(place, name));
+    }
+
+    // A reader of a member that may be absent: config.maybe("port").int() else 8080.
+    maybe(name is string) is TomlMaybeReader {
+        TomlMaybeReader(
+            found: if self.has(name): Maybe.some(self.get(name)) else: Maybe<Toml>.none
+        );
+    }
+
+    // The member called name as true or false.
+    boolean(name is string) is bool {
+        match self.member(name) {
+            case TomlNode.boolean(value): value;
+            else { self.get(name).boolean(); }
+        }
+    }
+
+    // The member called name as an integer.
+    int(name is string) is int {
+        match self.member(name) {
+            case TomlNode.int(value): value;
+            else { self.get(name).int(); }
+        }
+    }
+
+    // The member called name as a float.
+    float(name is string) is float {
+        match self.member(name) {
+            case TomlNode.float(value): value;
+            else { self.get(name).float(); }
+        }
+    }
+
+    // The member called name as an infinity or NaN.
+    special(name is string) is TomlSpecial { self.get(name).special(); }
+
+    // The member called name as a text.
+    text(name is string) is string {
+        match self.member(name) {
+            case TomlNode.text(value): value;
+            else { self.get(name).text(); }
+        }
+    }
+
+    // The member called name as a day.
+    date(name is string) is Date {
+        match self.member(name) {
+            case TomlNode.date(value): value;
+            else { self.get(name).date(); }
+        }
+    }
+
+    // The member called name as a time of day.
+    time(name is string) is TimeOfDay {
+        match self.member(name) {
+            case TomlNode.time(value): value;
+            else { self.get(name).time(); }
+        }
+    }
+
+    // The member called name as a day and a time.
+    local(name is string) is LocalDateTime {
+        match self.member(name) {
+            case TomlNode.local(value): value;
+            else { self.get(name).local(); }
+        }
+    }
+
+    // The member called name as a moment with its offset.
+    zoned(name is string) is ZonedDateTime { self.get(name).zoned(); }
+
+    // The items of the array called name.
+    list(name is string) is @Toml { self.get(name).items(); }
+
+    // The document of a table: its plain members first, then its tables under their headers, in order. Any other value is written as it
+    // stands after `=`. TomlError.unrepresentable for an integer over 64 bits and for what RFC 3339 cannot write.
+    string() is string {
+        match node {
+            case TomlNode.table(_, _, _): TomlText(node).document();
+            else { TomlText(node).value(); }
+        }
+    }
+
+    hidden member(name is string) is TomlNode {
+        match node {
+            case TomlNode.table(_, values, places) {
+                let index = places[name] else throw TomlError.missing(
+                    self.spelled(TomlPlace.member(place, name))
+                );
+                values[index];
+            }
+            else { throw self.wrong(TomlKind.table_value); }
+        }
+    }
+
+    hidden spelled(at is TomlPlace) is string {
+        match at {
+            case TomlPlace.root: "";
+            case TomlPlace.member(above, name) {
+                self.spelled(above) + "/" + name.replace("~", "~0").replace("/", "~1");
+            }
+            case TomlPlace.item(above, index): self.spelled(above) + "/" + index.string();
+        }
+    }
+
+    hidden wrong(expected is TomlKind) is TomlError {
+        TomlError.wrong_kind(self.pointer(), expected, self.kind());
+    }
+}
+
+// A name and its value, a member of a table.
+object TomlMember {
+    has name is string;
+    has value is Toml;
+
+    // Its parts.
+    shows Entry {
+        // The name.
+        name is string { name; }
+
+        // The value.
+        value is Toml { value; }
+    }
+
+    // A member with this value.
+    TomlMember(name is string, value is Toml) {
+        self.name = name;
+        self.value = value;
+    }
+
+    // true or false.
+    TomlMember(name is string, value is bool) {
+        self.name = name;
+        self.value = Toml(value);
+    }
+
+    // An integer.
+    TomlMember(name is string, value is int) {
+        self.name = name;
+        self.value = Toml(value);
+    }
+
+    // A float.
+    TomlMember(name is string, value is float) {
+        self.name = name;
+        self.value = Toml(value);
+    }
+
+    // A text.
+    TomlMember(name is string, value is string) {
+        self.name = name;
+        self.value = Toml(value);
+    }
+
+    // A day.
+    TomlMember(name is string, value is Date) {
+        self.name = name;
+        self.value = Toml(value);
+    }
+
+    // A time of day.
+    TomlMember(name is string, value is TimeOfDay) {
+        self.name = name;
+        self.value = Toml(value);
+    }
+
+    // A day and a time without an offset.
+    TomlMember(name is string, value is LocalDateTime) {
+        self.name = name;
+        self.value = Toml(value);
+    }
+
+    // A moment with its offset from UTC.
+    TomlMember(name is string, value is ZonedDateTime) {
+        self.name = name;
+        self.value = Toml(value);
+    }
+
+    // An array: TomlMember("mirror", items: [first, second]).
+    TomlMember(name is string, items is @Toml) {
+        self.name = name;
+        self.value = Toml(items: items);
+    }
+
+    // An array of texts: TomlMember("origins", ["a", "b"]).
+    TomlMember(name is string, strings is @string) {
+        self.name = name;
+        self.value = Toml(strings: strings);
+    }
+
+    // An array of integers.
+    TomlMember(name is string, ints is @int) {
+        self.name = name;
+        self.value = Toml(ints: ints);
+    }
+}
+
+// The node of a table of distinct names; a repeated one is TomlError.duplicate_member.
+hidden object TomlTableNode {
+    has names is @string;
+    has values is @TomlNode;
+
+    TomlTableNode(members is @TomlMember) {
+        names = members.map() -> member { member::Entry::name; };
+        values = members.map() -> member { member::Entry::value::Tree::node; };
+    }
+
+    node() is TomlNode {
+        let nothing is %string:int = [:];
+        let places = (0..names.size()).reduce(nothing) -> known, index {
+            confirm !known.has(names[index]) else throw TomlError.duplicate_member(names[index]);
+            known + [names[index]: index];
+        };
+        TomlNode.table(names, values, places);
+    }
+}
+
+// Reads a member that may be absent. An absent one is none; one of another kind is TomlError.wrong_kind.
+object TomlMaybeReader {
+    has found is Maybe<Toml>;
+
+    // Made by Toml.maybe; not constructed directly.
+    TomlMaybeReader(:found);
+
+    // Whether the member is there.
+    present() is bool {
+        match found {
+            case Maybe.some(_value): true;
+            case Maybe.none: false;
+        }
+    }
+
+    // The member of any kind, or none.
+    node() is Maybe<Toml> { found; }
+
+    // The member as true or false, or none.
+    boolean() is Maybe<bool> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.boolean());
+            case Maybe.none: Maybe<bool>.none;
+        }
+    }
+
+    // The member as an integer, or none.
+    int() is Maybe<int> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.int());
+            case Maybe.none: Maybe<int>.none;
+        }
+    }
+
+    // The member as a float, or none.
+    float() is Maybe<float> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.float());
+            case Maybe.none: Maybe<float>.none;
+        }
+    }
+
+    // The member as an infinity or NaN, or none.
+    special() is Maybe<TomlSpecial> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.special());
+            case Maybe.none: Maybe<TomlSpecial>.none;
+        }
+    }
+
+    // The member as a text, or none.
+    text() is Maybe<string> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.text());
+            case Maybe.none: Maybe<string>.none;
+        }
+    }
+
+    // The member as a day, or none.
+    date() is Maybe<Date> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.date());
+            case Maybe.none: Maybe<Date>.none;
+        }
+    }
+
+    // The member as a time of day, or none.
+    time() is Maybe<TimeOfDay> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.time());
+            case Maybe.none: Maybe<TimeOfDay>.none;
+        }
+    }
+
+    // The member as a day and a time, or none.
+    local() is Maybe<LocalDateTime> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.local());
+            case Maybe.none: Maybe<LocalDateTime>.none;
+        }
+    }
+
+    // The member as a moment with its offset, or none.
+    zoned() is Maybe<ZonedDateTime> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.zoned());
+            case Maybe.none: Maybe<ZonedDateTime>.none;
+        }
+    }
+
+    // The member's array items, or none.
+    list() is Maybe<@Toml> {
+        match found {
+            case Maybe.some(value): Maybe.some(value.items());
+            case Maybe.none: Maybe<@Toml>.none;
+        }
+    }
+}
+
+// Why a document was not read or written, or a value is not what was asked for. Offsets count bytes from 0, lines and columns characters
+// from 1, pointers are RFC 6901.
+//
+// - `malformed`: The text is no TOML.
+// - `too_large`: There are more bytes than maximum_size.
+// - `too_many_items`: There are more values than maximum_items.
+// - `too_deep`: Arrays and tables are nested deeper than maximum_depth.
+// - `wrong_kind`: The value is of another kind than the read.
+// - `missing`: There is no such member or item.
+// - `duplicate_member`: Two members given for one table have this name.
+// - `unrepresentable`: TOML has no way to write this value.
+enum TomlError is Error = (
+    malformed(offset is int, line is int, column is int, reason is string),
+    too_large(size is int, limit is int),
+    too_many_items(offset is int, limit is int),
+    too_deep(offset is int, limit is int),
+    wrong_kind(pointer is string, expected is TomlKind, actual is TomlKind),
+    missing(pointer is string),
+    duplicate_member(name is string),
+    unrepresentable(reason is string)
+);
+
+// A document read from its text.
+//
+// ```okkama
+// let config = ParsedToml("port = 8080").root();
+// let small = ParsedToml("port = 8080", maximum_depth: 8, maximum_items: 1000, maximum_size: 65536).root();
+// ```
+object ParsedToml {
+    has origin is string;
+    has maximum_depth, maximum_items, maximum_size is int;
+
+    // Reads origin within these limits.
+    ParsedToml(
+        origin is string,
+        maximum_depth is int = 128,
+        maximum_items is int = 1048576,
+        maximum_size is int = 16777216
+    ) {
+        confirm maximum_depth > 0 && maximum_items > 0 && maximum_size > 0
+            else throw InvalidArgument.because("the limits of a TOML document are positive");
+        self.origin = origin;
+        self.maximum_depth = maximum_depth;
+        self.maximum_items = maximum_items;
+        self.maximum_size = maximum_size;
+    }
+
+    // Its table.
+    root() is Toml {
+        let bytes = Utf8Encoded(origin).bytes();
+        confirm bytes.size() <= maximum_size
+            else throw TomlError.too_large(bytes.size(), maximum_size);
+        let node = TomlReader(bytes, maximum_depth, maximum_items).document();
+        Toml(:node, place: TomlPlace.root);
+    }
+}
+
+// How a table came to be, which decides who may add to it.
+hidden enum TomlOpening = (
+    // By a header that goes through it: `[a.b]` opens a. A header or a dotted key may still open it.
+    passed,
+    // By a dotted key: `a.b = 1` opens a. Dotted keys add to it.
+    dotted,
+    // By its header, or by its braces.
+    opened
+);
+
+// What a name of a growing table stands for. Only tables that are open grow: a value between braces or brackets is finished.
+hidden enum TomlSlot = (
+    value(node is TomlNode, offset is int),
+    table(table is TomlGrowingTable),
+    tables(all is Atomic<@TomlGrowingTable>)
+);
+
+// A table while its document is read. Plain members only join the end, which costs little; their names are looked through when a header or
+// a dotted key asks for one, and when the table is finished.
+hidden object TomlGrowingTable {
+    has reader is TomlReader;
+    has depth is int;
+    has opening is Atomic<TomlOpening>;
+    has names is Atomic<@string>;
+    has slots is Atomic<@TomlSlot>;
+    has places is Atomic<%string:int>;
+
+    TomlGrowingTable(reader is TomlReader, depth is int, opening is TomlOpening) {
+        self.reader = reader;
+        self.depth = depth;
+        self.opening = Atomic(opening);
+        names = Atomic(@string());
+        let no_slots is @TomlSlot = [];
+        slots = Atomic(no_slots);
+        let no_places is %string:int = [:];
+        places = Atomic(no_places);
+    }
+
+    depth() is int { depth; }
+
+    opening() is TomlOpening { opening.value(); }
+
+    open(by is TomlOpening) is void { opening.replace(by); }
+
+    slot(name is string) is Maybe<TomlSlot> {
+        let index = self.places()[name] else -1;
+        if index < 0: Maybe<TomlSlot>.none else: Maybe.some(slots.value()[index]);
+    }
+
+    add(name is string, slot is TomlSlot) is void {
+        names.replace(names.value() + [name]);
+        slots.replace(slots.value() + [slot]);
+    }
+
+    // Where each name is; a second member of one name is refused here.
+    hidden places() is %string:int {
+        let known = places.value();
+        let all = names.value();
+        return known if known.size() == all.size();
+        let found = if known.size() == 0: self.first_places(all) else: (known.size()..all.size())
+            .reduce(known) -> before, index { before + [all[index]: index]; };
+        confirm found.size() == all.size() else throw self.repeated(known.size(), all);
+        places.replace(found);
+        found;
+    }
+
+    // A map that grows from an empty one grows in place.
+    hidden first_places(all is @string) is %string:int {
+        let nothing is %string:int = [:];
+        (0..all.size()).reduce(nothing) -> before, index { before + [all[index]: index]; };
+    }
+
+    // The first member from `from` on whose name an earlier one has.
+    hidden repeated(from is int, all is @string) is TomlError {
+        let known = Cell(places.value());
+        for from..all.size() -> index {
+            if known.value().has(all[index]) {
+                match slots.value()[index] {
+                    case TomlSlot.value(_, offset) {
+                        return reader.taken(offset, all[index]);
+                    }
+                    else { panic "a table joins only under a new name"; }
+                }
+            }
+            known.replace(known.value() + [all[index]: index]);
+        }
+        panic "no name is repeated";
+    }
+
+    node() is TomlNode {
+        let values is @TomlNode = slots.value().map() -> slot {
+            match slot {
+                case TomlSlot.value(node, _): node;
+                case TomlSlot.table(table): table.node();
+                case TomlSlot.tables(all) {
+                    TomlNode.array(all.value().map() -> table { table.node(); });
+                }
+            }
+        };
+        TomlNode.table(names.value(), values, self.places());
+    }
+}
+
+// One reading of a document, over its bytes.
+hidden object TomlReader {
+    has origin is @byte;
+    has size, maximum_depth, maximum_items is int;
+    has position, items is Atomic<int>;
+
+    TomlReader(origin is @byte, maximum_depth is int, maximum_items is int) {
+        self.origin = origin;
+        size = origin.size();
+        self.maximum_depth = maximum_depth;
+        self.maximum_items = maximum_items;
+        position = Atomic(0);
+        items = Atomic(0);
+    }
+
+    document() is TomlNode {
+        // A byte order mark is allowed and means nothing.
+        if self.code(0) == 239 && self.code(1) == 187 && self.code(2) == 191 {
+            position.replace(3);
+        }
+        let root = self.table(0, 1, TomlOpening.opened);
+        let here = Cell(root);
+        loop {
+            self.space();
+            let at = position.value();
+            last if at == size;
+            if self.code(at) == 91 {
+                here.replace(self.header(root));
+            }
+            else {
+                self.member(here.value());
+            }
+            self.blank();
+            let end = self.comment(position.value());
+            let code = self.code(end);
+            confirm code < 0 || code == 10 || (code == 13 && self.code(end + 1) == 10)
+                else throw self.wrong(end, "expected the end of the line");
+            position.replace(end);
+        }
+        root.node();
+    }
+
+    // ---- tables ----
+
+    hidden count(at is int, depth is int) is void {
+        confirm depth <= maximum_depth else throw TomlError.too_deep(at, maximum_depth);
+        let known = items.value();
+        confirm known < maximum_items else throw TomlError.too_many_items(at, maximum_items);
+        items.replace(known + 1);
+    }
+
+    hidden table(at is int, depth is int, opening is TomlOpening) is TomlGrowingTable {
+        self.count(at, depth);
+        TomlGrowingTable(self, depth, opening);
+    }
+
+    // The table that `[a.b]` opens, or the new one of `[[a.b]]`.
+    hidden header(root is TomlGrowingTable) is TomlGrowingTable {
+        let start = position.value();
+        let several = self.code(start + 1) == 91;
+        position.replace(start + if several: 2 else: 1);
+        let last_name = Cell(self.key());
+        let over = Cell(root);
+        loop {
+            last if self.code(position.value()) != 46;
+            over.replace(self.passed(start, over.value(), last_name.value()));
+            position.replace(position.value() + 1);
+            last_name.replace(self.key());
+        }
+        self.expect(93, "expected ]");
+        if several {
+            self.expect(93, "expected ]]");
+        }
+        let name = last_name.value();
+        let above = over.value();
+        match above.slot(name) {
+            case Maybe.none {
+                let made = self.table(start, above.depth() + 1, TomlOpening.opened);
+                above.add(
+                    name,
+                    if several: TomlSlot.tables(Atomic([made])) else: TomlSlot.table(made)
+                );
+                made;
+            }
+            case Maybe.some(slot) {
+                match slot {
+                    case TomlSlot.tables(all) {
+                        confirm several else throw self.taken(start, name);
+                        let made = self.table(start, above.depth() + 1, TomlOpening.opened);
+                        all.replace(all.value() + [made]);
+                        made;
+                    }
+                    case TomlSlot.table(table) {
+                        confirm !several && table.opening() == TomlOpening.passed
+                            else throw self.taken(start, name);
+                        table.open(TomlOpening.opened);
+                        table;
+                    }
+                    case TomlSlot.value(_, _) { throw self.taken(start, name); }
+                }
+            }
+        }
+    }
+
+    // The table that a header goes through: of several the last one.
+    hidden passed(start is int, above is TomlGrowingTable, name is string) is TomlGrowingTable {
+        match above.slot(name) {
+            case Maybe.none {
+                let made = self.table(start, above.depth() + 1, TomlOpening.passed);
+                above.add(name, TomlSlot.table(made));
+                made;
+            }
+            case Maybe.some(slot) {
+                match slot {
+                    case TomlSlot.table(table): table;
+                    case TomlSlot.tables(all): all.value()[all.value().size() - 1];
+                    case TomlSlot.value(_, _) { throw self.taken(start, name); }
+                }
+            }
+        }
+    }
+
+    // The table that a dotted key goes through.
+    hidden dotted(start is int, above is TomlGrowingTable, name is string) is TomlGrowingTable {
+        match above.slot(name) {
+            case Maybe.none {
+                let made = self.table(start, above.depth() + 1, TomlOpening.dotted);
+                above.add(name, TomlSlot.table(made));
+                made;
+            }
+            case Maybe.some(slot) {
+                match slot {
+                    case TomlSlot.table(table) {
+                        confirm table.opening() == TomlOpening.dotted
+                            else throw self.taken(start, name);
+                        table;
+                    }
+                    else { throw self.taken(start, name); }
+                }
+            }
+        }
+    }
+
+    // `key = value`, added to table.
+    hidden member(table is TomlGrowingTable) is void {
+        let start = position.value();
+        let name = Cell(self.key());
+        let above = Cell(table);
+        loop {
+            last if self.code(position.value()) != 46;
+            above.replace(self.dotted(start, above.value(), name.value()));
+            position.replace(position.value() + 1);
+            name.replace(self.key());
+        }
+        self.expect(61, "expected =");
+        self.blank();
+        let depth = above.value().depth() + 1;
+        above.value().add(name.value(), TomlSlot.value(self.value(depth), start));
+    }
+
+    taken(at is int, name is string) is TomlError {
+        self.wrong(at, "the key " + TomlKey(name).text() + " is there already");
+    }
+
+    // ---- values ----
+
+    hidden value(depth is int) is TomlNode {
+        let start = position.value();
+        self.count(start, depth);
+        match self.code(start) {
+            case 34, 39: TomlNode.text(self.text());
+            case 91: self.array(depth);
+            case 123: self.inline(depth);
+            else { self.scalar(start); }
+        }
+    }
+
+    hidden array(depth is int) is TomlNode {
+        position.replace(position.value() + 1);
+        let no_values is @TomlNode = [];
+        let values = Cell(no_values);
+        loop {
+            self.space();
+            last if self.code(position.value()) == 93;
+            values.replace(values.value() + [self.value(depth + 1)]);
+            self.space();
+            last if self.code(position.value()) == 93;
+            self.expect(44, "expected , or ]");
+        }
+        position.replace(position.value() + 1);
+        TomlNode.array(values.value());
+    }
+
+    hidden inline(depth is int) is TomlNode {
+        let table = TomlGrowingTable(self, depth, TomlOpening.opened);
+        position.replace(position.value() + 1);
+        loop {
+            self.space();
+            last if self.code(position.value()) == 125;
+            self.member(table);
+            self.space();
+            last if self.code(position.value()) == 125;
+            self.expect(44, "expected , or }");
+        }
+        position.replace(position.value() + 1);
+        table.node();
+    }
+
+    // A number, a date or a word, which goes to the next white space, comma, bracket or comment.
+    hidden scalar(start is int) is TomlNode {
+        let first = self.scalar_end(start);
+        confirm first > start else throw self.wrong(start, "expected a value");
+        if self.digits(start, first) {
+            position.replace(first);
+            return self.integer(start, bytes_text(origin, start, first), 10);
+        }
+        if self.code(start + 4) == 45 || self.code(start + 2) == 58 {
+            // A space may part a date from its time.
+            let end = if first == start + 10
+                && self.code(first) == 32
+                && self.code(first + 3) == 58: self.scalar_end(first + 1) else: first;
+            let word = bytes_text(origin, start, end);
+            if word =~ m/^[0-9]{4}-[0-9]{2}-|^[0-9]{2}:/ {
+                position.replace(end);
+                return self.moment(start, word);
+            }
+        }
+        position.replace(first);
+        let word = bytes_text(origin, start, first);
+        match word {
+            case "true": TomlNode.boolean(true);
+            case "false": TomlNode.boolean(false);
+            case "inf", "+inf": TomlNode.special("inf");
+            case "-inf": TomlNode.special("-inf");
+            case "nan", "+nan", "-nan": TomlNode.special("nan");
+            else { self.number(start, word); }
+        }
+    }
+
+    // Whether these bytes are a plain integer: digits without a sign, an underscore or a zero before others.
+    hidden digits(start is int, end is int) is bool {
+        for start..end -> at {
+            let code = origin[at].int();
+            return false if code < 48 || code > 57;
+        }
+        end == start + 1 || origin[start].int() != 48;
+    }
+
+    hidden number(start is int, word is string) is TomlNode {
+        if word =~ m/^[+-]?(?:0|[1-9](?:_?[0-9])*)$/ {
+            return self.integer(start, word.replace("_", "").replace("+", ""), 10);
+        }
+        if word =~ m/^[+-]?(?:0|[1-9](?:_?[0-9])*)(?:\.[0-9](?:_?[0-9])*)?(?:[eE][+-]?[0-9](?:_?[0-9])*)?$/ {
+            let plain = word.replace("_", "");
+            return TomlNode.float(try {
+                float_parse(if plain.starts_with("+"): plain.slice(1, plain.length()) else: plain);
+            }
+            catch failure is Error {
+                throw self.wrong(start, "a number outside a float");
+            });
+        }
+        if word =~ m/^0(?:x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|o[0-7](?:_?[0-7])*|b[01](?:_?[01])*)$/ {
+            let radix = match word.slice(1, 2) {
+                case "x": 16;
+                case "o": 8;
+                else { 2; }
+            };
+            return self.integer(start, word.slice(2, word.length()).replace("_", ""), radix);
+        }
+        throw self.wrong(start, "expected a value");
+    }
+
+    hidden scalar_end(from is int) is int {
+        for from..size -> at {
+            let code = origin[at].int();
+            if code <= 32 || code == 44 || code == 93 || code == 125 || code == 35 {
+                return at;
+            }
+        }
+        size;
+    }
+
+    hidden integer(start is int, digits is string, radix is int) is TomlNode {
+        // So many digits are not worth reading to learn that.
+        confirm digits.length() <= 1000 else throw self.wrong(start, "an integer over 64 bits");
+        let value = int_parse(digits, radix);
+        confirm value >= -9223372036854775808 && value <= 9223372036854775807
+            else throw self.wrong(start, "an integer over 64 bits");
+        TomlNode.int(value);
+    }
+
+    hidden moment(start is int, word is string) is TomlNode {
+        confirm word =~ m/^(?:(?<day>[0-9]{4}-[0-9]{2}-[0-9]{2})(?<apart>[Tt ])?)?(?:(?<minute>[0-9]{2}:[0-9]{2})(?:(?<second>:[0-9]{2})(?:(?<fraction>\.[0-9]{1,9})[0-9]*)?)?(?<offset>[Zz]|[+-][0-9]{2}:[0-9]{2})?)?$/
+            else throw self.wrong(start, "expected a value");
+        let shaped = match minute {
+            case Maybe.some(_): (day else "") == "" && (offset else "") == ""
+                || (apart else "") != "";
+            case Maybe.none: (apart else "") == "";
+        };
+        confirm shaped else throw self.wrong(start, "expected a value");
+        // Digits after the ninth are less than a nanosecond.
+        let time = (minute else "") + (second else ":00") + (fraction else "");
+        try {
+            if (minute else "") == "" {
+                return TomlNode.date(Date(word));
+            }
+            let date = day else return TomlNode.time(TimeOfDay(time));
+            let away = offset else return TomlNode.local(LocalDateTime(date + "T" + time));
+            let read = ZonedDateTime(date + "T" + time + away.upper());
+            TomlNode.zoned(read.instant(), read.offset());
+        }
+        catch failure is TimeError {
+            throw self.wrong(start, "no such date or time");
+        }
+    }
+
+    // ---- keys and texts ----
+
+    // One part of a key, with the blanks around it.
+    hidden key() is string {
+        self.blank();
+        let start = position.value();
+        let code = self.code(start);
+        let part = if code == 34 || code == 39: self.line(start, code) else: self.bare(start);
+        self.blank();
+        part;
+    }
+
+    hidden bare(start is int) is string {
+        let end = self.bare_end(start);
+        confirm end > start else throw self.wrong(start, "expected a key");
+        position.replace(end);
+        bytes_text(origin, start, end);
+    }
+
+    hidden bare_end(from is int) is int {
+        for from..size -> at {
+            let code = origin[at].int();
+            let bare = (code >= 97 && code <= 122)
+                || (code >= 65 && code <= 90)
+                || (code >= 48 && code <= 57)
+                || code == 95
+                || code == 45;
+            return at if !bare;
+        }
+        size;
+    }
+
+    hidden text() is string {
+        let start = position.value();
+        let quote = self.code(start);
+        if self.code(start + 1) != quote || self.code(start + 2) != quote {
+            return self.line(start, quote);
+        }
+        // A line end right after the opening quotes is not of the text.
+        let first = start + 3;
+        let from = if self.code(first) == 10: first + 1 else: (if self.code(first) == 13
+            && self.code(first + 1) == 10: first + 2 else: first);
+        position.replace(from);
+        let pieces = Cell(@string());
+        loop {
+            let at = position.value();
+            let end = self.plain(at, quote);
+            let code = self.code(end);
+            let piece = self.utf8(at, end);
+            if code == quote {
+                let quotes = self.quotes(end, quote);
+                position.replace(end + quotes);
+                if quotes >= 3 {
+                    return (pieces.value() + [piece, bytes_text(origin, end, end + quotes - 3)])
+                        .join("");
+                }
+                pieces.replace(pieces.value() + [piece, bytes_text(origin, end, end + quotes)]);
+            }
+            else if code == 10 || (code == 13 && self.code(end + 1) == 10) {
+                position.replace(end + if code == 10: 1 else: 2);
+                pieces.replace(pieces.value() + [piece, "\n"]);
+            }
+            else {
+                confirm code == 92 else throw self.unfinished(start, end);
+                let stands = self.escape(end, true);
+                pieces.replace(pieces.value() + [piece, stands]);
+            }
+        }
+    }
+
+    // The quotes here, five at most: two may end the text before the three that close it.
+    hidden quotes(at is int, quote is int) is int {
+        for 1..5 -> count {
+            return count if self.code(at + count) != quote;
+        }
+        5;
+    }
+
+    // The text between quotes on one line, and past it.
+    hidden line(start is int, quote is int) is string {
+        let first = self.plain(start + 1, quote);
+        if self.code(first) == quote {
+            position.replace(first + 1);
+            return self.utf8(start + 1, first);
+        }
+        let pieces = Cell(@string());
+        position.replace(start + 1);
+        loop {
+            let at = position.value();
+            let end = self.plain(at, quote);
+            let piece = self.utf8(at, end);
+            if self.code(end) == quote {
+                position.replace(end + 1);
+                return pieces.value().join("") + piece;
+            }
+            confirm self.code(end) == 92 else throw self.unfinished(start, end);
+            pieces.replace(pieces.value() + [piece, self.escape(end, false)]);
+        }
+    }
+
+    // Where a run of characters that stand for themselves ends.
+    hidden plain(from is int, quote is int) is int {
+        for from..size -> at {
+            let code = origin[at].int();
+            if code == quote
+                || (code < 32 && code != 9)
+                || code == 127
+                || (code == 92 && quote == 34) {
+                return at;
+            }
+        }
+        size;
+    }
+
+    hidden unfinished(start is int, end is int) is TomlError {
+        let code = self.code(end);
+        if code < 0 || code == 10 || code == 13 && self.code(end + 1) == 10: self.wrong(
+            start,
+            "a text without its closing quotes"
+        ) else: self.wrong(end, "a control character in a text");
+    }
+
+    // What the backslash at start stands for, and past it.
+    hidden escape(start is int, long is bool) is string {
+        let code = self.code(start + 1);
+        position.replace(start + 2);
+        match code {
+            case 34: "\"";
+            case 92: "\\";
+            case 110: "\n";
+            case 116: "\t";
+            case 114: "\r";
+            case 98: 8.char().string();
+            case 102: 12.char().string();
+            case 101: 27.char().string();
+            case 120: self.scalar_value(start, 2);
+            case 117: self.scalar_value(start, 4);
+            case 85: self.scalar_value(start, 8);
+            else {
+                // A backslash at the end of a line takes the white space after it too.
+                position.replace(start + 1);
+                self.blank();
+                let end = self.line_end(position.value());
+                confirm long && end > position.value()
+                    else throw self.wrong(start, "an unknown escape");
+                position.replace(end);
+                loop {
+                    self.blank();
+                    let next_end = self.line_end(position.value());
+                    last if next_end == position.value();
+                    position.replace(next_end);
+                }
+                "";
+            }
+        }
+    }
+
+    hidden scalar_value(start is int, length is int) is string {
+        let end = start + 2 + length;
+        confirm end <= size else throw self.wrong(start, "an unknown escape");
+        let digits is @int = (start + 2..end).map() -> at { self.hex(self.code(at)); };
+        confirm digits.all() -> digit { digit >= 0; }
+            else throw self.wrong(start, "an unknown escape");
+        let code = digits.reduce(0) -> known, digit { known * 16 + digit; };
+        confirm code <= 1114111 && (code < 55296 || code > 57343)
+            else throw self.wrong(start, "an escape that is no character");
+        position.replace(end);
+        code.char().string();
+    }
+
+    hidden hex(code is int) is int {
+        return code - 48 if code >= 48 && code <= 57;
+        return code - 87 if code >= 97 && code <= 102;
+        if code >= 65 && code <= 70: code - 55 else: -1;
+    }
+
+    // ---- characters ----
+
+    hidden code(at is int) is int {
+        if at < size: origin[at].int() else: -1;
+    }
+
+    hidden utf8(from is int, to is int) is string {
+        if from == to: "" else: bytes_text(origin, from, to);
+    }
+
+    hidden expect(code is int, reason is string) is void {
+        let at = position.value();
+        confirm self.code(at) == code else throw self.wrong(at, reason);
+        position.replace(at + 1);
+    }
+
+    // Past spaces and tabs.
+    hidden blank() is void {
+        for position.value()..size -> at {
+            let code = origin[at].int();
+            if code != 32 && code != 9 {
+                position.replace(at);
+                return;
+            }
+        }
+        position.replace(size);
+    }
+
+    // Past white space, line ends and comments.
+    hidden space() is void {
+        loop {
+            self.blank();
+            let at = position.value();
+            let end = self.line_end(self.comment(at));
+            position.replace(end);
+            last if end == at;
+        }
+    }
+
+    // Past the line end at `at`, if there is one.
+    hidden line_end(at is int) is int {
+        let code = self.code(at);
+        if code == 10 {
+            return at + 1;
+        }
+        if code == 13 && self.code(at + 1) == 10: at + 2 else: at;
+    }
+
+    // Past the comment at `at`, if there is one.
+    hidden comment(at is int) is int {
+        return at if self.code(at) != 35;
+        for at..size -> end {
+            let code = origin[end].int();
+            if (code < 32 && code != 9) || code == 127 {
+                return end;
+            }
+        }
+        size;
+    }
+
+    hidden wrong(offset is int, reason is string) is TomlError {
+        let before = bytes_text(origin, 0, offset).split("\n");
+        TomlError.malformed(offset, before.size(), before[before.size() - 1].length() + 1, reason);
+    }
+}
+
+// A node written as TOML.
+hidden object TomlText {
+    has node is TomlNode;
+
+    TomlText(node is TomlNode) {
+        self.node = node;
+    }
+
+    document() is string {
+        let lines = self.lines(node, "");
+        lines.join("\n") + if lines.size() == 0: "" else: "\n";
+    }
+
+    // The lines of a table whose header is path: what stands after `=` first, as a header ends the table before it.
+    hidden lines(table is TomlNode, path is string) is @string {
+        match table {
+            case TomlNode.table(names, values, _) {
+                let plain is @string = (0..names.size())
+                    .filter() -> index { !self.headed(values[index]); }
+                    .map() -> index {
+                        TomlKey(names[index]).text() + " = " + TomlText(values[index]).value();
+                    };
+                let below = Cell(plain);
+                for 0..names.size() -> index {
+                    if self.headed(values[index]) {
+                        let name = (if path == "": "" else: path + ".") + TomlKey(names[index])
+                            .text();
+                        let gap is @string = if below.value().size() == 0: [] else: [""];
+                        let more = self.section(values[index], name);
+                        below.replace(below.value() + gap + more);
+                    }
+                }
+                below.value();
+            }
+            else { panic "only a table has lines"; }
+        }
+    }
+
+    // Whether a value is written under headers: a table, or an array of nothing but tables.
+    hidden headed(value is TomlNode) is bool {
+        match value {
+            case TomlNode.table(_, _, _): true;
+            case TomlNode.array(items) {
+                items.size() > 0
+                    && items.all() -> item {
+                        match item {
+                            case TomlNode.table(_, _, _): true;
+                            else { false; }
+                        }
+                    };
+            }
+            else { false; }
+        }
+    }
+
+    hidden section(value is TomlNode, path is string) is @string {
+        match value {
+            case TomlNode.array(items) {
+                let nothing is @string = [];
+                items.reduce(nothing) -> all, item {
+                    let gap is @string = if all.size() == 0: [] else: [""];
+                    all + gap + ["[[" + path + "]]"] + self.lines(item, path);
+                };
+            }
+            else {
+                let lines = self.lines(value, path);
+                // A table of nothing but tables needs no header of its own.
+                if lines.size() > 0
+                    && lines[0].starts_with("["): lines else: ["[" + path + "]"] + lines;
+            }
+        }
+    }
+
+    // As it stands after `=`.
+    value() is string {
+        match node {
+            case TomlNode.boolean(value): value.string();
+            case TomlNode.int(value) {
+                confirm value >= -9223372036854775808 && value <= 9223372036854775807
+                    else throw TomlError.unrepresentable("an integer over 64 bits");
+                value.string();
+            }
+            case TomlNode.float(value) {
+                let digits = value.string();
+                // Without a fraction or an exponent it would be read as an integer.
+                if digits =~ m/[.e]/: digits else: digits + ".0";
+            }
+            case TomlNode.special(text): text;
+            case TomlNode.text(value): TomlQuoted(value).text();
+            case TomlNode.date(value): value.string();
+            case TomlNode.time(value): value.string();
+            case TomlNode.local(value): value.string();
+            case TomlNode.zoned(value, offset) {
+                confirm offset.seconds().int() % 60 == 0
+                    else throw TomlError.unrepresentable("an offset with seconds");
+                try {
+                    ZonedDateTime(value, FixedZone(offset)).string();
+                }
+                catch failure is TimeError {
+                    throw TomlError.unrepresentable("a moment outside the years 1 to 9999");
+                }
+            }
+            case TomlNode.array(items) {
+                "[" + (items.map() -> item { TomlText(item).value(); }).join(", ") + "]";
+            }
+            case TomlNode.table(names, values, _) {
+                return "{}" if names.size() == 0;
+                let members is @string = (0..names.size())
+                    .map() -> index {
+                        TomlKey(names[index]).text() + " = " + TomlText(values[index]).value();
+                    };
+                "{ " + members.join(", ") + " }";
+            }
+        }
+    }
+}
+
+// A key as it is written: bare when it can be.
+hidden object TomlKey {
+    has name is string;
+
+    TomlKey(name is string) {
+        self.name = name;
+    }
+
+    text() is string {
+        if name =~ m/^[A-Za-z0-9_-]+$/: name else: TomlQuoted(name).text();
+    }
+}
+
+// A text between quotes, with the escapes it needs.
+hidden object TomlQuoted {
+    has origin is string;
+
+    TomlQuoted(origin is string) {
+        self.origin = origin;
+    }
+
+    text() is string {
+        return "\"" + origin + "\"" if origin !~ m/[\x{22}\\\x{0}-\x{1F}\x{7F}]/;
+        "\"" + qr/[\x{22}\\\x{0}-\x{1F}\x{7F}]/.replaced(origin, (found is RegexMatch) is string {
+            match found.text() {
+                case "\"": "\\\"";
+                case "\\": "\\\\";
+                case "\n": "\\n";
+                case "\t": "\\t";
+                case "\r": "\\r";
+                else {
+                    let code = found.text().characters()[0].code();
+                    `\\u{code:04x}`;
+                }
+            }
+        }) + "\"";
+    }
+}
+
+// Test-only: the document the tests read.
+hidden object TomlSample {
+    TomlSample() {}
+
+    root() is Toml {
+        ParsedToml(
+            "# The shop.\ntitle = \"shop\"\ndebug = true\nratio = 0.5\nlimit = -inf\nborn = 1979-05-27\nopens = 07:32\n" +
+                "seen = 1979-05-27 07:32:00.25\nbuilt = 1979-05-27T07:32:00-07:00\nports = [80, 443]\n\n" +
+                "[server]\nhost = \"example.org\"\nport = 8_080\npool.size = 10\n\n" +
+                "[[replica]]\nhost = \"a\"\n\n[[replica]]\nhost = \"b\"\nlimits = { rate = 1, burst = 2 }\n"
+        ).root();
+    }
+}
+
+// Test-only: what goes wrong with a text, or "read".
+hidden object TomlMistake {
+    has origin is string;
+    has maximum_depth, maximum_items, maximum_size is int;
+
+    TomlMistake(
+        origin is string,
+        maximum_depth is int = 128,
+        maximum_items is int = 1000,
+        maximum_size is int = 1000
+    ) {
+        self.origin = origin;
+        self.maximum_depth = maximum_depth;
+        self.maximum_items = maximum_items;
+        self.maximum_size = maximum_size;
+    }
+
+    text() is string {
+        try {
+            ParsedToml(origin, maximum_depth, maximum_items, maximum_size).root();
+            "read";
+        }
+        catch TomlError.malformed(_, line, column, reason) {
+            line.string() + ":" + column.string() + " " + reason;
+        }
+        catch failure is TomlError {
+            failure.text();
+        }
+    }
+}
+
+test "a document reads by name" {
+    let config = TomlSample().root();
+    test.is(config.text("title"), "shop");
+    test.ok(config.boolean("debug"));
+    test.is(config.float("ratio"), 0.5);
+    test.is(config.special("limit"), TomlSpecial.negative_infinity);
+    test.is(config.date("born"), Date(1979, 5, 27));
+    test.is(config.time("opens"), TimeOfDay(7, 32));
+    test.is(config.local("seen").string(), "1979-05-27T07:32:00.25");
+    test.is(config.zoned("built").string(), "1979-05-27T07:32:00-07:00");
+    test.is(config.list("ports").map() -> port { port.int(); }, [80, 443]);
+    test.is(config.get("server").int("port"), 8080);
+    test.is(config.get("server").get("pool").int("size"), 10);
+    test.is(config.list("replica").map() -> replica { replica.text("host"); }, ["a", "b"]);
+    test.is(config.list("replica")[1].get("limits").names(), ["rate", "burst"]);
+    test.is(config.get("ports").at(1).int(), 443);
+    test.is([config.get("ports").size(), config.get("server").size()], [2, 3]);
+    test.is(config.get("server").members()[1]::Entry::name, "port");
+    test.is(config.get("server").values()[1].int(), 8080);
+    test.is(ParsedToml("").root().size(), 0);
+}
+
+test "a member that may be absent" {
+    let server = TomlSample().root().get("server");
+    test.is(server.maybe("port").int() else 1, 8080);
+    let absent is TomlMaybeReader = server.maybe("none");
+    test.is(absent.int() else 1, 1);
+    test.is(server.maybe("none").text() else "-", "-");
+    test.ok(!(server.maybe("none").boolean() else false));
+    test.is(server.maybe("none").float() else 0.5, 0.5);
+    test.is(server.maybe("none").special() else TomlSpecial.nan, TomlSpecial.nan);
+    test.is(server.maybe("none").date() else Date(2026, 1, 1), Date(2026, 1, 1));
+    test.is(server.maybe("none").time() else TimeOfDay(1, 0), TimeOfDay(1, 0));
+    test.ok(server.maybe("pool").present() && !server.maybe("none").present());
+    test.ok(server.has("pool") && !server.has("none"));
+    test.is((server.maybe("pool").node() else Toml(1)).int("size"), 10);
+    test.is(
+        match TomlSample().root().maybe("ports").list() {
+            case Maybe.some(items): items.size();
+            case Maybe.none: 0;
+        },
+        2
+    );
+    let config = TomlSample().root();
+    test.ok(match config.maybe("seen").local() {
+        case Maybe.some(value): value == config.local("seen");
+        case Maybe.none: false;
+    });
+    test.ok(match config.maybe("built").zoned() {
+        case Maybe.some(value): value.instant() == config.zoned("built").instant();
+        case Maybe.none: false;
+    });
+    test.throws(TomlError) {
+        server.maybe("port").text();
+    };
+}
+
+test "a value that does not fit says where it is" {
+    let config = TomlSample().root();
+    let told = (work is () is void) is string {
+        try {
+            work();
+            "fits";
+        }
+        catch failure is TomlError {
+            failure.text();
+        }
+    };
+    test.is(
+        told(() is void {
+            config.int("title");
+        }),
+        "TomlError.wrong_kind(\"/title\", TomlKind.int_value, TomlKind.text_value)"
+    );
+    test.is(
+        told(() is void {
+            config.list("replica")[1].get("limits").text("rate");
+        }),
+        "TomlError.wrong_kind(\"/replica/1/limits/rate\", TomlKind.text_value, TomlKind.int_value)"
+    );
+    test.is(
+        told(() is void {
+            config.get("server").text("none");
+        }),
+        "TomlError.missing(\"/server/none\")"
+    );
+    test.is(
+        told(() is void {
+            config.get("ports").at(2);
+        }),
+        "TomlError.missing(\"/ports/2\")"
+    );
+    test.is(config.get("server").get("pool").pointer(), "/server/pool");
+    test.is(ParsedToml("\"a/b~c\" = 1").root().get("a/b~c").pointer(), "/a~1b~0c");
+    test.is(config.pointer(), "");
+}
+
+test "each value knows its kind" {
+    let kinds is @TomlKind = TomlSample().root().values().map() -> value { value.kind(); };
+    test.is(
+        kinds,
+        [
+            TomlKind.text_value,
+            TomlKind.boolean_value,
+            TomlKind.float_value,
+            TomlKind.special_value,
+            TomlKind.date_value,
+            TomlKind.time_value,
+            TomlKind.local_value,
+            TomlKind.zoned_value,
+            TomlKind.array_value,
+            TomlKind.table_value,
+            TomlKind.array_value
+        ]
+    );
+    test.is(Toml(1).kind(), TomlKind.int_value);
+}
+
+test "the spellings of TOML 1.1" {
+    let read = (text is string) is string {
+        ParsedToml("a = " + text).root().get("a").string();
+    };
+    for [
+        ["+1_000", "1000"],
+        ["0xDEAD_beef", "3735928559"],
+        ["0o17", "15"],
+        ["0b101", "5"],
+        ["-9223372036854775808", "-9223372036854775808"],
+        ["1e3", "1000.0"],
+        ["+6.5E-1", "0.65"],
+        ["+nan", "nan"],
+        ["'C:\\new'", "\"C:\\\\new\""],
+        ["\"\\x41\\u00e9\\U0001F600\\e\"", "\"Aé😀\\u001b\""],
+        ["\"\"\"\r\none\r\ntwo \\\n   \n  three\"\"\"\"\"", "\"one\\ntwo three\\\"\\\"\""],
+        ["''''a' '''", "\"'a' \""],
+        ["[ 1, # one\n 2,\n]", "[1, 2]"],
+        ["{ b = 1,\n  c.d = 2, # two\n}", "b = 1\n\n[c]\nd = 2\n"],
+        ["1979-05-27t07:32z", "1979-05-27T07:32:00Z"],
+        ["07:32:00.1234567899", "07:32:00.123456789"]
+    ] -> pair {
+        test.is([pair[0], read(pair[0])], pair);
+    }
+    let keys = ParsedToml("\u{FEFF}1.'two words'.\"\\n\" = 1\r\n").root();
+    test.is(keys.get("1").get("two words").int("\n"), 1);
+}
+
+test "tables grow only while they are open" {
+    let fruit = ParsedToml(
+        "[a.b.c]\nx = 1\n[a]\ny = 2\n[[a.list]]\n[a.list.below]\nz = 3\n[[a.list]]\n"
+    )
+        .root();
+    test.is(fruit.get("a").names(), ["b", "y", "list"]);
+    test.is(fruit.get("a").list("list").map() -> item { item.size(); }, [1, 0]);
+    for [
+        ["x = 1\nx = 2", "2:1 the key x is there already"],
+        ["x = 1\n\"x\".y = 2", "2:1 the key x is there already"],
+        ["[a]\n[a]", "2:1 the key a is there already"],
+        ["a.b = 1\n[a]", "2:1 the key a is there already"],
+        ["a = { b = 1 }\na.c = 2", "2:1 the key a is there already"],
+        ["a = [{}]\n[[a]]", "2:1 the key a is there already"],
+        ["[[a]]\n[a]", "2:1 the key a is there already"],
+        ["[a.b]\n[a]\nb.c = 1", "3:1 the key b is there already"],
+        ["a = { \"b c\" = 1, \"b c\" = 2 }", "1:18 the key \"b c\" is there already"]
+    ] -> pair {
+        test.is([pair[0], TomlMistake(pair[0]).text()], pair);
+    }
+}
+
+test "what is no TOML is refused with its place" {
+    for [
+        ["x = ", "1:5 expected a value"],
+        ["é = 1", "1:1 expected a key"],
+        ["a = 'é' b", "1:9 expected the end of the line"],
+        ["a 1", "1:3 expected ="],
+        ["[a", "1:3 expected ]"],
+        ["[[a]", "1:5 expected ]]"],
+        ["a = [1 2]", "1:8 expected , or ]"],
+        ["a = {b = 1 c = 2}", "1:12 expected , or }"],
+        ["\na = \"b\n\"", "2:5 a text without its closing quotes"],
+        ["a = \"b\u{1}\"", "1:7 a control character in a text"],
+        ["a = \"\\q\"", "1:6 an unknown escape"],
+        ["a = \"\\uD800\"", "1:6 an escape that is no character"],
+        ["a = 012", "1:5 expected a value"],
+        ["a = 1__0", "1:5 expected a value"],
+        ["a = 9223372036854775808", "1:5 an integer over 64 bits"],
+        ["a = 2026-02-30", "1:5 no such date or time"],
+        ["a = 07:32Z", "1:5 expected a value"]
+    ] -> pair {
+        test.is([pair[0], TomlMistake(pair[0]).text()], pair);
+    }
+}
+
+test "reading stops at its limits" {
+    test.is(TomlMistake("a = [[1]]", maximum_depth: 4).text(), "read");
+    test.is(TomlMistake("a = [[1]]", maximum_depth: 3).text(), "TomlError.too_deep(6, 3)");
+    test.is(TomlMistake("[a.b]", maximum_depth: 2).text(), "TomlError.too_deep(0, 2)");
+    test.is(TomlMistake("a = [1, 2]", maximum_items: 3).text(), "TomlError.too_many_items(8, 3)");
+    test.is(TomlMistake("a = 1", maximum_size: 4).text(), "TomlError.too_large(5, 4)");
+    test.throws(InvalidArgument) {
+        ParsedToml("", maximum_items: 0);
+    };
+}
+
+test "a table is built, changed and written" {
+    let built = Toml(
+        TomlMember("name", "a \"b\"\n"),
+        TomlMember("on", true),
+        TomlMember("size", 3),
+        TomlMember("part", 2.0),
+        TomlMember("day", Date(2026, 8, 11)),
+        TomlMember("at", TimeOfDay(9, 30)),
+        TomlMember("local", LocalDateTime(Date(2026, 8, 11), TimeOfDay(9, 30))),
+        TomlMember("moment", ZonedDateTime("2026-08-11T09:30:00+02:00")),
+        TomlMember("most", Toml(TomlSpecial.infinity)),
+        TomlMember("tags", ["a", "b"]),
+        TomlMember("ports", [80, 443]),
+        TomlMember("mixed", [Toml(1), Toml(TomlMember("x y", 1)), Toml(members: [])]),
+        TomlMember("server", Toml(TomlMember("tls", Toml(TomlMember("on", false))))),
+        TomlMember("empty", Toml(members: [])),
+        TomlMember("mirror", [Toml(TomlMember("url", "a")), Toml(TomlMember("url", "b"))])
+    );
+    let text = "name = \"a \\\"b\\\"\\n\"\non = true\nsize = 3\npart = 2.0\nday = 2026-08-11\nat = 09:30:00\n" +
+        "local = 2026-08-11T09:30:00\nmoment = 2026-08-11T09:30:00+02:00\nmost = inf\ntags = [\"a\", \"b\"]\nports = [80, 443]\n" +
+        "mixed = [1, { \"x y\" = 1 }, {}]\n\n[server.tls]\non = false\n\n[empty]\n\n[[mirror]]\nurl = \"a\"\n\n[[mirror]]\nurl = \"b\"\n";
+    test.is(built.string(), text);
+    test.is(ParsedToml(text).root(), built);
+    let changed = built + TomlMember("size", 4) + TomlMember("last", 1) - "name" - "absent";
+    test.is(changed.int("size"), 4);
+    test.is(changed.names()[0], "on");
+    test.is(changed.names()[changed.size() - 1], "last");
+    test.is(built.int("size"), 3);
+    test.is(Toml(floats: [1.5, 2.0]).string(), "[1.5, 2.0]");
+    test.is(Toml(booleans: [true]).string(), "[true]");
+    test.is(Toml(members: []).string(), "");
+    test.throws(TomlError) {
+        Toml(TomlMember("a", 1), TomlMember("a", 2));
+    };
+    test.throws(TomlError) {
+        Toml(1) + TomlMember("a", 2);
+    };
+}
+
+test "what TOML cannot write is refused" {
+    for [
+        Toml(9223372036854775808),
+        Toml(ZonedDateTime(Instant(0), FixedZone(Duration("90s"))))
+    ] -> value {
+        test.throws(TomlError) {
+            value.string();
+        };
+    }
+}

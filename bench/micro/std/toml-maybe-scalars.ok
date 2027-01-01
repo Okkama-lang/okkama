@@ -2,10 +2,9 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "toml/parse" take ParsedToml;
-import "toml/value" take TomlTable;
+import "toml" take ParsedToml;
 
-// Maybe readers of scalars, present and missing; an offset written as a string.
+// Maybe readers of scalars, present and missing; a moment with an offset written as a string.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
@@ -17,11 +16,10 @@ object Bench {
         let missing = root.maybe("absent");
         let total = (root.maybe("port").int() else 0) + (missing.text() else "").length()
             + (if root.maybe("on").boolean() else false { 1; } else { 0; })
-            + (root.maybe("ratio").float() else 0.0).int() + (if missing.get() == Maybe<TomlTable>.none { 1; } else { 0; })
-            + (if root.maybe("server").get() == Maybe<TomlTable>.none { 0; } else { 2; })
+            + (root.maybe("ratio").float() else 0.0).int() + (if missing.present() { 0; } else { 1; })
+            + (if root.maybe("server").present() { 2; } else { 0; })
             + (root.maybe("name").text() else "").length()
-            + (if root.maybe("when").date_time() == Maybe.none { 0; } else { 1; })
-            + root.date_time("when").offset().string().length();
+            + (match root.maybe("when").zoned() { case Maybe.some(when): when.string().length(); case Maybe.none: 0; });
         self.run(i + 1, n, acc + total % 7);
     }
 }

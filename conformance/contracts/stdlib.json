@@ -597,6 +597,22 @@
       }
     },
     {
+      "id": "STD.TOML",
+      "title": "std toml public contract (ParsedToml, Toml, TomlError, TomlKind, TomlMaybeReader, TomlMember, TomlSpecial)",
+      "family": "Standard library: toml",
+      "spec_refs": [
+        "std/toml.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.ARCHIVE.TAR",
       "title": "std archive/tar public contract (ParsedTar, TarArchive, TarFormat, TarReading, TarWriting)",
       "family": "Standard library: archive",
@@ -5588,27 +5604,11 @@
       }
     },
     {
-      "id": "STD.TOML.PARSE",
-      "title": "std toml/parse public contract (InvalidToml, InvalidTomlBudget, ParsedToml)",
+      "id": "STD.TOML.INTERNAL.TREE",
+      "title": "std toml/internal/tree public contract (TomlNode, TomlPlace)",
       "family": "Standard library: toml",
       "spec_refs": [
-        "std/toml/parse.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TOML.VALUE",
-      "title": "std toml/value public contract (DuplicateTomlMember, InvalidTomlDate, InvalidTomlLimit, InvalidTomlOffset, InvalidTomlSize, InvalidTomlTime, MissingTomlMember, TomlArray, TomlBoolean, TomlFloat, TomlInfinity, TomlInteger, TomlKindMismatch, TomlLimitExceeded, TomlLocalDate, TomlLocalDateTime, TomlLocalTime, TomlMaybeReader, TomlMember, TomlNaN, TomlOffset, TomlOffsetDateTime, TomlString, TomlTable, TomlValue, TomlVisitor)",
-      "family": "Standard library: toml",
-      "spec_refs": [
-        "std/toml/value.ok"
+        "std/toml/internal/tree.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

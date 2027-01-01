@@ -105,7 +105,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `testing` | 12 | 4652 | #1847 | done 2027-01-01 |
 | `text` | 1 | 197 | #1849 | done 2027-01-01 |
 | `time` | 9 | 2756 | #1850 | done 2027-01-01 |
-| `toml` | 2 | 3131 |  |  |
+| `toml` | 2 | 3131 | #1851 | done 2027-01-01 |
 | `unicode` | 2 | 318 |  |  |
 | `url` | 4 | 2964 |  |  |
 | `uuid` | 2 | 531 |  |  |

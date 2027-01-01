@@ -149,6 +149,10 @@
    [
     "time",
     "Dates, times, lengths of time, and the clocks."
+   ],
+   [
+    "toml",
+    "TOML 1.1, the language of settings files."
    ]
   ],
   "archive": [
@@ -986,7 +990,7 @@
    ],
    [
     "runtime/number_text",
-    "The native layer under json, plist, strings and toml/parse: the calls those modules make into the host runtime."
+    "The native layer under json, plist, strings and toml: the calls those modules make into the host runtime."
    ],
    [
     "runtime/ordering",
@@ -1145,16 +1149,6 @@
    [
     "time/zone",
     "Time zones: what the clocks of a place show at a moment, and at which moment they show a time."
-   ]
-  ],
-  "toml": [
-   [
-    "toml/parse",
-    "Immutable TOML 1.0 document representation; parsing occurs on value()."
-   ],
-   [
-    "toml/value",
-    "Immutable TOML values; not a TOML document parser or printer."
    ]
   ],
   "unicode": [

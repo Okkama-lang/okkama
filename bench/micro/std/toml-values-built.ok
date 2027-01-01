@@ -2,19 +2,22 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "toml/value" take TomlArray, TomlTable, TomlMember, TomlInteger, TomlString, TomlLocalDate, TomlInfinity;
+import "time" take Date;
+import "toml" take Toml, TomlMember;
 
-// TOML values built in code: an array, a table, a local date and an infinity written back.
+// A table built in code, changed by member and written.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let v = i % 9 + 1;
         let x = v.string();
-        let table = TomlTable(TomlMember("a", TomlInteger(v)), TomlMember("b", TomlString(x)));
-        let total = TomlArray(TomlInteger(1), TomlInteger(v)).values().size() + table.int("a")
-            + TomlLocalDate(year: 2000 + v, month: v, day: v).string().length()
-            + TomlInfinity(v % 2 == 0).string().length();
+        let table = Toml(
+            TomlMember("a", v), TomlMember("b", x), TomlMember("day", Date(2000 + v, v, v)),
+            TomlMember("ports", [1, v]), TomlMember("server", Toml(TomlMember("on", true)))
+        );
+        let changed = table + TomlMember("a", v + 1) - "b";
+        let total = table.int("a") + changed.int("a") + changed.size() + changed.string().length();
         self.run(i + 1, n, acc + total % 7);
     }
 }

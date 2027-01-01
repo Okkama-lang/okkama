@@ -960,14 +960,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "toml/parse",
-      "toml/value"
+      "toml"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "toml/parse:ParsedToml.new",
-      "toml/parse:ParsedToml.root",
-      "toml/value:TomlTable.text"
+      "toml:ParsedToml.new",
+      "toml:ParsedToml.root",
+      "toml:Toml.text"
     ]
   },
   "statistics-median": {
@@ -6982,17 +6981,21 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "toml/value"
+      "toml"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "toml/value:TomlTable.boolean",
-      "toml/value:TomlTable.float",
-      "toml/value:TomlTable.get",
-      "toml/value:TomlTable.int",
-      "toml/value:TomlTable.ints",
-      "toml/value:TomlTable.texts",
-      "toml/value:TomlTable.value"
+      "toml:Toml.boolean",
+      "toml:Toml.float",
+      "toml:Toml.get",
+      "toml:Toml.has",
+      "toml:Toml.int",
+      "toml:Toml.kind",
+      "toml:Toml.list",
+      "toml:Toml.members",
+      "toml:Toml.names",
+      "toml:Toml.special",
+      "toml:Toml.values"
     ]
   },
   "toml-table-lists": {
@@ -7001,16 +7004,15 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "toml/value"
+      "toml"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "toml/value:TomlMaybeReader.ints",
-      "toml/value:TomlMaybeReader.tables",
-      "toml/value:TomlMaybeReader.texts",
-      "toml/value:TomlTable.booleans",
-      "toml/value:TomlTable.floats",
-      "toml/value:TomlTable.tables"
+      "toml:Toml.at",
+      "toml:Toml.items",
+      "toml:Toml.list",
+      "toml:Toml.size",
+      "toml:TomlMaybeReader.list"
     ]
   },
   "toml-temporal": {
@@ -7019,18 +7021,17 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "toml/value"
+      "toml"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "toml/value:TomlLocalDate.string",
-      "toml/value:TomlLocalDateTime.string",
-      "toml/value:TomlLocalTime.string",
-      "toml/value:TomlOffsetDateTime.string",
-      "toml/value:TomlTable.date_time",
-      "toml/value:TomlTable.local_date",
-      "toml/value:TomlTable.local_date_time",
-      "toml/value:TomlTable.local_time"
+      "toml:Toml.date",
+      "toml:Toml.local",
+      "toml:Toml.time",
+      "toml:Toml.zoned",
+      "toml:TomlMaybeReader.date",
+      "toml:TomlMaybeReader.local",
+      "toml:TomlMaybeReader.time"
     ]
   },
   "toml-maybe-scalars": {
@@ -7039,17 +7040,17 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "toml/value"
+      "toml"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "toml/value:TomlMaybeReader.boolean",
-      "toml/value:TomlMaybeReader.date_time",
-      "toml/value:TomlMaybeReader.float",
-      "toml/value:TomlMaybeReader.get",
-      "toml/value:TomlMaybeReader.int",
-      "toml/value:TomlMaybeReader.text",
-      "toml/value:TomlOffset.string"
+      "toml:TomlMaybeReader.boolean",
+      "toml:TomlMaybeReader.float",
+      "toml:TomlMaybeReader.int",
+      "toml:TomlMaybeReader.present",
+      "toml:TomlMaybeReader.text",
+      "toml:TomlMaybeReader.zoned",
+      "toml:Toml.maybe"
     ]
   },
   "toml-values-built": {
@@ -7058,14 +7059,15 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "toml/value"
+      "toml"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "toml/value:TomlArray.new",
-      "toml/value:TomlInfinity.string",
-      "toml/value:TomlLocalDate.new",
-      "toml/value:TomlTable.new"
+      "toml:Toml.minus",
+      "toml:Toml.new",
+      "toml:Toml.plus",
+      "toml:Toml.string",
+      "toml:TomlMember.new"
     ]
   },
   "cbor-round-trip": {
@@ -8730,7 +8732,7 @@
     "targets": [
       "config/document",
       "json",
-      "toml/parse"
+      "toml"
     ],
     "actions": [
       "config/document:JsonSettings.entries",

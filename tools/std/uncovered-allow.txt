@@ -82,7 +82,6 @@ operators/Subtracting
 size/Sizing
 time/Timing
 time/zone/TimeZone
-toml/value/TomlMaybeReader
 url/query/ParameterParsing
 url/query/QueryMaybeValue
 url/value/UrlComponentText

@@ -11,29 +11,25 @@ module config/document v1.0.0;
 // is `{"server.port": 8080}`. An array of scalars is a setting with several values. The name of the document is the source
 // of its settings and stands in every failure.
 
-import "async/atomic" take Atomic;
-import "collections/sequence" take Sequencing;
 import "config" take Setting, SettingSource, Settings, SettingError;
 import "config/ini" take IniDocument, ParsedIni, IniError;
 import "json" take Json, JsonKind, JsonError, ParsedJson;
-import "toml/parse" take ParsedToml, InvalidToml;
-import "toml/value" take TomlTable, TomlValue, TomlVisitor, TomlMember, TomlLocalDate,
-    TomlLocalTime, TomlLocalDateTime, TomlOffsetDateTime;
+import "toml" take ParsedToml, Toml, TomlError, TomlKind;
 
 // A TOML document as settings. Dates, times and numbers are their text.
 object TomlSettings does SettingSource {
     has text, name is string;
-    has table is Maybe<TomlTable>;
+    has table is Maybe<Toml>;
 
     // The text of a document called name. A mistake in it is SettingError.invalid with the line and the column.
     TomlSettings(text is string, name is string) {
         self.text = text;
         self.name = name;
-        table = Maybe<TomlTable>.none;
+        table = Maybe<Toml>.none;
     }
 
     // A document that was read already.
-    TomlSettings(document is TomlTable, name is string) {
+    TomlSettings(document is Toml, name is string) {
         text = "";
         self.name = name;
         table = Maybe.some(document);
@@ -41,20 +37,28 @@ object TomlSettings does SettingSource {
 
     // The settings, in the order of the document.
     entries() is @Setting {
-        let walk = TomlWalk(key: "", source: name);
-        self.document().accept(walk);
-        walk.settings();
+        let document = self.document();
+        confirm document.kind() == TomlKind.table_value
+            else throw SettingError.unsupported("", "the document is not a table", name);
+        TomlWalk(key: "", source: name).members(document);
     }
 
-    hidden document() is TomlTable {
+    hidden document() is Toml {
         match table {
             case Maybe.some(document): document;
             case Maybe.none {
                 try {
                     ParsedToml(text).root();
                 }
-                catch InvalidToml.located(offset, line, column, message) {
+                catch TomlError.malformed(offset, line, column, message) {
                     throw SettingError.invalid(name, line, column, message);
+                }
+                catch failure is TomlError {
+                    throw SettingError.unsupported(
+                        "",
+                        "the document is too large or too deep",
+                        name
+                    );
                 }
             }
         }
@@ -219,124 +223,54 @@ hidden object JsonWalk {
     }
 }
 
-// The settings below one place of a TOML document: the visitor of the value that stands there.
-hidden object TomlWalk does TomlVisitor {
+// The settings below one place of a TOML document.
+hidden object TomlWalk {
     has key, source is string;
-    has found is Atomic<@Setting>;
 
     TomlWalk(key is string, source is string) {
         self.key = key;
         self.source = source;
+    }
+
+    members(value is Toml) is @Setting {
+        let names = value.names();
+        let values = value.values();
+        let start = if key == "": "" else: key + ".";
         let nothing is @Setting = [];
-        found = Atomic(nothing);
+        (0..names.size())
+            .reduce(nothing) -> all, at {
+                all + TomlWalk(key: start + names[at], source: source).settings(values[at]);
+            };
     }
 
-    settings() is @Setting { found.value(); }
-
-    text(value is string) is void {
-        found.replace([Setting(key: key, value: value, source: source)]);
-    }
-
-    integer(value is int) is void { self.text(value.string()); }
-
-    real(value is float) is void { self.text(value.string()); }
-
-    infinity(negative is bool) is void {
-        self.text(if negative {
-            "-inf";
+    settings(value is Toml) is @Setting {
+        match value.kind() {
+            case TomlKind.table_value: self.members(value);
+            case TomlKind.array_value {
+                [
+                    Setting(
+                        key: key,
+                        values: value.items().map() -> item { self.scalar(item); },
+                        source: source
+                    )
+                ];
+            }
+            else { [Setting(key: key, value: self.scalar(value), source: source)]; }
         }
-        else {
-            "inf";
-        });
     }
 
-    not_a_number() is void { self.text("nan"); }
-
-    boolean(value is bool) is void { self.text(value.string()); }
-
-    local_date(value is TomlLocalDate) is void { self.text(value.string()); }
-
-    local_time(value is TomlLocalTime) is void { self.text(value.string()); }
-
-    local_datetime(value is TomlLocalDateTime) is void { self.text(value.string()); }
-
-    offset_datetime(value is TomlOffsetDateTime) is void { self.text(value.string()); }
-
-    elements(values is Sequencing<TomlValue>) is void {
-        let texts is @string = values.map() -> value {
-            let item = TomlScalar(key: key, source: source);
-            value.accept(item);
-            item.string();
-        };
-        found.replace([Setting(key: key, values: texts, source: source)]);
-    }
-
-    members(members is Sequencing<TomlMember>) is void {
-        let start = if key == "" {
-            "";
+    hidden scalar(value is Toml) is string {
+        match value.kind() {
+            case TomlKind.text_value: value.text();
+            case TomlKind.array_value, TomlKind.table_value {
+                throw SettingError.unsupported(
+                    key,
+                    "an array of settings holds only texts, numbers, booleans and dates",
+                    source
+                );
+            }
+            else { value.string(); }
         }
-        else {
-            key + ".";
-        };
-        let nothing is @Setting = [];
-        found.replace(members.reduce(nothing) -> all, member {
-            let below = TomlWalk(key: start + member.name(), source: source);
-            member.value().accept(below);
-            all + below.settings();
-        });
-    }
-}
-
-// The text of one value of an array, which is no array and no table.
-hidden object TomlScalar does TomlVisitor {
-    has key, source is string;
-    has found is Atomic<string>;
-
-    TomlScalar(key is string, source is string) {
-        self.key = key;
-        self.source = source;
-        found = Atomic("");
-    }
-
-    string() is string { found.value(); }
-
-    text(value is string) is void { found.replace(value); }
-
-    integer(value is int) is void { found.replace(value.string()); }
-
-    real(value is float) is void { found.replace(value.string()); }
-
-    infinity(negative is bool) is void {
-        found.replace(if negative {
-            "-inf";
-        }
-        else {
-            "inf";
-        });
-    }
-
-    not_a_number() is void { found.replace("nan"); }
-
-    boolean(value is bool) is void { found.replace(value.string()); }
-
-    local_date(value is TomlLocalDate) is void { found.replace(value.string()); }
-
-    local_time(value is TomlLocalTime) is void { found.replace(value.string()); }
-
-    local_datetime(value is TomlLocalDateTime) is void { found.replace(value.string()); }
-
-    offset_datetime(value is TomlOffsetDateTime) is void { found.replace(value.string()); }
-
-    elements(values is Sequencing<TomlValue>) is void { throw self.refusal(); }
-
-    members(members is Sequencing<TomlMember>) is void { throw self.refusal(); }
-
-    hidden refusal() is SettingError {
-        SettingError.unsupported(
-            key,
-            "an array of settings holds only texts, numbers, booleans and dates",
-            source
-        );
     }
 }
 
@@ -398,6 +332,14 @@ test "a document that cannot be read names itself and the place" {
         case SettingError.invalid(source, line, column, message): test.is(source, "app.json");
         else { test.ok(false); }
     }
+    test.is(
+        failure(TomlSettings("a = " + "[".repeat(200), "app.toml")),
+        SettingError.unsupported("", "the document is too large or too deep", "app.toml")
+    );
+    test.is(
+        failure(TomlSettings(Toml(1), "app.toml")),
+        SettingError.unsupported("", "the document is not a table", "app.toml")
+    );
     test.is(
         failure(JsonSettings("{\"a\": 1, \"a\": 2}", "app.json")),
         SettingError.invalid("app.json", 1, 10, "duplicate member a")

@@ -5193,14 +5193,16 @@ another one. `EnvironmentError` is `missing(name)` or `invalid(name, value,
 expected)`. `Platform()`, `User()`, `Group("staff")` and `WorkingDirectory()`
 answer when asked; `Storage(Path("/srv"))` is the room on a disk now. `examples/os/` shows each task as a program.
 
-`toml` reads TOML 1.0. `ParsedToml(text).root()` is the document's
-`TomlTable`, and `InvalidToml.located(offset, line, column, message)` names
-what is wrong. A table answers `membership(name)` and `value(name)`, and a
-value is read through a `TomlVisitor`: `text`, `integer`, `real`,
-`boolean`, `elements`, `members` and the four date and time kinds. Those
-keep what was written: `date::Calendar::year`, `time::Clock::second` (60
-stays 60) and `offset::Offset::known` (`-00:00` is not UTC).
-`examples/toml/` shows a whole document walked.
+`toml` reads and writes TOML 1.1. A value is a `Toml`, used as `Json` is:
+`ParsedToml(text).root()` is the table of the document, and
+`config.get("server").int("port")`, `config.list("mirror")` and
+`config.maybe("debug").boolean() else false` read it. `kind()` tells what a
+value is when the program does not know. Dates and times are `Date`,
+`TimeOfDay`, `LocalDateTime` and `ZonedDateTime` of `time`; `inf` and `nan` are
+`TomlSpecial`. `Toml(TomlMember("port", 8080))` builds a table, `config +
+member` and `config - "port"` change it, `string()` writes it. `TomlError` is
+one: `malformed(offset, line, column, reason)` names what is wrong in a text.
+`examples/toml/` shows a whole document walked and written back.
 
 `plist` reads and writes Apple property lists, XML or binary. A value is a
 `Plist`, used as `Json` is: `ParsedPlist(bytes).root()` tells the form by

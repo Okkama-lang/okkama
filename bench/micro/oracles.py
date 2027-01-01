@@ -1287,14 +1287,15 @@ def _w244_toml_table_scalars(i):
     """toml-table-scalars"""
     v = i % 9 + 1
     x = str(v)
-    # port = v, ratio = v.5 (truncated), on, two tags, ports [1, v], host "h<v>", the same value twice.
-    return v + int(float(x + ".5")) + 1 + 2 + v + len("h" + x) + 1
+    # port = v, ratio = v.5 (truncated), on, two tags, ports [1, v], host "h<v>", an integer, eight names, 1, eight values
+    # and eight members.
+    return v + int(float(x + ".5")) + 1 + 2 + v + len("h" + x) + 1 + 8 + 1 + 8 + 8
 
 
 def _w244_toml_table_lists(i):
     """toml-table-lists"""
     v = i % 9 + 1
-    return 2 + 3 + v + 2 + 2 + 2 + 1
+    return 2 + 3 + v + 2 + 2 + 1 + 1 + len("b" + str(v))
 
 
 def _w244_toml_temporal(i):
@@ -1304,19 +1305,21 @@ def _w244_toml_temporal(i):
     day = datetime.date(2026, 1, v)
     at = datetime.time(7, 30 + v)
     local = datetime.datetime(2026, 1, 1, 0, 0, v)
-    return len(when.isoformat()) + len(day.isoformat()) + len(at.isoformat()) + len(local.isoformat())
+    return len(when.isoformat()) + 2 * (len(day.isoformat()) + len(at.isoformat()) + len(local.isoformat()))
 
 
 def _w244_toml_maybe_scalars(i):
     """toml-maybe-scalars"""
     v = i % 9 + 1
-    return v + 0 + 1 + v + 1 + 2 + len("svc" + str(v)) + 1 + len("+05:30")
+    return v + 0 + 1 + v + 1 + 2 + len("svc" + str(v)) + len("2026-01-01T07:30:00+05:30")
 
 
 def _w244_toml_values_built(i):
     """toml-values-built"""
     v = i % 9 + 1
-    return 2 + v + len(datetime.date(2000 + v, v, v).isoformat()) + len("-inf" if v % 2 == 0 else "inf")
+    day = datetime.date(2000 + v, v, v).isoformat()
+    text = f"a = {v + 1}\nday = {day}\nports = [1, {v}]\n\n[server]\non = true\n"
+    return v + (v + 1) + 4 + len(text)
 
 
 def _cbor_round_trip(i):

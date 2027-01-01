@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "toml/parse" take ParsedToml;
+import "toml" take ParsedToml;
 
 // Offset and local dates and times read and written back as strings.
 object Bench {
@@ -13,8 +13,10 @@ object Bench {
         let x = v.string();
         let root = ParsedToml("when = 2026-0" + x + "-01T07:30:00+05:30\nday = 2026-01-0" + x + "\nat = 07:3" + x + ":00\n" +
             "local = 2026-01-01T00:00:0" + x + "\n").root();
-        let total = root.date_time("when").string().length() + root.local_date("day").string().length()
-            + root.local_time("at").string().length() + root.local_date_time("local").string().length();
+        let total = root.zoned("when").string().length() + root.date("day").string().length()
+            + root.time("at").string().length() + root.local("local").string().length()
+            + (root.maybe("day").date() else root.date("day")).string().length() + (root.maybe("at").time() else root.time("at")).string().length()
+            + (root.maybe("local").local() else root.local("local")).string().length();
         self.run(i + 1, n, acc + total % 7);
     }
 }

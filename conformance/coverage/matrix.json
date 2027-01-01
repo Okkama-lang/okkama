@@ -25855,9 +25855,11 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L09.toml.document-visit",
       "L09.toml.rejections"
      ],
      "mandatory_cases": [
+      "L09.toml.document-visit",
       "L09.toml.rejections"
      ],
      "requirement": "required"
@@ -25886,25 +25888,22 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.TOML.PARSE",
+   "contract": "STD.TOML",
    "discrepancies": [],
    "family": "Standard library: toml",
    "scope": "stdlib",
    "spec_refs": [
-    "std/toml/parse.ok"
+    "std/toml.ok"
    ],
    "status": "mandatory",
-   "title": "std toml/parse public contract (InvalidToml, InvalidTomlBudget, ParsedToml)"
+   "title": "std toml public contract (ParsedToml, Toml, TomlError, TomlKind, TomlMaybeReader, TomlMember, TomlSpecial)"
   },
   {
    "aspects": {
     "boundary": {
-     "cases": [
-      "L09.toml.document-visit"
-     ],
-     "mandatory_cases": [
-      "L09.toml.document-visit"
-     ],
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
      "requirement": "required"
     },
     "interaction": {
@@ -25919,24 +25918,21 @@
      "requirement": "required"
     },
     "normal": {
-     "cases": [
-      "L09.toml.document-visit"
-     ],
-     "mandatory_cases": [
-      "L09.toml.document-visit"
-     ],
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
      "requirement": "required"
     }
    },
-   "contract": "STD.TOML.VALUE",
+   "contract": "STD.TOML.INTERNAL.TREE",
    "discrepancies": [],
    "family": "Standard library: toml",
    "scope": "stdlib",
    "spec_refs": [
-    "std/toml/value.ok"
+    "std/toml/internal/tree.ok"
    ],
    "status": "mandatory",
-   "title": "std toml/value public contract (DuplicateTomlMember, InvalidTomlDate, InvalidTomlLimit, InvalidTomlOffset, InvalidTomlSize, InvalidTomlTime, MissingTomlMember, TomlArray, TomlBoolean, TomlFloat, TomlInfinity, TomlInteger, TomlKindMismatch, TomlLimitExceeded, TomlLocalDate, TomlLocalDateTime, TomlLocalTime, TomlMaybeReader, TomlMember, TomlNaN, TomlOffset, TomlOffsetDateTime, TomlString, TomlTable, TomlValue, TomlVisitor)"
+   "title": "std toml/internal/tree public contract (TomlNode, TomlPlace)"
   },
   {
    "aspects": {
@@ -31616,7 +31612,9 @@
    "STD.TEXT [normal]",
    "STD.TEXT [boundary]",
    "STD.TEXT [invalid]",
-   "STD.TOML.VALUE [invalid]",
+   "STD.TOML.INTERNAL.TREE [normal]",
+   "STD.TOML.INTERNAL.TREE [boundary]",
+   "STD.TOML.INTERNAL.TREE [invalid]",
    "STD.UNICODE.CHARACTER [normal]",
    "STD.UNICODE.CHARACTER [boundary]",
    "STD.UNICODE.CHARACTER [invalid]",
@@ -31893,6 +31891,7 @@
    "STD.TESTING.SNAPSHOT",
    "STD.TESTING.TIME",
    "STD.TEXT",
+   "STD.TOML.INTERNAL.TREE",
    "STD.UNICODE.CHARACTER",
    "STD.URL.FORM",
    "STD.UUID.GENERATION",
@@ -31916,5 +31915,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "db85ec13aa069f53effe3b4612ed3a17e341149f59ce17d8f3027466d0ad49f0"
+ "suite_tree_sha256": "d2359b4afe9ef9c33b3e677579f92b2dcee4fd969d4ce2bbeccd1ecb9965d377"
 }

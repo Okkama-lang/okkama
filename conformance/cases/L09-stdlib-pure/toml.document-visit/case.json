@@ -1,18 +1,12 @@
 {
   "schema": "ocs-case/2",
   "id": "L09.toml.document-visit",
-  "title": "TOML documents parse into ordered nominal values",
-  "purpose": "Traverse a parsed TOML document through its visitor protocol.",
+  "title": "TOML documents parse into ordered values",
+  "purpose": "Traverse a parsed TOML document by the kinds of its values.",
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.TOML.PARSE",
-      "aspects": [
-        "normal"
-      ]
-    },
-    {
-      "contract": "STD.TOML.VALUE",
+      "contract": "STD.TOML",
       "aspects": [
         "normal",
         "boundary"
@@ -37,16 +31,15 @@
     }
   },
   "spec_refs": [
-    "std/toml/parse.ok",
-    "std/toml/value.ok",
-    "TOML 1.0.0"
+    "std/toml.ok",
+    "TOML 1.1.0"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "TOML 1.0: basic and literal strings, integers, floats, booleans, arrays, local dates and a [server] table; the module preserves insertion order and accept() issues exactly one visitor callback per value."
+    "expected_basis": "TOML 1.1: basic and literal strings, integers, floats, booleans, arrays, local dates and a [server] table; members keep the order of the document."
   },
   "status": "mandatory"
 }

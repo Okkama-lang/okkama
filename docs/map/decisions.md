@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## TOML has the words of `json` and the dates of `time` (#1851, 2027-01-01)
+
+One value, one error, `kind()` in place of a visitor. What `time` does not have (year 0000, second 60, an unknown offset) is not read. TOML 1.1, all in Okkama.
+Details in docs/std-revision-log.md.
+
 ## A value of `time` reads and writes its own text (#1850, 2027-01-01)
 
 ISO 8601 by itself, a pattern when told; no readers, writers or formatters beside the values. `Duration(seconds is rat)` stays the only numeric constructor

@@ -8,6 +8,42 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `toml`: #1851. Done 2027-01-01
+
+**What was wrong.** To read a file of settings a program imported two modules, and to walk it wrote a visitor of twelve actions. Four date types beside
+those of `time`, a type for each kind of value, ten error enums. Nothing was written. TOML 1.0. Limits that had to be given all together.
+
+**API.** The table is in the changelog. `toml`: `Toml`, `TomlMember`, `TomlKind`, `TomlSpecial`, `TomlMaybeReader`, `ParsedToml`, `TomlError`. The tree is in
+`toml/internal/tree`, as in `plist`.
+
+**Behaves differently.**
+- TOML 1.1.0. Year 0000, second 60 and an unknown offset (`-00:00`) are not kept: `time` has no such values. Digits after the ninth of a second are cut.
+- Offsets in errors are bytes, as in `json`; columns are characters. Places of values are RFC 6901 pointers.
+- Limits: 128 levels, 1048576 values, 16 MiB (were 64, 10000, 1 Mi characters, 1024 members of a table).
+- A key given twice is found when its table is finished or asked for, so a mistake in the text after it may be told first.
+- `TomlSettings` of `config/document` takes a `Toml`; a float is its TOML text (`2.0`, was `2`); a document past the limits is `SettingError.unsupported`.
+- The text has plain members first, then tables under headers. Comments are not kept.
+
+**Speed**, ns; Python is `tomllib` 3.
+
+| | Before | Now | Python |
+|---|---|---|---|
+| a document of one member | 1085 | 648 | 2031 |
+| a small file of settings, 20 values | 13640 | 13619 | 41232 |
+| 200 tables of 5 members | 943152 | 711972 | 2752722 |
+| text by name | 236 | 29 | |
+| integer of a table below | 773 | 52 | |
+| two texts of an array | 1293 | 91 | |
+| the small file written | – | 4761 | |
+
+**How.** A scan over the bytes. Regexes judge numbers with signs, fractions and dates; a plain integer needs none. Members join the end of their table, and the
+map of names is built once, from an empty one: a map that starts from a stored one is copied at each step, which made large tables three times slower.
+
+**Checked** with toml-test 2.2.0, its list for TOML 1.1.0: all 681 cases, and what the writer makes of each valid one is read back the same.
+
+**Decided.** No native reader: it is faster than Python's without one. No typed lists (`texts(name)`): `list(name)` as in `plist`. An infinity is not a float,
+as floats of the language are finite.
+
 ## `time`: #1850. Done 2027-01-01
 
 **What was wrong.** Nine modules, so a program that read a date, added a day and printed it imported three. Values did not know their own text: readers

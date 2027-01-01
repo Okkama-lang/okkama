@@ -5394,14 +5394,16 @@ value, expected)`. `Platform()`, `User()`, `Group("staff")` и
 `WorkingDirectory()` отвечают, когда их спрашивают; `Storage(Path("/srv"))` —
 место на диске сейчас. `examples/os/` показывает каждую задачу программой.
 
-`toml` читает TOML 1.0. `ParsedToml(text).root()` — `TomlTable`
-документа, а `InvalidToml.located(offset, line, column, message)` называет
-ошибку. Таблица отвечает на `membership(name)` и `value(name)`, а значение
-читают через `TomlVisitor`: `text`, `integer`, `real`, `boolean`,
-`elements`, `members` и четыре вида дат и времени. Те хранят записанное:
-`date::Calendar::year`, `time::Clock::second` (60 остаётся 60) и
-`offset::Offset::known` (`-00:00` — не UTC). `examples/toml/` показывает
-обход целого документа.
+`toml` читает и пишет TOML 1.1. Значение — это `Toml`, и работают с ним как с
+`Json`: `ParsedToml(text).root()` — таблица документа, а читают её
+`config.get("server").int("port")`, `config.list("mirror")` и
+`config.maybe("debug").boolean() else false`. `kind()` говорит, что это за
+значение, когда программа этого не знает. Даты и время — `Date`, `TimeOfDay`,
+`LocalDateTime` и `ZonedDateTime` из `time`; `inf` и `nan` — `TomlSpecial`.
+`Toml(TomlMember("port", 8080))` собирает таблицу, `config + member` и
+`config - "port"` меняют её, `string()` записывает. Ошибка одна, `TomlError`:
+`malformed(offset, line, column, reason)` называет место и причину в тексте.
+`examples/toml/` показывает обход целого документа и запись.
 
 `plist` читает и пишет property list'ы Apple, XML или двоичные. Значение —
 это `Plist`, и работают с ним как с `Json`: `ParsedPlist(bytes).root()` сам

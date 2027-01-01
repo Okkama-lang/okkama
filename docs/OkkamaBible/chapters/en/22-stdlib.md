@@ -630,13 +630,14 @@ an explicit step (`Utf8Encoded`); no encoding guesses a character set.
 `ParsedToml(text).root()` is a table read like a json object: `text`, `int`
 and `get` name a key and the type the program wants there, and a key that
 may be missing goes through `maybe`, whose answer is a `Maybe` the program
-settles with `else`. An array of tables (`[[mirror]]`) is `tables(name)`, an
-array of plain tables the loop takes one by one. Nothing is parsed when the
-object is made; the text is read at the first question, and a mistake in it
-(here a key given twice) is `InvalidToml` with the offset, line and column
-of the failed read. TOML's `inf` and `nan` are values of their own
-(`TomlInfinity`, `TomlNaN`), never a float, because Okkama's floats are
-finite. The module only reads: the library has no TOML writer.
+settles with `else`. An array, of tables too (`[[mirror]]`), is `list(name)`,
+which the loop takes one by one. Nothing is parsed when the object is made:
+`root()` reads the text, and a mistake in it (here a key given twice) is
+`TomlError.malformed` with the offset, the line and the column. Dates and times
+are those of `time`. TOML's `inf` and `nan` are read by `special(name)`, never
+as a float, because Okkama's floats are finite. A table changes by member, as a
+json object does, `server + TomlMember("port", 9090)` and `server - "port"`, and
+`string()` writes the document; comments are not kept.
 
 ### Documents: `xml`
 

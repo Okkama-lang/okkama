@@ -1,108 +1,92 @@
 module examples/toml/read v1.0.0;
 
-import "collections/sequence" take Sequencing;
 import "io/stdout" take Stdout;
-import "toml/parse" take ParsedToml, InvalidToml;
-import "toml/value" take TomlLocalDate, TomlLocalDateTime, TomlLocalTime, TomlMember,
-    TomlOffsetDateTime, TomlTable, TomlValue, TomlVisitor;
+import "toml" take ParsedToml, Toml, TomlError, TomlKind, TomlMember;
 
 // Parse a TOML document, read the values a program needs by name, as json
-// values are read, then print every value with its dotted name through a
-// visitor: each kind of TOML value arrives in its own action, tables and
-// arrays included. Dates and times keep the fields they were written with.
+// values are read, then print every value with its dotted name: the kind of a
+// value says what it is. At the end change the document and write it back.
 
-object Printer does TomlVisitor {
+object Printer {
     has out is Stdout;
-    has name is string;
 
-    Printer(:out, :name);
-
-    text(value is string) is void {
-        out.writeln(name + " = \"" + value + "\"");
+    Printer(out is Stdout) {
+        self.out = out;
     }
 
-    integer(value is int) is void {
-        out.writeln(name, " = ", value);
-    }
-
-    real(value is float) is void {
-        out.writeln(name, " = ", value);
-    }
-
-    infinity(negative is bool) is void {
-        out.writeln(name + " = " + if negative { "-inf"; } else { "inf"; });
-    }
-
-    not_a_number() is void {
-        out.writeln(name + " = nan");
-    }
-
-    boolean(value is bool) is void {
-        out.writeln(name, " = ", value);
-    }
-
-    elements(values is Sequencing<TomlValue>) is void {
-        out.writeln(name, " = ", values.size(), " values:");
-        for (0..values.size()) -> index {
-            values.item(index).accept(Printer(out: out, name: name + "[" + index.string() + "]"));
+    print(value is Toml, name is string) is void {
+        match value.kind() {
+            case TomlKind.table_value {
+                for value.members() -> member {
+                    let below = member::Entry::name;
+                    self.print(member::Entry::value, if name == "": below else: name + "." + below);
+                }
+            }
+            case TomlKind.array_value {
+                out.writeln(name, " = ", value.size(), " values:");
+                for 0..value.size() -> index {
+                    self.print(value.at(index), name + "[" + index.string() + "]");
+                }
+            }
+            case TomlKind.date_value {
+                out.writeln(
+                    name,
+                    " = date ",
+                    value.date(),
+                    ", year ",
+                    value.date()::Calendar::year
+                );
+            }
+            case TomlKind.time_value {
+                out.writeln(name, " = time ", value.time(), ", hour ", value.time()::Clock::hour);
+            }
+            case TomlKind.zoned_value {
+                out.writeln(name, " = moment ", value.zoned(), ", offset ", value.zoned().offset());
+            }
+            else { out.writeln(name, " = ", value); }
         }
-    }
-
-    members(values is Sequencing<TomlMember>) is void {
-        for values -> member {
-            let path = if name.empty() { member.name(); } else { name + "." + member.name(); };
-            member.value().accept(Printer(out: out, name: path));
-        }
-    }
-
-    local_date(value is TomlLocalDate) is void {
-        out.writeln(name, " = date ", value, ", year ", value::Calendar::year);
-    }
-
-    local_time(value is TomlLocalTime) is void {
-        out.writeln(name, " = time ", value, ", hour ", value::Clock::hour);
-    }
-
-    local_datetime(value is TomlLocalDateTime) is void {
-        out.writeln(name, " = local ", value);
-    }
-
-    offset_datetime(value is TomlOffsetDateTime) is void {
-        out.writeln(name, " = instant ", value, ", offset ", value.offset()::Offset::minutes, " min");
     }
 }
 
 main() is int {
     let out = Stdout();
-    let document is TomlTable = ParsedToml(
+    let document = ParsedToml(
         "title = \"Okkama\"\n" +
-        "released = 2026-11-11\n" +
-        "backup = 03:30:00\n" +
-        "\n" +
-        "[database]\n" +
-        "ports = [5432, 5433]\n" +
-        "timeout = 2.5\n" +
-        "enabled = true\n" +
-        "checked = 2026-11-11T09:15:00+03:00\n" +
-        "\n",
+            "released = 2026-11-11\n" +
+            "backup = 03:30:00\n" +
+            "\n" +
+            "[database]\n" +
+            "ports = [5432, 5433]\n" +
+            "timeout = 2.5\n" +
+            "enabled = true\n" +
+            "checked = 2026-11-11T09:15:00+03:00\n" +
+            "\n",
     ).root();
 
     let database = document.get("database");
     out.writeln(
-        document.text("title"), ": ports ", database.ints("ports").size(), ", timeout ", database.float("timeout"),
-        ", owner ", document.maybe("owner").text() else "nobody"
+        document.text("title"),
+        ": ports ",
+        database.list("ports").size(),
+        ", timeout ",
+        database.float("timeout"),
+        ", owner ",
+        document.maybe("owner").text() else "nobody"
     );
 
-    document.accept(Printer(out: out, name: ""));
-    out.writeln("has owner: ", document.membership("owner"));
+    Printer(out).print(document, "");
+    out.writeln("has owner: ", document.has("owner"));
 
     let broken = try {
         ParsedToml("a = 1\na = 2\n").root();
         "parsed";
     }
-    catch InvalidToml.located(offset, line, column, message) {
+    catch TomlError.malformed(offset, line, column, message) {
         "line " + line.string() + ": " + message;
     };
     out.writeln(broken);
+
+    let changed = database + TomlMember("timeout", 4.0) - "checked";
+    out.write((document + TomlMember("database", changed)).string());
     0;
 }

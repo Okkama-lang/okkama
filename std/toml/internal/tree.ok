@@ -1,0 +1,41 @@
+module toml/internal/tree v1.0.0;
+
+// What a Toml holds, and where in its document it was found. Internal to toml; programs do not import it.
+
+import "time" take Date, Duration, Instant, LocalDateTime, TimeOfDay;
+
+// The value itself. A table keeps its members in order, and the place of each name among them.
+enum TomlNode = (
+    // true or false.
+    boolean(value is bool),
+    // An integer.
+    int(value is int),
+    // A float.
+    float(value is float),
+    // An infinity or NaN, as it is spelled.
+    special(text is string),
+    // A text.
+    text(value is string),
+    // A day.
+    date(value is Date),
+    // A time of day.
+    time(value is TimeOfDay),
+    // A day and a time.
+    local(value is LocalDateTime),
+    // A moment with its offset from UTC.
+    zoned(value is Instant, offset is Duration),
+    // An array.
+    array(items is @TomlNode),
+    // A table.
+    table(names is @string, values is @TomlNode, places is %string:int)
+);
+
+// The way from the root of the document to a value, spelled only when it is asked for.
+enum TomlPlace = (
+    // The whole document.
+    root,
+    // A member of a table.
+    member(above is TomlPlace, name is string),
+    // An item of an array.
+    item(above is TomlPlace, index is int)
+);

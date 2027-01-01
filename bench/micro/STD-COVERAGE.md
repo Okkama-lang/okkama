@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-251 of 307 non-runtime module files have an explicitly declared measured action.
+250 of 307 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -288,8 +288,8 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `text` | text-indent, text-layout-new |
 | `time` | date-shift, date-format, iso-date, instant-shift, time-of-day, duration-add, iso-text, local-datetime-shift, rfc3339-parse, fixed-zone, http-server-policy-handling-timeout, http-sse-retry, websocket-server-protocols, time-date-work, time-weekday, time-clock-work, time-duration-work, time-local-work, time-format-work, time-zone-work, time-fixed-today, io-timed-reading, calendar-month-items |
 | `time/zone` | fixed-zone, time-zone-work, time-fixed-today |
-| `toml/parse` | toml-parse, config-document-work |
-| `toml/value` | toml-parse, toml-table-scalars, toml-table-lists, toml-temporal, toml-maybe-scalars, toml-values-built |
+| `toml` | toml-parse, toml-table-scalars, toml-table-lists, toml-temporal, toml-maybe-scalars, toml-values-built, config-document-work |
+| `toml/internal/tree` | — |
 | `unicode/character` | unicode-category, unicode-numeric-value |
 | `unicode/normalization` | normalize-nfc |
 | `url/form` | form-parse, url-form |

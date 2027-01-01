@@ -6,10 +6,10 @@
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.TOML.PARSE",
+      "contract": "STD.TOML",
       "aspects": [
-        "invalid",
-        "boundary"
+        "boundary",
+        "invalid"
       ]
     }
   ],
@@ -32,15 +32,15 @@
     }
   },
   "spec_refs": [
-    "std/toml/parse.ok",
-    "TOML 1.0.0"
+    "std/toml.ok",
+    "TOML 1.1.0"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "TOML 1.0 forbids redefining a key (reported on line 2) and requires integers to fit signed 64-bit; std/toml reports InvalidToml with source coordinates."
+    "expected_basis": "TOML 1.1 forbids redefining a key (reported on line 2) and requires integers to fit signed 64-bit; std/toml reports TomlError.malformed with source coordinates."
   },
   "status": "mandatory"
 }

@@ -7,6 +7,14 @@ database.ports[0] = 5432
 database.ports[1] = 5433
 database.timeout = 2.5
 database.enabled = true
-database.checked = instant 2026-11-11T09:15:00+03:00, offset 180 min
+database.checked = moment 2026-11-11T09:15:00+03:00, offset 3h
 has owner: false
-line 2: duplicate TOML key
+line 2: the key a is there already
+title = "Okkama"
+released = 2026-11-11
+backup = 03:30:00
+
+[database]
+ports = [5432, 5433]
+timeout = 4.0
+enabled = true
