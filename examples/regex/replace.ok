@@ -1,38 +1,28 @@
 module examples/regex/replace v1.0.0;
 
-import "regex/pattern" take Regex;
-import "regex/replace" take RegexSubstitution, LiteralRegexReplacement, ExpandedRegexReplacement;
+import "regex" take Regex, RegexMatch;
 import "io/stdout" take Stdout;
 
-// Replace matches, by a literal or a template with groups, and split text.
-// The dialect has no lookahead or backreferences: it is portable and linear.
+// Replace matches by a text, by a template with groups or by what an action
+// makes of each, and split text. For a pattern the program knows,
+// `text =~ s/…/…/` is shorter; here the patterns are values.
 
 main() is int {
     let out = Stdout();
     // Every group of four digits followed by a space: all but the last.
-    let masked = RegexSubstitution(
-        origin: "card 4111 1111 1111 1234",
-        regex: Regex("\\d{4} "),
-        replacing: LiteralRegexReplacement("**** "),
-    );
-    out.writeln(masked, " (", masked.amount(), " replaced)");
+    out.writeln(Regex("\\d{4} ").replaced("card 4111 1111 1111 1234", "**** "));
 
-    let swapped = RegexSubstitution(
-        origin: "Lovelace, Ada; Hopper, Grace",
-        regex: Regex("(?<last>\\w+), (?<first>\\w+)"),
-        replacing: ExpandedRegexReplacement("${first} ${last}"),
-    );
-    out.writeln(swapped.string());
+    let name = Regex("(?<last>\\w+), (?<first>\\w+)");
+    out.writeln(name.expanded("Lovelace, Ada; Hopper, Grace", "${first} ${last}"));
+    let loud = (found is RegexMatch) is string {
+        found.text("first") + " " + found.text("last").upper();
+    };
+    out.writeln(name.replaced("Lovelace, Ada; Hopper, Grace", loud));
 
-    out.writeln(Regex("\\s+").replaced(origin: "too   many    spaces", by: " "));
+    out.writeln(Regex("\\s+").replaced("too   many    spaces", " "));
 
-    let once = RegexSubstitution(
-        origin: "a-b-c-d",
-        regex: Regex("-"),
-        replacing: LiteralRegexReplacement(" "),
-        limit: 2,
-    );
-    out.writeln(once.string());
+    // The first two only.
+    out.writeln(Regex("-").replaced("a-b-c-d", " ", 2));
 
     for Regex("\\s*[,;]\\s*").parts("one, two;three ,four") -> field {
         out.writeln("[" + field + "]");

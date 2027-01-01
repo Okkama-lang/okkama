@@ -5646,10 +5646,10 @@ answers `sample()`: `Choices(colors)`, `WeightedChoices(values, weights)`,
 
 `regex` is what stands behind the regexes of the language (Section 6.1), for
 patterns that are data, a part of a text and replacements that are computed:
-`FirstRegexMatch(origin: text, regex: Regex("\\d+")).text()`,
-`for RegexMatches(origin: text, regex: pattern) -> found`, `RegexParts` to split, and
-`RegexSubstitution` with `ExpandedRegexReplacement("${last}, ${first}")` to
-replace. Offsets count Unicode scalars.
+`Regex("\\d+").first(text)`, `.entire(text)`, `.all(text)`, `.parts(text)`,
+`.replaced(text, "-")` and `.expanded(text, "${last}, ${first}")`;
+`for RegexMatches(text, pattern) -> found` reads a long text as it goes.
+Offsets count Unicode scalars.
 
 `io`, `text` and `unicode`: `Stdout().writeln(…)`, `Stdin().line()` and
 `for Stdin() -> line` (#221);
@@ -6544,40 +6544,41 @@ search in a part of a text; `qr/…/` is a `Regex` too.
 Two layers implement it: the declaration-only `runtime/regex` module behind a
 native provider, with patterns, queries and matches as opaque states — no
 host engine objects and no capture globals visible to Okkama code — and the
-`regex/*` modules written in Okkama over those primitives:
+`regex` module written in Okkama over those primitives:
 
 <!-- check: body -->
 ```typescript okkama
-import "regex/pattern" take Regex, RegexFlag;
+import "regex" take Regex, RegexFlag, RegexMatch;
 
 let pattern = Regex("([a-z]+)");
 pattern.found("okkama");                        // true
 pattern.first("123okkama!");                    // Maybe<RegexMatch>: some, text() is "okkama"
 pattern.all("one 2 two").map() -> found { found.text(); };   // ["one", "two"]
-pattern.replaced(origin: "one two", by: "_");   // "_ _"
+pattern.replaced("one two", "_");               // "_ _"
+pattern.expanded("one two", "<$1>");            // "<one> <two>"
+pattern.replaced("one two", (found is RegexMatch) is string { found.text().upper(); });   // "ONE TWO"
 Regex(",\\s*").parts("a, b,,c");               // ["a", "b", "", "c"]
-Regex("OK", [RegexFlag.ignore_case]).found("okkama");   // true
+Regex("OK", RegexFlag.ignore_case).found("okkama");   // true
 ```
 
 - Results are explicit immutable values: no "last match" state and no null
-  for a failed match. `first` answers a `Maybe<RegexMatch>`; where a match is
-  required, `FirstRegexMatch(origin:, regex:)` from `regex/search` throws
-  `NoRegexMatch` instead.
-- A match gives its `text()`, `range()`, numbered `capture(i)` and named
-  `group(name)`. An optional group that did not take part answers
-  `matched()` with `false`, and asking its `text()` throws
-  `UnmatchedRegexCapture`.
+  for a failed match. `first`, `prefix` (a match at the beginning) and `entire`
+  (one of the whole text) answer a `Maybe<RegexMatch>`, so a match that must be
+  there is `pattern.first(text) else throw …`. They and `all` also take `start`
+  and `stop`, for a part of the text.
+- A match gives its `text()`, `start()` and `end()`, and its groups by name or
+  by number: `text("year")`, `int(1)`, `has("day")`. A group that may have taken
+  no part is read with `maybe("day").text()`; asking its `text("day")` throws
+  `RegexError.unmatched`.
 - Offsets count code points, consistently with `string.length()` and
   `.slice()`.
 - Flags are a closed enum, `RegexFlag` (`ascii`, `ignore_case`, `multiline`,
   `dot_all`, `verbose`).
 - `replaced` is literal: `$1`, backslashes and braces are not expanded.
-  Capture-expanding and computed replacements go through `RegexSubstitution`
-  with a replacement policy (`ExpandedRegexReplacement`, or any object that
-  does `ReplacingRegexMatch`), and `RegexParts` splits with a limit
-  (`regex/replace`, `regex/split`).
-- A malformed pattern throws `InvalidRegex` with the exact offset at the first
-  action that needs the compiled pattern. Construction only keeps the
+  `expanded` puts the groups in, and `replaced` with an action computes each
+  replacement. They and `parts`, which splits, take a limit too.
+- A malformed pattern throws `RegexError.pattern` with the exact offset at the
+  first action that needs the compiled pattern. Construction only keeps the
   expression and flags; the pattern compiles once, on first use, and is kept.
 ### 31.4 Private fields and owner operations
 
@@ -6947,7 +6948,7 @@ conformance cases under `conformance/cases/` and implementation tests under
   (Chapter 13);
 - native declarations, canonical providers, `NativeFailure`, opaque handles,
   and the bundled `runtime/*` modules (Chapter 27), with `debug`'s
-  `Dump` and `regex/pattern`'s `Regex` above them;
+  `Dump` and `regex`'s `Regex` above them;
 - exact `json` values, strict parsing and writing in the runtime, readers
   with RFC 6901 pointers and one `JsonError`.
 

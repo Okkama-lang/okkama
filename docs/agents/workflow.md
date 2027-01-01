@@ -58,9 +58,9 @@ one. A message that ends with `Write: …` gives the text to write; take it. Exi
 a `check` of its own.
 
 Without errors it prints its warnings, which keep exit status 0. One of them is check's own: a string literal given
-to `Regex(expression)` that is not Regex Dialect 1, at the place the constructor's `InvalidRegex` would name:
+to `Regex(expression)` that is not Regex Dialect 1, at the place its `RegexError.pattern` would name:
 
-    app.ok:4:23: warning: Regex throws InvalidRegex at offset 3: invalid regex expression
+    app.ok:4:23: warning: Regex throws RegexError.pattern at offset 3: invalid regex expression
 
 A regex literal (`m/…/`, `s/…/…/`, `qr/…/`) has no such warning: a mistake in it is a compile error. A pattern built
 at run time is validated when the regex is first used.

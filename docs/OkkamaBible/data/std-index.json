@@ -111,6 +111,10 @@
     "Random numbers and bytes, and what is drawn with them."
    ],
    [
+    "regex",
+    "A regex that the program knows is a literal of the language (#1546): `text =~ m/…/`, `text =~ s/…/…/` and `qr/…/`, which is a Regex; a mistake in it is a compile error."
+   ],
+   [
     "representation",
     "A recursive, synchronous description independent of its consumer."
    ],
@@ -811,36 +815,6 @@
     "Work on many items at once, in processes, so that it uses all the processors."
    ]
   ],
-  "regex": [
-   [
-    "regex/escape",
-    "EscapedRegex converts arbitrary text into one literal Dialect 1 expression."
-   ],
-   [
-    "regex/match",
-    "RegexMatching is the observable surface shared by mandatory search results and matches yielded by RegexMatches."
-   ],
-   [
-    "regex/pattern",
-    "A regex that the program knows is a literal of the language (#1546): `text =~ m/…/`, `text =~ s/…/…/` and `qr/…/`, which is a Regex; a mistake in it is a compile error."
-   ],
-   [
-    "regex/range",
-    "RegexRange describes a half-open interval [start, end) inside regex input."
-   ],
-   [
-    "regex/replace",
-    "Matches of a pattern replaced in a text."
-   ],
-   [
-    "regex/search",
-    "The language has the everyday forms: `text =~ m/…/` and, for every match, `for text =~ m/…/g -> found { … }`."
-   ],
-   [
-    "regex/split",
-    "RegexParts is the collection itself."
-   ]
-  ],
   "representation": [
    [
     "representation/checked",
@@ -1034,7 +1008,7 @@
    ],
    [
     "runtime/regex",
-    "The native layer under regex/escape, regex/match, regex/pattern, regex/replace: the calls those modules make into the host runtime."
+    "The native layer under regex: the calls that module makes into the host runtime."
    ],
    [
     "runtime/secret",

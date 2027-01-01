@@ -2,16 +2,17 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "regex/pattern" take Regex;
-import "regex/replace" take RegexSubstitution, LiteralRegexReplacement;
-
+import "regex" take Regex;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let text = "a  b   c" + i.string();
-        self.run(i + 1, n, acc + (RegexSubstitution(origin: text, regex: Regex("\\s+"), replacing: LiteralRegexReplacement(" ")).string().length()) % 7);
+        self.run(i + 1, n, acc + (Regex("\\s+").replaced(text, " ").length()) % 7);
     }
 }
 

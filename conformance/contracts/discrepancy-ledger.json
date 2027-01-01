@@ -503,7 +503,7 @@
       "id": "D-027",
       "subject": "Unicode data versions",
       "sources": [
-        "std/regex/pattern.ok (Unicode 16.0.0)",
+        "std/regex.ok (Unicode 16.0.0)",
         "std/unicode/normalization.ok (Unicode 16.0.0)"
       ],
       "observed": "std pins Unicode 16.0.0; the suite's Python oracle uses an older unicodedata (13.0.0).",
@@ -791,7 +791,7 @@
       "subject": "Regex API",
       "sources": [
         "docs/okkama-spec-11072026.md section 6.9 (`import \"regex\" take Regex, Match`; no named groups)",
-        "std/regex/*.ok (Dialect 1 with named groups; FirstRegexMatch, RegexSubstitution, RegexParts)"
+        "std/regex.ok (Dialect 1 with named groups; Regex, RegexMatch, RegexMatches)"
       ],
       "observed": "okkama-pl (Perl) at git f1ad6d43: implements the std regex/* API.",
       "intended_contract": "The active std/regex modules.",
@@ -802,7 +802,7 @@
         "L09.regex.search-replace-split"
       ],
       "contracts": [
-        "STD.REGEX.PATTERN"
+        "STD.REGEX"
       ]
     },
     {

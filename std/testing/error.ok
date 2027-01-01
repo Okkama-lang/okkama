@@ -9,8 +9,7 @@ import "strings/parse" take Number;
 // test.throws(Type) covers the usual case; these match on the message too.
 
 import "testing/check" take Checking, AsyncChecking, CheckContext, InvalidCheck;
-import "regex/pattern" take Regex;
-import "regex/search" take RegexMatches;
+import "regex" take Regex;
 
 // What a thrown error should look like.
 role ErrorMatching {
@@ -58,7 +57,7 @@ object ErrorRegexMatching does ErrorMatching {
     }
 
     // Whether pattern is found in origin's text.
-    match(origin is Error) is bool { RegexMatches(origin: origin.text(), regex: pattern).found(); }
+    match(origin is Error) is bool { pattern.found(origin.text()); }
 
     // What it expects.
     description() is string { "error matching " + pattern::Source::expression; }

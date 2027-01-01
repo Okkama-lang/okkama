@@ -8,4 +8,4 @@ November 2026
 /health -> health
 03.11.2026 deploy; 14.11.2026 rollback; 16.11.2026 deploy
 nested quantifiers: false
-InvalidRegex.located(13, "invalid regex expression")
+RegexError.pattern(13, "invalid regex expression")

@@ -1,5 +1,11 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A regex does everything itself, and no match is `Maybe.none` (#1837, 2027-01-01)
+
+`Regex` has `found`, `first`, `prefix`, `entire`, `all`, `parts`, `replaced` and `expanded`; a part of the text is two numbers, never an object.
+`replaced` is literal, `expanded` reads a template. One `RegexError`. A whole text is one native call. Part of the std revision: details in
+docs/std-revision-log.md.
+
 ## What draws takes its source last, and the default is the system's (#1836, 2027-01-01)
 
 `Choices(colors)`, `NormalDistribution(0.0, 1.0, random)`. The numbers of a seed are a contract; the order of samples and shuffles changed once,

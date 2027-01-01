@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-272 of 335 non-runtime module files have an explicitly declared measured action.
+266 of 329 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -264,13 +264,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `plist` | plist-parse, plist-write, plist-reads, plist-maybe, plist-binary, plist-changes |
 | `plist/internal/tree` | — |
 | `random` | pcg-bytes, seeded-uniform, random-continuous-work, random-gamma-beta, random-tail-distributions, random-choices-work, random-samples-work, random-pcg-integer |
-| `regex/escape` | regex-escape |
-| `regex/match` | regex-capture, regex-observation, regex-match-groups |
-| `regex/pattern` | regex-replace, regex-pattern-queries, regex-observation, regex-first-text |
-| `regex/range` | regex-range |
-| `regex/replace` | regex-replace, regex-replace-forms |
-| `regex/search` | regex-capture, regex-first-match, regex-prefix-match, regex-entire-match, regex-replace-forms, regex-first-text |
-| `regex/split` | regex-parts |
+| `regex` | regex-replace, regex-escape, regex-searches, regex-match-groups, regex-maybe-groups, regex-walk, regex-rewrites, regex-parts, regex-first-text |
 | `representation` | — |
 | `representation/checked` | — |
 | `representation/json` | — |

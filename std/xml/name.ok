@@ -6,8 +6,7 @@ module xml/name v1.0.0;
 //     name.local_name();          // "feed"
 //     name.lexical();             // "feed", or "atom:feed" with a prefix
 
-import "regex/pattern" take Regex, RegexMatchObservation, RegexQuery;
-import "regex/range" take RegexRange;
+import "regex" take Regex;
 
 // An element or attribute name: a namespace, a local name and a prefix.
 object XmlName {
@@ -66,16 +65,9 @@ object XmlNCName {
             else throw InvalidXml.located(0, "XML name length must be 1..256");
         let start = "A-Z_a-z\\x{C0}-\\x{D6}\\x{D8}-\\x{F6}\\x{F8}-\\x{2FF}\\x{370}-\\x{37D}\\x{37F}-\\x{1FFF}\\x{200C}-\\x{200D}\\x{2070}-\\x{218F}\\x{2C00}-\\x{2FEF}\\x{3001}-\\x{D7FF}\\x{F900}-\\x{FDCF}\\x{FDF0}-\\x{FFFD}\\x{10000}-\\x{EFFFF}";
         let pattern = Regex(
-            "[" + start + "][\\-.0-9\\x{B7}\\x{300}-\\x{36F}\\x{203F}-\\x{2040}" + start + "]*"
+            "^[" + start + "][\\-.0-9\\x{B7}\\x{300}-\\x{36F}\\x{203F}-\\x{2040}" + start + "]*$"
         );
-        confirm RegexMatchObservation(
-            origin: origin,
-            regex: pattern,
-            range: RegexRange(start: 0, end: origin.length()),
-            mode: RegexQuery.entire
-        )
-            .found()
-            else throw InvalidXml.located(0, "invalid XML NCName");
+        confirm pattern.found(origin) else throw InvalidXml.located(0, "invalid XML NCName");
     }
 }
 

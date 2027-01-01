@@ -1325,7 +1325,7 @@ example.ok:17:17: semantic error: Operator + cannot be applied to string and int
 
 `text =~ m/…/` looks for a match, `text !~ m/…/` is true when there is none,
 `text =~ s/…/…/` gives the new string and `qr/…/` is a `Regex` value
-(`regex/pattern`). No import is needed. The command is always written: `/…/`
+(`regex`). No import is needed. The command is always written: `/…/`
 alone is a compile error. Braces are the other delimiter, for patterns with
 slashes: `m{^/usr/}`, `s{a}{b}`, `qr{…}`. A pattern is checked at compile time,
 and no pattern takes more than linear time.
@@ -1390,7 +1390,7 @@ ab not found
 replaces the first match. In the replacement `$1` and `${name}` are groups
 (empty when they took no part), `$0` the whole match and `$$` a dollar sign; a
 group the pattern does not have is an error. Escapes: `\n \r \t \\ \/ \{ \} \"
-\u{…}`. To compute a replacement use `RegexSubstitution` of `regex/replace`.
+\u{…}`. To compute a replacement, give `qr/…/.replaced` an action.
 
 **Flags:** `i` ignore case, `m` `^` and `$` at every line, `s` `.` matches a
 line break, `x` spaces and `#` comments in the pattern, which may then span

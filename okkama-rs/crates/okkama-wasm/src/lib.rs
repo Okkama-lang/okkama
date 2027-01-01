@@ -970,12 +970,12 @@ mod tests {
     #[test]
     fn check_warns_about_an_invalid_regex_literal() {
         let workspace = Workspace::default();
-        let source = "module play v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\d(\").found(\"1\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
+        let source = "module play v1.0.0;\n\nimport \"regex\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\d(\").found(\"1\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
         let response = workspace.check(&json!({"source": source, "path": "main.ok"}));
         assert_eq!((response["ok"].clone(), response["code"].clone()), (json!(true), json!(0)), "{response}");
         assert_eq!(
             response["stderr"],
-            "main.ok:6:16: warning: Regex throws InvalidRegex at offset 3: invalid regex expression\n",
+            "main.ok:6:16: warning: Regex throws RegexError.pattern at offset 3: invalid regex expression\n",
             "{response}"
         );
         let found = &response["diagnostics"][0];

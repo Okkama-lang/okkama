@@ -39,8 +39,8 @@ use crate::source::Span;
 pub(crate) fn regex_modules(literal: &crate::syntax::regex::RegexLiteral) -> &'static [&'static str] {
     use crate::syntax::regex::RegexCommand;
     match literal.command {
-        RegexCommand::Quote => &["regex/pattern"],
-        RegexCommand::Match if literal.flags.global() => &["regex/pattern", "regex/search"],
+        RegexCommand::Quote => &["regex"],
+        RegexCommand::Match if literal.flags.global() => &["regex"],
         RegexCommand::Match | RegexCommand::Substitute => &["runtime/regex"],
     }
 }

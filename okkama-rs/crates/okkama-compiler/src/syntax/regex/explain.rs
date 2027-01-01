@@ -275,7 +275,7 @@ fn escape(pattern: &[char], at: usize) -> Reason {
             let mended = (digits > 0 && end <= pattern.len()).then(|| put(pattern, at - 1, end, &format!("\\x{{{code}}}"))).flatten();
             ("A character code in a pattern is \\x{…}.".into(), Some((at - 1, end.min(pattern.len()))), mended)
         }
-        'Q' | 'E' => ("There is no \\Q…\\E. Put a backslash before each special character, or build the pattern with regex/escape.".into(), place, None),
+        'Q' | 'E' => ("There is no \\Q…\\E. Put a backslash before each special character, or build the pattern with EscapedRegex of \"regex\".".into(), place, None),
         'K' | 'G' => (format!("There is no \\{ch}. Take the part you need with a group."), place, None),
         _ => (
             format!("There is no escape \\{ch}. The character itself is written without the backslash."),
@@ -375,7 +375,7 @@ pub(super) fn replacement(text: &str, groups: &[RegexGroup]) -> Result<Vec<Repla
                     }
                     '$' => return Err(("A dollar sign in a replacement is written twice.".into(), start, at, instead(start, at, "$$"))),
                     'U' | 'L' | 'E' | 'u' | 'l' => {
-                        let message = "A replacement does not change the case of letters. Take the match with qr/…/.first(text), or use RegexSubstitution of \"regex/replace\".";
+                        let message = "A replacement does not change the case of letters. Compute it from the match: qr/…/.replaced(text, (found is RegexMatch) is string { found.text().upper(); }).";
                         return Err((message.into(), start, at, None));
                     }
                     _ => {

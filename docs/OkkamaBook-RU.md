@@ -5859,10 +5859,10 @@ zone:)` показывает момент в зоне: `local_datetime()`, `offs
 
 `regex` стоит за регексами языка (раздел 6.1) и нужен для шаблонов, которые
 приходят как данные, для поиска в части текста и для вычисляемых замен:
-`FirstRegexMatch(origin: text, regex: Regex("\\d+")).text()`,
-`for RegexMatches(origin: text, regex: pattern) -> found`, `RegexParts` для разбиения и
-`RegexSubstitution` с `ExpandedRegexReplacement("${last}, ${first}")` для
-замены. Смещения считают скалярные значения Unicode.
+`Regex("\\d+").first(text)`, `.entire(text)`, `.all(text)`, `.parts(text)`,
+`.replaced(text, "-")` и `.expanded(text, "${last}, ${first}")`;
+`for RegexMatches(text, pattern) -> found` читает длинный текст по ходу дела.
+Смещения считают скалярные значения Unicode.
 
 `io`, `text` и `unicode`: `Stdout().writeln(…)`, `Stdin().line()` и
 `for Stdin() -> line` (#221);
@@ -6773,40 +6773,42 @@ lookaround и рекурсии нет. Поиск находит то же со�
 Реализация двухслойная: модуль `runtime/regex` из одних объявлений за нативным
 провайдером, где шаблоны, запросы и совпадения — непрозрачные состояния (никаких
 объектов движка хоста и глобальных переменных захватов, видимых коду Okkama), и
-модули `regex/*`, написанные на Okkama поверх этих примитивов:
+модуль `regex`, написанный на Okkama поверх этих примитивов:
 
 <!-- check: body -->
 ```typescript okkama
-import "regex/pattern" take Regex, RegexFlag;
+import "regex" take Regex, RegexFlag, RegexMatch;
 
 let pattern = Regex("([a-z]+)");
 pattern.found("okkama");                        // true
 pattern.first("123okkama!");                    // Maybe<RegexMatch>: some, text() — "okkama"
 pattern.all("one 2 two").map() -> found { found.text(); };   // ["one", "two"]
-pattern.replaced(origin: "one two", by: "_");   // "_ _"
+pattern.replaced("one two", "_");               // "_ _"
+pattern.expanded("one two", "<$1>");            // "<one> <two>"
+pattern.replaced("one two", (found is RegexMatch) is string { found.text().upper(); });   // "ONE TWO"
 Regex(",\\s*").parts("a, b,,c");               // ["a", "b", "", "c"]
-Regex("OK", [RegexFlag.ignore_case]).found("okkama");   // true
+Regex("OK", RegexFlag.ignore_case).found("okkama");   // true
 ```
 
 - Результаты — явные неизменяемые значения: никакого состояния «последнего
-  совпадения» и никакого null для несовпадения. `first` отвечает
-  `Maybe<RegexMatch>`; там, где совпадение обязательно,
-  `FirstRegexMatch(origin:, regex:)` из `regex/search` бросает `NoRegexMatch`.
-- Совпадение даёт `text()`, `range()`, нумерованный `capture(i)` и
-  именованный `group(name)`. Необязательная группа, не участвовавшая в
-  совпадении, отвечает `matched()` значением `false`, а запрос её `text()`
-  бросает `UnmatchedRegexCapture`.
+  совпадения» и никакого null для несовпадения. `first`, `prefix` (совпадение в
+  самом начале) и `entire` (совпадение всего текста) отвечают
+  `Maybe<RegexMatch>`, поэтому обязательное совпадение — это
+  `pattern.first(text) else throw …`. Они и `all` принимают ещё `start` и
+  `stop`, для части текста.
+- Совпадение даёт `text()`, `start()` и `end()`, а группы — по имени или по
+  номеру: `text("year")`, `int(1)`, `has("day")`. Группу, которая могла не
+  участвовать, читают через `maybe("day").text()`; запрос её `text("day")`
+  бросает `RegexError.unmatched`.
 - Смещения считаются в кодовых точках, согласованно со `string.length()` и
   `.slice()`.
 - Флаги — закрытое перечисление `RegexFlag` (`ascii`, `ignore_case`,
   `multiline`, `dot_all`, `verbose`).
-- `replaced` литерален: `$1`, обратные слэши и скобки не раскрываются. Замены
-  с раскрытием захватов и вычисляемые замены идут через `RegexSubstitution` с
-  политикой замены (`ExpandedRegexReplacement` или любой объект с ролью
-  `ReplacingRegexMatch`), а `RegexParts` делит строку с лимитом
-  (`regex/replace`, `regex/split`).
-- Некорректный шаблон бросает `InvalidRegex` с точным смещением при первом
-  действии, которому нужен скомпилированный шаблон. Конструктор лишь
+- `replaced` литерален: `$1`, обратные слэши и скобки не раскрываются.
+  `expanded` подставляет группы, а `replaced` с действием вычисляет каждую
+  замену. Они и `parts`, который делит текст, принимают ещё и предел.
+- Некорректный шаблон бросает `RegexError.pattern` с точным смещением при
+  первом действии, которому нужен скомпилированный шаблон. Конструктор лишь
   сохраняет выражение и флаги; шаблон компилируется один раз, при первом
   использовании, и сохраняется.
 ### 31.4 Приватные поля и операции владельца
@@ -7198,7 +7200,7 @@ conformance-примерами в `conformance/cases/` и тестами реа�
   источниках `Iterating<T>` и `Batching<T>` (глава 13);
 - нативные объявления, канонические провайдеры, `NativeFailure`,
   непрозрачные хэндлы и поставляемые модули `runtime/*` (глава 27), а над ними
-  `Dump` из `debug` и `Regex` из `regex/pattern`;
+  `Dump` из `debug` и `Regex` из `regex`;
 - точные значения `json`, строгий parsing и запись в рантайме, читатели
   с RFC 6901 pointer и один `JsonError`.
 

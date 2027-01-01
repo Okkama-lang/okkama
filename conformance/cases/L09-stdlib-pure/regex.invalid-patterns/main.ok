@@ -1,16 +1,12 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "regex/pattern" take Regex, InvalidRegex;
-import "regex/search" take FirstRegexMatch, EntireRegexMatch, RegexMatches;
-import "regex/replace" take RegexSubstitution, LiteralRegexReplacement, ExpandedRegexReplacement;
-import "regex/split" take RegexParts;
-import "regex/escape" take EscapedRegex;
+import "regex" take Regex, RegexError;
 
 main() is int {
     let c = Checks();
-    c = c.same_text("unbalanced group", try { let probe = FirstRegexMatch(origin: "a", regex: Regex("(a")).text(); "no error"; } catch e is InvalidRegex { "InvalidRegex"; }, "InvalidRegex");
-    c = c.same_text("backreference", try { let probe = FirstRegexMatch(origin: "aa", regex: Regex("(a)\\1")).text(); "no error"; } catch e is InvalidRegex { "InvalidRegex"; }, "InvalidRegex");
-    c = c.same_text("lookahead", try { let probe = FirstRegexMatch(origin: "ab", regex: Regex("a(?=b)")).text(); "no error"; } catch e is InvalidRegex { "InvalidRegex"; }, "InvalidRegex");
+    c = c.same_text("unbalanced group", try { Regex("(a").found("a"); "no error"; } catch RegexError.pattern(offset, _message) { offset.string(); }, "2");
+    c = c.same_text("backreference", try { Regex("(a)\\1").found("aa"); "no error"; } catch RegexError.pattern(offset, _message) { offset.string(); }, "4");
+    c = c.same_text("lookahead", try { Regex("a(?=b)").found("ab"); "no error"; } catch RegexError.pattern(offset, _message) { offset.string(); }, "3");
     c.done();
 }

@@ -264,7 +264,7 @@ mod tests {
         let total: usize = counts.values().sum();
         assert_eq!(total, Native::ALL.len());
         // A change to the table changes these counts: review its classification with it.
-        let expected = [((AbiKind::Sync, Transport::Data), 216), ((AbiKind::Sync, Transport::Handle), 309),
+        let expected = [((AbiKind::Sync, Transport::Data), 216), ((AbiKind::Sync, Transport::Handle), 302),
             ((AbiKind::Sync, Transport::Opaque), 6), ((AbiKind::Async, Transport::Data), 6),
             ((AbiKind::Async, Transport::Handle), 41)];
         assert_eq!(counts, expected.into_iter().collect());
@@ -283,7 +283,7 @@ mod tests {
         // #1737: the one native of runtime/html takes and gives text.
         // #1720: the six natives of runtime/digest: 2 use its handle, 4 publish it.
         // #1670: the three prefork natives take and give plain data (one is async), all host.
-        let roles_expected = [(HandleRole::None, 222), (HandleRole::Uses, 222), (HandleRole::Publishes, 108),
+        let roles_expected = [(HandleRole::None, 222), (HandleRole::Uses, 217), (HandleRole::Publishes, 106),
             (HandleRole::Closes, 20)];
         assert_eq!(roles, roles_expected.into_iter().collect());
         // #1180: the four log natives are stdio (log_drain the one async stdio native); rfc3339_text and
@@ -291,7 +291,8 @@ mod tests {
         // #1133: 23 natives that compute without the host (net, postgres pages, the zone-local
         // date-times, the build's platform, architecture and byte order) moved from host to pure.
         // Part 1 of the net revision: network_interfaces reads the host and gives a text; ip_endpoint is pure.
-        let effects_expected = [(Effect::Pure, 326), (Effect::Stdio, 7), (Effect::Host, 239)];
+        // #1837: seven steps of a regex fewer, whole texts are one call.
+        let effects_expected = [(Effect::Pure, 319), (Effect::Stdio, 7), (Effect::Host, 239)];
         assert_eq!(effects, effects_expected.into_iter().collect());
     }
 

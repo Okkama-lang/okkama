@@ -1,8 +1,8 @@
 module runtime/regex v1.0.0;
 
-// The native layer under regex/escape, regex/match, regex/pattern,
-// regex/replace: the calls those modules make into the host runtime. Programs
-// use those modules instead; these declarations may change with the runtime.
+// The native layer under regex: the calls that module makes into the host
+// runtime. Programs use that module instead; these declarations may change
+// with the runtime.
 
 // A compiled regular expression.
 native object RegexState;
@@ -13,20 +13,11 @@ native object RegexQueryState;
 // One match and its captures.
 native object RegexMatchState;
 
-// A parsed replacement template.
-native object RegexReplacementState;
-
-// The result of a substitution.
-native object RegexSubstitutionState;
-
 // expression with flags, not yet compiled.
 native regex_state_create(expression is string, flags is @int) is RegexState;
 
 // Compiles it: the status and, on failure, the offset.
 native regex_state_prepare(state is RegexState) is %string:int;
-
-// Compiles it: whether it is valid.
-native regex_state_valid(state is RegexState) is bool;
 
 // Whether origin has a match.
 native regex_state_test(state is RegexState, origin is string) is bool;
@@ -47,15 +38,33 @@ native regex_query_create(
     mode is int,
 ) is RegexQueryState;
 
-// The first match at or after position in that same part: the part is still the
-// whole text for `^`, `$` and `\b`.
-native regex_query_continue(
+// The matches in that same part from position on, up to limit of them; all for a
+// negative limit. The part is the whole text for `^`, `$` and `\b`.
+native regex_state_all(
     state is RegexState,
     origin is string,
     start is int,
     end is int,
     position is int,
-) is RegexQueryState;
+    limit is int,
+) is @RegexMatchState;
+
+// origin cut at its first limit matches, or at all for a negative limit.
+native regex_state_parts(state is RegexState, origin is string, limit is int) is @string;
+
+// origin with its first limit matches, or all for a negative limit, replaced by
+// a text as it is, or by a template of `$1`, `${name}` and `$$` that expands.
+native regex_state_replaced(
+    state is RegexState,
+    origin is string,
+    by is string,
+    expands is bool,
+    limit is int,
+) is string;
+
+// The offset of the dollar in template that is neither `$$` nor a group of the
+// pattern, or -1.
+native regex_state_template(state is RegexState, template is string) is int;
 
 // What the compiler makes of a regex literal: text =~ m/…/ without groups. A bit
 // of flags is a code of regex_state_create.
@@ -89,9 +98,6 @@ native regex_query_match(state is RegexQueryState) is RegexMatchState;
 // How many captures.
 native regex_match_capture_count(state is RegexMatchState) is int;
 
-// The name of capture index, or "".
-native regex_match_capture_name(state is RegexMatchState, index is int) is string;
-
 // The index of the capture called name, or -1.
 native regex_match_capture_index(state is RegexMatchState, name is string) is int;
 
@@ -108,86 +114,8 @@ native regex_match_capture_text(
     origin is string,
 ) is string;
 
-// template, not yet parsed.
-native regex_replacement_state(template is string) is RegexReplacementState;
-
-// Parses it: the status and, on failure, the offset.
-native regex_replacement_prepare(state is RegexReplacementState) is %string:int;
-
-// Its literal parts and group references, in order.
-native regex_replacement_tokens(state is RegexReplacementState) is @string;
-
 // origin with every metacharacter escaped.
 native regex_escape(origin is string) is string;
-
-// An empty result.
-native regex_substitution_state() is RegexSubstitutionState;
-
-// Whether a result is stored.
-native regex_substitution_ready(state is RegexSubstitutionState) is bool;
-
-// Stores string and how many replacements were made.
-native regex_substitution_store(
-    state is RegexSubstitutionState,
-    string is string,
-    amount is int,
-) is bool;
-
-// The text.
-native regex_substitution_string(state is RegexSubstitutionState) is string;
-
-// How many replacements were made.
-native regex_substitution_amount(state is RegexSubstitutionState) is int;
-
-// Private regex memo/query boundary, not a user pattern utility namespace.
-// State creation binds an immutable pattern/flags; prepare validates/compiles.
-// Queries bind a source interval and mode, preserving scalar offsets. Match
-// handles expose validated capture coordinates; public regex modules translate
-// the substrate maps into nominal observations and typed errors.
-// Substitution state is an explicit provider memo cell. Before store, ready is
-// false and both result observations return native invalid_input. A store sets
-// the complete string/count pair; observations do not mutate it. No I/O or
-// external resources: opaque state lifetime belongs to the registry.
-
-test "regex substitution is unavailable until completely stored" {
-    let state = regex_substitution_state();
-    test.is(regex_substitution_ready(state), false);
-    test.is(
-        try {
-            regex_substitution_string(state);
-            "";
-        }
-        catch failure is NativeFailure {
-            failure.code();
-        },
-        "invalid_input"
-    );
-    test.is(
-        try {
-            regex_substitution_amount(state);
-            "";
-        }
-        catch failure is NativeFailure {
-            failure.code();
-        },
-        "invalid_input"
-    );
-    test.ok(regex_substitution_store(state, "result", 2));
-    test.ok(regex_substitution_ready(state));
-    test.is(regex_substitution_string(state), "result");
-    test.is(regex_substitution_amount(state), 2);
-    test.is(regex_substitution_string(state), "result");
-}
-
-test "regex substitution states are independent and empty result is ready" {
-    let first = regex_substitution_state();
-    let second = regex_substitution_state();
-    test.ok(regex_substitution_store(first, "", 0));
-    test.ok(regex_substitution_ready(first));
-    test.is(regex_substitution_string(first), "");
-    test.is(regex_substitution_amount(first), 0);
-    test.is(regex_substitution_ready(second), false);
-}
 
 test "regex metadata and match coordinates are nominal native observations" {
     let pattern = regex_state_create("(?<letter>a)", []);
@@ -198,13 +126,11 @@ test "regex metadata and match coordinates are nominal native observations" {
     test.ok(regex_query_found(query));
     let found = regex_query_match(query);
     test.is(regex_match_capture_count(found), 1);
-    test.is(regex_match_capture_name(found, 1), "letter");
     test.is(regex_match_capture_index(found, "letter"), 1);
     test.is(regex_match_capture_index(found, "absent"), -1);
     test.is(regex_match_capture_start(found, 1), 1);
     test.is(regex_match_capture_end(found, 1), 2);
     test.is(regex_match_capture_text(found, 1, "!a!"), "a");
-    test.ok(regex_state_valid(pattern));
     test.ok(regex_state_test(pattern, "!a!"));
     test.is(regex_state_test(pattern, "!b!"), false);
     let absent = regex_query_create(pattern, "b", 0, 1, 0);
@@ -233,8 +159,8 @@ test "the natives of a regex literal" {
     // Its match knows the names of the pattern's groups too.
     let named = regex_query_match(regex_literal_query("(?<first>B)(?<last>x)?", 2, "жabc"));
     test.is(regex_match_capture_count(named), 2);
-    test.is(regex_match_capture_name(named, 2), "last");
     test.is(regex_match_capture_index(named, "first"), 1);
+    test.is(regex_match_capture_index(named, "last"), 2);
     test.is(regex_match_capture_start(named, 0), 2);
     test.is(regex_match_capture_start(named, 2), -1);
     test.is(regex_literal_replaced("(.)b", 0, "<$1;$$>", true, "abcb"), "<a$><c$>");
@@ -246,16 +172,19 @@ test "the natives of a regex literal" {
 test "the bounds of a match count scalars, its text is cut by bytes" {
     let origin = "😀 ключ=знч, b=";
     let pattern = regex_state_create("(\\w+)=(\\w+)?", []);
-    let first = regex_query_match(regex_query_continue(pattern, origin, 0, 14, 0));
+    let all = regex_state_all(pattern, origin, 0, 14, 0, -1);
+    test.is(all.size(), 2);
+    let first = all[0];
     test.is(regex_match_capture_start(first, 0), 2);
     test.is(regex_match_capture_end(first, 0), 10);
     test.is(regex_match_capture_start(first, 2), 7);
     test.is(regex_match_capture_text(first, 2, origin), "знч");
-    let second = regex_query_match(regex_query_continue(pattern, origin, 0, 14, 10));
+    let second = all[1];
+    test.is(regex_match_capture_start(regex_state_all(pattern, origin, 0, 14, 10, 1)[0], 0), 12);
     test.is(regex_match_capture_start(second, 0), 12);
     test.is(regex_match_capture_end(second, 1), 13);
     test.is(regex_match_capture_end(second, 2), -1);
-    test.is(regex_match_capture_name(second, 1), "");
+    test.is(regex_match_capture_index(second, "x"), -1);
     let code = (ask is () is string) is string {
         try {
             ask();
@@ -272,13 +201,13 @@ test "the bounds of a match count scalars, its text is cut by bytes" {
     );
     test.is(
         code(() is string {
-            regex_match_capture_name(second, 3);
+            regex_match_capture_text(second, 3, origin);
         }),
         "invalid_input"
     );
     test.is(
         code(() is string {
-            regex_match_capture_name(second, -1);
+            regex_match_capture_text(second, -1, origin);
         }),
         "invalid_input"
     );
@@ -296,14 +225,41 @@ test "the bounds of a match count scalars, its text is cut by bytes" {
     );
 }
 
-test "a continued search keeps the whole text in sight" {
+test "the matches of a part see the whole part" {
     let first = regex_state_create("^a", []);
-    test.ok(regex_query_found(regex_query_continue(first, "aa", 0, 2, 0)));
-    test.is(regex_query_found(regex_query_continue(first, "aa", 0, 2, 1)), false);
+    let count = (start is int, position is int) is int {
+        regex_state_all(first, "aa", start, 2, position, -1).size();
+    };
+    test.is(count(0, 0), 1);
+    test.is(count(0, 1), 0);
+    test.is(count(1, 1), 1);
     test.ok(regex_query_found(regex_query_create(first, "aa", 1, 2, 0)));
+    for [[0, 3, 0], [2, 1, 2], [1, 2, 0], [-1, 2, 0], [0, 1, 2]] -> wrong {
+        test.throws(NativeFailure) {
+            regex_state_all(first, "aa", wrong[0], wrong[1], wrong[2], -1);
+        };
+    }
 }
 
-test "regex prepare failures and replacement expansion stay repeatable" {
+test "a text is cut and rewritten in one call" {
+    let empty = regex_state_create("x*", []);
+    test.is(regex_state_parts(empty, "a😀", -1), ["", "a", "😀", ""]);
+    test.is(regex_state_parts(empty, "a😀", 1), ["", "a😀"]);
+    test.is(regex_state_parts(empty, "a😀", 0), ["a😀"]);
+    test.is(regex_state_replaced(empty, "a😀", "$", false, -1), "$a$😀$");
+    let pair = regex_state_create("(?<key>\\w)(\\d)?", []);
+    test.is(regex_state_replaced(pair, "a1 b", "${key}$2$$$0;", true, -1), "a1$a1; b$b;");
+    test.is(regex_state_replaced(pair, "a1 b", "-", true, 1), "- b");
+    test.is(regex_state_template(pair, "ж$1${key}$$"), -1);
+    for ["ж$", "ж$3", "ж${no}", "ж${key", "ж$x", "ж$99999999999999999999"] -> wrong {
+        test.is(regex_state_template(pair, wrong), 1);
+        test.throws(NativeFailure) {
+            regex_state_replaced(pair, "a", wrong, true, -1);
+        };
+    }
+}
+
+test "a refused pattern stays refused" {
     let invalid = regex_state_create("[", []);
     test.is(regex_state_prepare(invalid)["status"], 1);
     test.is(regex_state_prepare(invalid)["status"], 1);
@@ -320,23 +276,5 @@ test "regex prepare failures and replacement expansion stay repeatable" {
             "invalid_input"
         );
     }
-    let replacement = regex_replacement_state("hi $1 ${letter} $$");
-    test.is(regex_replacement_prepare(replacement)["status"], 0);
-    test.is(
-        regex_replacement_tokens(replacement),
-        ["literal", "hi ", "index", "1", "literal", " ", "name", "letter", "literal", " $"]
-    );
-    let broken = regex_replacement_state("$");
-    test.is(regex_replacement_prepare(broken)["status"], 1);
-    test.is(
-        try {
-            regex_replacement_tokens(broken);
-            "";
-        }
-        catch failure is NativeFailure {
-            failure.code();
-        },
-        "invalid_input"
-    );
     test.is(regex_escape("."), "\\.");
 }

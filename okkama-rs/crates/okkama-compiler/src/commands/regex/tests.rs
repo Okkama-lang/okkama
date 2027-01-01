@@ -1,14 +1,14 @@
 //! #1221: what `okkama check` says of literal Regex patterns, through `commands::check` with a small stand-in for
-//! the standard `regex/pattern` (the CLI and okkama-wasm test the real one).
+//! the standard `regex` (the CLI and okkama-wasm test the real one).
 
 use super::*;
 use crate::commands::{Report, check};
 use crate::ide::Severity;
 use crate::lowering::LoadedModule;
 
-/// The standard module's shape: the one-argument constructor, the flags overload and a question; and another
+/// The standard module's shape: the one-argument constructor, the one with flags and a question; and another
 /// object with a constructor of the same shape.
-const STD_PATTERN: &str = "module regex/pattern v1.0.0;
+const STD_PATTERN: &str = "module regex v1.0.0;
 
 // A compiled pattern.
 object Regex {
@@ -20,7 +20,7 @@ object Regex {
     }
 
     // With flags.
-    Regex(expression is string, flags is @int) {
+    Regex(expression is string, flags is ...int) {
         source = expression;
     }
 
@@ -41,8 +41,8 @@ object Other {
 }
 ";
 
-/// The standard library holds `std/regex/pattern.ok`; with `beside`, a module of that name beside the program
-/// shadows it (the CLI's search order), as `app/regex/pattern.ok`.
+/// The standard library holds `std/regex.ok`; with `beside`, a module of that name beside the program
+/// shadows it (the CLI's search order), as `app/regex.ok`.
 #[derive(Debug)]
 struct Std {
     beside: bool,
@@ -51,8 +51,8 @@ struct Std {
     lib: Option<String>,
 }
 
-const STD_FILE: &str = "std/regex/pattern.ok";
-const BESIDE_FILE: &str = "app/regex/pattern.ok";
+const STD_FILE: &str = "std/regex.ok";
+const BESIDE_FILE: &str = "app/regex.ok";
 
 impl Std {
     fn found(&self, path: &str) -> Option<&'static str> {
@@ -89,7 +89,7 @@ impl ModuleLoader for Std {
 }
 
 fn program(declarations: &str, body: &str) -> String {
-    format!("module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n{declarations}\nmain() is int {{\n{body}\n    0;\n}}\n")
+    format!("module app v1.0.0;\n\nimport \"regex\" take Regex;\n{declarations}\nmain() is int {{\n{body}\n    0;\n}}\n")
 }
 
 fn checked_with(text: &str, beside: bool) -> Report {
@@ -116,7 +116,7 @@ fn one_warning(body: &str, literal: &str) -> (String, (u32, u32)) {
 }
 
 fn invalid(offset: usize) -> String {
-    format!("Regex throws InvalidRegex at offset {offset}: {INVALID}")
+    format!("Regex throws RegexError.pattern at offset {offset}: {INVALID}")
 }
 
 #[test]
@@ -141,8 +141,8 @@ fn an_invalid_literal_is_one_warning_at_its_scalar() {
         ("\"a(b\"", invalid(3), (4, 5)),
         ("\"a)\"", invalid(1), (2, 3)),
         // #1220: an unknown property is its whole name, `Foo` after `\p{`; spelled with an escape too.
-        ("\"\\\\p{Foo}+\"", format!("Regex throws InvalidRegex at offset 3: {UNKNOWN_PROPERTY}Foo\""), (5, 8)),
-        ("\"\\\\P{F\\u{6f}o}\"", format!("Regex throws InvalidRegex at offset 3: {UNKNOWN_PROPERTY}Foo\""), (5, 13)),
+        ("\"\\\\p{Foo}+\"", format!("Regex throws RegexError.pattern at offset 3: {UNKNOWN_PROPERTY}Foo\""), (5, 8)),
+        ("\"\\\\P{F\\u{6f}o}\"", format!("Regex throws RegexError.pattern at offset 3: {UNKNOWN_PROPERTY}Foo\""), (5, 13)),
         // `\p{^L}`: negation is `\P` only, a syntax error at the `^`.
         ("\"\\\\p{^L}\"", invalid(3), (5, 6)),
         // A bad escape `\q` after a `\u{…}` escape and a group: offset 3 is the `q`, byte 10.
@@ -170,7 +170,7 @@ fn each_limit_is_one_warning_at_the_whole_literal() {
     for (pattern, kind, limit) in cases {
         let literal = format!("\"{pattern}\"");
         let body = format!("    Regex({literal}).found(\"x\");");
-        let message = format!("Regex throws RegexLimitExceeded: the {kind} limit is {limit}");
+        let message = format!("Regex throws RegexError.large: the {kind} limit is {limit}");
         assert_eq!(one_warning(&body, &literal), (message, (0, literal.len() as u32)), "{kind}");
     }
     // One below each bound compiles.
@@ -197,17 +197,17 @@ fn patterns_not_known_as_literals_are_not_checked() {
     Regex(dynamic).found(\"x\");
     Regex(BROKEN).found(\"x\");
     Regex(\"a(\" + \"b\").found(\"x\");
-    Regex(\"a(b\", [1]).found(\"x\");
-    Regex(expression: \"a(b\", flags: [1]).found(\"x\");";
+    Regex(\"a(b\", 1).found(\"x\");
+    Regex(\"a(b\", 1, 2).found(\"x\");";
     let report = checked(&program("\nconst BROKEN = \"a(b\";\n", body));
     assert_eq!(report.text, "", "{body}");
     // Another object of the standard module.
-    let other = "module app v1.0.0;\n\nimport \"regex/pattern\" take Other;\n\nmain() is int {\n    Other(\"a(b\");\n    0;\n}\n";
+    let other = "module app v1.0.0;\n\nimport \"regex\" take Other;\n\nmain() is int {\n    Other(\"a(b\");\n    0;\n}\n";
     assert_eq!(checked(other).text, "");
     // A user's own `Regex`, with the same constructor.
     let own = "module app v1.0.0;\n\n// Mine.\nobject Regex {\n    has source is string;\n\n    // Mine.\n    Regex(expression is string) {\n        source = expression;\n    }\n}\n\nmain() is int {\n    Regex(\"a(b\");\n    0;\n}\n";
     assert_eq!(checked(own).text, "");
-    // A module `regex/pattern` beside the program shadows the standard one: its `Regex` is not the standard's.
+    // A module `regex` beside the program shadows the standard one: its `Regex` is not the standard's.
     assert_eq!(checked_with(&program("", "    Regex(\"a(b\").found(\"x\");"), true).text, "");
     // The same program with the standard module warns (the shadowing case is not passing for another reason).
     assert_eq!(checked_with(&program("", "    Regex(\"a(b\").found(\"x\");"), false).findings.len(), 1);
@@ -219,7 +219,7 @@ fn patterns_not_known_as_literals_are_not_checked() {
 fn a_literal_is_reported_once() {
     let text = "module app v1.0.0;
 
-import \"regex/pattern\" take Regex;
+import \"regex\" take Regex;
 
 test \"t\" {
     test.ok(!Regex(\"t)\").found(\"x\"));
@@ -250,17 +250,17 @@ main() is int {
 #[test]
 fn the_warning_line() {
     let report = checked(&program("", "    Regex(\"a(b\").found(\"x\");"));
-    assert_eq!(report.text, "app.ok:6:15: warning: Regex throws InvalidRegex at offset 3: invalid regex expression\n");
+    assert_eq!(report.text, "app.ok:6:15: warning: Regex throws RegexError.pattern at offset 3: invalid regex expression\n");
     assert!(!report.failed(), "a warning: check exits with 0");
 }
 
-/// The messages are `refuse()`'s words in std/regex/pattern.ok, and the limit names `RegexLimit`'s cases in the
+/// The messages are `refusal()`'s words in std/regex.ok, and the limit names `RegexLimit`'s cases in the
 /// order of the runtime's kinds.
 #[test]
-fn the_messages_are_the_words_of_refuse() {
-    let text = include_str!("../../../../../../std/regex/pattern.ok");
-    let start = text.find("hidden refuse() is void {").expect("refuse");
-    let end = start + text[start..].find("\n    }\n").expect("end of refuse");
+fn the_messages_are_the_words_of_refusal() {
+    let text = include_str!("../../../../../../std/regex.ok");
+    let start = text.find("hidden refusal(").expect("refusal");
+    let end = start + text[start..].find("\n    }\n").expect("end of refusal");
     let strings: Vec<String> = lexer::lex(&text[start..end])
         .tokens
         .into_iter()
@@ -271,12 +271,11 @@ fn the_messages_are_the_words_of_refuse() {
         .collect();
     assert!(strings.contains(&INVALID.to_string()), "{strings:?}");
     assert!(strings.contains(&UNKNOWN_PROPERTY.to_string()), "{strings:?}");
-    assert!(text[start..end].contains("throw InvalidRegex.located("));
-    assert!(text[start..end].contains("throw RegexLimitExceeded.detailed("));
+    assert!(text[start..end].contains("RegexError.pattern("));
+    assert!(text[start..end].contains("RegexError.large("));
     let cases = format!("enum RegexLimit = ({});", LIMITS.join(", "));
     assert!(text.contains(&cases), "{cases}");
-    let limit_kind = text.find("hidden limit_kind(code is int) is RegexLimit {").expect("limit_kind");
-    let mapping = &text[limit_kind..];
+    let mapping = &text[start..end];
     let mut from = 0;
     for name in LIMITS {
         let at = mapping[from..].find(&format!("RegexLimit.{name};")).expect(name);
@@ -289,7 +288,7 @@ fn the_messages_are_the_words_of_refuse() {
 fn a_default_value_is_reported_once() {
     let text = "module app v1.0.0;
 
-import \"regex/pattern\" take Regex;
+import \"regex\" take Regex;
 
 // Probes.
 object Probe {
@@ -325,7 +324,7 @@ main() is int {
 fn warnings_are_listed_by_place() {
     let text = "module app v1.0.0;
 
-import \"regex/pattern\" take Regex;
+import \"regex\" take Regex;
 
 // Probes.
 object Probe {
@@ -363,7 +362,7 @@ main() is int {
 /// The module `lib`: a parameter whose default is an invalid literal pattern, and a call that leaves it out.
 const LIB: &str = "module lib v1.0.0;
 
-import \"regex/pattern\" take Regex;
+import \"regex\" take Regex;
 
 // Probes.
 object Probe {
@@ -403,5 +402,5 @@ fn a_default_value_is_checked_in_its_own_file_only() {
     assert_eq!(report.text, "", "{app}");
     let source = SourceFile::new("lib.ok", LIB).unwrap();
     let report = check(&[source], false, &mut |test_mode| Std { beside: false, test_mode, lib: None });
-    assert_eq!(report.text, "lib.ok:15:38: warning: Regex throws InvalidRegex at offset 3: invalid regex expression\n");
+    assert_eq!(report.text, "lib.ok:15:38: warning: Regex throws RegexError.pattern at offset 3: invalid regex expression\n");
 }

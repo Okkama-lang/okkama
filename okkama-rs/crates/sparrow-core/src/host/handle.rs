@@ -30,7 +30,7 @@ pub(crate) enum Handle {
     Cbor(crate::host::native_cbor::CborHandle),
     Csv(crate::host::native_csv::CsvHandle),
     Diff(std::rc::Rc<crate::host::native_diff::DiffState>),
-    Regex(crate::host::native_regex::RegexHandle),
+    Regex(std::rc::Rc<crate::host::native_regex::State>),
     Secret(crate::host::native_secret::Secret),
     Buffer(crate::host::native_buffer::Buffer),
     TextBuffer(String),

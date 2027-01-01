@@ -1047,15 +1047,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "regex/pattern",
-      "regex/replace"
+      "regex"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "regex/pattern:Regex.new",
-      "regex/replace:LiteralRegexReplacement.new",
-      "regex/replace:RegexSubstitution.new",
-      "regex/replace:RegexSubstitution.string"
+      "regex:Regex.new",
+      "regex:Regex.replaced"
     ]
   },
   "utf16-encode": {
@@ -1321,12 +1318,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "regex/escape"
+      "regex"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "regex/escape:EscapedRegex.new",
-      "regex/escape:EscapedRegex.string"
+      "regex:EscapedRegex.new",
+      "regex:EscapedRegex.string"
     ]
   },
   "unicode-category": {
@@ -1801,33 +1798,90 @@
       "random:PcgRandom.new"
     ]
   },
-  "regex-capture": {
-    "path": "std/regex-capture.ok",
+  "regex-searches": {
+    "path": "std/regex-searches.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "regex/match",
-      "regex/search"
+      "regex"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "regex/search:FirstRegexMatch.new",
-      "regex/search:FirstRegexMatch.capture",
-      "regex/match:RegexCapture.text"
+      "regex:Regex.new",
+      "regex:Regex.found",
+      "regex:Regex.first",
+      "regex:Regex.prefix",
+      "regex:Regex.entire",
+      "regex:Regex.all",
+      "regex:Regex.group_count",
+      "regex:Regex.group_names"
     ]
   },
-  "regex-range": {
-    "path": "std/regex-range.ok",
+  "regex-match-groups": {
+    "path": "std/regex-match-groups.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "regex/range"
+      "regex"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "regex/range:RegexRange.new"
+      "regex:RegexMatch.text",
+      "regex:RegexMatch.int",
+      "regex:RegexMatch.start",
+      "regex:RegexMatch.end",
+      "regex:RegexMatch.groups",
+      "regex:RegexMatch.has"
+    ]
+  },
+  "regex-maybe-groups": {
+    "path": "std/regex-maybe-groups.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "regex"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "regex:RegexMatch.maybe",
+      "regex:RegexMaybeReader.present",
+      "regex:RegexMaybeReader.int",
+      "regex:RegexMaybeReader.start",
+      "regex:RegexMaybeReader.end",
+      "regex:RegexMaybeReader.text"
+    ]
+  },
+  "regex-walk": {
+    "path": "std/regex-walk.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "regex"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "regex:RegexMatches.new",
+      "regex:RegexMatches.cursor",
+      "regex:RegexMatches.found"
+    ]
+  },
+  "regex-rewrites": {
+    "path": "std/regex-rewrites.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "regex"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "regex:Regex.expanded",
+      "regex:Regex.replaced",
+      "regex:Regex.parts"
     ]
   },
   "regex-parts": {
@@ -1836,13 +1890,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "regex/split",
+      "regex",
       "collections/iteration"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "regex/split:RegexParts.new",
-      "regex/split:RegexParts.cursor",
+      "regex:Regex.parts",
       "collections/iteration:Cursor.item",
       "collections/iteration:Cursor.successor"
     ]
@@ -6942,139 +6995,6 @@
       "digest:AsyncReadDigest.digest"
     ]
   },
-  "regex-pattern-queries": {
-    "path": "std/regex-pattern-queries.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "regex/pattern"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "regex/pattern:Regex.all",
-      "regex/pattern:Regex.found",
-      "regex/pattern:Regex.group_count",
-      "regex/pattern:Regex.group_names",
-      "regex/pattern:Regex.parts",
-      "regex/pattern:Regex.replaced"
-    ]
-  },
-  "regex-observation": {
-    "path": "std/regex-observation.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "regex/match",
-      "regex/pattern"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "regex/match:RegexMaybeValue.int",
-      "regex/pattern:Regex.observation",
-      "regex/pattern:RegexMatchObservation.found",
-      "regex/pattern:RegexMatchObservation.match",
-      "regex/pattern:RegexQueryObservation.found",
-      "regex/pattern:RegexQueryObservation.match"
-    ]
-  },
-  "regex-match-groups": {
-    "path": "std/regex-match-groups.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "regex/match"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "regex/match:RegexCapture.range",
-      "regex/match:RegexMatch.capture",
-      "regex/match:RegexMatch.captures",
-      "regex/match:RegexMatch.group",
-      "regex/match:RegexMatch.int",
-      "regex/match:RegexMatch.maybe",
-      "regex/match:RegexMatch.range",
-      "regex/match:RegexMatch.text"
-    ]
-  },
-  "regex-first-match": {
-    "path": "std/regex-first-match.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "regex/search"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "regex/search:FirstRegexMatch.captures",
-      "regex/search:FirstRegexMatch.group",
-      "regex/search:FirstRegexMatch.int",
-      "regex/search:FirstRegexMatch.maybe",
-      "regex/search:FirstRegexMatch.range"
-    ]
-  },
-  "regex-prefix-match": {
-    "path": "std/regex-prefix-match.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "regex/search"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "regex/search:PrefixRegexMatch.capture",
-      "regex/search:PrefixRegexMatch.captures",
-      "regex/search:PrefixRegexMatch.group",
-      "regex/search:PrefixRegexMatch.int",
-      "regex/search:PrefixRegexMatch.maybe",
-      "regex/search:PrefixRegexMatch.new",
-      "regex/search:PrefixRegexMatch.range",
-      "regex/search:PrefixRegexMatch.text"
-    ]
-  },
-  "regex-entire-match": {
-    "path": "std/regex-entire-match.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "regex/search"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "regex/search:EntireRegexMatch.capture",
-      "regex/search:EntireRegexMatch.captures",
-      "regex/search:EntireRegexMatch.group",
-      "regex/search:EntireRegexMatch.int",
-      "regex/search:EntireRegexMatch.maybe",
-      "regex/search:EntireRegexMatch.new",
-      "regex/search:EntireRegexMatch.range",
-      "regex/search:EntireRegexMatch.text"
-    ]
-  },
-  "regex-replace-forms": {
-    "path": "std/regex-replace-forms.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "regex/replace",
-      "regex/search"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "regex/replace:ExpandedRegexReplacement.new",
-      "regex/replace:ExpandedRegexReplacement.replacement",
-      "regex/replace:RegexSubstitution.amount",
-      "regex/search:RegexMatches.cursor",
-      "regex/search:RegexMatches.found",
-      "regex/search:RegexMatches.new"
-    ]
-  },
   "toml-table-scalars": {
     "path": "std/toml-table-scalars.ok",
     "unit": "iteration",
@@ -9775,12 +9695,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "regex/pattern",
-      "regex/search"
+      "regex"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "regex/search:FirstRegexMatch.text"
+      "regex:Regex.first",
+      "regex:RegexMatch.text"
     ]
   },
   "channel-next": {

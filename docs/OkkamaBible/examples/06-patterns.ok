@@ -1,7 +1,7 @@
 module bible/patterns v1.0.0;
 
 import "io/stdout" take Stdout;
-import "regex/pattern" take Regex, InvalidRegex;
+import "regex" take Regex, RegexError;
 
 enum BadEntry is Error = (line(text is string));
 
@@ -63,7 +63,7 @@ main() is int {
     let typed = try {
         Regex("(?<year>\\d{4}").found(log).string();
     }
-    catch e is InvalidRegex {
+    catch e is RegexError {
         e.text();
     };
     out.writeln(typed);

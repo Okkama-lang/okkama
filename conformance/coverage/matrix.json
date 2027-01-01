@@ -22775,78 +22775,6 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.REGEX.ESCAPE",
-   "discrepancies": [],
-   "family": "Standard library: regex",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/regex/escape.ok"
-   ],
-   "status": "mandatory",
-   "title": "std regex/escape public contract (EscapedRegex)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.REGEX.MATCH",
-   "discrepancies": [],
-   "family": "Standard library: regex",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/regex/match.ok"
-   ],
-   "status": "mandatory",
-   "title": "std regex/match public contract (InvalidRegexGroupValue, MissingRegexCapture, MissingRegexGroup, RegexCapture, RegexMatch, RegexMatching, RegexMaybeValue, UnmatchedRegexCapture)"
-  },
-  {
-   "aspects": {
-    "boundary": {
      "cases": [
       "L09.regex.invalid-patterns"
      ],
@@ -22881,172 +22809,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.REGEX.PATTERN",
+   "contract": "STD.REGEX",
    "discrepancies": [],
    "family": "Standard library: regex",
    "scope": "stdlib",
    "spec_refs": [
-    "std/regex/pattern.ok"
+    "std/regex.ok"
    ],
    "status": "mandatory",
-   "title": "std regex/pattern public contract (InvalidRegex, NoRegexMatch, Regex, RegexFlag, RegexLimit, RegexLimitExceeded, RegexMatchObservation, RegexQuery, RegexQueryObservation, RegexRangeOutsideInput)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.REGEX.RANGE",
-   "discrepancies": [],
-   "family": "Standard library: regex",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/regex/range.ok"
-   ],
-   "status": "mandatory",
-   "title": "std regex/range public contract (InvalidRegexRange, RegexRange)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.regex.ordered-ways",
-      "L09.regex.search-replace-split"
-     ],
-     "mandatory_cases": [
-      "L09.regex.ordered-ways",
-      "L09.regex.search-replace-split"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.REGEX.REPLACE",
-   "discrepancies": [],
-   "family": "Standard library: regex",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/regex/replace.ok"
-   ],
-   "status": "mandatory",
-   "title": "std regex/replace public contract (ExpandedRegexReplacement, InvalidRegexReplacement, InvalidRegexReplacementLimit, LiteralRegexReplacement, RegexSubstitution, ReplacingRegexMatch)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.regex.ordered-ways",
-      "L09.regex.search-replace-split"
-     ],
-     "mandatory_cases": [
-      "L09.regex.ordered-ways",
-      "L09.regex.search-replace-split"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.REGEX.SEARCH",
-   "discrepancies": [],
-   "family": "Standard library: regex",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/regex/search.ok"
-   ],
-   "status": "mandatory",
-   "title": "std regex/search public contract (EntireRegexMatch, FirstRegexMatch, PrefixRegexMatch, RegexMatches)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.regex.search-replace-split"
-     ],
-     "mandatory_cases": [
-      "L09.regex.search-replace-split"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.REGEX.SPLIT",
-   "discrepancies": [],
-   "family": "Standard library: regex",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/regex/split.ok"
-   ],
-   "status": "mandatory",
-   "title": "std regex/split public contract (InvalidRegexSplitLimit, RegexParts)"
+   "title": "std regex public contract (EscapedRegex, Regex, RegexError, RegexFlag, RegexLimit, RegexMatch, RegexMatches, RegexMaybeReader)"
   },
   {
    "aspects": {
@@ -32627,21 +32398,6 @@
    "STD.PLIST.INTERNAL.TREE [normal]",
    "STD.PLIST.INTERNAL.TREE [boundary]",
    "STD.PLIST.INTERNAL.TREE [invalid]",
-   "STD.REGEX.ESCAPE [normal]",
-   "STD.REGEX.ESCAPE [boundary]",
-   "STD.REGEX.ESCAPE [invalid]",
-   "STD.REGEX.MATCH [normal]",
-   "STD.REGEX.MATCH [boundary]",
-   "STD.REGEX.MATCH [invalid]",
-   "STD.REGEX.RANGE [normal]",
-   "STD.REGEX.RANGE [boundary]",
-   "STD.REGEX.RANGE [invalid]",
-   "STD.REGEX.REPLACE [boundary]",
-   "STD.REGEX.REPLACE [invalid]",
-   "STD.REGEX.SEARCH [boundary]",
-   "STD.REGEX.SEARCH [invalid]",
-   "STD.REGEX.SPLIT [boundary]",
-   "STD.REGEX.SPLIT [invalid]",
    "STD.SIZE [normal]",
    "STD.SIZE [boundary]",
    "STD.SIZE [invalid]",
@@ -32991,9 +32747,6 @@
    "STD.PARALLEL.MAP",
    "STD.PLIST",
    "STD.PLIST.INTERNAL.TREE",
-   "STD.REGEX.ESCAPE",
-   "STD.REGEX.MATCH",
-   "STD.REGEX.RANGE",
    "STD.SIZE",
    "STD.STRINGS.BUFFER",
    "STD.STRINGS.JOIN",
@@ -33045,5 +32798,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "aeb858af957aa8b969dd7d77aa913054446d2c58d475ce3dd856d0861c1c6d41"
+ "suite_tree_sha256": "179c508300b89209ab2c3fd12053d06ef6cc3e85844965fe47a30fad3c88c2c5"
 }

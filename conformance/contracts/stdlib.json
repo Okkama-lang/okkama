@@ -437,6 +437,22 @@
       }
     },
     {
+      "id": "STD.REGEX",
+      "title": "std regex public contract (EscapedRegex, Regex, RegexError, RegexFlag, RegexLimit, RegexMatch, RegexMatches, RegexMaybeReader)",
+      "family": "Standard library: regex",
+      "spec_refs": [
+        "std/regex.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.REPRESENTATION",
       "title": "std representation public contract (Field, FieldReceiver, Fields, InvalidRepresentation, ItemReceiver, Items, Null, Receiver, Record, Representation, Rows, Scalar, Sequence)",
       "family": "Standard library: representation",
@@ -4186,118 +4202,6 @@
       "family": "Standard library: plist",
       "spec_refs": [
         "std/plist/internal/tree.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.REGEX.ESCAPE",
-      "title": "std regex/escape public contract (EscapedRegex)",
-      "family": "Standard library: regex",
-      "spec_refs": [
-        "std/regex/escape.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.REGEX.MATCH",
-      "title": "std regex/match public contract (InvalidRegexGroupValue, MissingRegexCapture, MissingRegexGroup, RegexCapture, RegexMatch, RegexMatching, RegexMaybeValue, UnmatchedRegexCapture)",
-      "family": "Standard library: regex",
-      "spec_refs": [
-        "std/regex/match.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.REGEX.PATTERN",
-      "title": "std regex/pattern public contract (InvalidRegex, NoRegexMatch, Regex, RegexFlag, RegexLimit, RegexLimitExceeded, RegexMatchObservation, RegexQuery, RegexQueryObservation, RegexRangeOutsideInput)",
-      "family": "Standard library: regex",
-      "spec_refs": [
-        "std/regex/pattern.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.REGEX.RANGE",
-      "title": "std regex/range public contract (InvalidRegexRange, RegexRange)",
-      "family": "Standard library: regex",
-      "spec_refs": [
-        "std/regex/range.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.REGEX.REPLACE",
-      "title": "std regex/replace public contract (ExpandedRegexReplacement, InvalidRegexReplacement, InvalidRegexReplacementLimit, LiteralRegexReplacement, RegexSubstitution, ReplacingRegexMatch)",
-      "family": "Standard library: regex",
-      "spec_refs": [
-        "std/regex/replace.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.REGEX.SEARCH",
-      "title": "std regex/search public contract (EntireRegexMatch, FirstRegexMatch, PrefixRegexMatch, RegexMatches)",
-      "family": "Standard library: regex",
-      "spec_refs": [
-        "std/regex/search.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.REGEX.SPLIT",
-      "title": "std regex/split public contract (InvalidRegexSplitLimit, RegexParts)",
-      "family": "Standard library: regex",
-      "spec_refs": [
-        "std/regex/split.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

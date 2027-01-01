@@ -8,6 +8,44 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `regex`: #1837. Done 2027-01-01
+
+**What was wrong.** Seven modules for one thing, and two ways to do most of it: `regex.first(text)` beside `FirstRegexMatch(text, regex)`. The
+limits, the parts of a text and replacements by template were only in the second way, which needed three or four objects. A match repeated
+its interface in six objects. Nine error enums. Splitting, scanning and templates walked the text in Okkama, a native call for each step.
+
+**API.** One module. `Regex` has the questions and the edits, `RegexMatch` what was found, `RegexMatches` walks a long text lazily,
+`EscapedRegex` is as it was. The table is in the changelog.
+
+**Behaves differently.**
+- A match that is absent is `Maybe.none` and never an error.
+- A wrong name, number or brace in a template is `RegexError.template` with its offset, also when nothing matches.
+- `Regex(…)` still compiles at the first use, once.
+
+**Speed.** ns; texts of 1000 matches, for each match.
+
+| | Before | Now | Python `re` |
+|---|---|---|---|
+| `found` | 93 | 64 | 136 |
+| `first` and a group as a number | 350 | 228 | 187 |
+| `entire` and a group | 300 | 271 | 241 |
+| `all` | 259 | 78 | 180 |
+| a walk with a group of each | 310 | 156 | 207 |
+| `parts` | 400 | 26 | 25 |
+| `replaced` by a text | 45 | 44 | 166 |
+| `expanded` by a template | 3100 | 52 | 267 |
+| `replaced` by an action | 1940 | 300 | 258 |
+
+**Natives.** `regex_state_all`, `_parts`, `_replaced` and `_template` do a whole text in one call. Eleven natives that did a step each are gone:
+`regex_state_valid`, `regex_query_continue`, `regex_match_capture_name`, `regex_replacement_*`, `regex_substitution_*`.
+
+**Decided.**
+- An action is given in the parentheses, `replaced(text, (found is RegexMatch) is string { … })`: a trailing block is for the operations of
+  collections only.
+- `RegexMatches` stays beside `all`: it stops when the loop stops and holds at most 256 matches.
+- `replaced` is always literal and `expanded` always a template, so a `$` in data is never read as a group.
+- No count of replacements: `all(text).size()` gives it.
+
 ## `random`: #1836. Done 2027-01-01
 
 **What was wrong.** Two modules that are used together. The source was the first argument and required, elsewhere in std it is the last and has a

@@ -17,8 +17,7 @@ module testing/check v1.0.0;
 // A check fails the running test with a message; it may only run inside one.
 
 import "collections/sequence" take Sequencing;
-import "regex/pattern" take Regex;
-import "regex/search" take RegexMatches;
+import "regex" take Regex;
 import "time/clock" take Timing;
 import "time/duration" take Duration;
 import "compare" take Order;
@@ -162,11 +161,7 @@ hidden object CheckValueText {
             256;
         };
         let text = origin.slice(0, limit);
-        let unsafe = RegexMatches(
-            origin: text,
-            regex: Regex("[\\x{0}-\\x{8}\\x{b}\\x{c}\\x{e}-\\x{1f}\\x{7f}]")
-        )
-            .found();
+        let unsafe = text =~ m/[\x{0}-\x{8}\x{b}\x{c}\x{e}-\x{1f}\x{7f}]/;
         let rendered = if unsafe {
             "UTF-8 bytes " + HexEncoded(Utf8Encoded(text).bytes()).string();
         }
@@ -484,7 +479,7 @@ object MatchingRegex does Checking {
     // Fails when it does not.
     check() is void {
         CheckContext().verify();
-        if !RegexMatches(origin: origin, regex: pattern).found() {
+        if !pattern.found(origin) {
             test.fail("text does not match regex " + data_dump(pattern::Source::expression));
         }
     }

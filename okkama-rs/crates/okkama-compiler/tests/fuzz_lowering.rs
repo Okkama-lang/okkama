@@ -94,7 +94,7 @@ fn a_regex_without_its_runtime_module_is_a_diagnostic() {
         assert!(error.message().contains("runtime/regex"), "{matching}: {}", error.message());
         assert!(source[error.span().start as usize..].starts_with("text "), "{matching}: {:?}", error.span());
     }
-    // `m/…/g` needs std/regex/search instead, which a program on its own does not have either: a language error.
+    // `m/…/g` needs std/regex instead, which a program on its own does not have either: a language error.
     let every = text.replace("text =~ s/a/b/;", "let all = text =~ m/a/g;");
     assert!(matches!(analyze(every.as_bytes()).unwrap_err(), LoweringError::Invalid { .. }));
 }

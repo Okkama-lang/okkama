@@ -61,6 +61,38 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`regex` is one module, and a `Regex` does everything itself (#1837).** Splitting a text takes 26 ns a part instead of 400, all matches 78 ns
+  each instead of 259, a replacement by a template 52 ns instead of 3100. Matches found with `text =~ m/…/g` are the same `RegexMatch`, so
+  they have `text("name")`, `int(1)`, `start()` and `end()` too.
+
+  ```okkama
+  let pair = Regex("(?<key>\\w+)=(?<value>\\d+)", RegexFlag.ascii);
+  let found = pair.first(line) else throw InvalidLine.text(line);
+  found.text("key");  found.int("value");  found.start();
+  pair.replaced(line, (found is RegexMatch) is string { found.text("key") + "=?"; });
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `"regex/pattern"`, `"regex/match"`, `"regex/search"`, `"regex/range"`, `"regex/replace"`, `"regex/split"`, `"regex/escape"` | `"regex"` |
+  | `Regex("ok", [RegexFlag.ignore_case])` | `Regex("ok", RegexFlag.ignore_case)` |
+  | `FirstRegexMatch(text, regex)`, `PrefixRegexMatch(…)`, `EntireRegexMatch(…)` | `regex.first(text)`, `regex.prefix(text)`, `regex.entire(text)`, each a `Maybe<RegexMatch>` |
+  | `FirstRegexMatch(text, regex, RegexRange(2, 9))` | `regex.first(text, 2, 9)` |
+  | `RegexMatches(text, regex, RegexRange(2, 9))` | `RegexMatches(text, regex, 2, 9)`, `regex.all(text, 2, 9)` |
+  | `found.range()::Bounds::start` | `found.start()`, `found.end()` |
+  | `found.group("year").text()`, `found.capture(1).text()` | `found.text("year")`, `found.text(1)` |
+  | `found.group("day").matched()` | `found.has("day")`, `found.maybe("day").present()` |
+  | `found.captures()` | `found.groups()` |
+  | `RegexParts(text, regex, limit: 2)` | `regex.parts(text, 2)` |
+  | `RegexSubstitution(text, regex, LiteralRegexReplacement("-"), limit: 2).string()` | `regex.replaced(text, "-", 2)` |
+  | `RegexSubstitution(text, regex, ExpandedRegexReplacement("${last}")).string()` | `regex.expanded(text, "${last}")` |
+  | an object `does ReplacingRegexMatch` | an action: `regex.replaced(text, action)` |
+  | `RegexSubstitution(…).amount()` | `regex.all(text).size()` |
+  | `RegexMatching`, `RegexCapture`, `RegexMaybeValue`, `RegexRange` | `RegexMatch`, `RegexMaybeReader` |
+  | `InvalidRegex`, `RegexLimitExceeded`, `MissingRegexGroup`, `UnmatchedRegexCapture`, `InvalidRegexGroupValue`, `InvalidRegexReplacement` | `RegexError` |
+  | `NoRegexMatch` | `Maybe.none` |
+  | `InvalidRegexRange`, `RegexRangeOutsideInput`, `InvalidRegexReplacementLimit`, `InvalidRegexSplitLimit` | `InvalidArgument` |
+
 - **`random` is one module, and a shuffle is no longer quadratic (#1836).** What draws takes the source last and uses `SecureRandom()` unless
   told. A shuffle of 1000 values takes 0.26 ms instead of 4 ms. The numbers of a seed are the same as before, except the order of samples and
   shuffles.

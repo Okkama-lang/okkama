@@ -1592,22 +1592,22 @@ fn check_reports_errors_that_only_lowering_finds() {
 }
 
 /// #1221: `okkama check` warns about a literal pattern of the standard `Regex` that is not Dialect 1, at the
-/// scalar the runtime would name, and passes (exit 0); a valid literal says nothing. Checking std/regex/pattern.ok
+/// scalar the runtime would name, and passes (exit 0); a valid literal says nothing. Checking std/regex.ok
 /// itself warns about the pattern its test builds on purpose to catch the throw.
 #[test]
 fn check_warns_about_an_invalid_literal_regex_pattern() {
-    let source = "module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{Foo}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
+    let source = "module app v1.0.0;\n\nimport \"regex\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{Foo}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
     let output = run_stdin(&["check", "-"], source.as_bytes());
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         stderr(&output),
-        "<stdin>:6:16: warning: Regex throws InvalidRegex at offset 3: unknown Unicode property \"Foo\"\n"
+        "<stdin>:6:16: warning: Regex throws RegexError.pattern at offset 3: unknown Unicode property \"Foo\"\n"
     );
-    let pattern = std_dir().join("regex/pattern.ok");
+    let pattern = std_dir().join("regex.ok");
     let output = run(&["check", pattern.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(
-        stderr(&output).ends_with(":23: warning: Regex throws InvalidRegex at offset 3: invalid regex expression\n"),
+        stderr(&output).ends_with(":28: warning: Regex throws RegexError.pattern at offset 3: invalid regex expression\n"),
         "{}",
         stderr(&output)
     );
@@ -2705,10 +2705,10 @@ fn man_broken_links_are_lint_warnings_with_the_original_location() {
 #[test]
 fn lint_reports_what_check_reports_after_the_analysis() {
     let grow = "module grow;\n\n// A value in a box.\nobject Box<T> {\n    has value is T;\n\n    // Boxes value.\n    Box(:value);\n}\n\n// Grows its value box by box.\nobject Grow<T> {\n    has value is T;\n\n    // Starts from value.\n    Grow(:value);\n\n    // Depth of the boxes made.\n    deeper(depth is int) is int {\n        if depth == 0 { return 0; }\n        Grow(value: Box(value: value)).deeper(depth - 1) + 1;\n    }\n}\n\nmain() is int {\n    Grow(value: 1).deeper(3);\n}\n";
-    let regex = "module app v1.0.0;\n\nimport \"regex/pattern\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{Foo}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
+    let regex = "module app v1.0.0;\n\nimport \"regex\" take Regex;\n\nmain() is int {\n    Regex(\"\\\\p{Foo}+\").found(\"a\");\n    Regex(\"\\\\d+\").found(\"1\");\n    0;\n}\n";
     for (name, text, check_code, place) in [
         ("grow.ok", grow, 1, ":19:5: error: The program requests a chain of more than 256 generic specializations"),
-        ("regex.ok", regex, 0, ":6:16: warning: Regex throws InvalidRegex at offset 3: unknown Unicode property"),
+        ("regex.ok", regex, 0, ":6:16: warning: Regex throws RegexError.pattern at offset 3: unknown Unicode property"),
     ] {
         let file = TempFile::new(name, text.as_bytes());
         let checked = run(&["check", file.path()]);
@@ -2979,17 +2979,17 @@ fn man_shows_a_declaration_and_an_action() {
     assert!(!page.contains("flush() is void"), "{page}");
 }
 
-/// #1197: a group of std modules (`regex` for `regex/…`) lists its modules with their summaries, with or without
+/// #1197: a group of std modules (`async` for `async/…`) lists its modules with their summaries, with or without
 /// the std prefix; a name that is neither a module nor a group is still refused.
 #[test]
 fn man_lists_the_modules_of_a_std_group() {
-    let output = man(&["regex"]);
+    let output = man(&["async"]);
     assert!(output.status.success(), "{}", stderr(&output));
     let page = stdout(&output);
-    assert!(page.contains("    regex/pattern  "), "{page}");
-    assert!(page.contains("    regex/match  "), "{page}");
+    assert!(page.contains("    async/channel  "), "{page}");
+    assert!(page.contains("    async/timeout  "), "{page}");
     assert!(!page.contains("io/stdout"), "only the group: {page}");
-    assert_eq!(stdout(&man(&["std/regex"])), page);
+    assert_eq!(stdout(&man(&["std/async"])), page);
     let output = man(&["nosuchgroup"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(stderr(&output).contains("no module nosuchgroup"), "{}", stderr(&output));

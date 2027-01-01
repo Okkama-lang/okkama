@@ -146,7 +146,7 @@ pub(crate) fn command(args: &[String]) -> Outcome {
         search(&loader, &query, format, &style)
     } else { match positional.as_slice() {
         [] => if format == Format::Json { all_documents(&mut loader, &mut warnings).map(|docs| publish::json(&docs)) } else { index(&loader, format, &style) },
-        // #1197: a group of std modules (`regex` for `regex/…`) that is not a module itself lists its modules.
+        // #1197: a group of std modules (`async` for `async/…`) that is not a module itself lists its modules.
         // #1196: a builtin type's spelling is its page (which names a module of that name); `array` and `map` are
         // one when no module has the word.
         [target] if builtin_spelling(target) => builtin_page(&mut loader, target, None, format).unwrap_or_else(|| Err(format!("no builtin type {target}"))),
@@ -310,13 +310,13 @@ fn index(loader: &FileLoader, format: Format, style: &Style) -> Result<String, S
     index_of(loader, paths, format, style)
 }
 
-/// Whether `target` (`regex`, `std/regex`) names a directory of std modules.
+/// Whether `target` (`async`, `std/async`) names a directory of std modules.
 fn std_group(loader: &FileLoader, target: &str) -> bool {
     let group = target.strip_prefix("std/").unwrap_or(target).trim_end_matches('/');
     !group.is_empty() && group.split('/').all(segment) && loader.stdlib.join(group).is_dir()
 }
 
-/// #1197: the index of the std modules under the group `target` (`regex/pattern`, `regex/match`, … for `regex`).
+/// #1197: the index of the std modules under the group `target` (`async/channel`, `async/timeout`, … for `async`).
 fn group_index(loader: &FileLoader, target: &str, format: Format, style: &Style) -> Result<String, String> {
     let group = target.strip_prefix("std/").unwrap_or(target).trim_end_matches('/');
     let mut paths = Vec::new();

@@ -6,25 +6,7 @@
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.REGEX.SEARCH",
-      "aspects": [
-        "normal"
-      ]
-    },
-    {
-      "contract": "STD.REGEX.REPLACE",
-      "aspects": [
-        "normal"
-      ]
-    },
-    {
-      "contract": "STD.REGEX.SPLIT",
-      "aspects": [
-        "normal"
-      ]
-    },
-    {
-      "contract": "STD.REGEX.PATTERN",
+      "contract": "STD.REGEX",
       "aspects": [
         "normal"
       ]
@@ -45,14 +27,11 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - first match\nok 2 - absent match\nok 3 - literal substitution\nok 4 - substitution count\nok 5 - named groups\nok 6 - literal dollar\nok 7 - split keeps empty\nok 8 - escaped literal\nchecks: 8, failed: 0\n"
+      "text": "ok 1 - first match\nok 2 - absent match\nok 3 - a match at the beginning\nok 4 - none at the beginning\nok 5 - a match of the whole text\nok 6 - none of the whole text\nok 7 - a part of the text\nok 8 - every match\nok 9 - a walk over every match\nok 10 - literal substitution\nok 11 - the first matches only\nok 12 - named groups\nok 13 - literal dollar\nok 14 - a computed replacement\nok 15 - split keeps empty\nok 16 - split with a limit\nok 17 - offsets count characters\nok 18 - a group that took no part\nok 19 - escaped literal\nok 20 - a flag\nchecks: 20, failed: 0\n"
     }
   },
   "spec_refs": [
-    "std/regex/search.ok",
-    "std/regex/replace.ok",
-    "std/regex/split.ok",
-    "std/regex/escape.ok"
+    "std/regex.ok"
   ],
   "budget": {
     "timeout_s": 30
@@ -62,5 +41,5 @@
     "expected_basis": "regex module headers: Dialect 1 search/substitution/split semantics; literal replacement never interprets dollars; expanded replacement supports ${name}."
   },
   "status": "mandatory",
-  "notes": "Spec 6.9 describes a different `regex` module API; the active std regex/* governs (D-042)."
+  "notes": "Spec 6.9 describes a different `regex` module API; the active std regex governs (D-042)."
 }

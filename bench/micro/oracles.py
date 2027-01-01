@@ -266,8 +266,6 @@ def contribution(name, i):
     if name == 'plist-changes': v = i % 9 + 1; return (2 + v + len('WidthTitle')) % 7
     if name == 'pcg-bytes': return (pcg_first_word(i) & 255) % 7
     if name == 'seeded-uniform': return (pcg_integer16(i)) % 7
-    if name == 'regex-capture': return (len(str(i))) % 7
-    if name == 'regex-range': return (i % 13) % 7
     if name == 'regex-parts': return (1+len(str(i))) % 7
     if name == 'sizing-role': return (i % 16) % 7
     if name == 'terminal-size': return (i % 200) % 7
@@ -1236,94 +1234,45 @@ def _w244_digest_read(i):
     return hashlib.sha256(b"p" + data).digest()[0] + hashlib.sha256(data).digest()[0] + hashlib.sha256(b"q" + data).digest()[0]
 
 
-def _w244_regex_pattern_queries(i):
-    """regex-pattern-queries"""
-    v = i % 9 + 1
-    x = str(v)
-    text = "k" + x + "=" + x + x + " name=n" + x
-    pair = re.compile(r"(?P<key>[a-z]+)(?P<id>\d)?=(?P<num>\d+)")
+def _regex_pair(i):
+    x = str(i % 9 + 1)
+    return "k" + x + "=" + x + x + " name=" + x, re.compile(r"(?P<key>[a-z]+)(?P<id>\d)?=(?P<num>\d+)")
+
+
+def _regex_searches(i):
+    """regex-searches"""
+    text, pair = _regex_pair(i)
     found = list(pair.finditer(text))
-    m = found[0]
-
-    return 1 + len(found) + pair.groups + len(pair.groupindex) + (len(found) + 1) + len(pair.sub("#", text))
-
-
-def _w244_regex_observation(i):
-    """regex-observation"""
-    v = i % 9 + 1
-    x = str(v)
-    text = "k" + x + "=" + x + x + " name=n" + x
-    pair = re.compile(r"(?P<key>[a-z]+)(?P<id>\d)?=(?P<num>\d+)")
-    found = list(pair.finditer(text))
-    m = found[0]
-
-    p = pair.match(text)
-    return 1 + len(m.group(0)) + 1 + p.end() + int(m.group("id"))
+    return (1 + found[0].start() + found[1].start() + pair.match(text).end() + pair.fullmatch(text, 0, 5).end()
+            + len(found) + pair.groups + len(pair.groupindex))
 
 
-def _w244_regex_match_groups(i):
+def _regex_match_groups(i):
     """regex-match-groups"""
-    v = i % 9 + 1
-    x = str(v)
-    text = "k" + x + "=" + x + x + " name=n" + x
-    pair = re.compile(r"(?P<key>[a-z]+)(?P<id>\d)?=(?P<num>\d+)")
-    found = list(pair.finditer(text))
-    m = found[0]
-
-    return (len(m.group(0)) + len(m.group("num")) + int(m.group("num")) + m.end() + pair.groups + m.start("key") + m.end(1)
-            + int(m.group("id")))
+    text, pair = _regex_pair(i)
+    m = pair.search(text)
+    return (len(m.group(0)) + len(m["num"]) + len(m["key"]) + 2 * int(m["num"]) + m.start() + m.end() + pair.groups
+            + (m["id"] is not None))
 
 
-def _w244_regex_first_match(i):
-    """regex-first-match"""
-    v = i % 9 + 1
-    x = str(v)
-    text = "=" + x + " k" + x + "=" + x + x + " name=n" + x
-    pair = re.compile(r"(?P<key>[a-z]+)(?P<id>\d)?=(?P<num>\d+)")
-    found = list(pair.finditer(text))
-    m = found[0]
-
-    return pair.groups + m.end("num") + int(m.group("num")) + int(m.group("id")) + m.end()
+def _regex_maybe_groups(i):
+    """regex-maybe-groups"""
+    text, pair = _regex_pair(i)
+    m = list(pair.finditer(text))[1]
+    return (m["id"] is not None) + int(m["id"] or 5) + int(m["num"]) + m.start(3) + m.end(3) + len(m["num"])
 
 
-def _w244_regex_prefix_match(i):
-    """regex-prefix-match"""
-    v = i % 9 + 1
-    x = str(v)
-    text = "k" + x + "=" + x + x + " name=n" + x
-    pair = re.compile(r"(?P<key>[a-z]+)(?P<id>\d)?=(?P<num>\d+)")
-    found = list(pair.finditer(text))
-    m = found[0]
-
-    p = pair.match(text)
-    return (p.start(3) + pair.groups + p.end("key") + int(p.group("num")) + int(p.group("id")) + p.end() + len(p.group(0))
-            + len(p.group("num")))
+def _regex_walk(i):
+    """regex-walk"""
+    text, pair = _regex_pair(i)
+    return sum(m.start() for m in pair.finditer(text)) + 1
 
 
-def _w244_regex_entire_match(i):
-    """regex-entire-match"""
-    v = i % 9 + 1
-    x = str(v)
-    text = "k" + x + "=" + x + x + " name=n" + x
-    pair = re.compile(r"(?P<key>[a-z]+)(?P<id>\d)?=(?P<num>\d+)")
-    found = list(pair.finditer(text))
-    m = found[0]
-    whole = re.fullmatch(r"(?P<key>k)(?P<id>\d)=(?P<num>\d+) name=(?P<rest>\w+)", text)
-
-    return (whole.start(4) + 4 + whole.end("rest") + int(whole.group("num")) + int(whole.group("id")) + whole.end()
-            + len(whole.group(0)) + len(whole.group("rest")))
-
-
-def _w244_regex_replace_forms(i):
-    """regex-replace-forms"""
-    v = i % 9 + 1
-    x = str(v)
-    text = "k" + x + "=" + x + x + " name=n" + x
-    pair = re.compile(r"(?P<key>[a-z]+)(?P<id>\d)?=(?P<num>\d+)")
-    found = list(pair.finditer(text))
-    m = found[0]
-
-    return len(m.expand(r"\g<num>-\1")) + len(found) + 1 + len(re.findall(r"\d", text))
+def _regex_rewrites(i):
+    """regex-rewrites"""
+    text, pair = _regex_pair(i)
+    return (len(pair.sub(r"\g<num>-\1", text)) + len(pair.sub("#", text)) + len(pair.sub(lambda m: m["num"], text))
+            + len(text) - pair.search(text).end())
 
 
 def _w244_toml_table_scalars(i):
@@ -2194,13 +2143,11 @@ WORK244 = {
     'digest-sha3-wide': _w244_digest_sha3_wide,
     'digest-shake': _w244_digest_shake,
     'digest-read': _w244_digest_read,
-    'regex-pattern-queries': _w244_regex_pattern_queries,
-    'regex-observation': _w244_regex_observation,
-    'regex-match-groups': _w244_regex_match_groups,
-    'regex-first-match': _w244_regex_first_match,
-    'regex-prefix-match': _w244_regex_prefix_match,
-    'regex-entire-match': _w244_regex_entire_match,
-    'regex-replace-forms': _w244_regex_replace_forms,
+    'regex-searches': _regex_searches,
+    'regex-match-groups': _regex_match_groups,
+    'regex-maybe-groups': _regex_maybe_groups,
+    'regex-walk': _regex_walk,
+    'regex-rewrites': _regex_rewrites,
     'toml-table-scalars': _w244_toml_table_scalars,
     'toml-table-lists': _w244_toml_table_lists,
     'toml-temporal': _w244_toml_temporal,

@@ -387,7 +387,7 @@ Summary: 3 deferred, 44 resolved, 2 resolved..
 
 **Unicode data versions**
 
-- Sources: `std/regex/pattern.ok (Unicode 16.0.0)`; `std/unicode/normalization.ok (Unicode 16.0.0)`
+- Sources: `std/regex.ok (Unicode 16.0.0)`; `std/unicode/normalization.ok (Unicode 16.0.0)`
 - Observed: std pins Unicode 16.0.0; the suite's Python oracle uses an older unicodedata (13.0.0).
 - Intended contract: Behaviour depends on the pinned 16.0.0 tables.
 - Authority: std module headers.
@@ -578,13 +578,13 @@ Summary: 3 deferred, 44 resolved, 2 resolved..
 
 **Regex API**
 
-- Sources: `docs/okkama-spec-11072026.md section 6.9 (`import "regex" take Regex, Match`; no named groups)`; `std/regex/*.ok (Dialect 1 with named groups; FirstRegexMatch, RegexSubstitution, RegexParts)`
+- Sources: `docs/okkama-spec-11072026.md section 6.9 (`import "regex" take Regex, Match`; no named groups)`; `std/regex.ok (Dialect 1 with named groups; Regex, RegexMatch, RegexMatches)`
 - Observed: okkama-pl (Perl) at git f1ad6d43: implements the std regex/* API.
 - Intended contract: The active std/regex modules.
 - Authority: std/ is the active library.
 - Conformance expectation: L09 regex cases follow std/regex/*.
 - Resolution: **resolved**
-- Contracts: `STD.REGEX.PATTERN`
+- Contracts: `STD.REGEX`
 - Cases: `L09.regex.search-replace-split`
 
 ## D-043

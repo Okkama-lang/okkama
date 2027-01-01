@@ -5,8 +5,7 @@ module xml/write v1.0.0;
 //     EscapedXml(origin: "a < b & c", attribute: false).string();   // "a &lt; b &amp; c"
 
 import "xml/name" take InvalidXml;
-import "regex/pattern" take Regex;
-import "regex/search" take RegexMatches, FirstRegexMatch;
+import "regex" take Regex;
 
 // Text checked to hold only characters XML allows.
 object XmlCharacters {
@@ -15,11 +14,11 @@ object XmlCharacters {
         confirm origin.length() <= 33554432
             else throw InvalidXml.located(0, "XML text exceeds 32 Mi scalars");
         let invalid = Regex("[\\x{0}-\\x{8}\\x{B}\\x{C}\\x{E}-\\x{1F}\\x{FFFE}\\x{FFFF}]");
-        if RegexMatches(origin: origin, regex: invalid).found() {
-            throw InvalidXml.located(
-                FirstRegexMatch(origin: origin, regex: invalid).range()::Bounds::start,
-                "character forbidden by XML 1.0"
-            );
+        match invalid.first(origin) {
+            case Maybe.some(wrong) {
+                throw InvalidXml.located(wrong.start(), "character forbidden by XML 1.0");
+            }
+            case Maybe.none {}
         }
     }
 }

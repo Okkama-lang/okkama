@@ -39,7 +39,7 @@ impl RegexCommand {
 pub struct RegexFlags(u8);
 
 impl RegexFlags {
-    /// Each flag's letter, in the order of the runtime's codes (std/regex/pattern.ok, `RegexFlag`); `g` is the last
+    /// Each flag's letter, in the order of the runtime's codes (std/regex.ok, `RegexFlag`); `g` is the last
     /// one and belongs to the command, not to the pattern.
     const LETTERS: &'static [u8; 6] = b"aimsxg";
     const GLOBAL: u8 = 1 << 5;
@@ -505,7 +505,7 @@ fn flags(letters: &str, command: RegexCommand) -> Result<RegexFlags, (String, St
                     "The flag \"r\" is not needed: a substitution always returns a new string.".to_string()
                 }
                 ('e', RegexCommand::Substitute) => {
-                    "There is no flag \"e\": a replacement is text with groups. To compute it, use RegexSubstitution of \"regex/replace\".".to_string()
+                    "There is no flag \"e\": a replacement is text with groups. To compute it, give qr/…/.replaced an action: qr/…/.replaced(text, (found is RegexMatch) is string { found.text().upper(); }).".to_string()
                 }
                 _ => format!(
                     "There is no flag \"{letter}\". The flags are i (ignore case), m (^ and $ at every line), s (. matches a line break), x (spaces and comments), a (ASCII) and g (every match)."

@@ -6,7 +6,7 @@
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.REGEX.PATTERN",
+      "contract": "STD.REGEX",
       "aspects": [
         "invalid",
         "boundary"
@@ -32,14 +32,14 @@
     }
   },
   "spec_refs": [
-    "std/regex/pattern.ok"
+    "std/regex.ok"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "regex/pattern: backreferences and lookaround are not part of Dialect 1; malformed syntax throws InvalidRegex."
+    "expected_basis": "regex: backreferences and lookaround are not part of Dialect 1; malformed syntax throws RegexError.pattern with the offset."
   },
   "status": "mandatory"
 }

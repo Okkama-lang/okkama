@@ -198,11 +198,11 @@ hidden object AddressReading {
             let first = token.slice(0, 1);
             let inner = token.slice(1, if token.length() < 2: 1 else: token.length() - 1);
             if first == "," || first == ";" {
-                read = read.ended(found.range()::Bounds::end);
+                read = read.ended(found.end());
             }
             else if first == ":" {
                 // What stood before it is the name of a group.
-                read = read.after(found.range()::Bounds::end);
+                read = read.after(found.end());
             }
             else if first == "<" && token.ends_with(">") {
                 read = read.addressed(inner);

@@ -91,7 +91,7 @@ object DecodedWords {
         }
         let read = DecodedRun("", "", "", [], 0);
         for origin =~ m/=\?(?<charset>[^?*\s]+)(?:\*[^?\s]*)?\?(?<kind>[BbQq])\?(?<text>[^?]*)\?=/g -> found {
-            let start = found.range()::Bounds::start;
+            let start = found.start();
             let between = origin.slice(read.end(), start);
             let encoded = found.text("text");
             let bytes = WordBytes(found.text("kind").lower(), found.text("text")).bytes();
@@ -100,7 +100,7 @@ object DecodedWords {
                 word: found.text(),
                 charset: if bytes == Maybe.none: "" else: found.text("charset").lower(),
                 bytes: bytes else [],
-                end: found.range()::Bounds::end
+                end: found.end()
             );
         }
         read.text() + origin.slice(read.end(), origin.length());

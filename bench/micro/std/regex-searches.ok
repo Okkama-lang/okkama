@@ -1,0 +1,40 @@
+// Deterministic composite iteration; see oracles.py for the independent checksum.
+module bench/micro v1.0.0;
+
+import "../support/harness" take Measurement;
+
+import "regex" take Regex;
+
+object Bench {
+    has pair is Regex;
+
+    Bench() {
+        pair = Regex("(?<key>[a-z]+)(?<id>\\d)?=(?<num>\\d+)");
+    }
+
+    run(i is int, n is int, acc is int) is int {
+        if i == n {
+            return acc;
+        }
+        let x = (i % 9 + 1).string();
+        let text = "k" + x + "=" + x + x + " name=" + x;
+        let found = pair.first(text) else panic "a pair";
+        let part = pair.first(text, 4, text.length()) else panic "a pair";
+        let prefix = pair.prefix(text) else panic "a pair";
+        let entire = pair.entire(text, 0, 5) else panic "a pair";
+        let total = (if pair.found(text): 1 else: 0) + found.start() + part.start() + prefix.end() +
+            entire.end() + pair.all(text).size() + pair.group_count() + pair.group_names().size();
+        self.run(i + 1, n, acc + total % 7);
+    }
+}
+
+main() is int {
+    let measure = Measurement();
+    let bench = Bench();
+    let n = measure.n();
+    let warm = bench.run(0, measure.warmup(), 0);
+    let before = measure.start();
+    let check = bench.run(0, n, 0);
+    measure.finish(before, check, warm);
+    0;
+}

@@ -15,8 +15,6 @@ import "runtime/snapshot" as backend;
 import "testing/check" take Checking, CheckContext, BytesEqual;
 import "encoding/utf" take Utf8Encoded;
 import "json" take Json;
-import "regex/pattern" take Regex;
-import "regex/search" take RegexMatches;
 
 // Where a snapshot is kept.
 object SnapshotFile {
@@ -29,7 +27,7 @@ object SnapshotFile {
             && name != "."
             && name != ".."
             && Utf8Encoded(name).bytes().size() <= 255
-            && !RegexMatches(origin: name, regex: Regex("[/\\\\\\x{0}]")).found()
+            && name !~ m/[\/\\\x{0}]/
             else throw InvalidSnapshot.because("name must be one relative component");
         self.root = root.path();
         self.name = name;

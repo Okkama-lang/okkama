@@ -24,8 +24,7 @@ mod habits;
 pub(super) use habits::Found;
 
 const NATIVES: &str = "std.runtime.regex";
-const PATTERN: &str = "std.regex.pattern";
-const SEARCH: &str = "std.regex.search";
+const REGEX: &str = "std.regex";
 
 /// A group of a successful match, not yet visible: its name and its variable.
 pub(super) type Bound = (String, LocalId);
@@ -217,7 +216,7 @@ impl Checker<'_, '_> {
         let origin = ast::Expr { kind: ast::ExprKind::Name(name), span: subject.span };
         let call = ast::Expr {
             kind: ast::ExprKind::Call {
-                key: None, callee: Box::new(member(SEARCH, &["RegexMatches"], span)),
+                key: None, callee: Box::new(member(REGEX, &["RegexMatches"], span)),
                 args: vec![argument("origin", origin), argument("regex", quoted(literal))],
             },
             span,
@@ -567,7 +566,7 @@ fn member(space: &str, names: &[&str], span: Span) -> ast::Expr {
     expr
 }
 
-/// `Regex("…", [flags])`.
+/// `Regex("…", flags…)`.
 fn quoted(literal: &RegexLiteral) -> ast::Expr {
     let span = literal.span;
     let pattern = ast::Expr {
@@ -576,14 +575,11 @@ fn quoted(literal: &RegexLiteral) -> ast::Expr {
     };
     let argument = |value| ast::Argument { name: None, value, span, shorthand: false };
     let mut args = vec![argument(pattern)];
-    let flags: Vec<ast::Expr> = ["ascii", "ignore_case", "multiline", "dot_all", "verbose"]
+    let flags = ["ascii", "ignore_case", "multiline", "dot_all", "verbose"]
         .iter()
         .enumerate()
         .filter(|(bit, _)| literal.flags.bits() & (1 << bit) != 0)
-        .map(|(_, name)| member(PATTERN, &["RegexFlag", name], span))
-        .collect();
-    if !flags.is_empty() {
-        args.push(argument(ast::Expr { kind: ast::ExprKind::Array { elements: flags }, span }));
-    }
-    ast::Expr { kind: ast::ExprKind::Call { key: None, callee: Box::new(member(PATTERN, &["Regex"], span)), args }, span }
+        .map(|(_, name)| argument(member(REGEX, &["RegexFlag", name], span)));
+    args.extend(flags);
+    ast::Expr { kind: ast::ExprKind::Call { key: None, callee: Box::new(member(REGEX, &["Regex"], span)), args }, span }
 }

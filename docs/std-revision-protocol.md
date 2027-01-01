@@ -94,7 +94,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `parallel` | 1 | 362 | #1833 | done 2027-01-01 |
 | `plist` | 3 | 3131 | #1834 | done 2027-01-01 |
 | `random` | 2 | 1043 | #1836 | done 2027-01-01 |
-| `regex` | 7 | 2289 |  |  |
+| `regex` | 7 | 2289 | #1837 | done 2027-01-01 |
 | `representation` | 3 | 1541 |  |  |
 | `size` | 1 | 15 |  |  |
 | `statistics` | 1 | 487 |  |  |

@@ -76,11 +76,11 @@ impl Checker<'_, '_> {
         true
     }
 
-    /// Whether `ty` is the `Regex` of `regex/pattern`.
+    /// Whether `ty` is the `Regex` of `regex`.
     fn is_regex(&self, ty: &Ty) -> bool {
         let Ty::Object(object, _) = ty else { return false };
         let object = &self.reg.objects[object.0];
-        object.name == "Regex" && self.reg.modules[object.module].name == "regex/pattern"
+        object.name == "Regex" && self.reg.modules[object.module].name == "regex"
     }
 
     /// A string asked with a `Regex`: `text.split(qr/,/)`. `false` when it is another mistake.
@@ -150,15 +150,16 @@ impl Checker<'_, '_> {
             return false;
         }
         let known = match name.text.as_str() {
-            "test" | "match" | "matches" | "is_match" | "contains" | "fullmatch" => "found",
+            "test" | "match" | "matches" | "is_match" | "contains" => "found",
             "exec" | "find" | "search" | "captures" => "first",
+            "fullmatch" | "full_match" => "entire",
             "find_all" | "findall" | "match_all" | "finditer" | "find_iter" | "scan" => "all",
             "replace" | "replace_all" | "sub" | "gsub" => "replaced",
             "split" => "parts",
             _ => return false,
         };
         let message = format!(
-            "Object \"Regex\" has no action \"{}\". Its actions: found(text) tells whether it matches, first(text) and all(text) give the matches, replaced(text, by) gives a new string, parts(text) splits. Write: {known}",
+            "Object \"Regex\" has no action \"{}\". Its actions: found(text) tells whether it matches, first(text), entire(text) and all(text) give the matches, replaced(text, by) gives a new string, parts(text) splits. Write: {known}",
             name.text
         );
         self.error_fixed(name.span, message, name.span, known.into());

@@ -6,19 +6,7 @@
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.REGEX.SEARCH",
-      "aspects": [
-        "normal"
-      ]
-    },
-    {
-      "contract": "STD.REGEX.REPLACE",
-      "aspects": [
-        "normal"
-      ]
-    },
-    {
-      "contract": "STD.REGEX.PATTERN",
+      "contract": "STD.REGEX",
       "aspects": [
         "normal"
       ]
@@ -43,15 +31,14 @@
     }
   },
   "spec_refs": [
-    "std/regex/pattern.ok",
-    "std/regex/search.ok"
+    "std/regex.ok"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for #1546 and #1560",
-    "expected_basis": "Perl 5.42 gives the same answers; an entire match and the linear time are promised by std/regex/pattern.ok."
+    "expected_basis": "Perl 5.42 gives the same answers; an entire match and the linear time are promised by std/regex.ok."
   },
   "status": "mandatory"
 }

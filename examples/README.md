@@ -174,7 +174,7 @@ The digest and crypto examples use host cryptography built into Sparrow.
 | Program | Task |
 |---|---|
 | `regex/search.ok` | the first match, every match with named groups, whether a text matches, a whole string ignoring case |
-| `regex/replace.ok` | replace by a literal or a template with groups, up to a limit; split text |
+| `regex/replace.ok` | replace by a text, a template with groups or an action, up to a limit; split text |
 
 ## encoding
 

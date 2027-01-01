@@ -1,21 +1,39 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "regex/pattern" take Regex, InvalidRegex;
-import "regex/search" take FirstRegexMatch, EntireRegexMatch, RegexMatches;
-import "regex/replace" take RegexSubstitution, LiteralRegexReplacement, ExpandedRegexReplacement;
-import "regex/split" take RegexParts;
-import "regex/escape" take EscapedRegex;
+import "regex" take Regex, RegexFlag, RegexMatch, RegexMatches, EscapedRegex;
 
 main() is int {
     let c = Checks();
-    c = c.same_text("first match", FirstRegexMatch(origin: "one 22 three", regex: Regex("\\d+")).text(), "22");
-    c = c.same_bool("absent match", RegexMatches(origin: "abc", regex: Regex("\\d")).found(), false);
-    c = c.same_text("literal substitution", RegexSubstitution(origin: "a1 b22", regex: Regex("\\d+"), replacing: LiteralRegexReplacement("N")).string(), "aN bN");
-    c = c.same_int("substitution count", RegexSubstitution(origin: "a1 b22", regex: Regex("\\d+"), replacing: LiteralRegexReplacement("N")).amount(), 2);
-    c = c.same_text("named groups", RegexSubstitution(origin: "Ada Lovelace", regex: Regex("(?<first>\\w+) (?<last>\\w+)"), replacing: ExpandedRegexReplacement("${last}, ${first}")).string(), "Lovelace, Ada");
-    c = c.same_text("literal dollar", RegexSubstitution(origin: "x", regex: Regex("x"), replacing: LiteralRegexReplacement("$1")).string(), "$1");
-    c = c.same_texts("split keeps empty", (RegexParts(origin: "a,,b", regex: Regex(","))).map() -> p { p; }, ["a", "", "b"]);
-    c = c.same_text("escaped literal", EntireRegexMatch(origin: "price: $5.00", regex: Regex(EscapedRegex("price: $5.00").string())).text(), "price: $5.00");
+    let digits = Regex("\\d+");
+    let name = Regex("(?<first>\\w+) (?<last>\\w+)( (?<suffix>Jr))?");
+    let text = (found is Maybe<RegexMatch>) is string {
+        match found {
+            case Maybe.some(each): each.text();
+            case Maybe.none: "nothing";
+        }
+    };
+    c = c.same_text("first match", text(digits.first("one 22 three")), "22");
+    c = c.same_text("absent match", text(digits.first("abc")), "nothing");
+    c = c.same_text("a match at the beginning", text(digits.prefix("22 three")), "22");
+    c = c.same_text("none at the beginning", text(digits.prefix("one 22")), "nothing");
+    c = c.same_text("a match of the whole text", text(digits.entire("22")), "22");
+    c = c.same_text("none of the whole text", text(digits.entire("22x")), "nothing");
+    c = c.same_text("a part of the text", text(digits.first("1 22 3", 3, 6)), "2");
+    c = c.same_texts("every match", digits.all("a1 b22").map() -> each { each.text(); }, ["1", "22"]);
+    let walked is @string = RegexMatches(origin: "a1 b22", regex: digits).map() -> each { each.text(); };
+    c = c.same_texts("a walk over every match", walked, ["1", "22"]);
+    c = c.same_text("literal substitution", digits.replaced("a1 b22", "N"), "aN bN");
+    c = c.same_text("the first matches only", digits.replaced("1 2 3", "N", 2), "N N 3");
+    c = c.same_text("named groups", name.expanded("Ada Lovelace", "${last}, $1"), "Lovelace, Ada");
+    c = c.same_text("literal dollar", Regex("x").replaced("x", "$1"), "$1");
+    c = c.same_text("a computed replacement", digits.replaced("a1 b22", (found is RegexMatch) is string { "<" + found.text() + ">"; }), "a<1> b<22>");
+    c = c.same_texts("split keeps empty", Regex(",").parts("a,,b"), ["a", "", "b"]);
+    c = c.same_texts("split with a limit", Regex(",").parts("a,b,c", 1), ["a", "b,c"]);
+    let ada = name.first("я Ada") else panic "a name";
+    c = c.same_int("offsets count characters", ada.maybe("last").start() else 0, 2);
+    c = c.same_bool("a group that took no part", ada.has("suffix"), false);
+    c = c.same_text("escaped literal", text(Regex(EscapedRegex("price: $5.00").string()).entire("price: $5.00")), "price: $5.00");
+    c = c.same_bool("a flag", Regex("OK", RegexFlag.ignore_case).found("ok"), true);
     c.done();
 }

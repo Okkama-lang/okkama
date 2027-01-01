@@ -1,0 +1,1009 @@
+module regex v1.0.0;
+
+import "collections/iteration" take Cursor, Iterating, IterationEnded;
+import "error" take InvalidArgument;
+import "strings/parse" take Number, InvalidInteger;
+import "runtime/regex" take RegexState, RegexMatchState, RegexQueryState, regex_escape,
+    regex_match_capture_count, regex_match_capture_end, regex_match_capture_index,
+    regex_match_capture_start, regex_match_capture_text, regex_query_create, regex_query_found,
+    regex_query_match, regex_state_all, regex_state_create, regex_state_group_count,
+    regex_state_group_names, regex_state_parts, regex_state_prepare, regex_state_replaced,
+    regex_state_template, regex_state_test;
+
+// A regex that the program knows is a literal of the language (#1546):
+// `text =~ m/…/`, `text =~ s/…/…/` and `qr/…/`, which is a Regex; a mistake in
+// it is a compile error. Regex(expression) is for a pattern that is data.
+//
+// Okkama Regex Dialect 1 is a locale-independent regular-language dialect
+// matched in time linear in the text: no pattern can hang a program. It
+// supports literals, escaping, `.`, `^`, `$`, the word boundary `\b` and `\B`
+// for anywhere else, character classes, alternation, capturing/non-capturing/
+// named groups and the quantifiers `?`, `*`, `+`, `{m}`, `{m,}` and `{m,n}`,
+// each lazy with a `?` after it: `<.+?>` takes `<b>` out of `<b>x</b>`.
+//
+// The match is the first from the left, and at its place the first way that
+// matches, as in Perl: `a|ab` finds `a` in `ab`, `ab|a` finds `ab`. A
+// quantifier takes as much as it can, a lazy one as little. An entire match
+// tries the ways until one fills the range.
+//
+// Escapes are `\n`, `\r`, `\t`, `\x{…}` (a code point) and a backslash before
+// any metacharacter, `-`, space or `#`; the class shorthands are `\d`, `\w`,
+// `\s` and their negations `\D`, `\W`, `\S`. Backreferences, lookaround,
+// conditionals, recursion, subroutine calls and executable constructs are not
+// part of the dialect.
+//
+// A Unicode property class `\p{NAME}` matches a scalar with the property and
+// `\P{NAME}` one without it (#1220); both stand in character classes too, as
+// in `[\p{Lu}\p{Nd}_]`. NAME is a General_Category value or group, short or
+// long (`\p{L}`, `\p{Lu}`, `\p{Letter}`, `\p{Uppercase_Letter}`), a script
+// (`\p{Script=Greek}`, `\p{sc=Grek}`), a script extension (`\p{scx=Greek}`),
+// or one of Alphabetic, White_Space, Uppercase, Lowercase and Emoji, each by
+// any of its Unicode aliases; a one-letter category may drop the braces:
+// `\pL`. Names match loosely: case, `_`, `-` and spaces do not count, so
+// `\p{uppercase letter}` is `\p{Lu}`. Negation is `\P` only, `\p{^…}` is a
+// syntax error, and a name of no supported property is one too, which
+// InvalidRegex quotes: unknown Unicode property "Foo". With ignore_case a
+// property class keeps its own set (`\p{Lu}` matches no lowercase letter);
+// with ascii it keeps the ASCII part of the set, and `\P{…}` all the rest.
+//
+// Syntax offsets count Unicode scalar values from zero. Compile limits are
+// 4,096 expression scalars, 256 nested groups, 1,024 captures and 16,384 NFA
+// states. Unicode property data is pinned to Unicode 17.0.0. With ignore_case
+// a letter matches every member of its simple case folding class (statuses C
+// and S of CaseFolding.txt, of Unicode 18.0.0, as string's lower() and
+// upper()), in both directions: `K`, `k` and the Kelvin sign U+212A match
+// each other, and dotless `ı` and dotted `İ` match only themselves (#550).
+// With ascii as well, only ASCII letters pair.
+//
+// A pattern is compiled at its first question and kept; a wrong one throws
+// RegexError.pattern there, not in the constructor.
+//
+//     let date = Regex("(?<year>\\d{4})-(?<month>\\d{2})(-(?<day>\\d{2}))?");
+//     date.found("due 2026-11");                          // true
+//     let due = date.first("due 2026-11") else throw NoDate.in(text);
+//     due.text();                                         // "2026-11"
+//     due.int("year");                                    // 2026
+//     due.maybe("day").int() else 1;                      // 1: the group took no part
+//     due.start();                                        // 4
+//     date.entire("2026-11");                             // a match of the whole text, or none
+//     for date.all(text) -> each { ... }                  // every match, in order
+//     Regex(",\\s*").parts("a, b,,c");                    // ["a", "b", "", "c"]
+//
+// Three ways to replace: by a text as it is, by a template with the groups
+// put in, and by what an action makes of each match.
+//
+//     date.replaced("due 2026-11", "$soon");              // "due $soon"
+//     date.expanded("due 2026-11", "${month}/$1");        // "due 11/2026"
+//     date.replaced("due 2026-11", (each is RegexMatch) is string { each.text("month"); });   // "due 11"
+
+// How a pattern matches: ascii classes only, ignoring case, `^`/`$` per line,
+// `.` matching LF, or verbose with spaces and comments.
+enum RegexFlag = (ascii, ignore_case, multiline, dot_all, verbose);
+
+// Which bound of a pattern was passed.
+enum RegexLimit = (expression_size, nesting, groups, states);
+
+// What went wrong: a pattern that is not Dialect 1, with the offset of the
+// mistake; a pattern too large to compile, with the bound; a template of
+// `expanded` that refers to nothing; a group that the pattern does not have;
+// a group that took no part in the match; a group whose text is not a number.
+enum RegexError is Error = (
+    pattern(offset is int, message is string),
+    large(limit is RegexLimit, maximum is int),
+    template(offset is int, message is string),
+    missing(group is string),
+    unmatched(group is string),
+    number(group is string, text is string),
+);
+
+// A pattern of Okkama Regex Dialect 1, which takes time linear in the text.
+object Regex {
+    has source is string;
+    has chosen is @RegexFlag;
+    has state is RegexState;
+
+    // Keeps expression; RegexError.pattern at the first question when it is wrong.
+    Regex(expression is string) {
+        source = expression;
+        chosen = [];
+        state = regex_state_create(expression, []);
+    }
+
+    // The same with flags: `Regex("ok", RegexFlag.ignore_case)`.
+    Regex(expression is string, flags is ...RegexFlag) {
+        let all is @RegexFlag = flags...;
+        source = expression;
+        chosen = all;
+        state = regex_state_create(
+            expression,
+            all.map() -> flag {
+                match flag {
+                    case RegexFlag.ascii: 0;
+                    case RegexFlag.ignore_case: 1;
+                    case RegexFlag.multiline: 2;
+                    case RegexFlag.dot_all: 3;
+                    case RegexFlag.verbose: 4;
+                }
+            }
+        );
+    }
+
+    // The expression and flags it was made from.
+    shows Source {
+        expression is string { source; }
+
+        flags is @RegexFlag { chosen; }
+    }
+
+    // Does the text contain a match?
+    found(origin is string) is bool {
+        try {
+            regex_state_test(state, origin);
+        }
+        catch failure is NativeFailure {
+            throw self.refusal(failure);
+        }
+    }
+
+    // The leftmost match, if there is one.
+    first(origin is string) is Maybe<RegexMatch> { self.searched(origin, 0, origin.length(), 0); }
+
+    // The leftmost match in the characters from start up to, not including,
+    // stop. They are the whole text for the pattern: `^` matches at start and
+    // `$` at stop. Offsets of the match count from the beginning of origin.
+    first(origin is string, start is int, stop is int) is Maybe<RegexMatch> {
+        self.searched(origin, start, stop, 0);
+    }
+
+    // The match at the very beginning, if there is one.
+    prefix(origin is string) is Maybe<RegexMatch> { self.searched(origin, 0, origin.length(), 1); }
+
+    // The match at start, in the characters up to stop.
+    prefix(origin is string, start is int, stop is int) is Maybe<RegexMatch> {
+        self.searched(origin, start, stop, 1);
+    }
+
+    // The match of the whole text, if there is one: every way of the pattern
+    // is tried until one fills it.
+    entire(origin is string) is Maybe<RegexMatch> { self.searched(origin, 0, origin.length(), 2); }
+
+    // The match of all the characters from start up to stop.
+    entire(origin is string, start is int, stop is int) is Maybe<RegexMatch> {
+        self.searched(origin, start, stop, 2);
+    }
+
+    // Every non-overlapping match from left to right. After an empty match the
+    // search moves on by one character. RegexMatches finds them as it is read.
+    all(origin is string) is @RegexMatch { self.matches(origin, 0, origin.length(), 0, -1); }
+
+    // Every match in the characters from start up to stop.
+    all(origin is string, start is int, stop is int) is @RegexMatch {
+        self.matches(origin, start, stop, start, -1);
+    }
+
+    // The matches in the characters from start up to stop, from position on and
+    // not more than limit: a walk by pieces, as RegexMatches does it.
+    all(
+        origin is string,
+        start is int,
+        stop is int,
+        position is int,
+        limit is int
+    ) is @RegexMatch {
+        confirm limit >= 0 else throw InvalidArgument.because("a limit is not negative");
+        self.matches(origin, start, stop, position, limit);
+    }
+
+    // The text between the matches. Empty parts at the beginning, between two
+    // matches and at the end stay.
+    parts(origin is string) is @string { self.cut(origin, -1); }
+
+    // The text cut at the first limit matches; the rest is the last part.
+    parts(origin is string, limit is int) is @string {
+        confirm limit >= 0 else throw InvalidArgument.because("a limit is not negative");
+        self.cut(origin, limit);
+    }
+
+    // The text with every match replaced by the text by as it is: dollars mean
+    // nothing here. See expanded.
+    replaced(origin is string, by is string) is string { self.rewritten(origin, by, false, -1); }
+
+    // The same for the first limit matches.
+    replaced(origin is string, by is string, limit is int) is string {
+        confirm limit >= 0 else throw InvalidArgument.because("a limit is not negative");
+        self.rewritten(origin, by, false, limit);
+    }
+
+    // The text with every match replaced by what by makes of it.
+    replaced(origin is string, by is (RegexMatch) is string) is string {
+        self.computed(origin, by, -1);
+    }
+
+    // The same for the first limit matches.
+    replaced(
+        origin is string,
+        by is (RegexMatch) is string,
+        limit is int
+    ) is string {
+        confirm limit >= 0 else throw InvalidArgument.because("a limit is not negative");
+        self.computed(origin, by, limit);
+    }
+
+    // The text with every match replaced by a template, where `$1` and
+    // `${name}` are groups, `$0` is the match and `$$` a dollar. A group that
+    // took no part is empty.
+    expanded(origin is string, template is string) is string {
+        self.rewritten(origin, template, true, -1);
+    }
+
+    // The same for the first limit matches.
+    expanded(origin is string, template is string, limit is int) is string {
+        confirm limit >= 0 else throw InvalidArgument.because("a limit is not negative");
+        self.rewritten(origin, template, true, limit);
+    }
+
+    // How many groups it has.
+    group_count() is int {
+        try {
+            regex_state_group_count(state);
+        }
+        catch failure is NativeFailure {
+            throw self.refusal(failure);
+        }
+    }
+
+    // The named groups and their numbers.
+    group_names() is %string:int {
+        try {
+            regex_state_group_names(state);
+        }
+        catch failure is NativeFailure {
+            throw self.refusal(failure);
+        }
+    }
+
+    // mode is 0 for a match anywhere, 1 for one at start, 2 for one from start to stop.
+    hidden searched(origin is string, start is int, stop is int, mode is int) is Maybe<RegexMatch> {
+        confirm start >= 0 && start <= stop && stop <= origin.length()
+            else throw InvalidArgument.because("the part to search is not in the text");
+        let query = regex_query_create(state, origin, start, stop, mode);
+        let hit = try {
+            regex_query_found(query);
+        }
+        catch failure is NativeFailure {
+            throw self.refusal(failure);
+        };
+        if hit: Maybe.some(
+            RegexMatch(origin: origin, state: regex_query_match(query))
+        ) else: Maybe<RegexMatch>.none;
+    }
+
+    // limit is -1 for all the matches.
+    hidden matches(
+        origin is string,
+        start is int,
+        stop is int,
+        position is int,
+        limit is int
+    ) is @RegexMatch {
+        confirm start >= 0 && start <= position && position <= stop && stop <= origin.length()
+            else throw InvalidArgument.because("the part to search is not in the text");
+        let states is @RegexMatchState = try {
+            regex_state_all(state, origin, start, stop, position, limit);
+        }
+        catch failure is NativeFailure {
+            throw self.refusal(failure);
+        };
+        states.map() -> each { RegexMatch(origin: origin, state: each); };
+    }
+
+    hidden cut(origin is string, limit is int) is @string {
+        try {
+            regex_state_parts(state, origin, limit);
+        }
+        catch failure is NativeFailure {
+            throw self.refusal(failure);
+        }
+    }
+
+    hidden rewritten(
+        origin is string,
+        by is string,
+        expands is bool,
+        limit is int
+    ) is string {
+        try {
+            regex_state_replaced(state, origin, by, expands, limit);
+        }
+        catch failure is NativeFailure {
+            let refused = self.refusal(failure);
+            if expands && self.template_offset(by) >= 0 {
+                throw RegexError.template(
+                    self.template_offset(by),
+                    "a dollar begins $1, ${name} or $$, and the pattern has the group"
+                );
+            }
+            throw refused;
+        }
+    }
+
+    hidden template_offset(template is string) is int { regex_state_template(state, template); }
+
+    hidden computed(
+        origin is string,
+        by is (RegexMatch) is string,
+        limit is int
+    ) is string {
+        let found = self.matches(origin, 0, origin.length(), 0, limit);
+        return origin if found.size() == 0;
+        let pieces is @string = (0..found.size()).map() -> i {
+            origin.slice(if i == 0: 0 else: found[i - 1].end(), found[i].start()) + by(found[i]);
+        };
+        pieces.join("") + origin.slice(found[found.size() - 1].end(), origin.length());
+    }
+
+    // What a refused call of the runtime means: the pattern is wrong, or the failure itself.
+    hidden refusal(failure is NativeFailure) is Error {
+        let status = regex_state_prepare(state);
+        if status["status"] == 1 {
+            let start = status["offset"];
+            RegexError.pattern(start, if status["kind"] == 0 {
+                "unknown Unicode property \"" +
+                    source.slice(start, start + status["length"]) +
+                    "\"";
+            }
+            else {
+                "invalid regex expression";
+            });
+        }
+        else if status["status"] == 2 {
+            RegexError.large(
+                match status["kind"] {
+                    case 0: RegexLimit.expression_size;
+                    case 1: RegexLimit.nesting;
+                    case 2: RegexLimit.groups;
+                    else { RegexLimit.states; }
+                },
+                status["limit"]
+            );
+        }
+        else {
+            failure;
+        }
+    }
+}
+
+// One match: its text, where it is and its groups. A group is named by its
+// name or its number, 1 for the first; 0 is the whole match.
+object RegexMatch {
+    has source is string;
+    has state is RegexMatchState;
+
+    // Made by the searches; not constructed directly.
+    RegexMatch(origin is string, state is RegexMatchState) {
+        source = origin;
+        self.state = state;
+    }
+
+    // The matched text.
+    text() is string { regex_match_capture_text(state, 0, source); }
+
+    // Where the match begins, in characters from the beginning of the text.
+    start() is int { regex_match_capture_start(state, 0); }
+
+    // Where the match ends: the place after its last character.
+    end() is int { regex_match_capture_end(state, 0); }
+
+    // The text of a named group; RegexError.unmatched when it took no part.
+    text(group is string) is string {
+        let number = self.number(group);
+        try {
+            regex_match_capture_text(state, number, source);
+        }
+        catch failure is NativeFailure {
+            throw RegexError.unmatched(group);
+        }
+    }
+
+    // The text of the group with that number.
+    text(group is int) is string {
+        confirm self.has(group) else throw RegexError.unmatched(group.string());
+        regex_match_capture_text(state, group, source);
+    }
+
+    // The text of a named group as an int.
+    int(group is string) is int { self.read(group, self.text(group)); }
+
+    // The text of the group with that number as an int.
+    int(group is int) is int { self.read(group.string(), self.text(group)); }
+
+    // Whether a named group took part in the match.
+    has(group is string) is bool { regex_match_capture_start(state, self.number(group)) >= 0; }
+
+    // Whether the group with that number took part in the match.
+    has(group is int) is bool {
+        confirm group >= 0 && group <= regex_match_capture_count(state)
+            else throw RegexError.missing(group.string());
+        regex_match_capture_start(state, group) >= 0;
+    }
+
+    // A named group that may have taken no part, whose reads answer Maybe:
+    // `due.maybe("day").int() else 1`.
+    maybe(group is string) is RegexMaybeReader {
+        RegexMaybeReader(origin: source, state: state, number: self.number(group), name: group);
+    }
+
+    // The same by the number of the group.
+    maybe(group is int) is RegexMaybeReader {
+        confirm group >= 0 && group <= regex_match_capture_count(state)
+            else throw RegexError.missing(group.string());
+        RegexMaybeReader(origin: source, state: state, number: group, name: group.string());
+    }
+
+    // Every group, in the order of their numbers.
+    groups() is @RegexMaybeReader {
+        (1..=regex_match_capture_count(state)).map() -> number { self.maybe(number); };
+    }
+
+    hidden number(group is string) is int {
+        let number = regex_match_capture_index(state, group);
+        confirm number >= 0 else throw RegexError.missing(group);
+        number;
+    }
+
+    hidden read(group is string, text is string) is int {
+        try {
+            Number(text).int();
+        }
+        catch failure is InvalidInteger {
+            throw RegexError.number(group, text);
+        }
+    }
+}
+
+// A group that may have taken no part in a match; see RegexMatch.maybe.
+object RegexMaybeReader {
+    has source is string;
+    has state is RegexMatchState;
+    has number is int;
+    has name is string;
+
+    // Made by RegexMatch.maybe and groups; not constructed directly.
+    RegexMaybeReader(
+        origin is string,
+        state is RegexMatchState,
+        number is int,
+        name is string
+    ) {
+        source = origin;
+        self.state = state;
+        self.number = number;
+        self.name = name;
+    }
+
+    // Whether the group took part.
+    present() is bool { regex_match_capture_start(state, number) >= 0; }
+
+    // Its text, or none.
+    text() is Maybe<string> {
+        if self.present(): Maybe.some(
+            regex_match_capture_text(state, number, source)
+        ) else: Maybe<string>.none;
+    }
+
+    // Its text as an int, or none; RegexError.number when the text is not one.
+    int() is Maybe<int> {
+        match self.text() {
+            case Maybe.some(text) {
+                try {
+                    Maybe.some(Number(text).int());
+                }
+                catch failure is InvalidInteger {
+                    throw RegexError.number(name, text);
+                }
+            }
+            else { Maybe<int>.none; }
+        }
+    }
+
+    // Where it begins in the text, or none.
+    start() is Maybe<int> {
+        if self.present(): Maybe.some(
+            regex_match_capture_start(state, number)
+        ) else: Maybe<int>.none;
+    }
+
+    // The place after its last character, or none.
+    end() is Maybe<int> {
+        if self.present(): Maybe.some(regex_match_capture_end(state, number)) else: Maybe<int>.none;
+    }
+}
+
+// Every match of a pattern in a text, left to right, found as the walk goes
+// on: a loop that stops early does not read the rest. `text =~ m/…/g` is one.
+//
+//     for RegexMatches(text, words) -> found { ... }
+object RegexMatches does Iterating<RegexMatch> {
+    has source is string;
+    has pattern is Regex;
+    has start is int;
+    has stop is int;
+
+    // The matches in all of origin.
+    RegexMatches(origin is string, regex is Regex) {
+        source = origin;
+        pattern = regex;
+        start = 0;
+        stop = origin.length();
+    }
+
+    // The matches in the characters from start up to stop, as Regex.first takes them.
+    RegexMatches(origin is string, regex is Regex, start is int, stop is int) {
+        source = origin;
+        pattern = regex;
+        self.start = start;
+        self.stop = stop;
+    }
+
+    // Walks the matches.
+    cursor() is Cursor<RegexMatch> {
+        RegexMatchCursor(
+            regex: pattern,
+            origin: source,
+            start: start,
+            stop: stop,
+            found: pattern.all(source, start, stop, start, 4),
+            index: 0,
+            count: 4
+        );
+    }
+
+    // Whether there is at least one.
+    found() is bool { pattern.all(source, start, stop, start, 1).size() > 0; }
+}
+
+// The walk of RegexMatches, which finds count matches at once.
+hidden object RegexMatchCursor does Cursor<RegexMatch> {
+    has pattern is Regex;
+    has source is string;
+    has start is int;
+    has stop is int;
+    has found is @RegexMatch;
+    has index is int;
+    has count is int;
+
+    RegexMatchCursor(
+        regex is Regex,
+        origin is string,
+        start is int,
+        stop is int,
+        found is @RegexMatch,
+        index is int,
+        count is int
+    ) {
+        pattern = regex;
+        source = origin;
+        self.start = start;
+        self.stop = stop;
+        self.found = found;
+        self.index = index;
+        self.count = count;
+    }
+
+    available() is bool { index < found.size(); }
+
+    item() is RegexMatch {
+        confirm index < found.size() else throw IterationEnded.ended;
+        found[index];
+    }
+
+    successor() is Cursor<RegexMatch> {
+        confirm index < found.size() else throw IterationEnded.ended;
+        // Fewer than were asked for: the text is at its end.
+        if index + 1 < found.size() || found.size() < count {
+            self.at(found, index + 1, count);
+        }
+        else {
+            let end = found[index].end();
+            let empty = found[index].start() == end;
+            let more = if count < 256: count * 4 else: count;
+            let rest is @RegexMatch = if empty && end == stop {
+                [];
+            }
+            else {
+                pattern.all(source, start, stop, if empty: end + 1 else: end, more);
+            };
+            self.at(rest, 0, more);
+        }
+    }
+
+    hidden at(found is @RegexMatch, index is int, count is int) is RegexMatchCursor {
+        RegexMatchCursor(
+            regex: pattern,
+            origin: source,
+            start: start,
+            stop: stop,
+            found: found,
+            index: index,
+            count: count
+        );
+    }
+}
+
+// A text as a pattern that matches exactly that text, also with
+// RegexFlag.verbose: `Regex(EscapedRegex("1+1").string())`.
+object EscapedRegex {
+    has source is string;
+
+    // The pattern of the text origin.
+    EscapedRegex(origin is string) {
+        source = origin;
+    }
+
+    // The escaped pattern.
+    string() is string { regex_escape(source); }
+}
+
+test "a regex reports its groups, flags and errors" {
+    let pair = Regex("(?<key>\\w+)=(\\d+)?");
+    test.is(pair::Source::expression, "(?<key>\\w+)=(\\d+)?");
+    test.is(pair.group_count(), 2);
+    test.is(pair.group_names(), ["key": 1]);
+    test.is(Regex("ABC", RegexFlag.ignore_case)::Source::flags, [RegexFlag.ignore_case]);
+    test.is(Regex("x")::Source::flags.size(), 0);
+    let reason = (expression is string) is string {
+        try {
+            Regex(expression).group_count();
+            "compiled";
+        }
+        catch RegexError.pattern(offset, message) {
+            offset.string() + ": " + message;
+        }
+        catch RegexError.large(limit, maximum) {
+            (limit == RegexLimit.groups).string() + " " + maximum.string();
+        }
+    };
+    test.is(reason("a(b"), "3: invalid regex expression");
+    test.is(reason("a)"), "1: invalid regex expression");
+    test.is(reason("\\p{L}+"), "compiled");
+    test.is(reason("\\p{Foo}+"), "3: unknown Unicode property \"Foo\"");
+    test.is(reason("[a\\P{sc=Elvish}]"), "5: unknown Unicode property \"sc=Elvish\"");
+    test.is(reason("ж\\pX"), "3: unknown Unicode property \"X\"");
+    test.is(reason("\\p{^L}"), "3: invalid regex expression");
+    test.is(reason("\\p{}"), "3: invalid regex expression");
+    test.is(reason("\\q"), "1: invalid regex expression");
+    test.is(reason((0..1025).map() -> i { "()"; }.join("")), "true 1024");
+}
+
+test "every question of a wrong pattern is refused the same way" {
+    let broken = Regex("a(b");
+    let asked is @() is void = [
+        () is void {
+            broken.found("ab");
+        },
+        () is void {
+            broken.first("ab");
+        },
+        () is void {
+            broken.entire("ab");
+        },
+        () is void {
+            broken.all("ab");
+        },
+        () is void {
+            broken.parts("ab");
+        },
+        () is void {
+            broken.replaced("ab", "-");
+        },
+        () is void {
+            broken.expanded("ab", "$9");
+        },
+        () is void {
+            broken.group_names();
+        },
+        () is void {
+            RegexMatches("ab", broken).found();
+        },
+    ];
+    for asked -> ask {
+        let offset = try {
+            ask();
+            -1;
+        }
+        catch RegexError.pattern(offset, _message) {
+            offset;
+        };
+        test.is(offset, 3);
+    }
+}
+
+test "the first way that matches is the match, as in Perl (#1546)" {
+    let first = (expression is string, origin is string) is string {
+        match Regex(expression).first(origin) {
+            case Maybe.some(found): found.text();
+            case Maybe.none: "nothing";
+        }
+    };
+    test.is(first("a|ab", "ab"), "a");
+    test.is(first("ab|a", "ab"), "ab");
+    test.is(first("<.+?>", "<b>x</b>"), "<b>");
+    test.is(first("<.+>", "<b>x</b>"), "<b>x</b>");
+    test.is(first("\\d{2,3}?", "1234"), "12");
+    test.is(first("\\bcat\\b", "concat cat!"), "cat");
+    test.is(first("\\Bcat", "cat concat"), "cat");
+    test.is(Regex("\\bcat").replaced("cat concat cat", "dog"), "dog concat dog");
+    test.is(Regex("a|ab").replaced("ab", "<X>"), "<X>b");
+    test.is((Regex("a|ab").entire("ab") else panic "the second way fills it").text(), "ab");
+}
+
+test "a match at the beginning, and one of the whole text" {
+    let digits = Regex("\\d+");
+    test.is((digits.prefix("22 three") else panic "a number").text(), "22");
+    test.ok(digits.prefix("one 22") == Maybe<RegexMatch>.none);
+    test.is((digits.entire("22") else panic "a number").text(), "22");
+    test.ok(digits.entire("22x") == Maybe<RegexMatch>.none);
+}
+
+test "a part of a text is a text of its own for the pattern (#1560)" {
+    let text = "aa 😀 42 aa";
+    let whole = text.length();
+    test.is((Regex("\\d+").first(text, 3, whole) else panic "a number").start(), 5);
+    test.is((Regex("\\d+").prefix(text, 6, whole) else panic "a number").text(), "2");
+    test.is((Regex("\\d").entire(text, 6, 7) else panic "a number").end(), 7);
+    test.is(Regex("^a").all(text).size(), 1);
+    test.is(Regex("^a").all(text, 1, whole)[0].start(), 1);
+    test.is(Regex("a$").all(text, 0, 2).size(), 1);
+    test.is(Regex("\\d").all(text, 0, 6).size(), 1);
+    test.is(RegexMatches(text, Regex("\\d"), 0, 6).reduce(0) -> sum, each { sum + 1; }, 1);
+    for [[0, whole + 1], [3, 2], [-1, 2]] -> wrong {
+        test.throws(InvalidArgument) {
+            Regex("a").first(text, wrong[0], wrong[1]);
+        };
+        test.throws(InvalidArgument) {
+            Regex("a").all(text, wrong[0], wrong[1]);
+        };
+    }
+}
+
+test "the beginning of the text is at its start alone (#1560)" {
+    test.is(Regex("^a").all("aaa").size(), 1);
+    test.is(Regex("^a").replaced("aaa", "-"), "-aa");
+    test.is(Regex("^.", RegexFlag.multiline).replaced("ab\ncd", "-"), "-b\n-d");
+}
+
+test "a Unicode property class matches its set (#1220)" {
+    let texts = (expression is string, origin is string) is @string {
+        Regex(expression).all(origin).map() -> each { each.text(); };
+    };
+    test.ok(Regex("\\p{L}+").found("Ελλάδα"));
+    test.is(Regex("^\\p{L}+$").found("Ελλάδα1"), false);
+    test.is(texts("[\\p{Lu}\\p{Nd}_]+", "Ab_٣9 x"), ["A", "_٣9"]);
+    test.is(texts("\\P{Script=Latin}+", "abc Δέλτα"), [" Δέλτα"]);
+    test.ok(Regex("^\\pL\\p{sc=Grek}\\p{scx=Hira}$").found("aαー"));
+    test.ok(Regex("^\\p{ Uppercase-letter }\\p{WHITE_SPACE}\\p{emoji}$").found("Ä 😀"));
+    test.is(texts("[^\\p{L}]+", "ab12cd"), ["12"]);
+    // ignore_case keeps the set; ascii keeps its ASCII part, and \P the rest.
+    test.is(Regex("\\p{Lu}", RegexFlag.ignore_case).found("a"), false);
+    test.ok(Regex("[\\p{Lu}x]", RegexFlag.ignore_case).found("X"));
+    test.is(Regex("\\p{L}", RegexFlag.ascii).found("é"), false);
+    test.ok(Regex("^\\P{L}$", RegexFlag.ascii).found("é"));
+}
+
+test "ignore_case matches whole simple case folding classes (#550)" {
+    test.ok(Regex("k", RegexFlag.ignore_case).found("\u{212A}"));
+    test.ok(Regex("\u{212A}", RegexFlag.ignore_case).found("K"));
+    test.ok(Regex("[a-z]+", RegexFlag.ignore_case).found("\u{17F}"));
+    test.ok(Regex("σ", RegexFlag.ignore_case).found("ς"));
+    test.ok(!Regex("i", RegexFlag.ignore_case).found("ı"));
+    test.ok(!Regex("k", RegexFlag.ignore_case, RegexFlag.ascii).found("\u{212A}"));
+}
+
+test "a match answers by the name and by the number of a group" {
+    let date = Regex("(?<year>\\d{4}|x{4})-(?<month>\\d{2})(-(?<day>\\d{2}))?");
+    let due = date.first("я from 2026-11 on") else panic "a date";
+    test.is(due.text(), "2026-11");
+    test.is([due.start(), due.end()], [7, 14]);
+    test.is([due.text("month"), due.text(1), due.text(0)], ["11", "2026", "2026-11"]);
+    test.is([due.int("year"), due.int(2)], [2026, 11]);
+    test.is([due.has("day"), due.has(3), due.has("year"), due.has(0)], [false, false, true, true]);
+    let day is RegexMaybeReader = due.maybe("day");
+    test.ok(!day.present());
+    test.is([day.int() else 1, day.start() else -1, day.end() else -1], [1, -1, -1]);
+    test.is(day.text() else "-", "-");
+    let month = due.maybe(2);
+    test.is([month.int() else 0, month.start() else 0, month.end() else 0], [11, 12, 14]);
+    test.is(due.groups().map() -> each { each.text() else "-"; }, ["2026", "11", "-", "-"]);
+    let wrong = (ask is () is int) is string {
+        try {
+            ask().string();
+        }
+        catch failure is RegexError {
+            failure.text();
+        }
+    };
+    test.is(
+        wrong(() is int {
+            due.int("day");
+        }),
+        "RegexError.unmatched(\"day\")"
+    );
+    test.is(
+        wrong(() is int {
+            due.text(4).length();
+        }),
+        "RegexError.unmatched(\"4\")"
+    );
+    test.is(
+        wrong(() is int {
+            due.text("week").length();
+        }),
+        "RegexError.missing(\"week\")"
+    );
+    test.is(
+        wrong(() is int {
+            due.text(5).length();
+        }),
+        "RegexError.missing(\"5\")"
+    );
+    test.is(
+        wrong(() is int {
+            due.maybe(-1).int() else 0;
+        }),
+        "RegexError.missing(\"-1\")"
+    );
+    let odd = date.all("xxxx-07")[0];
+    test.is(
+        wrong(() is int {
+            odd.int("year");
+        }),
+        "RegexError.number(\"year\", \"xxxx\")"
+    );
+    test.is(
+        wrong(() is int {
+            odd.maybe("year").int() else 0;
+        }),
+        "RegexError.number(\"year\", \"xxxx\")"
+    );
+}
+
+test "a walk finds what all finds, however many there are" {
+    let spans = (found is @RegexMatch) is @int {
+        found.map() -> each { each.start() * 1000 + each.end(); };
+    };
+    let long = (0..700).map() -> i { "я" + i.string(); }.join(" ");
+    for [
+        ["\\d+", "a1 b22 c"],
+        ["x*", "abc"],
+        ["\\d", "none"],
+        ["a|", "banana"],
+        ["^", "ab"],
+        ["$", "ab"],
+        ["\\d*", "a1"],
+        ["😀|я", "a😀я😀"],
+        ["", ""],
+        ["\\d+", long],
+        ["", long],
+    ] -> pair {
+        let regex = Regex(pair[0]);
+        let walk = RegexMatches(origin: pair[1], regex: regex);
+        let walked is @RegexMatch = walk.map() -> each { each; };
+        test.is(spans(walked), spans(regex.all(pair[1])));
+        test.is(walk.found(), regex.found(pair[1]));
+        let first = match regex.first(pair[1]) {
+            case Maybe.some(each): spans([each]);
+            case Maybe.none: @int();
+        };
+        test.is(first, spans(walked).slice(0, first.size()));
+    }
+    test.is(spans(Regex("x*").all("a😀b")), [0, 1001, 2002, 3003]);
+    test.throws(IterationEnded) {
+        RegexMatches("a", Regex("b")).cursor().item();
+    };
+    test.throws(IterationEnded) {
+        RegexMatches("a", Regex("b")).cursor().successor();
+    };
+}
+
+test "parts keep what is empty and honour a limit" {
+    test.is(Regex(",\\s*").parts("a, b,,c"), ["a", "b", "", "c"]);
+    test.is(Regex(",").parts(",a,"), ["", "a", ""]);
+    test.is(Regex(",").parts(""), [""]);
+    test.is(Regex(",").parts("abc"), ["abc"]);
+    test.is(Regex("x*").parts("ab"), ["", "a", "b", ""]);
+    test.is(Regex("😀").parts("a😀😀b"), ["a", "", "b"]);
+    test.is(Regex(",").parts("a,b,c", 1), ["a", "b,c"]);
+    test.is(Regex(",").parts("a,b,c", 0), ["a,b,c"]);
+    test.throws(InvalidArgument) {
+        Regex(",").parts("a", -1);
+    };
+}
+
+test "a match is replaced by a text as it is" {
+    test.is(Regex("b+").replaced("abbcb", "$0$$1${x}"), "a$0$$1${x}c$0$$1${x}");
+    test.is(Regex("B", RegexFlag.ignore_case, RegexFlag.ignore_case).replaced("abc", "-"), "a-c");
+    test.is(Regex("^.", RegexFlag.multiline, RegexFlag.dot_all).replaced("a\nb", "-"), "-\n-");
+    test.is(Regex("x*").replaced("a😀b", "-"), "-a-😀-b-");
+    test.is(Regex("x").replaced("abc", "-"), "abc");
+    test.is(Regex("x").replaced("x x x x", "y", 2), "y y x x");
+    test.is(Regex("x").replaced("x", "y", 0), "x");
+    test.throws(InvalidArgument) {
+        Regex("x").replaced("x", "y", -1);
+    };
+}
+
+test "a match is replaced by a template with its groups" {
+    let name = Regex("(?<first>\\w+) (?<last>\\w+)( (Jr))?");
+    test.is(
+        name.expanded("Ada Lovelace", "${last}, ${first} ($0)$4 $$1"),
+        "Lovelace, Ada (Ada Lovelace) $1"
+    );
+    test.is(Regex("(\\d+)-(\\d+)-(\\d+)").expanded("2026-11-11", "$3.$2.$1"), "11.11.2026");
+    test.is(Regex("(\\w)").expanded("abc", "<$1>", 2), "<a><b>c");
+    for ["ж$", "ж$5", "ж${no}", "ж${first", "ж$x"] -> wrong {
+        let offset = try {
+            name.expanded("Ada Lovelace", wrong);
+            -1;
+        }
+        catch RegexError.template(offset, _message) {
+            offset;
+        };
+        test.is(offset, 1);
+    }
+    test.throws(InvalidArgument) {
+        name.expanded("x", "y", -1);
+    };
+}
+
+test "a match is replaced by what an action makes of it" {
+    let word = Regex("(?<word>[a-zж]+)(\\d)?");
+    let loud = word.replaced("ann1, жbob 7", (found is RegexMatch) is string {
+        found.text("word").upper();
+    });
+    test.is(loud, "ANN, ЖBOB 7");
+    test.is(
+        word.replaced("none" + "1", (found is RegexMatch) is string {
+            "<" + (found.maybe(2).text() else "-") + ">";
+        }),
+        "<1>"
+    );
+    test.is(
+        word.replaced("12", (found is RegexMatch) is string {
+            "x";
+        }),
+        "12"
+    );
+    test.is(
+        Regex("x*").replaced("ab", (found is RegexMatch) is string {
+            found.start().string();
+        }),
+        "0a1b2"
+    );
+    test.is(
+        word.replaced(
+            "a b c",
+            (found is RegexMatch) is string {
+                found.text() + "!";
+            },
+            2
+        ),
+        "a! b! c"
+    );
+    test.throws(InvalidArgument) {
+        word.replaced(
+            "a",
+            (found is RegexMatch) is string {
+                "";
+            },
+            -1
+        );
+    };
+}
+
+test "every metacharacter is escaped, letters are not" {
+    test.is(EscapedRegex("price: $5.00 (a|b)*").string(), "price:\\ \\$5\\.00\\ \\(a\\|b\\)\\*");
+    test.is(EscapedRegex("plain").string(), "plain");
+    test.is(EscapedRegex("").string(), "");
+    let price = Regex(EscapedRegex("$5 # 1").string(), RegexFlag.verbose);
+    test.ok(price.found("for $5 # 1"));
+}

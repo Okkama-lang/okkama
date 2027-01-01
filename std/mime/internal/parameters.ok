@@ -43,9 +43,8 @@ object ReadParameters {
         }
         let read = ParameterTable(empty, 0);
         for rest =~ m/;[ \t]*(?:(?<name>[!#$%&'*+.^_`{|}~A-Za-z0-9-]+)[ \t]*=[ \t]*(?<value>"(?:[^"\\]|\\.)*"|[^;"(]*)[ \t]*(?:\([^()]*\)[ \t]*)*)?/g -> found {
-            let place = found.range();
-            last if place::Bounds::start != read.end();
-            read = read.following(place::Bounds::end);
+            last if found.start() != read.end();
+            read = read.following(found.end());
             match found.maybe("name").text() {
                 case Maybe.some(name) {
                     let written = found.text("value");

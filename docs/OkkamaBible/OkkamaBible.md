@@ -3922,7 +3922,7 @@ says what is done with it: `m/…/` looks for a match, `s/…/…/` replaces and
 module bible/patterns v1.0.0;
 
 import "io/stdout" take Stdout;
-import "regex/pattern" take Regex, InvalidRegex;
+import "regex" take Regex, RegexError;
 
 enum BadEntry is Error = (line(text is string));
 
@@ -3984,7 +3984,7 @@ main() is int {
     let typed = try {
         Regex("(?<year>\\d{4}").found(log).string();
     }
-    catch e is InvalidRegex {
+    catch e is RegexError {
         e.text();
     };
     out.writeln(typed);
@@ -4005,7 +4005,7 @@ November 2026
 /health -> health
 03.11.2026 deploy; 14.11.2026 rollback; 16.11.2026 deploy
 nested quantifiers: false
-InvalidRegex.located(13, "invalid regex expression")
+RegexError.pattern(13, "invalid regex expression")
 ```
 
 - **The pattern decides the type of a match.** Without groups
@@ -30179,18 +30179,6 @@ documented.
 |---|---|
 | `parallel/map` | Work on many items at once, in processes, so that it uses all the processors. |
 
-### `regex`
-
-| Module | What it is for |
-|---|---|
-| `regex/escape` | EscapedRegex converts arbitrary text into one literal Dialect 1 expression. |
-| `regex/match` | RegexMatching is the observable surface shared by mandatory search results and matches yielded by RegexMatches. |
-| `regex/pattern` | A regex that the program knows is a literal of the language (#1546): `text =~ m/…/`, `text =~ s/…/…/` and `qr/…/`, which is a Regex; a mistake in it is a compile error. |
-| `regex/range` | RegexRange describes a half-open interval [start, end) inside regex input. |
-| `regex/replace` | Matches of a pattern replaced in a text. |
-| `regex/search` | The language has the everyday forms: `text =~ m/…/` and, for every match, `for text =~ m/…/g -> found { … }`. |
-| `regex/split` | RegexParts is the collection itself. |
-
 ### `representation`
 
 | Module | What it is for |
@@ -30247,7 +30235,7 @@ documented.
 | `runtime/quoted_printable` | The native layer under encoding/quoted_printable: the calls those modules make into the host runtime. |
 | `runtime/random` | The native layer under random: the calls that module makes into the host runtime. |
 | `runtime/random_distribution` | The native layer under random: the calls that module makes into the host runtime. |
-| `runtime/regex` | The native layer under regex/escape, regex/match, regex/pattern, regex/replace: the calls those modules make into the host runtime. |
+| `runtime/regex` | The native layer under regex: the calls that module makes into the host runtime. |
 | `runtime/secret` | The native layer under crypto: the calls those modules make into the host runtime. |
 | `runtime/signal` | The native layer under os/signal and web/app: the calls those modules make into the host runtime. |
 | `runtime/single_byte` | The native layer under encoding/charset, http/internal/http1_head: the calls those modules make into the host runtime. |
@@ -30422,6 +30410,7 @@ documented.
 | `operators` | Operator roles (#215). |
 | `plist` | Property lists, the settings files of Apple's systems, as XML or binary. |
 | `random` | Random numbers and bytes, and what is drawn with them. |
+| `regex` | A regex that the program knows is a literal of the language (#1546): `text =~ m/…/`, `text =~ s/…/…/` and `qr/…/`, which is a Regex; a mistake in it is a compile error. |
 | `representation` | A recursive, synchronous description independent of its consumer. |
 | `size` | A role for things that know how many elements they hold. |
 | `statistics` | Descriptive statistics over finite builtin floats. |
