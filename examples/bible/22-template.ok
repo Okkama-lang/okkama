@@ -3,27 +3,8 @@ module bible/template v1.0.0;
 // A runtime template in the Mojolicious style: values in, text out, filters
 // applied explicitly from left to right.
 import "template" take HtmlTemplate, TextTemplate;
-import "template/filter" take TemplateFilter;
-import "error" take InvalidArgument;
+import "template/filter" take TextFilter;
 import "io/stdout" take Stdout;
-
-// A custom filter is an object; the template names it after the pipe.
-object Shout does TemplateFilter {
-    Shout();
-
-    name() is string {
-        "shout";
-    }
-
-    validate(arguments is @string) is void {
-        confirm arguments.size() == 0
-            else throw InvalidArgument.because("shout takes no arguments");
-    }
-
-    apply(value is string, arguments is @string) is string {
-        value.upper() + "!";
-    }
-}
 
 main() is int {
     let out = Stdout();
@@ -38,7 +19,7 @@ main() is int {
     let mail = TextTemplate(
         source: "Hello, <%= name | shout %>\n<%= include \"footer\" %>",
         includes: ["footer": "-- <%= team %>"],
-        filters: [Shout()]
+        filters: [TextFilter("shout", (text is string) is string { text.upper() + "!"; })]
     );
     out.writeln(mail.string(["name": "Ada", "team": "Okkama"]));
     out.writeln(mail.keys().join(", "));

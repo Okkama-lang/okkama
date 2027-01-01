@@ -41,7 +41,7 @@
   },
   "provenance": {
     "origin": "authored for #1647 from the cited contract text",
-    "expected_basis": "HTML escaping maps & < > \" ' to &amp; &lt; &gt; &quot; &#39; (HTML Living Standard character references); url percent-encodes every byte outside RFC 3986 unreserved (space %20, & %26); TextTemplate never escapes; include, comment, <%% and =%> follow Mojo::Template; failure kinds are the declared TemplateFailure cases."
+    "expected_basis": "HTML escaping maps & < > \" ' to &amp; &lt; &gt; &quot; &#39; (HTML Living Standard character references); url percent-encodes every byte outside RFC 3986 unreserved (space %20, & %26); TextTemplate never escapes; include, comment, <%% and =%> follow Mojo::Template; failure kinds are the declared TemplateError cases."
   },
   "status": "mandatory"
 }

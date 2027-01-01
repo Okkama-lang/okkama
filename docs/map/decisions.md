@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A template error names the source, the line and the column (#1843, 2027-01-01)
+
+The three come first in every variant that has a place, as plain values. The source of an include is the way to it, `page > menu`. A filter without
+arguments is a `TextFilter`; the role `TemplateFilter` stays for those with arguments, which are checked when the template is read.
+
 ## What a float prints, `Number` reads, and a text past the range is the nearest float (#1842, #1841, 2027-01-01)
 
 `Number(text).float()` takes `42`, `-42.5` and `1e+20`, and never a leading `+`. Past the largest float every spelling gives the largest one (#986). TOML and

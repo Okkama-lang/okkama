@@ -1,13 +1,238 @@
-module template/filter v1.0.0;
+module template/filter v2.0.0;
 
-import "html" take EscapedHtml, UnescapedHtml;
-import "url/percent" take PercentEncoded, UrlComponent;
-import "json" take Json;
+// What changes a value on its way into a template: `<%= name | url %>`.
+//
+// | Filter | For |
+// |---|---|
+// | `html` | HTML text and attributes; `<%= %>` does it already in HtmlTemplate and template2 |
+// | `url` | one piece of a URL: `href="/find?q=<%= query \| url %>"` |
+// | `safe_url` | a whole address from outside: `href="<%= link \| safe_url %>"` |
+// | `js` | inside a JavaScript string: `onclick="go('<%= name \| js %>')"` |
+// | `json` | a whole JavaScript value: `<script>let name = <%== name \| json %>;</script>` |
+//
+// A filter of one's own is a TextFilter, or an object with TemplateFilter when
+// it takes arguments:
+//
+//     TextTemplate(source, filters: [TextFilter("upper", (text is string) is string { text.upper(); })]);
+
 import "error" take InvalidArgument;
-import "strings" take TextBuffer;
-import "async/atomic" take Atomic;
+import "html" take EscapedHtml, UnescapedHtml;
+import "json" take Json;
+import "regex" take RegexMatch;
+import "url/percent" take PercentEncoded, UrlComponent;
 
-// EPL filter protocol and independent built-in string transformations.
+// A change of a text. It depends only on the text and the arguments.
+role TemplateFilter {
+    // The name in a template.
+    name() is string;
+
+    // Refuses wrong arguments with an Error. A template asks once, when it is
+    // read; a compiled one before the first use.
+    validate(arguments is @string) is void;
+
+    // The changed text. An HTML template still escapes it.
+    apply(value is string, arguments is @string) is string;
+}
+
+// A filter without arguments, made of an action.
+//
+//     TextFilter("upper", (text is string) is string { text.upper(); })
+object TextFilter does TemplateFilter {
+    has title is string;
+    has action is (string) is string;
+
+    // The name in a template, and what it does with a text.
+    TextFilter(name is string, action is (string) is string) {
+        title = name;
+        self.action = action;
+    }
+
+    // The name in a template.
+    name() is string { title; }
+
+    // Refuses any argument.
+    validate(arguments is @string) is void {
+        confirm arguments.size() == 0
+            else throw InvalidArgument.because(title + " takes no arguments");
+    }
+
+    // What the action makes of the text.
+    apply(value is string, arguments is @string) is string { action(value); }
+}
+
+hidden object NoArguments {
+    has filter is string;
+
+    NoArguments(filter is string) {
+        self.filter = filter;
+    }
+
+    check(arguments is @string) is void {
+        confirm arguments.size() == 0
+            else throw InvalidArgument.because(filter + " takes no arguments");
+    }
+}
+
+// `html`: the characters `& < > " '` as references.
+object HtmlFilter does TemplateFilter {
+    // The built-in filter.
+    HtmlFilter();
+
+    // `html`.
+    name() is string { "html"; }
+
+    // Refuses any argument.
+    validate(arguments is @string) is void { NoArguments("html").check(arguments); }
+
+    // The escaped text. A reference in it is escaped again.
+    apply(value is string, arguments is @string) is string { EscapedHtml(value).string(); }
+}
+
+// `url`: one piece of a URL, everything but letters, digits and `-._~` encoded.
+object UrlFilter does TemplateFilter {
+    // The built-in filter.
+    UrlFilter();
+
+    // `url`.
+    name() is string { "url"; }
+
+    // Refuses any argument.
+    validate(arguments is @string) is void { NoArguments("url").check(arguments); }
+
+    // The encoded text, `/`, `&` and `=` too.
+    apply(value is string, arguments is @string) is string {
+        PercentEncoded(origin: value, component: UrlComponent.data).string();
+    }
+}
+
+// `json`: a JSON string with its quotes, safe inside a script element too.
+object JsonFilter does TemplateFilter {
+    // The built-in filter.
+    JsonFilter();
+
+    // `json`.
+    name() is string { "json"; }
+
+    // Refuses any argument.
+    validate(arguments is @string) is void { NoArguments("json").check(arguments); }
+
+    // The JSON, with `< > & '` and the line separators of Unicode as escapes.
+    apply(value is string, arguments is @string) is string {
+        Json(value)
+            .string()
+            .replace("<", "\\u003c")
+            .replace(">", "\\u003e")
+            .replace("&", "\\u0026")
+            .replace("'", "\\u0027")
+            .replace("\u{2028}", "\\u2028")
+            .replace("\u{2029}", "\\u2029");
+    }
+}
+
+// `js`: the inside of a quoted JavaScript string.
+object JsFilter does TemplateFilter {
+    // The built-in filter.
+    JsFilter();
+
+    // `js`.
+    name() is string { "js"; }
+
+    // Refuses any argument.
+    validate(arguments is @string) is void { NoArguments("js").check(arguments); }
+
+    // Everything but ASCII letters and digits as `\x2f` or `\u20ac`.
+    apply(value is string, arguments is @string) is string {
+        qr/[^A-Za-z0-9]/.replaced(value, (found is RegexMatch) is string {
+            self.escaped(found.text().characters()[0].code());
+        });
+    }
+
+    hidden escaped(code is int) is string {
+        if code < 256 {
+            return "\\x" + HexDigits(code).string(2);
+        }
+        if code < 65536 {
+            return "\\u" + HexDigits(code).string(4);
+        }
+        let above = code - 65536;
+        "\\u" + HexDigits(55296 + (above >> 10)).string(4) + "\\u" +
+            HexDigits(56320 + above % 1024).string(4);
+    }
+}
+
+hidden object HexDigits {
+    has value is int;
+
+    HexDigits(value is int) {
+        self.value = value;
+    }
+
+    string(width is int) is string {
+        (0..width).reduce("") -> text, index {
+            let digit = (value >> ((width - index - 1) * 4)) % 16;
+            text + "0123456789abcdef".slice(digit, digit + 1);
+        };
+    }
+}
+
+// `safe_url`: an address a visitor may follow: http, https, mailto, tel, or one
+// without a scheme. Any other becomes `about:invalid#unsafe`.
+//
+// It keeps a script out of a link. Where the link leads is not its matter.
+object SafeUrlFilter does TemplateFilter {
+    // The built-in filter.
+    SafeUrlFilter();
+
+    // `safe_url`.
+    name() is string { "safe_url"; }
+
+    // Refuses any argument.
+    validate(arguments is @string) is void { NoArguments("safe_url").check(arguments); }
+
+    // The address without spaces and control characters around it, or
+    // `about:invalid#unsafe`: for another scheme, for `//host`, and for a
+    // backslash or a control character inside. An address that would be wrong
+    // after its HTML references are read is wrong too.
+    apply(value is string, arguments is @string) is string {
+        let text = if value =~ m/^[\x{0}-\x{20}]|[\x{0}-\x{20}]$/ {
+            qr/^[\x{0}-\x{20}]+|[\x{0}-\x{20}]+$/.replaced(value, "");
+        }
+        else {
+            value;
+        };
+        if self.allowed(text)
+            && (!text.contains("&") || self.allowed(UnescapedHtml(text).string())) {
+            return text;
+        }
+        "about:invalid#unsafe";
+    }
+
+    hidden allowed(text is string) is bool {
+        text =~ m/^(?:(?:https?|mailto|tel):|[^:\/?#\\\x{0}-\x{1f}\x{7f}]*(?:[\/?#]|$))[^\\\x{0}-\x{1f}\x{7f}]*$/i
+            && !text.starts_with("//");
+    }
+}
+
+// ---- tests ----
+
+test "a filter from an action takes no arguments" {
+    let upper = TextFilter("upper", (text is string) is string {
+        text.upper();
+    });
+    test.is(upper.name(), "upper");
+    upper.validate([]);
+    test.is(upper.apply("tea", []), "TEA");
+    test.is(
+        try {
+            upper.validate(["x"]);
+            "accepted";
+        }
+        catch InvalidArgument.because(reason) {
+            reason;
+        },
+        "upper takes no arguments"
+    );
+}
 
 test "builtin filters have exact independent encodings" {
     test.is(HtmlFilter().apply("&<>\"'", []), "&amp;&lt;&gt;&quot;&#39;");
@@ -73,214 +298,6 @@ test "safe_url checks complete URLs and retains their data" {
     }
     test.is(SafeUrlFilter().apply("\u{0}\t https://host/a \r\n\u{1f}", []), "https://host/a");
     test.is(SafeUrlFilter().apply(" java&#x09;script:x ", []), "about:invalid#unsafe");
-}
-
-// A pure string transformation. template validates during parsing; template2
-// validates built-ins during generation and custom calls on first rendering.
-// apply must have no effects and depend only on value and arguments.
-role TemplateFilter {
-    // The identifier registered in a template.
-    name() is string;
-    // Refuses unsupported argument counts or values with an Error.
-    validate(arguments is @string) is void;
-    // Transforms a value without changing the final tag's escaping behavior.
-    apply(value is string, arguments is @string) is string;
-}
-
-// HTML entities, including both quotes. Use | html in TextTemplate or raw tags.
-object HtmlFilter does TemplateFilter {
-    // The built-in html filter.
-    HtmlFilter();
-
-    // Its template name.
-    name() is string { "html"; }
-
-    // No arguments are accepted.
-    validate(arguments is @string) is void {
-        confirm arguments.size() == 0 else throw InvalidArgument.because("html takes no arguments");
-    }
-
-    // Escapes references again, just like EscapedHtml.
-    apply(value is string, arguments is @string) is string { EscapedHtml(value).string(); }
-}
-
-// One URL data component, preserving only RFC 3986 unreserved characters.
-// Example: href="/find?q=<%= query | url %>".
-object UrlFilter does TemplateFilter {
-    // The built-in url filter.
-    UrlFilter();
-
-    // Its template name.
-    name() is string { "url"; }
-
-    // No arguments are accepted.
-    validate(arguments is @string) is void {
-        confirm arguments.size() == 0 else throw InvalidArgument.because("url takes no arguments");
-    }
-
-    // Encodes UTF-8 bytes, including all grammatical URL separators.
-    apply(value is string, arguments is @string) is string {
-        PercentEncoded(origin: value, component: UrlComponent.data).string();
-    }
-}
-
-// A quoted JSON string with HTML-sensitive scalars escaped as Unicode.
-// In script use <%== value | json %>; in a quoted attribute use <%= value | json %>.
-object JsonFilter does TemplateFilter {
-    // The built-in json filter.
-    JsonFilter();
-
-    // Its template name.
-    name() is string { "json"; }
-
-    // No arguments are accepted.
-    validate(arguments is @string) is void {
-        confirm arguments.size() == 0 else throw InvalidArgument.because("json takes no arguments");
-    }
-
-    // Retains JSON's surrounding quotes and ordinary JSON escaping.
-    apply(value is string, arguments is @string) is string {
-        Json(value)
-            .string()
-            .replace("<", "\\u003c")
-            .replace(">", "\\u003e")
-            .replace("&", "\\u0026")
-            .replace("'", "\\u0027")
-            .replace("\u{2028}", "\\u2028")
-            .replace("\u{2029}", "\\u2029");
-    }
-}
-
-// Quoted JavaScript string content: ASCII letters/digits remain literal.
-// Example: onclick="go('<%= value | js %>')". This does not encode expressions.
-object JsFilter does TemplateFilter {
-    // The built-in js filter.
-    JsFilter();
-
-    // Its template name.
-    name() is string { "js"; }
-
-    // No arguments are accepted.
-    validate(arguments is @string) is void {
-        confirm arguments.size() == 0 else throw InvalidArgument.because("js takes no arguments");
-    }
-
-    // Uses two hex digits below 256, four in BMP, UTF-16 pairs above BMP.
-    apply(value is string, arguments is @string) is string {
-        let output = TextBuffer();
-        for value.characters() -> character {
-            let code = character.code();
-            if (code >= 65 && code <= 90)
-                || (code >= 97 && code <= 122)
-                || (code >= 48 && code <= 57) {
-                output.write(character.string());
-            }
-            else {
-                if code < 256 {
-                    output.write("\\x", FilterHex(code).digits(2));
-                }
-                else {
-                    if code <= 65535 {
-                        output.write("\\u", FilterHex(code).digits(4));
-                    }
-                    else {
-                        let scalar = code - 65536;
-                        output.write(
-                            "\\u",
-                            FilterHex(55296 + (scalar >> 10)).digits(4),
-                            "\\u",
-                            FilterHex(56320 + scalar % 1024).digits(4)
-                        );
-                    }
-                }
-            }
-        }
-        output.string();
-    }
-}
-
-hidden object FilterHex {
-    has value is int;
-
-    FilterHex(value is int) {
-        self.value = value;
-    }
-
-    digits(width is int) is string {
-        let alphabet = "0123456789abcdef";
-        let text = TextBuffer();
-        for (0..width) -> index {
-            let digit = (value >> ((width - index - 1) * 4)) % 16;
-            text.write(alphabet.slice(digit, digit + 1));
-        }
-        text.string();
-    }
-}
-
-// A complete navigation URL: relative, http, https, mailto or tel.
-// Example: href="<%= link | safe_url %>". Rejection yields about:invalid#unsafe.
-// No decoding changes the returned URL, and this gives no destination trust.
-object SafeUrlFilter does TemplateFilter {
-    // The built-in safe_url filter.
-    SafeUrlFilter();
-
-    // Its template name.
-    name() is string { "safe_url"; }
-
-    // No arguments are accepted.
-    validate(arguments is @string) is void {
-        confirm arguments.size() == 0
-            else throw InvalidArgument.because("safe_url takes no arguments");
-    }
-
-    // Trims edge C0/space, rejects internal controls, backslashes, network paths
-    // and forbidden/malformed schemes. Entity decoding is an additional veto
-    // only, never an attribute decoder or a way to admit an otherwise bad URL.
-    apply(value is string, arguments is @string) is string {
-        let start = Atomic(0);
-        let end = Atomic(value.length());
-        loop {
-            last if start.value() >= end.value()
-                || value.slice(start.value(), start.value() + 1).characters()[0].code() > 32;
-            start.replace(start.value() + 1);
-        }
-        loop {
-            last if end.value() <= start.value()
-                || value.slice(end.value() - 1, end.value()).characters()[0].code() > 32;
-            end.replace(end.value() - 1);
-        }
-        let text = value.slice(start.value(), end.value());
-        if !self.allowed(text) {
-            return "about:invalid#unsafe";
-        }
-        if text.contains("&") && !self.allowed(UnescapedHtml(text).string()) {
-            return "about:invalid#unsafe";
-        }
-        text;
-    }
-
-    hidden allowed(text is string) is bool {
-        if text.starts_with("//") || text.contains("\\") {
-            return false;
-        }
-        for text.characters() -> character {
-            if character.code() < 32 || character.code() == 127 {
-                return false;
-            }
-        }
-        let prefix = TextBuffer();
-        for text.characters() -> character {
-            if character == '/' || character == '?' || character == '#' {
-                return true;
-            }
-            if character == ':' {
-                let scheme = prefix.string();
-                return ["http", "https", "mailto", "tel"].contains(scheme.lower());
-            }
-            prefix.write(character.string());
-        }
-        true;
-    }
 }
 
 test "encoders cover UTF-16 boundaries controls and URL unreserved data" {

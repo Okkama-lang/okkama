@@ -24668,27 +24668,8 @@ module bible/template v1.0.0;
 // A runtime template in the Mojolicious style: values in, text out, filters
 // applied explicitly from left to right.
 import "template" take HtmlTemplate, TextTemplate;
-import "template/filter" take TemplateFilter;
-import "error" take InvalidArgument;
+import "template/filter" take TextFilter;
 import "io/stdout" take Stdout;
-
-// A custom filter is an object; the template names it after the pipe.
-object Shout does TemplateFilter {
-    Shout();
-
-    name() is string {
-        "shout";
-    }
-
-    validate(arguments is @string) is void {
-        confirm arguments.size() == 0
-            else throw InvalidArgument.because("shout takes no arguments");
-    }
-
-    apply(value is string, arguments is @string) is string {
-        value.upper() + "!";
-    }
-}
 
 main() is int {
     let out = Stdout();
@@ -24703,7 +24684,7 @@ main() is int {
     let mail = TextTemplate(
         source: "Hello, <%= name | shout %>\n<%= include \"footer\" %>",
         includes: ["footer": "-- <%= team %>"],
-        filters: [Shout()]
+        filters: [TextFilter("shout", (text is string) is string { text.upper() + "!"; })]
     );
     out.writeln(mail.string(["name": "Ada", "team": "Okkama"]));
     out.writeln(mail.keys().join(", "));
@@ -24729,7 +24710,7 @@ Mojolicious. `TextTemplate` и `HtmlTemplate` принимают исходни�
 есть, `<%= include "footer" %>` вставляет другой исходник с теми же значениями,
 а `<%# … %>`, `<%%` и `=%>` значат то же, что в `template2`. Ключи —
 идентификаторы; `keys()` перечисляет нужные шаблону ключи вместе с ключами
-вложенных исходников, а отсутствующий ключ даёт `MissingTemplateValue.key(name)`.
+вложенных исходников, а отсутствующий ключ даёт `TemplateError.missing_value(name)`.
 
 Два объекта различаются только поведением `<%= %>` по умолчанию: `HtmlTemplate`
 экранирует значение для HTML (`& < > " '`), `TextTemplate` оставляет его как
@@ -24745,13 +24726,15 @@ HTML, который собирают в `TextTemplate` или в сыром т�
 (содержимое JavaScript-строки в кавычках) и `safe_url` (оставляет
 относительные ссылки, кроме `//host`, и URL со схемами `http`, `https`,
 `mailto`, `tel`, а всё остальное заменяет на `about:invalid#unsafe`). Свой
-фильтр — объект с ролью `TemplateFilter`: `name()`, `validate(arguments)`,
-который отвергает неверные аргументы при разборе шаблона, и чистый
-`apply(value, arguments)`.
+фильтр — это имя и действие: `TextFilter("shout", …)`. Если ему нужны
+аргументы, это объект с ролью `TemplateFilter`: `name()`,
+`validate(arguments)`, который отвергает неверные аргументы при разборе
+шаблона, и чистый `apply(value, arguments)`.
 
-Ошибки знают место: `TemplateFailure` (`syntax`, `invalid_filter`,
-`duplicate_filter`, `unknown_include`, `include_cycle`, `limit`) несёт
-`TemplatePosition` с именем исходника, строкой, колонкой и цепочкой вложений.
+Любой отказ — это `TemplateError`, и он знает место: `syntax`, `wrong_filter`,
+`missing_include`, `include_cycle` и `over_limit` начинаются с исходника, строки
+и колонки. Исходник — это `<template>` или имена вложений на пути к нему:
+`page > footer`.
 `TemplateLimits` ограничивает размер исходника, число токенов и вложений,
 глубину, работу фильтров и объём вывода. `HtmlTemplate.rendering(values)`
 возвращает `HtmlRendering`, который отправляет `HtmlReply`.
@@ -30534,7 +30517,7 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
-| `template/filter` | EPL filter protocol and independent built-in string transformations. |
+| `template/filter` | What changes a value on its way into a template: `<%= name \| url %>`. |
 
 ### `template2`
 
@@ -30681,7 +30664,7 @@ is a role`, раздел 4.7).
 | `size` | A role for things that know how many elements they hold. |
 | `statistics` | What a list of numbers has in the middle, how far it spreads, and how two lists go together. |
 | `strings` | Texts read as values, cut in two, and put together. |
-| `template` | Runtime EPL templates over flat string bindings. |
+| `template` | Texts with places for values, read when the program runs: letters, pages and messages whose text is data. |
 
 # Приложение D. Глоссарий
 

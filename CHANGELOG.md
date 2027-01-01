@@ -61,6 +61,19 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`template` reads a page five times faster and writes it twice as fast, and its errors are one enum with the line (#1843).** A page of 10 KB with
+  300 values is read in 0.8 ms instead of 4.0 and written in 73 µs instead of 144. The `safe_url` filter takes 0.2 µs instead of 0.9. The
+  language of the templates is the same.
+
+  | Before | Now |
+  |---|---|
+  | a filter of one's own: an object with `name`, `validate`, `apply` | `TextFilter("upper", (text is string) is string { text.upper(); })`; an object when it takes arguments |
+  | `TemplateFailure.syntax(position, reason)` and a `match` on `TemplatePosition.at(source, line, column, offset, trace)` | `TemplateError.syntax(source, line, column, reason)`; the source of an include is its way, `page > menu` |
+  | `invalid_filter`, `unknown_include`, `limit` | `wrong_filter`, `missing_include`, `over_limit` |
+  | `TemplateFailure.duplicate_filter(position, name)` | `TemplateError.duplicate_filter(name)` |
+  | `MissingTemplateValue.key(name)` | `TemplateError.missing_value(name)` |
+  | `InvalidTemplateLimits.negative`, a filter whose name is not an identifier | `InvalidArgument` |
+
 - **`strings` is one module with one error, and every float that is printed can be read back (#1842).** `Number(text).float()` takes
   an exponent and is almost five times faster, 37 ns instead of 178. `Number("1.25").rat()` is 5/4. Joining has no hidden limit.
 

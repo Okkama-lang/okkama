@@ -28,7 +28,7 @@ module template2/generate v1.0.0;
 // Okkama blocks and wrappers must balance. Quoted strings and comments do
 // not affect brace tracking or delimiters. HTML contexts impose no restrictions.
 
-import "template/internal/syntax" take FilterCode, SourcePosition, FilterChain, FilterSyntaxFailure,
+import "template/internal/syntax" take FilterCode, FilterChain, FilterSyntaxFailure,
     TemplateIdentifier, QuotedTemplateString;
 import "template/filter" take TemplateFilter, HtmlFilter, UrlFilter, JsonFilter, JsFilter,
     SafeUrlFilter;
@@ -870,7 +870,7 @@ object GeneratedTemplate {
             for (0..calls.size()) -> n {
                 let call = calls[n];
                 let name = call::Call::name;
-                let at = SourcePosition(call.position())::Location::offset;
+                let at = call::Call::offset;
                 let factory = self.builtin(name);
                 if factory == "" && !filters.has(name) {
                     // The original pipe is now syntax, even for an Okkama identifier.

@@ -5132,9 +5132,9 @@ a template from a `%string:string` map and answer `string(values)` or
 inserts a value (HTML-escaped in `HtmlTemplate`), `<%== key %>` inserts it raw,
 `<%= include "name" %>` inserts a source from `includes`. Filters run left to right
 before that escaping: `<%= q | url %>`. `template/filter` ships `html`, `url`,
-`json`, `js` and `safe_url`; a custom filter does `TemplateFilter`. There are no
-rules about where a value may go and no implicit checks. `TemplateFailure`
-carries the template position; `TemplateLimits` bounds source, includes, filter
+`json`, `js` and `safe_url`; one of your own is
+`TextFilter(name, action)`. There are no rules about where a value may go and no
+implicit checks. A `TemplateError` says the source, the line and the column; `TemplateLimits` bounds source, includes, filter
 work and output. `examples/template/` renders a page and a mail.
 
 `fs` reads and writes files by their path, a string or a `Path`.

@@ -132,7 +132,7 @@
    ],
    [
     "template",
-    "Runtime EPL templates over flat string bindings."
+    "Texts with places for values, read when the program runs: letters, pages and messages whose text is data."
    ]
   ],
   "archive": [
@@ -1076,7 +1076,7 @@
   "template": [
    [
     "template/filter",
-    "EPL filter protocol and independent built-in string transformations."
+    "What changes a value on its way into a template: `<%= name | url %>`."
    ]
   ],
   "template2": [

@@ -518,7 +518,7 @@
     },
     {
       "id": "STD.TEMPLATE",
-      "title": "std template public contract (HtmlTemplate, InvalidTemplateLimits, MissingTemplateValue, TemplateFailure, TemplateLimits, TemplatePosition, TextTemplate)",
+      "title": "std template public contract (HtmlTemplate, TemplateError, TemplateLimits, TextTemplate)",
       "family": "Standard library: template",
       "spec_refs": [
         "std/template.ok"
@@ -5301,7 +5301,7 @@
     },
     {
       "id": "STD.TEMPLATE.FILTER",
-      "title": "std template/filter public contract (HtmlFilter, JsFilter, JsonFilter, SafeUrlFilter, TemplateFilter, UrlFilter)",
+      "title": "std template/filter public contract (HtmlFilter, JsFilter, JsonFilter, SafeUrlFilter, TemplateFilter, TextFilter, UrlFilter)",
       "family": "Standard library: template",
       "spec_refs": [
         "std/template/filter.ok"
@@ -5317,7 +5317,7 @@
     },
     {
       "id": "STD.TEMPLATE.INTERNAL.SYNTAX",
-      "title": "std template/internal/syntax public contract (FilterChain, FilterCode, FilterInvocation, FilterSyntaxFailure, QuotedTemplateString, SourcePosition, SyntaxPosition, TemplateIdentifier)",
+      "title": "std template/internal/syntax public contract (FilterSyntaxFailure, TemplateIdentifier)",
       "family": "Standard library: template",
       "spec_refs": [
         "std/template/internal/syntax.ok"

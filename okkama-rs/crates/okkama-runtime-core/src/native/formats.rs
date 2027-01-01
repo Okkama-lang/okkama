@@ -1,12 +1,12 @@
 //! Data format natives Sparrow routes here (`host/native_origin.rs`):
-//! `runtime/pem`, `runtime/template`
+//! `runtime/pem`
 //! (`runtime/csv_state` became Okkama in #13; `runtime/testing` is Sparrow's own)
 //! (`runtime/ini` переписан на Okkama, #13). Смещения и длины — в символах (code points), тексты отказов
 //! — как у Perl-provider. Строки Rust всегда скалярны, поэтому проверки
 //! одиночных суррогатов здесь не срабатывают никогда.
 use super::Error;
 use super::support::{
-    byte_array, bytes, failure, int, int_value, string, string_array, text,
+    byte_array, bytes, failure, int_value, string, string_array, text,
 };
 use crate::{Value, abi::Native, codec};
 
@@ -155,25 +155,6 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
         "pem_data" => {
             let block = pem_block(native, string(&args[0])?)?;
             Ok(byte_array(codec::BASE64.bytes(&block.base64, true).expect("a read block is Base64")))
-        }
-        // ---- template ----
-        "template_output_size" => {
-            let maximum = int(&args[1])?;
-            if maximum.is_negative() {
-                return Err(failure(
-                    "core.template",
-                    "invalid_input",
-                    native,
-                    "negative template byte budget",
-                ));
-            }
-            let value = string(&args[0])?;
-            let limit = maximum.to_i64().unwrap_or(i64::MAX);
-            if value.chars().count() as i64 > limit {
-                return Ok(int_value(-1));
-            }
-            let size = value.len() as i64;
-            Ok(int_value(if size > limit { -1 } else { size }))
         }
         _ => Err(Error::Unsupported(format!(
             "native provider is not implemented: {}",

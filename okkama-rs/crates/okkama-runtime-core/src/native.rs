@@ -207,7 +207,7 @@ fn route(native: Native) -> Option<Provider> {
         #[cfg(feature = "host")]
         "runtime/collation" | "runtime/locale" => Provider::Collation,
         "runtime/time_zone" => Provider::Time,
-        "runtime/pem" | "runtime/template" => Provider::Formats,
+        "runtime/pem" => Provider::Formats,
         "runtime/hpack" | "runtime/collections" => Provider::Text,
         _ if compression::handles(native) => Provider::Compression,
         #[cfg(feature = "host")]

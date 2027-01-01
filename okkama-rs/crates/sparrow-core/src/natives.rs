@@ -34,6 +34,7 @@ pub fn supported(native: Native) -> bool {
             | Native::NumberTextIntParseValid
             | Native::NumberTextFloatParse
             | Native::NumberTextFloatParseValid
+            | Native::TemplateTemplateOutputSize
             | Native::TimeSleepNanoseconds
             | Native::Utf8ValidPrefix
             | Native::Utf8Decode
@@ -150,6 +151,12 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
                 // `int_parse_valid` first.
                 None => host(runtime, native, arguments),
             }
+        }
+        Native::TemplateTemplateOutputSize => {
+            let size = runtime.heap.text(arguments[0]).len() as i64;
+            // A budget past i64 has room for any text.
+            let fits = runtime.small_or_big(arguments[1]).is_none_or(|budget| size <= budget);
+            Ok((runtime.heap.int(if fits { size } else { -1 }), Repr::Int))
         }
         Native::NumberTextFloatParseValid => {
             let parsed = float_parse(runtime.heap.text(arguments[0]));

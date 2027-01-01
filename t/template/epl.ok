@@ -3,17 +3,14 @@ module t v1.0.0;
 // Runtime EPL templates (#1647): escaping, filters, includes, positions and
 // limits, in as many variations as fit one file.
 import "tap" take Tap;
-import "template" take TextTemplate, HtmlTemplate, TemplateLimits, TemplateFailure,
-    TemplatePosition, MissingTemplateValue;
+import "template" take TextTemplate, HtmlTemplate, TemplateLimits, TemplateError;
 import "template/filter" take TemplateFilter;
 import "error" take InvalidArgument;
 
 object Repeat does TemplateFilter {
     Repeat();
 
-    name() is string {
-        "repeat";
-    }
+    name() is string { "repeat"; }
 
     validate(arguments is @string) is void {
         confirm arguments.size() == 1 && arguments[0] != "0"
@@ -22,9 +19,7 @@ object Repeat does TemplateFilter {
 
     apply(value is string, arguments is @string) is string {
         let count = if arguments[0] == "2": 2 else: 3;
-        (0..count).map() -> i {
-            value;
-        }.join("");
+        (0..count).map() -> i { value; }.join("");
     }
 }
 
@@ -35,26 +30,22 @@ object Where {
         try {
             TextTemplate(source: source, includes: includes).string(["x": "1"]);
         }
-        catch TemplateFailure.syntax(position, reason) {
-            self.place(position);
+        catch TemplateError.syntax(source, line, column, _reason) {
+            self.place(source, line, column);
         }
-        catch TemplateFailure.invalid_filter(position, name, reason) {
-            self.place(position);
+        catch TemplateError.wrong_filter(source, line, column, _name, _reason) {
+            self.place(source, line, column);
         }
-        catch TemplateFailure.unknown_include(position, name) {
-            self.place(position);
+        catch TemplateError.missing_include(source, line, column, _name) {
+            self.place(source, line, column);
         }
-        catch TemplateFailure.include_cycle(position, name) {
-            self.place(position);
+        catch TemplateError.include_cycle(source, line, column, _name) {
+            self.place(source, line, column);
         }
     }
 
-    hidden place(position is TemplatePosition) is string {
-        match position {
-            case TemplatePosition.at(source, line, column, offset, trace) {
-                source + ":" + line.string() + ":" + column.string() + " [" + trace + "]";
-            }
-        };
+    hidden place(source is string, line is int, column is int) is string {
+        source + ":" + line.string() + ":" + column.string();
     }
 }
 
@@ -121,7 +112,7 @@ main() is int {
             TextTemplate(source: "<%= x | repeat(\"0\") %>", filters: [Repeat()]).keys();
             false;
         }
-        catch TemplateFailure.invalid_filter(position, name, reason) {
+        catch TemplateError.wrong_filter(_source, _line, _column, name, _reason) {
             name == "repeat";
         },
         "validate refuses while parsing, before any values"
@@ -145,28 +136,28 @@ main() is int {
     );
     tap = tap.is(
         Where().of("ab\n😀 <%= x", [:]),
-        "<template>:2:6 []",
+        "<template>:2:6",
         "an unclosed tag points after its opening delimiter, in scalars"
     );
     tap = tap.is(
         Where().of("<%= include \"a\" %>", ["a": "\n<%= include \"b\" %>", "b": "<%= x | nope %>"]),
-        "b:1:9 [a > b]",
+        "a > b:1:9",
         "error inside nested include carries the trace"
     );
     tap = tap.is(
         Where().of("<%= include \"a\" %>", ["a": "<%= include \"a\" %>"]),
-        "a:1:5 [a]",
+        "a:1:5",
         "self include is a cycle at the include directive"
     );
     tap = tap.is(
         Where().of("x\n  <%= include \"gone\" %>", [:]),
-        "<template>:2:7 []",
+        "<template>:2:7",
         "unknown include points at the directive"
     );
     let missing = try {
         TextTemplate("<%= x %>").string(["X": "1"]);
     }
-    catch MissingTemplateValue.key(name) {
+    catch TemplateError.missing_value(name) {
         "missing " + name;
     };
     tap = tap.is(missing, "missing x", "keys are case-sensitive");
@@ -180,7 +171,7 @@ main() is int {
             deep.string([:]);
             false;
         }
-        catch failure is TemplateFailure {
+        catch failure is TemplateError {
             true;
         },
         "include depth limit"
@@ -195,7 +186,7 @@ main() is int {
             many.string([:]);
             false;
         }
-        catch failure is TemplateFailure {
+        catch failure is TemplateError {
             true;
         },
         "include insertion limit counts repeats"

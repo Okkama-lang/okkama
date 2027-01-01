@@ -886,7 +886,7 @@ Mojolicious. `TextTemplate` и `HtmlTemplate` принимают исходни�
 есть, `<%= include "footer" %>` вставляет другой исходник с теми же значениями,
 а `<%# … %>`, `<%%` и `=%>` значат то же, что в `template2`. Ключи —
 идентификаторы; `keys()` перечисляет нужные шаблону ключи вместе с ключами
-вложенных исходников, а отсутствующий ключ даёт `MissingTemplateValue.key(name)`.
+вложенных исходников, а отсутствующий ключ даёт `TemplateError.missing_value(name)`.
 
 Два объекта различаются только поведением `<%= %>` по умолчанию: `HtmlTemplate`
 экранирует значение для HTML (`& < > " '`), `TextTemplate` оставляет его как
@@ -902,13 +902,15 @@ HTML, который собирают в `TextTemplate` или в сыром т�
 (содержимое JavaScript-строки в кавычках) и `safe_url` (оставляет
 относительные ссылки, кроме `//host`, и URL со схемами `http`, `https`,
 `mailto`, `tel`, а всё остальное заменяет на `about:invalid#unsafe`). Свой
-фильтр — объект с ролью `TemplateFilter`: `name()`, `validate(arguments)`,
-который отвергает неверные аргументы при разборе шаблона, и чистый
-`apply(value, arguments)`.
+фильтр — это имя и действие: `TextFilter("shout", …)`. Если ему нужны
+аргументы, это объект с ролью `TemplateFilter`: `name()`,
+`validate(arguments)`, который отвергает неверные аргументы при разборе
+шаблона, и чистый `apply(value, arguments)`.
 
-Ошибки знают место: `TemplateFailure` (`syntax`, `invalid_filter`,
-`duplicate_filter`, `unknown_include`, `include_cycle`, `limit`) несёт
-`TemplatePosition` с именем исходника, строкой, колонкой и цепочкой вложений.
+Любой отказ — это `TemplateError`, и он знает место: `syntax`, `wrong_filter`,
+`missing_include`, `include_cycle` и `over_limit` начинаются с исходника, строки
+и колонки. Исходник — это `<template>` или имена вложений на пути к нему:
+`page > footer`.
 `TemplateLimits` ограничивает размер исходника, число токенов и вложений,
 глубину, работу фильтров и объём вывода. `HtmlTemplate.rendering(values)`
 возвращает `HtmlRendering`, который отправляет `HtmlReply`.

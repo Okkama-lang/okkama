@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "template/internal/syntax" take FilterChain, FilterSyntaxFailure, SourcePosition,
+import "template/internal/syntax" take FilterChain, FilterSyntaxFailure,
     TemplateIdentifier, QuotedTemplateString;
 import "template2/html" take FilterInput, FilterCall, HtmlOut;
 import "template/filter" take UrlFilter, TemplateFilter;
@@ -58,8 +58,7 @@ main() is int {
     let calls = chain.filters();
     c = c.same_text("first filter", calls[0]::Call::name, "f");
     c = c.same_texts("decoded arguments", calls[0]::Call::arguments, ["x|y", "-3"]);
-    c = c.same_int("filter line", SourcePosition(calls[0].position())::Location::line, 2);
-    c = c.same_int("filter column", SourcePosition(calls[0].position())::Location::column, 20);
+    c = c.same_int("filter offset", calls[0]::Call::offset, 21);
     c = c.same_text(
         "pipes inside parentheses, strings and comments are code",
         Parse().names("(a | b) + \"|\" /* | */ | url"),

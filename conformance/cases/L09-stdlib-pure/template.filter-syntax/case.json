@@ -37,7 +37,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - expression keeps code, splits single pipes only\nok 2 - first filter\nok 3 - decoded arguments\nok 4 - filter line\nok 5 - filter column\nok 6 - pipes inside parentheses, strings and comments are code\nok 7 - regex alternation is code\nok 8 - no filters\nok 9 - trailing pipe\nok 10 - empty argument\nok 11 - float argument\nok 12 - bad escape\nok 13 - identifier\nok 14 - not an identifier\nok 15 - quoted string decoded\nok 16 - quoted string end\nok 17 - filter input scalars\nok 18 - filter call applies\nok 19 - validated once\nok 20 - built-in call\nok 21 - filter call refuses bad arguments\nok 22 - html out escapes quotes, raw does not\nchecks: 22, failed: 0\n"
+      "text": "ok 1 - expression keeps code, splits single pipes only\nok 2 - first filter\nok 3 - decoded arguments\nok 4 - filter offset\nok 5 - pipes inside parentheses, strings and comments are code\nok 6 - regex alternation is code\nok 7 - no filters\nok 8 - trailing pipe\nok 9 - empty argument\nok 10 - float argument\nok 11 - bad escape\nok 12 - identifier\nok 13 - not an identifier\nok 14 - quoted string decoded\nok 15 - quoted string end\nok 16 - filter input scalars\nok 17 - filter call applies\nok 18 - validated once\nok 19 - built-in call\nok 20 - filter call refuses bad arguments\nok 21 - html out escapes quotes, raw does not\nchecks: 21, failed: 0\n"
     }
   },
   "spec_refs": [
@@ -49,7 +49,7 @@
   },
   "provenance": {
     "origin": "authored for #1647 from the cited contract text",
-    "expected_basis": "Positions counted by hand in Unicode scalars (line 2, column 20; closing quote ends at offset 16); Okkama lexical islands (strings, comments, parentheses, regex) do not split; FilterCall validates once; HtmlOut.text escapes & < > \" ' and raw writes unchanged."
+    "expected_basis": "Positions counted by hand in Unicode scalars (the filter at offset 21; closing quote ends at offset 16); Okkama lexical islands (strings, comments, parentheses, regex) do not split; FilterCall validates once; HtmlOut.text escapes & < > \" ' and raw writes unchanged."
   },
   "status": "mandatory"
 }

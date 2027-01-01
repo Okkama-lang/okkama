@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "template" take TextTemplate, TemplateFailure;
+import "template" take TextTemplate, TemplateError;
 import "template/filter" take TemplateFilter, HtmlFilter, UrlFilter, JsonFilter, JsFilter,
     SafeUrlFilter;
 import "error" take InvalidArgument;
@@ -30,7 +30,7 @@ object Render {
         try {
             TextTemplate(source: source, filters: [Wrap()]).string(["v": value]);
         }
-        catch failure is TemplateFailure {
+        catch failure is TemplateError {
             failure.text();
         }
     }
@@ -117,18 +117,18 @@ main() is int {
     );
     c = c.ok(
         "custom filter validate refuses",
-        Render().of("<%= v | wrap(\"a\") %>", "x").starts_with("TemplateFailure.invalid_filter(")
+        Render().of("<%= v | wrap(\"a\") %>", "x").starts_with("TemplateError.wrong_filter(")
     );
     c = c.ok(
         "built-in filter refuses arguments",
-        Render().of("<%= v | html(1) %>", "x").starts_with("TemplateFailure.invalid_filter(")
+        Render().of("<%= v | html(1) %>", "x").starts_with("TemplateError.wrong_filter(")
     );
     c = c.ok("built-in name cannot be registered again", try {
         let probe = TextTemplate(source: "x", filters: [UrlFilter()]).string([:]);
         false;
     }
-    catch failure is TemplateFailure {
-        failure.text().starts_with("TemplateFailure.duplicate_filter(");
+    catch failure is TemplateError {
+        failure.text().starts_with("TemplateError.duplicate_filter(");
     });
     c = c.same_text(
         "validate directly",

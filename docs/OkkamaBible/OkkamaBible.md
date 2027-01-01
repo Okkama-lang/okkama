@@ -24422,27 +24422,8 @@ module bible/template v1.0.0;
 // A runtime template in the Mojolicious style: values in, text out, filters
 // applied explicitly from left to right.
 import "template" take HtmlTemplate, TextTemplate;
-import "template/filter" take TemplateFilter;
-import "error" take InvalidArgument;
+import "template/filter" take TextFilter;
 import "io/stdout" take Stdout;
-
-// A custom filter is an object; the template names it after the pipe.
-object Shout does TemplateFilter {
-    Shout();
-
-    name() is string {
-        "shout";
-    }
-
-    validate(arguments is @string) is void {
-        confirm arguments.size() == 0
-            else throw InvalidArgument.because("shout takes no arguments");
-    }
-
-    apply(value is string, arguments is @string) is string {
-        value.upper() + "!";
-    }
-}
 
 main() is int {
     let out = Stdout();
@@ -24457,7 +24438,7 @@ main() is int {
     let mail = TextTemplate(
         source: "Hello, <%= name | shout %>\n<%= include \"footer\" %>",
         includes: ["footer": "-- <%= team %>"],
-        filters: [Shout()]
+        filters: [TextFilter("shout", (text is string) is string { text.upper() + "!"; })]
     );
     out.writeln(mail.string(["name": "Ada", "team": "Okkama"]));
     out.writeln(mail.keys().join(", "));
@@ -24483,7 +24464,7 @@ access to objects. `<%= key %>` inserts a value, `<%== key %>` inserts it raw,
 `<%= include "footer" %>` inserts another source with the same values, and
 `<%# … %>`, `<%%` and `=%>` mean what they mean in `template2`. Keys are
 identifiers; `keys()` lists the ones a template needs, through its includes, and
-a missing one fails with `MissingTemplateValue.key(name)`.
+a missing one fails with `TemplateError.missing_value(name)`.
 
 The only difference between the two objects is the default for `<%= %>`:
 `HtmlTemplate` escapes the value for HTML (`& < > " '`), `TextTemplate` leaves
@@ -24498,14 +24479,15 @@ right before the tag's own escaping: `<%= query | url %>`, `<%= name | f("a", 3)
 component), `json` (a JSON string literal), `js` (the content of a quoted
 JavaScript string) and `safe_url` (keeps relative references other than
 `//host` and `http`, `https`, `mailto`, `tel` URLs, and replaces anything else
-with `about:invalid#unsafe`). A custom filter is an object that does
+with `about:invalid#unsafe`). A filter of your own is a name and an action,
+`TextFilter("shout", …)`. One that takes arguments is an object that does
 `TemplateFilter`: a `name()`, a `validate(arguments)` that refuses bad arguments
 when the template is parsed, and a pure `apply(value, arguments)`.
 
-Errors carry the place: `TemplateFailure` (`syntax`, `invalid_filter`,
-`duplicate_filter`, `unknown_include`, `include_cycle`, `limit`) holds a
-`TemplatePosition` with the source name, line, column and the chain of
-includes. `TemplateLimits` bounds source size, tokens, includes, depth,
+Every failure is a `TemplateError`, and it says where: `syntax`, `wrong_filter`,
+`missing_include`, `include_cycle` and `over_limit` begin with the source, the
+line and the column. The source is `<template>` or the names of the includes on
+the way to it, `page > footer`. `TemplateLimits` bounds source size, tokens, includes, depth,
 filter work and output. `HtmlTemplate.rendering(values)` returns an
 `HtmlRendering`, which `HtmlReply` sends.
 
@@ -30254,7 +30236,7 @@ documented.
 
 | Module | What it is for |
 |---|---|
-| `template/filter` | EPL filter protocol and independent built-in string transformations. |
+| `template/filter` | What changes a value on its way into a template: `<%= name \| url %>`. |
 
 ### `template2`
 
@@ -30401,7 +30383,7 @@ documented.
 | `size` | A role for things that know how many elements they hold. |
 | `statistics` | What a list of numbers has in the middle, how far it spreads, and how two lists go together. |
 | `strings` | Texts read as values, cut in two, and put together. |
-| `template` | Runtime EPL templates over flat string bindings. |
+| `template` | Texts with places for values, read when the program runs: letters, pages and messages whose text is data. |
 
 # Appendix D. Glossary
 

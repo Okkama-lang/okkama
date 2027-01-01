@@ -228,6 +228,7 @@ mod tests {
                 | Native::BytesBytesJoin
                 | Native::NumberTextFloatParse
                 | Native::NumberTextFloatParseValid
+                | Native::TemplateTemplateOutputSize
         )
     }
 

@@ -860,7 +860,7 @@ access to objects. `<%= key %>` inserts a value, `<%== key %>` inserts it raw,
 `<%= include "footer" %>` inserts another source with the same values, and
 `<%# … %>`, `<%%` and `=%>` mean what they mean in `template2`. Keys are
 identifiers; `keys()` lists the ones a template needs, through its includes, and
-a missing one fails with `MissingTemplateValue.key(name)`.
+a missing one fails with `TemplateError.missing_value(name)`.
 
 The only difference between the two objects is the default for `<%= %>`:
 `HtmlTemplate` escapes the value for HTML (`& < > " '`), `TextTemplate` leaves
@@ -875,14 +875,15 @@ right before the tag's own escaping: `<%= query | url %>`, `<%= name | f("a", 3)
 component), `json` (a JSON string literal), `js` (the content of a quoted
 JavaScript string) and `safe_url` (keeps relative references other than
 `//host` and `http`, `https`, `mailto`, `tel` URLs, and replaces anything else
-with `about:invalid#unsafe`). A custom filter is an object that does
+with `about:invalid#unsafe`). A filter of your own is a name and an action,
+`TextFilter("shout", …)`. One that takes arguments is an object that does
 `TemplateFilter`: a `name()`, a `validate(arguments)` that refuses bad arguments
 when the template is parsed, and a pure `apply(value, arguments)`.
 
-Errors carry the place: `TemplateFailure` (`syntax`, `invalid_filter`,
-`duplicate_filter`, `unknown_include`, `include_cycle`, `limit`) holds a
-`TemplatePosition` with the source name, line, column and the chain of
-includes. `TemplateLimits` bounds source size, tokens, includes, depth,
+Every failure is a `TemplateError`, and it says where: `syntax`, `wrong_filter`,
+`missing_include`, `include_cycle` and `over_limit` begin with the source, the
+line and the column. The source is `<template>` or the names of the includes on
+the way to it, `page > footer`. `TemplateLimits` bounds source size, tokens, includes, depth,
 filter work and output. `HtmlTemplate.rendering(values)` returns an
 `HtmlRendering`, which `HtmlReply` sends.
 

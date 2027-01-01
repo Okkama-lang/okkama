@@ -1,8 +1,8 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "template" take TextTemplate, HtmlTemplate, TemplateLimits, TemplateFailure,
-    MissingTemplateValue, InvalidTemplateLimits;
+import "template" take TextTemplate, HtmlTemplate, TemplateLimits, TemplateError;
+import "error" take InvalidArgument;
 
 object Failures {
     Failures();
@@ -12,7 +12,7 @@ object Failures {
             let probe = TextTemplate(source: source, includes: includes).string(["x": "1"]);
             "rendered " + probe;
         }
-        catch failure is TemplateFailure {
+        catch failure is TemplateError {
             failure.text();
         }
     }
@@ -66,20 +66,20 @@ main() is int {
             let probe = TextTemplate("<%= a %><%= b %>").string(["a": "1"]);
             probe;
         }
-        catch failure is MissingTemplateValue {
+        catch failure is TemplateError {
             failure.text();
         },
-        "MissingTemplateValue.key(\"b\")"
+        "TemplateError.missing_value(\"b\")"
     );
-    c = c.ok("unclosed tag", Failures().of("a <%= x", [:]).starts_with("TemplateFailure.syntax("));
+    c = c.ok("unclosed tag", Failures().of("a <%= x", [:]).starts_with("TemplateError.syntax("));
     c = c.ok(
         "unknown filter",
-        Failures().of("<%= x | nope %>", [:]).starts_with("TemplateFailure.invalid_filter(")
+        Failures().of("<%= x | nope %>", [:]).starts_with("TemplateError.wrong_filter(")
     );
     c = c.ok(
         "unknown include",
         Failures().of("<%= include \"gone\" %>", [:]).starts_with(
-            "TemplateFailure.unknown_include("
+            "TemplateError.missing_include("
         )
     );
     c = c.ok(
@@ -87,7 +87,7 @@ main() is int {
         Failures().of(
             "<%= include \"a\" %>",
             ["a": "<%= include \"b\" %>", "b": "<%= include \"a\" %>"]
-        ).starts_with("TemplateFailure.include_cycle(")
+        ).starts_with("TemplateError.include_cycle(")
     );
     c = c.ok("output over the limit", try {
         let probe = TextTemplate(source: "<%= x %>", limits: TemplateLimits(output: 2)).string(
@@ -95,8 +95,8 @@ main() is int {
         );
         false;
     }
-    catch failure is TemplateFailure {
-        failure.text().starts_with("TemplateFailure.limit(");
+    catch failure is TemplateError {
+        failure.text().starts_with("TemplateError.over_limit(");
     });
     c = c.same_text(
         "negative limit",
@@ -104,10 +104,10 @@ main() is int {
             let probe = TemplateLimits(depth: -1);
             "accepted";
         }
-        catch failure is InvalidTemplateLimits {
-            failure.text();
+        catch InvalidArgument.because(reason) {
+            reason;
         },
-        "InvalidTemplateLimits.negative"
+        "a template limit must not be negative"
     );
     c.done();
 }

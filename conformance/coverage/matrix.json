@@ -25136,7 +25136,7 @@
     "std/template.ok"
    ],
    "status": "mandatory",
-   "title": "std template public contract (HtmlTemplate, InvalidTemplateLimits, MissingTemplateValue, TemplateFailure, TemplateLimits, TemplatePosition, TextTemplate)"
+   "title": "std template public contract (HtmlTemplate, TemplateError, TemplateLimits, TextTemplate)"
   },
   {
    "aspects": {
@@ -25181,7 +25181,7 @@
     "std/template/filter.ok"
    ],
    "status": "mandatory",
-   "title": "std template/filter public contract (HtmlFilter, JsFilter, JsonFilter, SafeUrlFilter, TemplateFilter, UrlFilter)"
+   "title": "std template/filter public contract (HtmlFilter, JsFilter, JsonFilter, SafeUrlFilter, TemplateFilter, TextFilter, UrlFilter)"
   },
   {
    "aspects": {
@@ -25226,7 +25226,7 @@
     "std/template/internal/syntax.ok"
    ],
    "status": "mandatory",
-   "title": "std template/internal/syntax public contract (FilterChain, FilterCode, FilterInvocation, FilterSyntaxFailure, QuotedTemplateString, SourcePosition, SyntaxPosition, TemplateIdentifier)"
+   "title": "std template/internal/syntax public contract (FilterSyntaxFailure, TemplateIdentifier)"
   },
   {
    "aspects": {
@@ -32562,5 +32562,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "3cb0cee7e8b17fac441ad5aeeab37e8063657b9fcc09a5202bbcb572b8aa41b7"
+ "suite_tree_sha256": "ab7e0f3c6f7eac742b2a2be02c6baffda554fc8b4a4548ce406af0e40feba71b"
 }

@@ -8,6 +8,43 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `template`, `template/filter`: #1843. Done 2027-01-01
+
+The language was decided in #1647 and is not touched.
+
+**What was wrong.** The source was walked one character at a time with several slices for each, and every part counted the lines from the beginning
+again. A place for an error was built for every part written. Three error enums; a place was an enum of one variant inside another. A filter
+of one expression took three methods.
+
+**API.** The table is in the changelog. `TextTemplate`, `HtmlTemplate`, `TemplateLimits` and the five built-in filters are called as before.
+
+**Behaves differently.** A template with two mistakes may name the other one first. Checked with the old module beside the new one: 42,000
+random templates and 30,000 random texts through `safe_url`, `js` and `json` give the same.
+
+**Speed.** ns unless said otherwise; the page has 10,300 characters, 300 values and 100 filters.
+
+| | Before | Now |
+|---|---|---|
+| reading 57 characters with 3 values | 22848 | 7990 |
+| reading the page | 4027 µs | 773 µs |
+| reading 10 KB without a tag | 1840 µs | 24 µs |
+| writing 3 values | 1644 | 961 |
+| writing the page | 144 µs | 73 µs |
+| `js`, 19 characters | 3092 | 2027 |
+| `safe_url`, 27 characters | 892 | 201 |
+
+**How.** One regex finds the tags of the whole source. A part keeps its offset; the line and the column are counted when something failed. The size of a
+piece in bytes (`template_output_size`) is served by `sparrow-core/src/natives.rs`.
+
+**Shared with `template2`.** `template/internal/syntax`: `FilterChain(source, offset, end)`, `QuotedTemplateString(source, offset)` and
+`FilterInvocation::Call::offset` speak in offsets only. `SourcePosition` and `SyntaxPosition` are gone.
+
+**Decided.**
+- `TemplateFilter` keeps `name()` and `validate()`: a wrong argument is found when the template is read, not when a page is shown.
+- `TemplateLimits` stays an object, as `CsvLimits` is: six limits.
+
+**Left.** `url` takes 1.3 µs for 19 characters in `url/percent`; it belongs to the revision of `url`. `js` spends 0.3 µs on each character that it escapes.
+
 ## `strings`: #1842. Done 2027-01-01
 
 **What was wrong.** Five modules for one subject. Five enums that all said "this text is not that". `float()` refused an exponent, so it did not read
