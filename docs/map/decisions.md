@@ -31,6 +31,10 @@ every command, so the rest is lowered too and then dropped. A file without `main
 - A statement is a place to stop, an expression is not yet (#1863). The line of a constructor without statements is one, and so is `by field`. A
   constructor nobody wrote, a field's default, a parameter's default and the guard of a `case` have none.
 - A place to stop is an instruction of its own. Two statements never share one, even when the first computes nothing (`let b = a;`).
+- The compiler writes down what a place sees while it makes the code (#1864); nothing is worked out from ranges afterwards. A name is left out where its
+  value is not there on every way, such as in the cleanup after a failure. Names the compiler makes are not shown, `$` of a short action is.
+- `self` in a constructor is the fields bound so far. In a successor it is the old object, and the new fields stand beside it.
+- `InstKind::Scope` does not count as a use of the values it names: `futures.rs` and the ownership steps would decide differently.
 - P0 keeps the metadata in memory. Attach, several processes, JIT and recording are in the Backlog.
 
 ## `run` and `build` leave out the imports of tests (#1934, 2027-01-01)

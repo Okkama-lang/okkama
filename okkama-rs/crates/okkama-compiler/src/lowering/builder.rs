@@ -26,6 +26,9 @@ pub(super) struct FnBuilder {
     /// Цель unwind для блоков, начинающихся сейчас (внутри `try`).
     /// Блок получает её вместе с первой инструкцией: аргументы — значения на его входе.
     pub(super) unwind: Option<Target>,
+    /// In a build for a debugger: the names the code sees now (`BodyLowerer::see`), and the block that has its mark and what it says.
+    pub(super) scope: Option<Option<u32>>,
+    marked: Option<(BlockId, Option<u32>)>,
 }
 
 impl FnBuilder {
@@ -36,6 +39,8 @@ impl FnBuilder {
             blocks: Vec::new(),
             current: None,
             unwind: None,
+            scope: None,
+            marked: None,
         };
         let entry = builder.new_block();
         builder.current = Some(entry);
@@ -116,9 +121,20 @@ impl FnBuilder {
         }
     }
 
+    /// An [`InstKind::Scope`] before the code of `block`, unless what it says holds there already.
+    fn mark(&mut self, block: BlockId, span: Span) {
+        if let Some(scope) = self.scope
+            && self.marked != Some((block, scope))
+        {
+            self.blocks[block.0].insts.push(Inst { result: None, kind: InstKind::Scope(scope), span, origin: None });
+            self.marked = Some((block, scope));
+        }
+    }
+
     pub(super) fn emit(&mut self, kind: InstKind, ty: Type, span: Span) -> ValueId {
         let block = self.open_block();
         self.assign_unwind(block);
+        self.mark(block, span);
         let result = self.new_value(ty);
         self.blocks[block.0].insts.push(Inst {
             result: Some(result),
@@ -133,6 +149,7 @@ impl FnBuilder {
     pub(super) fn emit_void(&mut self, kind: InstKind, span: Span) {
         let block = self.open_block();
         self.assign_unwind(block);
+        self.mark(block, span);
         self.blocks[block.0].insts.push(Inst {
             result: None,
             kind,
@@ -175,6 +192,7 @@ impl FnBuilder {
         // Отказывающий терминатор пустого блока тоже уходит в unwind.
         if kind.fails() {
             self.assign_unwind(block);
+            self.mark(block, span);
         }
         self.terminate_block(block, kind, span);
         self.current = None;

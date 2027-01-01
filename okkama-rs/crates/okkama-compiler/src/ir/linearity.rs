@@ -208,6 +208,7 @@ pub(crate) fn can_fail(kind: &InstKind) -> bool {
     !matches!(
         kind,
         InstKind::Point { .. }
+            | InstKind::Scope(_)
             | InstKind::RegionEnter
             | InstKind::RegionAdopt { .. }
             | InstKind::RegionTrack { .. }

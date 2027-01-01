@@ -51,7 +51,7 @@
 
 ## #1859 — the debugger: the plan and the expected stops (2027-01-01)
 
-- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. Next ticket: #1864.
+- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. Next ticket: #1865.
 - #1862: `okkama-cli/tests/debugger/`, a program with named lines and a `.steps` file for each case: what a user does, where the program stops, the stack
   and the variables. The format stands in `tests/debugger.rs`, which keeps the files sound and runs the programs with and without passes. The
   speed before any change is in `okkama-docs/benchmarks/debugger-baseline-2027-01-01.json`.
@@ -61,6 +61,10 @@
   own that writes a spare register, so SPB has nothing new. `Function::points()` gives the instruction, the statement and how many bodies of
   collection actions it is inside. No passes, a register for each value. Tests: `okkama-cli/tests/debugger_points.rs` with
   `tests/debugger/points.ok`, and the configuration `sparrow-debugger` of `t/` (`OKKAMA_IR_PASSES=debugger` on the interpreter), in the gate.
+- #1864, the variables: `Module::variables(func, pc)` gives the names an instruction sees, in the order of their declarations, with the register and
+  type of each. `BodyLowerer::see` (`lowering/body/visible.rs`) writes a `Binding` into `module.debug.bindings` for each new name or value, and the
+  builder puts `InstKind::Scope` before the next instruction of each block. A call of `see` belongs after every change of `vars`, `scopes` or
+  `self_value`. Tests: `tests/debugger/variables.ok` names what each line sees, and each stop of the `.steps` files finds its variables.
 
 ## #1934 — a program does not load what only tests import (2027-01-01)
 

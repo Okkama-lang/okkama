@@ -588,7 +588,7 @@ impl Flow {
                             flow.sink(to, &format!("other:{}", name(&inst.kind)));
                         }
                     }
-                    InstKind::Point { .. } | InstKind::RegionEnter | InstKind::RegionAdopt { .. }
+                    InstKind::Point { .. } | InstKind::Scope(_) | InstKind::RegionEnter | InstKind::RegionAdopt { .. }
                     | InstKind::RegionTrack { .. } | InstKind::RegionTransfer { .. }
                     | InstKind::RegionLeave { .. } | InstKind::RegionSettle { .. }
                     | InstKind::RegionUnwind { .. } | InstKind::RegionSettleUnwind { .. }

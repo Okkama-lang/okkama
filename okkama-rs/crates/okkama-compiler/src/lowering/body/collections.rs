@@ -1483,7 +1483,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     Ok(())
                 }
             };
-            lowerer.scopes.pop();
+            lowerer.leave_scope();
             let stepped = stepped?;
             closed?;
             let Some(value) = stepped else {
@@ -1539,7 +1539,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 Ok(())
             }
         };
-        self.scopes.pop();
+        self.leave_scope();
         let out = built?;
         closed?;
         // The result left the region fresh: the scope around tracks it, as a block's value.
@@ -2095,7 +2095,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 Ok(())
             }
         };
-        self.scopes.pop();
+        self.leave_scope();
         let value = result?;
         closed?;
         if let Some(value) = &value {

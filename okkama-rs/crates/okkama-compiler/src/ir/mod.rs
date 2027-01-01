@@ -332,6 +332,44 @@ pub struct DebugInfo {
     pub first_root: usize,
     /// The build is for a debugger (#1863): each value keeps a register of its own.
     pub debugger: bool,
+    /// What the program's own names stand for, for each function of `functions` (#1864); empty in an ordinary build.
+    /// [`InstKind::Scope`] says which of them a place sees.
+    pub bindings: Vec<Vec<Binding>>,
+}
+
+/// A name of the source and the value it has from some place on. The bindings a place sees are a list: the last one and, through
+/// `outer`, those before it. A name that gets another value, and one that joins the values of two branches, has a
+/// new binding with the same `name_id`; the last of them holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Binding {
+    pub name: String,
+    pub role: BindingRole,
+    pub value: ValueId,
+    /// The same for all bindings of one declaration, and different for two declarations of one name.
+    pub name_id: u32,
+    pub outer: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BindingRole {
+    /// `self`.
+    Receiver,
+    /// A parameter, a `let`, a name of a pattern or a loop, or a name an anonymous action took from around it.
+    Local,
+    /// A field of the object a constructor makes. It has its value when the bool `bound` is true.
+    Field { bound: ValueId },
+    /// The new value of a field in a successor; `self` has the old one.
+    Next,
+}
+
+/// A name a stopped program shows, and where its value is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Variable<'m> {
+    pub name: &'m str,
+    pub role: BindingRole,
+    /// Its value; in a build for a debugger this is the register too.
+    pub value: ValueId,
+    pub ty: &'m Type,
 }
 
 impl Module {
@@ -347,6 +385,54 @@ impl Module {
             .function_modules
             .get(func.0)
             .is_some_and(|module| *module >= self.debug.first_root)
+    }
+
+    /// The names the instruction `pc` of `func` sees, in the order of their declarations (#1864), in a build for a debugger. A name
+    /// whose value is not there on every way to `pc` is left out.
+    pub fn variables(&self, func: FuncId, pc: u32) -> Vec<Variable<'_>> {
+        let function = &self.functions[func.0];
+        let Some(bindings) = self.debug.bindings.get(func.0) else { return Vec::new() };
+        let mut index = pc as usize;
+        let Some((id, block)) = function.blocks.iter().enumerate().find(|(_, block)| {
+            let inside = index <= block.insts.len();
+            if !inside {
+                index -= block.insts.len() + 1;
+            }
+            inside
+        }) else { return Vec::new() };
+        let scope = block.insts[..index].iter().rev().find_map(|inst| match inst.kind {
+            InstKind::Scope(scope) => Some(scope),
+            _ => None,
+        });
+        let (Ok(definitions), Ok(dominators)) = (cfg::definitions(function), cfg::Dominators::compute(function)) else {
+            return Vec::new();
+        };
+        let at = cfg::UsePoint::Inst(BlockId(id), index);
+        let mut found: std::collections::BTreeMap<u32, Variable<'_>> = Default::default();
+        let mut missing = std::collections::BTreeSet::new();
+        let mut next = scope.flatten();
+        while let Some(binding) = next.map(|index| &bindings[index as usize]) {
+            next = binding.outer;
+            if found.contains_key(&binding.name_id) || missing.contains(&binding.name_id) {
+                continue;
+            }
+            let there = |value: ValueId| definitions.get(value.0).is_some_and(|definition| dominators.visible(*definition, at));
+            let bound = match binding.role {
+                BindingRole::Field { bound } => there(bound),
+                _ => true,
+            };
+            if bound && there(binding.value) {
+                found.insert(binding.name_id, Variable {
+                    name: &binding.name,
+                    role: binding.role,
+                    value: binding.value,
+                    ty: &function.values[binding.value.0],
+                });
+            } else {
+                missing.insert(binding.name_id);
+            }
+        }
+        found.into_values().collect()
     }
 }
 
@@ -1375,6 +1461,10 @@ pub enum InstKind {
         /// function that calls the action and has no frame of its own.
         inlined: u32,
     },
+    /// From here to the next one in this block the code sees this binding of [`DebugInfo::bindings`] and those before it
+    /// (#1864). Only a build for a debugger has them; the instruction does nothing. What it names is not read: an
+    /// operand would change what the steps after the lowering find out about the values.
+    Scope(Option<u32>),
     /// Открыть регион области (§7).
     RegionEnter,
     /// Владеть свободными идентичностями, достижимыми из `value`.
@@ -1739,7 +1829,8 @@ macro_rules! instruction_operands {
                     .chain(fields.$iter().map(|v| $m!(v)))
                     .collect(),
                 InstKind::RangePart { range, .. } => vec![$m!(range)],
-                InstKind::EnumCase { .. } | InstKind::Global(_) | InstKind::Point { .. } | InstKind::RegionEnter | InstKind::Undef => Vec::new(),
+                InstKind::EnumCase { .. } | InstKind::Global(_) | InstKind::Point { .. } | InstKind::Scope(_)
+                | InstKind::RegionEnter | InstKind::Undef => Vec::new(),
                 InstKind::RegionAdopt { region, value } | InstKind::RegionTrack { region, value } => {
                     vec![$m!(region), $m!(value)]
                 }

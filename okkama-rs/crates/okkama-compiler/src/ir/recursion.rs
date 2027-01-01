@@ -91,6 +91,7 @@ fn total(kind: &InstKind) -> bool {
         | InstKind::ByteCompare { .. }
         | InstKind::CharCompare { .. }
         | InstKind::Point { .. }
+        | InstKind::Scope(_)
         | InstKind::RegionEnter
         | InstKind::RegionAdopt { .. }
         | InstKind::RegionTrack { .. }

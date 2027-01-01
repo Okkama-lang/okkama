@@ -679,7 +679,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             Ok((out, misses))
         })();
         let closed = self.close_cleanup(arm.body.span);
-        self.scopes.pop();
+        self.leave_scope();
         let (out, misses) = result?;
         closed?;
         if let Out::Value(value) = &out { self.track(value, arm.body.span); }

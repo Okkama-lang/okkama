@@ -267,6 +267,8 @@ pub(super) struct Ctx<'r, 'a> {
     pub pending_receivers: bool,
     /// A build for a debugger (#1863): bodies mark where each statement begins.
     pub points: bool,
+    /// What a debugger shows of each function (#1864); filled only then.
+    pub bindings: Vec<Vec<ir::Binding>>,
     /// The roles some such object declares: a call through another role
     /// cannot reach an unfinished object (#1475).
     pub pending_roles: std::collections::HashSet<DeclRole>,
@@ -364,6 +366,7 @@ impl<'r, 'a> Ctx<'r, 'a> {
             once_checks: Vec::new(),
             pending_receivers,
             points: false,
+            bindings: Vec::new(),
             pending_roles,
             pending_bound,
             ready_closures: Vec::new(),

@@ -666,6 +666,7 @@ fn lower_analyzed(
     let mut module = ctx.module(program, imports, functions);
     module.debug.function_modules = owners;
     module.debug.debugger = debugger;
+    module.debug.bindings = std::mem::take(&mut ctx.bindings);
     check_recursion(&ctx, &module.functions.iter().collect::<Vec<_>>())?;
     if reached {
         // What `main` does not reach is no part of the module, but its errors are the program's.

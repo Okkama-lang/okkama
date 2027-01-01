@@ -1,8 +1,8 @@
-//! The build for a debugger (#1863): where it can stop, and what else it keeps.
+//! The build for a debugger: where it can stop (#1863) and the variables it knows there (#1864).
 mod tree;
 
 use okkama_compiler::codegen::sparrow;
-use okkama_compiler::ir::{self, InstKind};
+use okkama_compiler::ir::{self, BindingRole, InstKind};
 use okkama_compiler::lowering::{LoadedModule, ModuleLoader};
 use okkama_compiler::{SourceFile, commands};
 use std::collections::BTreeMap;
@@ -105,4 +105,67 @@ fn a_test_has_points_and_an_ordinary_build_has_none() {
     assert!(!module.debug.debugger);
     assert!(module.functions.iter().flat_map(|function| &function.blocks).flat_map(|block| &block.insts)
         .all(|inst| !matches!(inst.kind, InstKind::Point { .. })));
+}
+
+/// The names a stop at `pc` shows, as the comments of `variables.ok` write them.
+fn names(module: &ir::Module, func: ir::FuncId, pc: u32) -> Vec<String> {
+    module.variables(func, pc).iter().map(|variable| match variable.role {
+        BindingRole::Receiver | BindingRole::Local => variable.name.to_string(),
+        BindingRole::Field { .. } => format!(".{}", variable.name),
+        BindingRole::Next => format!("^{}", variable.name),
+    }).collect()
+}
+
+#[test]
+fn each_line_shows_the_names_that_have_a_value_there() {
+    let text = source("variables.ok").text().to_string();
+    let module = module("variables.ok", false);
+    let mut found: BTreeMap<u32, Vec<Vec<String>>> = BTreeMap::new();
+    for index in 0..module.functions.len() {
+        let func = ir::FuncId(index);
+        if !module.in_root(func) {
+            continue;
+        }
+        for point in module.functions[index].points() {
+            let line = module.source_of(func).unwrap().location(point.span.start).line;
+            let names = names(&module, func, point.pc);
+            let lines = found.entry(line).or_default();
+            if !lines.contains(&names) {
+                lines.push(names);
+            }
+        }
+    }
+    let mut differ = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let expected = line.rsplit_once(" // =").filter(|(code, _)| !code.starts_with("//"))
+            .map(|(_, names)| names.split_whitespace().map(str::to_string).collect::<Vec<_>>());
+        let found = found.get(&(index as u32 + 1));
+        if expected.as_ref().is_some_and(|names| found.is_none_or(|found| !found.iter().all(|found| found == names))) {
+            differ.push(format!("{}: {line} -> {found:?}", index + 1));
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}
+
+/// The register of a name is that of the value the program uses: after a rebind it is the new one, and after two
+/// branches the one that joins them.
+#[test]
+fn a_name_has_the_value_of_its_place() {
+    let module = module("variables.ok", false);
+    let index = module.functions.iter().position(|function| function.symbol == "Work.names").unwrap();
+    let (func, function) = (ir::FuncId(index), &module.functions[index]);
+    let mut sums = Vec::new();
+    for point in function.points() {
+        for variable in module.variables(func, point.pc) {
+            assert_eq!(Some(variable.ty), function.value_type(variable.value));
+            if variable.name == "sum" && sums.last() != Some(&variable.value) {
+                sums.push(variable.value);
+            }
+        }
+    }
+    // The `let`, the rebind in the branch, the other branch with the first value, the join, the rebind after it, the
+    // loop's own, the rebind in the loop and the loop's own again.
+    assert!(sums.len() >= 6, "{sums:?}");
+    assert_eq!(sums[0], sums[2], "{sums:?}");
+    assert!(function.blocks.iter().any(|block| block.params.contains(&sums[3])), "{sums:?}");
 }

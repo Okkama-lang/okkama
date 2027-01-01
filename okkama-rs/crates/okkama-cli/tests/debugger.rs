@@ -20,6 +20,9 @@
 //! debugger runs them as its parts arrive (#1866, #1868, #1870). `points.ok` belongs to `debugger_points.rs`.
 mod tree;
 
+use okkama_compiler::ir::{self, BindingRole};
+use okkama_compiler::lowering::{LoadedModule, ModuleLoader};
+use okkama_compiler::{SourceFile, commands};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -172,6 +175,53 @@ fn every_stop_names_a_line_an_action_and_variables_of_the_program() {
             }
         }
         assert!(matches!(case.steps.last(), Some(Step::Go(_, End::Exit(_)))), "{}: no exit", case.name);
+    }
+}
+
+/// A file of the project or of its package, or a module of std.
+struct Files<'a> {
+    case: &'a Case,
+    tests: bool,
+}
+
+impl ModuleLoader for Files<'_> {
+    fn load(&mut self, path: &str, _importer: &str) -> Result<Option<LoadedModule>, String> {
+        let own = [format!("src/{path}.ok"), format!("{path}.ok")].into_iter().map(|file| (file.clone(), self.case.dir.join(file)));
+        let std = (format!("{path}.ok"), tree::std_dir().join(format!("{path}.ok")));
+        let Some((name, file)) = own.chain([std]).find(|(_, file)| file.is_file()) else { return Ok(None) };
+        commands::module(name.clone(), name, std::fs::read_to_string(file).unwrap(), self.tests).map(Some)
+    }
+}
+
+/// The build for a debugger knows the variables of each stop and no others (#1864): a name with a value is there, and
+/// one without is not.
+#[test]
+fn every_stop_finds_its_variables() {
+    for case in cases() {
+        let tests = case.command.contains(&"-t");
+        let sources = [SourceFile::new(case.root.clone(), std::fs::read_to_string(case.dir.join(&case.root)).unwrap()).unwrap()];
+        let (module, _) = commands::lower_debug(&sources, tests, &mut |tests| Files { case: &case, tests }).unwrap_or_else(|report| panic!("{}: {}", case.name, report.text));
+        for step in &case.steps {
+            let Step::Go(_, End::Stop { line, frames, values, .. }) = step else { continue };
+            let at = marks(&std::fs::read_to_string(case.dir.join(&line.0)).unwrap())[&line.1];
+            let mut shown = Vec::new();
+            for index in 0..module.functions.len() {
+                let func = ir::FuncId(index);
+                let Some(source) = module.source_of(func).filter(|source| source.name() == line.0) else { continue };
+                let places = module.functions[index].points().into_iter().filter(|point| source.location(point.span.start).line as usize == at);
+                shown.extend(places.map(|point| module.variables(func, point.pc)));
+            }
+            assert!(!shown.is_empty(), "{}: no stop at {line:?}", case.name);
+            let right = shown.iter().any(|shown| values.iter().all(|(name, value)| match value {
+                // The object a constructor makes is shown by the fields it has so far.
+                Some(text) if name == "self" && frames[0].ends_with(".new") => {
+                    let fields = shown.iter().filter(|variable| matches!(variable.role, BindingRole::Field { .. })).count();
+                    fields == text.matches(": ").count() - text.matches("<not bound>").count()
+                }
+                _ => shown.iter().any(|variable| variable.name == name) == value.is_some(),
+            }));
+            assert!(right, "{}: {line:?} {values:?} shows {shown:?}", case.name);
+        }
     }
 }
 

@@ -354,7 +354,7 @@ impl FunctionGen<'_> {
             K::ByteFrom { value, context } => I::ByteFrom { dst: dst()?, source: reg(*value), context: context.clone() },
             K::ByteCompare { op, left, right } => I::ByteCmp { op: cmp(*op), dst: dst()?, left: reg(*left), right: reg(*right) },
             K::CharCompare { op, left, right } => I::CharCmp { op: cmp(*op), dst: dst()?, left: reg(*left), right: reg(*right) },
-            K::Point { .. } => match self.spare {
+            K::Point { .. } | K::Scope(_) => match self.spare {
                 Some(spare) => I::Const { dst: Dst(spare), value: Constant::Bool(true) },
                 None => return Err(error(span, "a point outside a build for a debugger")),
             },

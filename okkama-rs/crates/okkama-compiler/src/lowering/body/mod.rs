@@ -18,6 +18,7 @@ mod calls;
 mod collections;
 mod matching;
 mod scopes;
+mod visible;
 
 use std::collections::HashMap;
 
@@ -68,6 +69,8 @@ struct Var {
     /// связывания, rebind-локальные и `^C` (его гасит `succ.take`).
     mutable: bool,
     kind: VarKind,
+    /// Its declaration, when the body has one.
+    local: Option<LocalId>,
     /// The cleanup innermost when it was bound (its identity, #1245): a rebind
     /// hands its value to that cleanup's region.
     home: scopes::CleanupId,
@@ -191,6 +194,8 @@ struct BodyLowerer<'c, 'r, 'a> {
     stated: Vec<Span>,
     /// How many bodies of collection actions, such as `map`, the current place is inside.
     inlined: u32,
+    /// The names a debugger shows (#1864).
+    visible: visible::Visible,
 }
 
 /// Lowering одной выделенной функции модуля.
@@ -300,7 +305,7 @@ fn lowerer_for<'c, 'r, 'a>(
     object: Option<ObjectId>,
     result: ResultType,
 ) -> BodyLowerer<'c, 'r, 'a> {
-    BodyLowerer {
+    let mut lowerer = BodyLowerer {
         settles: ctx.settles && body.is_async,
         owned_types: Vec::new(),
         body,
@@ -333,8 +338,11 @@ fn lowerer_for<'c, 'r, 'a>(
         statements: if ctx.points { body.statements.iter().copied().collect() } else { HashMap::new() },
         stated: Vec::new(),
         inlined: 0,
+        visible: Default::default(),
         ctx,
-    }
+    };
+    lowerer.b.scope = lowerer.ctx.points.then_some(None);
+    lowerer
 }
 
 fn finish(
@@ -354,13 +362,15 @@ fn finish(
         }
         settle_types[task] = Some(types);
     }
-    if let Some((yes, no)) = lowerer.flag_values {
+    // A debugger reads which fields of an unfinished object have a value.
+    if let Some((yes, no)) = lowerer.flag_values && !lowerer.ctx.points {
         lowerer.b.drop_unused(&[yes, no]);
     }
     let result = lowerer.result.clone();
     let ((values, blocks, params), remap) = lowerer.b.finish_mapped(&lowerer.params).map_err(|message| {
         LoweringError::internal(span, message)
     })?;
+    BodyLowerer::keep_bindings(lowerer.ctx, lowerer.visible.bindings, &remap);
     if let Some(sites) = lowerer.ctx.current.and_then(|task| lowerer.ctx.await_regions.get_mut(task)) {
         for (future, (region, bound)) in std::mem::take(sites) {
             if remap[future.0].0 != usize::MAX && remap[region.0].0 != usize::MAX {
@@ -406,6 +416,7 @@ fn lower_cap_field(
     );
     let receiver = lowerer.b.new_value(Type::Object(object));
     lowerer.self_value = Some(receiver);
+    lowerer.see();
     lowerer.params.push(receiver);
     lowerer.open_root(span);
     lowerer.body_block()?;
@@ -784,6 +795,7 @@ fn lower_closure(ctx: &mut Ctx<'_, '_>, symbol: String, index: usize) -> Result<
         let object = task.object.expect("a self capture has an object");
         let receiver = lowerer.b.new_value(Type::Object(object));
         lowerer.self_value = Some(receiver);
+        lowerer.see();
         lowerer.params.push(receiver);
     }
     for (local, ty) in &task.captures {
@@ -883,6 +895,7 @@ fn lower_method(
     );
     let receiver = lowerer.b.new_value(Type::Object(object));
     lowerer.self_value = Some(receiver);
+    lowerer.see();
     lowerer.params.push(receiver);
     for local in lowerer.body.params.clone() {
         let value = lowerer.new_param(local, span)?;
@@ -912,6 +925,7 @@ fn lower_method(
                 rebindable: false,
                 mutable: true,
                 kind: VarKind::Staged(field),
+                local: None,
                 home: scopes::CleanupId::ROOT,
             });
             lowerer.field_vars.push(var);
@@ -1032,6 +1046,7 @@ fn lower_ctor(
             rebindable: false,
             mutable: true,
             kind: VarKind::Field,
+            local: None,
             home: scopes::CleanupId::ROOT,
         });
         lowerer.field_vars.push(var);
@@ -1049,6 +1064,7 @@ fn lower_ctor(
             rebindable: false,
             mutable: true,
             kind: VarKind::Local,
+            local: None,
             home: scopes::CleanupId::ROOT,
         });
         lowerer.field_flags.push(var);
@@ -1208,6 +1224,7 @@ fn lower_destroy(ctx: &mut Ctx<'_, '_>, symbol: String, object: ObjectId) -> Res
     );
     let receiver = lowerer.b.new_value(Type::Object(object));
     lowerer.self_value = Some(receiver);
+    lowerer.see();
     lowerer.params.push(receiver);
     // #1307: an object whose constructor fails after `self` escaped never existed, so its destroy does not run
     // (Bible 12, `12-partial`); its fields close on their own. Whichever region owns the unfinished object, its
@@ -1325,6 +1342,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             rebindable,
             mutable,
             kind: VarKind::Local,
+            local: Some(local),
             home: self.home_cleanup(),
         });
         self.local_vars[local.0] = Some(var);
@@ -1332,6 +1350,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             .last_mut()
             .expect("statements run inside a scope")
             .push(var);
+        self.see();
     }
 
     fn local_var(&self, local: LocalId, span: Span) -> Result<usize> {
@@ -1486,6 +1505,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 var.value = Some(replacement.clone());
             }
         }
+        self.see();
         replacement
     }
 
@@ -1790,6 +1810,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 ty: Type::Bool,
             });
         }
+        self.see();
     }
 
     /// Исходное значение поля receiver (successor читает старые поля, D04).
@@ -1826,6 +1847,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         for (var, value) in env {
             self.vars[*var].value = value.clone();
         }
+        self.see();
         self.sync_unwind();
     }
 
@@ -2123,6 +2145,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         for (var, value) in merged {
             self.vars[var].value = value;
         }
+        self.see();
         self.sync_unwind();
         Ok(match result {
             Some(result) => Out::Value(result),
@@ -2170,7 +2193,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 Ok(())
             }
         };
-        self.scopes.pop();
+        self.leave_scope();
         let out = result?;
         closed?;
         if !keep {
@@ -2311,6 +2334,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             );
         }
         self.vars[var].value = Some(typed);
+        self.see();
         self.assigned(var);
         self.mark_bound(field);
         Ok(Out::Unit)
@@ -2325,6 +2349,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         // вместе с тем, чем из него владеют вложенные области (#1243).
         self.hand_to(self.vars[var].home, &typed, value.span);
         self.vars[var].value = Some(typed);
+        self.see();
         self.assigned(var);
         Ok(Out::Unit)
     }
@@ -3358,6 +3383,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             let ty = self.b.value_type(*param).clone();
             self.vars[*var].value = Some(Typed { value: *param, ty });
         }
+        self.see();
         self.sync_unwind();
     }
 
@@ -3518,6 +3544,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 ty: ty.clone(),
             });
         }
+        self.see();
         self.sync_unwind();
     }
 

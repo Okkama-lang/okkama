@@ -688,6 +688,8 @@ fn write_inst(
         },
         InstKind::Point { inlined: 0 } => f.write_str("point"),
         InstKind::Point { inlined } => write!(f, "point inlined {inlined}"),
+        InstKind::Scope(None) => f.write_str("scope"),
+        InstKind::Scope(Some(binding)) => write!(f, "scope {binding}"),
         InstKind::RegionEnter => f.write_str("region.enter"),
         InstKind::Undef => f.write_str("undef"),
         InstKind::RegionAdopt { region, value } => write!(f, "region.adopt {region}, {value}"),

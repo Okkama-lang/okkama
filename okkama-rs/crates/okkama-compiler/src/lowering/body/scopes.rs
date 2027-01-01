@@ -120,7 +120,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     /// Close the traversal scope `open_traversal` opened (its fail blocks).
     pub(super) fn close_traversal(&mut self, span: Span) -> Result<()> {
         let closed = self.close_cleanup(span);
-        self.scopes.pop();
+        self.leave_scope();
         closed
     }
 
@@ -164,8 +164,14 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             .find_map(|cleanup| cleanup.region)
     }
 
-    pub(super) fn pop_scope(&mut self) {
+    /// The names of the innermost scope are gone.
+    pub(super) fn leave_scope(&mut self) {
         self.scopes.pop();
+        self.see();
+    }
+
+    pub(super) fn pop_scope(&mut self) {
+        self.leave_scope();
         let cleanup = self
             .cleanups
             .pop()

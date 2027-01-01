@@ -1,0 +1,106 @@
+// What a stop at a line shows. `// = a b` at the end of a line: the names that have a value there, in the order of their
+// declarations; a field of an unfinished object is `.name`, a new field of a successor `^name`. `// =` alone: nothing.
+module debugger/variables v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Refused is Error = (empty, over(by is int));
+
+object Sum {
+    has value is int = 0;
+    has steps is int = 0;
+    has latest is int;
+
+    // The defaults are there before the body, and a field from the end of its statement.
+    Sum(value is int, double is bool) { // .
+        let first = value; // = .value .steps value double
+        if double { // = .value .steps value double first
+            let twice = value * 2; // = .value .steps value double first
+            self.value = twice; // = .value .steps value double first twice
+        }
+        else {
+            self.value = value; // = .value .steps value double first
+        }
+        self.latest = first; // = .value .steps value double first
+        self.steps = 1; // = .value .steps .latest value double first
+    }
+
+    value() is int { value; } // = self
+
+    add(number is int) is ^Sum {
+        let grown = value + number; // = self number
+        ^value = grown; // = self number grown
+        if number > 10 { // = self number ^value grown
+            ^latest = number; // = self number ^value grown
+        }
+        ^steps = steps + 1; // = self number ^value ^latest grown
+    }
+
+    many() is int {
+        once let much = value * 100; // = self
+        much + 1; // = self much
+    }
+
+    destroy { Stdout().writeln("closed"); } // = self
+}
+
+object Work {
+    checked(number is int) is int {
+        throw Refused.empty if number == 0; // = self number
+        defer Stdout().writeln(`left {number}`); // = self number
+        let twice = number * 2; // = self number
+        throw Refused.over(twice) if twice > 10; // = self number twice
+        twice; // = self number twice
+    }
+
+    // One name has two declarations, one value or the other, and another value after each rebind.
+    names(flag is bool) is int {
+        let sum = Sum(1, flag); // = self flag
+        let part = if flag { // = self flag sum
+            let inner = 10; // = self flag sum
+            sum = sum.add(inner); // = self flag sum inner
+            inner; // = self flag sum inner
+        }
+        else {
+            let other = 20; // = self flag sum
+            other; // = self flag sum other
+        };
+        sum = sum.add(part); // = self flag sum part
+        for [1, 2] -> item { // = self flag sum part
+            let square = item * item; // = self flag sum part item
+            sum = sum.add(square); // = self flag sum part item square
+        }
+        sum.value(); // = self flag sum part
+    }
+
+    guarded(number is int) is string {
+        let text = try { // = self number
+            let good = self.checked(number); // = self number
+            good.string(); // = self number good
+        }
+        catch Refused.over(by) {
+            let much = by; // = self number by
+            much.string(); // = self number by much
+        }
+        catch Refused.empty {
+            "empty"; // = self number
+        };
+        text + "."; // = self number text
+    }
+}
+
+main() is int {
+    Stdout().writeln(`{Work().names(true)} {Work().names(false)}`); // =
+    Stdout().writeln(Work().guarded(0), Work().guarded(3), Work().guarded(30)); // =
+    let limit = 2; // =
+    let big = [1, 2, 3].filter() -> number { // = limit
+        let enough = number >= limit; // = limit number
+        enough; // = limit number enough
+    };
+    let plus = (number is int) is int { // = limit big
+        let sum = number + limit; // = limit number
+        sum; // = limit number sum
+    };
+    Stdout().writeln(`{plus(1)} {big.size()} {Sum(3, false).many()}`); // = limit big plus
+    0; // = limit big plus
+}
