@@ -24,7 +24,7 @@ pub const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024;
 /// 21 — `mbuilder.insert` (165, #1569).
 /// 22 — `int.div` (166, #1686).
 /// 23 adds str.fn format on the main-based branch. 24 combines both (#1811).
-/// 25: an object carries the fields its `order` compares (#1932; no new instruction).
+/// 25: an object carries the fields its `order` compares (#1932), and `mbuilder.from` (167, #1852).
 pub const VERSION: u16 = 25;
 const MAGIC: &[u8; 4] = b"SPRW";
 
@@ -703,7 +703,7 @@ mod tests {
     /// record the new pair here.
     #[test]
     fn the_instruction_set_is_pinned_to_the_version() {
-        assert_eq!((VERSION, instruction_set_fingerprint()), (25, 6109039365644643543), "the instruction set changed: bump VERSION");
+        assert_eq!((VERSION, instruction_set_fingerprint()), (25, 7630193887747767630), "the instruction set changed: bump VERSION");
     }
 
     fn reader(bytes: &[u8]) -> Reader<'_> {

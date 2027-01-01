@@ -435,6 +435,7 @@ pub(crate) fn generic(instruction: &Instruction) -> bool {
             | Instruction::MapKeys { .. }
             | Instruction::MapValues { .. }
             | Instruction::MapBuilderNew { .. }
+            | Instruction::MapBuilderFrom { .. }
             | Instruction::MapBuilderPut { .. }
             | Instruction::MapBuilderInsert { .. }
             | Instruction::MapBuilderFinish { .. }

@@ -1,0 +1,207 @@
+module t v1.0.0;
+
+// A map accumulator that starts from a map somebody keeps (#1852): it grows in
+// place after the first step, and every map kept before says what it said.
+
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "cell" take Cell;
+
+enum Stop is Error = (stopped);
+
+object Named {
+    has name is string;
+
+    Named(:name);
+
+    name() is string {
+        name;
+    }
+}
+
+// The entries of a map as text, and the same from a list of writes alone.
+object Written {
+    has keys is @int;
+    has values is @int;
+
+    Written(:keys, :values);
+
+    // The last write of a key wins; found without any map.
+    size() is int {
+        (0..keys.size()).filter() -> at {
+            (at + 1..keys.size()).all() -> later {
+                keys[later] != keys[at];
+            };
+        }.size();
+    }
+
+    agrees(map is %int:int) is bool {
+        map.size() == self.size() && (0..keys.size()).all() -> at {
+            (at + 1..keys.size()).any() -> later {
+                keys[later] == keys[at];
+            } || (map[keys[at]] else -1) == values[at];
+        };
+    }
+
+    added(key is int, value is int) is Written {
+        Written(keys: keys + [key], values: values + [value]);
+    }
+}
+
+object Kept {
+    has known is %string:int;
+
+    Kept(:known);
+
+    // Grows the map of the field.
+    added(names is @string) is Kept {
+        Kept(known: names.reduce(known) -> found, name {
+            found + [name: (found[name] else 0) + 1];
+        });
+    }
+
+    shown() is string {
+        known.keys().map() -> name {
+            name + known[name].string();
+        }.join(" ");
+    }
+}
+
+object Grown {
+    Grown();
+
+    from(seed is %int:int, count is int) is %int:int {
+        (0..count).reduce(seed) -> found, n {
+            found + [n * 2: n];
+        };
+    }
+
+    sum(map is %int:int) is int {
+        map.keys().reduce(0) -> sum, key {
+            sum + key * 1000 + map[key];
+        };
+    }
+}
+
+// One version of a map beside the writes that made it.
+object Version {
+    has map is %int:int;
+    has written is Written;
+
+    Version(:map, :written);
+
+    map() is %int:int {
+        map;
+    }
+
+    written() is Written {
+        written;
+    }
+
+    agrees() is bool {
+        written.agrees(map);
+    }
+
+    // The next version: `count` writes from a start that differs by version.
+    next(round is int, count is int) is Version {
+        Version(
+            map: (0..count).reduce(map) -> found, n {
+                found + [(round * 31 + n * 7) % 150: round * 1000 + n];
+            },
+            written: (0..count).reduce(written) -> all, n {
+                all.added((round * 31 + n * 7) % 150, round * 1000 + n);
+            }
+        );
+    }
+}
+
+main() is int {
+    let t = Tap(22);
+    let grown = Grown();
+    for [0, 1, 63, 64, 65, 200, 1000] -> size {
+        let seed = grown.from([:], size);
+        let before = grown.sum(seed);
+        let more = (0..100).reduce(seed) -> found, n {
+            found + [n * 2 + 1: n];
+        };
+        t = t.ok(
+            more.size() == size + 100 && grown.sum(seed) == before && seed.size() == size,
+            "100 entries beside " + size.string() + ", which stay"
+        );
+        let replaced = grown.from(seed.keys().reduce(seed) -> found, key {
+            found + [key: -1];
+        }, 1);
+        t = t.ok(
+            grown.sum(seed) == before && replaced.size() == (if size == 0: 1 else: size),
+            "every value of " + size.string() + " replaced beside them"
+        );
+    }
+
+    let versions = (1..=12).reduce([Version(map: [:], written: Written(keys: [], values: []))]) -> all, round {
+        all + [all[all.size() - 1].next(round, round * 3)];
+    };
+    t = t.ok(
+        versions.all() -> version {
+            version.agrees();
+        },
+        "every version says what was written until then"
+    );
+
+    let kept = Kept(known: ["a": 1]);
+    let other = kept.added(["b", "a", "b"]);
+    t = t.is(other.shown() + " / " + kept.shown(), "a2 b2 / a1", "the map of a field");
+
+    let place = Atomic(grown.from([:], 70));
+    let held = place.value();
+    place.replace((0..5).reduce(place.value()) -> found, n {
+        found + [-1 - n: n];
+    });
+    t = t.ok(held.size() == 70 && place.value().size() == 75, "the map of an Atomic");
+    let cell = Cell(grown.from([:], 70));
+    let first = cell.value();
+    for 0..5 -> n {
+        cell.replace([n].reduce(cell.value()) -> found, one {
+            found + [-1 - one: one];
+        });
+    }
+    t = t.ok(first.size() == 70 && cell.value().size() == 75, "the map of a Cell, one step at a time");
+
+    let seed = grown.from([:], 80);
+    let sum = grown.sum(seed);
+    let size = try {
+        (0..10).reduce(seed) -> found, n {
+            if n == 7 {
+                throw Stop.stopped;
+            }
+            found + [1000 + n: found.size()];
+        }.size();
+    }
+    catch stop is Stop {
+        -1;
+    };
+    t = t.ok(size == -1 && grown.sum(seed) == sum, "a failure in the seventh step leaves the start as it was");
+    let unchanged = (0..0).reduce(seed) -> found, n {
+        found + [n: n];
+    };
+    t = t.ok(unchanged == seed, "no steps give the start");
+
+    let named is %string:@Named = ["x": [Named(name: "one")]];
+    let gathered = ["x", "y", "x"].reduce(named) -> found, key {
+        found + [key: (found[key] else []) + [Named(name: key)]];
+    };
+    t = t.is(
+        gathered["x"].map() -> one {
+            one.name();
+        }.join(",") + " " + gathered["y"].size().string() + " " + named["x"].size().string(),
+        "one,x,x 1 1",
+        "values that are arrays of objects"
+    );
+    let rows = [[1, 2], [2, 3], [4, 1]];
+    let nested = rows.reduce(seed) -> found, row {
+        row.reduce(found) -> inner, n {
+            inner + [n * -1: row[0]];
+        };
+    };
+    t = t.ok(nested.size() == 84 && nested[-1] == 4 && nested[-2] == 2 && seed.size() == 80, "a reduce inside a reduce");
+    t.done();
+}

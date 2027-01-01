@@ -768,6 +768,7 @@ fn write_inst(
         InstKind::MapValues(map) => write!(f, "map.values {map}"),
         InstKind::MapRetag(map) => write!(f, "map.retag {map}"),
         InstKind::MapBuilderNew => f.write_str("mbuilder.new"),
+        InstKind::MapBuilderFrom(map) => write!(f, "mbuilder.from {map}"),
         InstKind::MapBuilderPut {
             builder,
             key,

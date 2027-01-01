@@ -825,17 +825,11 @@ hidden object TomlGrowingTable {
         let known = places.value();
         let all = names.value();
         return known if known.size() == all.size();
-        let found = if known.size() == 0: self.first_places(all) else: (known.size()..all.size())
+        let found = (known.size()..all.size())
             .reduce(known) -> before, index { before + [all[index]: index]; };
         confirm found.size() == all.size() else throw self.repeated(known.size(), all);
         places.replace(found);
         found;
-    }
-
-    // A map that grows from an empty one grows in place.
-    hidden first_places(all is @string) is %string:int {
-        let nothing is %string:int = [:];
-        (0..all.size()).reduce(nothing) -> before, index { before + [all[index]: index]; };
     }
 
     // The first field from `from` on whose name an earlier one has.

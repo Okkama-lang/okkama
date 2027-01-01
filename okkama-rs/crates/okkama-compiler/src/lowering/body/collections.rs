@@ -1561,8 +1561,10 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     /// `acc + ...` — so it can grow in place (#243): appending one element
     /// is amortized O(1) instead of a copy of everything gathered so far.
     /// Nothing else can hold an intermediate accumulator, so no one sees it
-    /// change. A map accumulator starts from `[:]` and grows by literals; the
-    /// block may read it (#1698) unless its values may hold a resource.
+    /// change. A map accumulator grows by literals; the block may read it
+    /// (#1698) unless its values may hold a resource, and such a map starts
+    /// from `[:]` only. Any other starts from the map it is given, which
+    /// keeps its own entries (#1852).
     fn linear_accumulator(
         &mut self,
         functional: &'r thir::Functional,
@@ -1572,18 +1574,18 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let (Some(&acc), Some(initial)) = (functional.bindings.first(), functional.initial.as_ref()) else {
             return Ok(None);
         };
-        let builder = match self.expr_type(expr)? {
-            Type::Array(element) if !matches!(*element, Type::Never) => Type::Builder(element),
-            Type::Map(key, value) if !matches!(*key, Type::Never) && self.is_empty_map(initial) => {
-                Type::MapBuilder(key, value)
+        let (builder, reads) = match self.expr_type(expr)? {
+            Type::Array(element) if !matches!(*element, Type::Never) => (Type::Builder(element), false),
+            Type::Map(key, value) if !matches!(*key, Type::Never) => {
+                let plain = !self.ctx.ownership || self.ctx.is_plain(&value);
+                if !plain && !self.is_empty_map(initial) {
+                    return Ok(None);
+                }
+                (Type::MapBuilder(key, value), plain)
             }
             _ => return Ok(None),
         };
         let map = matches!(builder, Type::MapBuilder(..));
-        let reads = match &builder {
-            Type::MapBuilder(_, value) => !self.ctx.ownership || self.ctx.is_plain(value),
-            _ => false,
-        };
         let _ = span;
         Ok(thir::linear_accumulator(&functional.body, acc, map, reads).then_some(builder))
     }
@@ -1598,14 +1600,20 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         span: Span,
     ) -> Result<Out> {
         let initial = functional.initial.as_ref().expect("reduce has an initial value");
-        let mut state = if matches!(builder, Type::Builder(_)) {
-            self.emit(InstKind::BuilderNew, builder.clone(), span)
-        } else {
-            self.emit(InstKind::MapBuilderNew, builder.clone(), span)
-        };
+        let array = matches!(builder, Type::Builder(_));
         let empty = matches!(&initial.kind, thir::ExprKind::Array(parts) if parts.is_empty())
             || self.is_empty_map(initial);
-        if !empty {
+        let mut state = match (array, empty) {
+            (true, _) => self.emit(InstKind::BuilderNew, builder.clone(), span),
+            (false, true) => self.emit(InstKind::MapBuilderNew, builder.clone(), span),
+            (false, false) => {
+                let Some(start) = self.value(initial)? else {
+                    return Ok(Out::Diverged);
+                };
+                self.emit(InstKind::MapBuilderFrom(start.value), builder.clone(), span)
+            }
+        };
+        if array && !empty {
             let Some(start) = self.value(initial)? else {
                 return Ok(Out::Diverged);
             };

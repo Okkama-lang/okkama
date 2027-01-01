@@ -14,7 +14,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   time. Decimal rounding stays exact. The editor understands expressions
   inside substitutions. Double quotes, raw fences and runtime patterns with
   `Formatted` retain their meanings.
-- SPB 25 adds string formatting and the fields an object is ordered by (#1811, #1932). Rebuild existing `.spb` files.
+- SPB 25 adds string formatting, the fields an object is ordered by and map builders that begin with a map (#1811, #1932, #1852). Rebuild existing `.spb` files.
 
 - **Breaking (#1807)** Declare a view (formerly “capability”) with `shows` instead of `cap` in both positions.
   Change only the declaration keyword. Types, acquisition and reads still use
@@ -2467,6 +2467,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- A `reduce` that grows a map takes the same time a step wherever the map comes from: from a field, a parameter, an `Atomic`, as from `[:]`.
+  Every step after the first copied a path of the map, though nobody else could see it. With 4000 numbers a step takes 70 ns instead of
+  470 (#1852). The map it starts from stays as it is.
 - Sorting respects the `order` of a project's own `Ranked` in its own module `collections/ordering`; it was taken for the one of std and
   sorted by its key (#1932). The compiler now reads from `order` itself which fields it compares. So an object of yours whose `order` is
   `level.order(other.level())`, the same the other way round, or two fields one after the other as in `Keys`, is sorted without a call for

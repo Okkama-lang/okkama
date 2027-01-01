@@ -387,6 +387,9 @@ instructions! {
     /// `a - b - ...`: записи `map`, ключей которых нет ни в одной из `removed`.
     MapDiff = 99, "map.diff" { dst: Dst, map: Register, removed: Vec<Register> }
     MapBuilderNew = 116, "mbuilder.new" { dst: Dst }
+    /// A builder that begins with the entries of `map`, which keeps its own (#1852): large maps share their nodes, so
+    /// this takes the same time at any size, and the first `mbuilder.put` beside them copies one path.
+    MapBuilderFrom = 167, "mbuilder.from" { dst: Dst, map: Register }
     MapBuilderPut = 117, "mbuilder.put" { dst: Dst, builder: Register, key: Register, value: Register }
     MapBuilderFinish = 118, "mbuilder.finish" { dst: Dst, builder: Register }
     /// Запись `entry` (с 0) литерала словаря со стражами (#1569): ключ, уже

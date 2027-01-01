@@ -2036,6 +2036,10 @@ impl<'a> FunctionVerifier<'a> {
                 };
                 return Ok(());
             }
+            InstKind::MapBuilderFrom(map) => match self.ty(*map)? {
+                Type::Map(key, value) => Type::MapBuilder(key.clone(), value.clone()),
+                other => return Err(format!("mbuilder.from of {map}: {other}")),
+            },
             InstKind::MapBuilderPut {
                 builder,
                 key,

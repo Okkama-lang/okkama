@@ -1,5 +1,11 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A `reduce` owns what its steps make (#1852, 2027-01-01)
+
+- The start of a map accumulator belongs to whoever gave it; every later value to the `reduce` alone. So the builder begins with the entries of the
+  start and only the first write beside a shared node copies. An array and a text had this already.
+- The same for a `Cell` needs knowledge at run time that no one holds the value, which a collected heap does not have. Write such a loop as a `reduce`.
+
 ## Sort keys come from the body of `order` (#1932, 2027-01-01)
 
 - The compiler recognises two bodies, a field against the same field of the other object and the two-key form of `Keys.order`, and records
@@ -13,6 +19,7 @@
   no operation, while `int / int` is an exact rat: `Duration(3 * Hour / 2)`.
 - `Duration(seconds:)` is gone: a rat in seconds and a rat in nanoseconds cannot be told apart. Old code stops to compile and does not change its meaning.
 - Known and accepted: `Duration(30)` is 30 nanoseconds.
+
 ## An XML element keeps the prefixes that its own values use (#1931, 2027-01-01)
 
 Names carry their namespace, values do not, so a prefix in a value is found by its word before a colon among the prefixes in scope. Keeping every

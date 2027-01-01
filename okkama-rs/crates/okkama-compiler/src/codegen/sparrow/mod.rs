@@ -436,6 +436,7 @@ impl FunctionGen<'_> {
             K::MapKeys(map) => I::MapKeys { dst: dst()?, map: reg(*map) },
             K::MapValues(map) => I::MapValues { dst: dst()?, map: reg(*map) },
             K::MapBuilderNew => I::MapBuilderNew { dst: dst()? },
+            K::MapBuilderFrom(map) => I::MapBuilderFrom { dst: dst()?, map: reg(*map) },
             K::MapBuilderPut { builder, key, value } => I::MapBuilderPut {
                 dst: dst()?,
                 builder: reg(*builder),

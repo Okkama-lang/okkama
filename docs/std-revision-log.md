@@ -516,7 +516,7 @@ those of `time`, a type for each kind of value, ten error enums. Nothing was wri
 | the small file written | – | 4761 | |
 
 **How.** A scan over the bytes. Regexes judge numbers with signs, fractions and dates; a plain integer needs none. Members join the end of their table, and the
-map of names is built once, from an empty one: a map that starts from a stored one is copied at each step, which made large tables three times slower.
+map of names is built once. (Until #1852 a map that started from a stored one was copied at each step, and `toml` had an action of its own for the first names.)
 
 **Checked** with toml-test 2.2.0, its list for TOML 1.1.0: all 681 cases, and what the writer makes of each valid one is read back the same.
 

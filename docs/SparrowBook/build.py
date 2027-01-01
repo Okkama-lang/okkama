@@ -130,6 +130,7 @@ DESCRIPTIONS = {
     "map.merge": ("`a + b + …`: the entries of every part; a repeated key takes the rightmost value", "`a + b + …`: записи всех частей; при повторе ключа — значение самой правой"),
     "map.diff": ("`a - b - …`: the entries of the first map whose keys are in none of the others", "`a - b - …`: записи первого словаря, ключей которых нет ни в одном из остальных"),
     "mbuilder.new": ("an empty map builder", "пустой сборщик словаря"),
+    "mbuilder.from": ("a map builder that begins with the entries of a map, which stays as it is; a large map shares them (#1852)", "сборщик, который начинает с записей словаря; сам словарь не меняется, большой словарь свои записи разделяет (#1852)"),
     "mbuilder.put": ("put one entry; the result is the builder to use next", "добавить запись; результат — сборщик для дальнейшей работы"),
     "mbuilder.insert": ("put entry `entry` (from 0) of a map literal with guards (#1569); a key already in the builder fails the literal, as `map.new` does", "добавить запись `entry` (с 0) литерала словаря со стражами (#1569); ключ, уже бывший в сборщике, — отказ литерала, как у `map.new`"),
     "mbuilder.finish": ("the built map", "собранный словарь"),

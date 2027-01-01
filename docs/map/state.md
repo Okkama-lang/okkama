@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1852, #1899, #1900, #1902 — a map grows in place from any start (2027-01-01)
+
+- `mbuilder.from` (`ops.rs` `MapBuilderFrom`): a builder with the entries of a given map, shared where it is large. `linear_accumulator` in
+  `lowering/body/collections.rs` takes it for a `reduce` whose start is not `[:]`, when the values hold no resource.
+- Tests: `t/op/map-accumulator-kept.ok` (versions against a list of writes), `mnemonics/map-from.spa`. `toml` lost its way around it.
+- A `Cell` that is read and replaced in a loop still makes a version at every step: nothing says that no one else holds the last one.
+
 ## #1932, #1908, #1918 — sorting reads `order`, not names (2027-01-01)
 
 - `okkama-compiler/src/lowering/sort_keys.rs` finds the fields an `order` compares; `ir::Object::order` and `okkama_sparrow::ObjectDecl::order`
@@ -11,6 +18,7 @@
 
 - `std/time.ok`: constants `Nanosecond`, `Microsecond`, `Millisecond`, `Second`, `Minute`, `Hour`, `Day`; `Duration` holds `nanoseconds is int` and not seconds as a rat. The whole
   repository is moved over.
+
 ## #1931 — XML prefixes that stand in values (2027-01-01)
 
 - `XmlValuePrefixes` of `std/xml.ok` finds them among those in scope; `XmlReader.made` skips it where the document declares no prefix (`XmlScope.plain`).

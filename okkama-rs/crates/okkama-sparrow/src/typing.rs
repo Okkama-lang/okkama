@@ -858,6 +858,10 @@ impl<'a> Typing<'a> {
                 Type::MapBuilder(..) => Ok(()),
                 other => Err(format!("mbuilder.new defines a map builder, not {}", self.name(other))),
             },
+            I::MapBuilderFrom { dst, map } => match self.ty(*map) {
+                Type::Map(k, v) => self.define(dst.0, &Type::MapBuilder(*k, *v), "mbuilder.from"),
+                other => Err(format!("mbuilder.from of {}", self.name(other))),
+            },
             I::MapBuilderPut { dst, builder, key, value } | I::MapBuilderInsert { dst, builder, key, value, .. } => {
                 let ty = self.ty(*builder);
                 let Type::MapBuilder(k, v) = ty else {

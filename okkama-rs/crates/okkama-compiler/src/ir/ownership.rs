@@ -446,7 +446,7 @@ impl Flow {
                             flow.edge(*from, to, EdgeKind::Read);
                         }
                     }
-                    InstKind::ArraySlice { array, .. } | InstKind::ArrayRemove { array, .. }
+                    InstKind::MapBuilderFrom(array) | InstKind::ArraySlice { array, .. } | InstKind::ArrayRemove { array, .. }
                     | InstKind::ArrayDifference { array, .. } => {
                         site = Some(name(&inst.kind));
                         if let Some(to) = result {

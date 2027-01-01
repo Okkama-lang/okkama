@@ -1498,6 +1498,8 @@ pub enum InstKind {
         removed: Vec<ValueId>,
     },
     MapBuilderNew,
+    /// `mbuilder.from m`: a builder that begins with the entries of `m`; `m` keeps its own (#1852).
+    MapBuilderFrom(ValueId),
     MapBuilderPut {
         builder: ValueId,
         key: ValueId,
@@ -1727,6 +1729,7 @@ macro_rules! instruction_operands {
                 | InstKind::MapKeys(value)
                 | InstKind::MapValues(value)
                 | InstKind::MapRetag(value)
+                | InstKind::MapBuilderFrom(value)
                 | InstKind::MapBuilderFinish(value) => vec![$m!(value)],
                 InstKind::MapHas { map, key } | InstKind::MapGet { map, key } => vec![$m!(map), $m!(key)],
                 InstKind::MapBuilderNew => Vec::new(),

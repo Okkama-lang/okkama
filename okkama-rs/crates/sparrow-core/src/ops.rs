@@ -2223,6 +2223,13 @@ fn execute(runtime: &mut Runtime, function: usize, instruction: &I, operands: &O
             let map = MapValue { building: true, ..map_for(runtime, function, dst.0)? };
             runtime.heap.allocate_payload(Box::new(map))
         }),
+        I::MapBuilderFrom { dst, map: source } => {
+            let map = map_for(runtime, function, dst.0)?;
+            let source = runtime.heap.payload_mut::<MapValue>(value(source)).expect("map");
+            source.entries.make_persistent();
+            let map = MapValue { building: true, entries: source.entries.clone(), ..map };
+            Ok(runtime.heap.allocate_payload(Box::new(map)))
+        }
         I::MapBuilderPut { builder: register, key, value: item, .. } => {
             let (key_kind, key_type) = map_key(runtime, function, *register);
             let (builder, key, item) = (value(register), value(key), value(item));

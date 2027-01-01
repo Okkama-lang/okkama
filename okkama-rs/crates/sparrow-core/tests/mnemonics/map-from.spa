@@ -1,0 +1,48 @@
+; `mbuilder.from` on both engines (#1852): the builder begins with the map's entries, and the map keeps its own.
+sparrow 25
+module "mnemonics-map-from" "1.0.0"
+type t0 int
+type t1 str
+type t2 byte
+type t3 array t2
+type t4 map t0 t0
+type t5 mbuilder t0 t0
+function f0 "write" native "runtime/stdio@1::stdout_write/1" {
+    registers [t3]
+    params [r0]
+    result t0
+}
+function f1 "print" {
+    registers [t0, t1, t1, t1, t3]
+    params [r0]
+    result void
+    0: cvt r1, r0
+    1: const r2, str "\n"
+    2: str.concat r3, r1, r2
+    3: str.utf8 r4, r3
+    4: call _, f0, [r4]
+    5: ret _
+}
+function f2 "main" {
+    registers [t0, t0, t4, t5, t4, t0]
+    params []
+    result t0
+    0: const r0, int 1
+    1: const r1, int 7
+    2: map.new r2, [r0: r1]
+    3: mbuilder.from r3, r2
+    4: mbuilder.put r3, r3, r0, r0
+    5: mbuilder.put r3, r3, r1, r1
+    6: mbuilder.finish r4, r3
+    7: map.len r5, r4
+    8: call _, f1, [r5]
+    9: map.get r5, r4, r0
+    10: call _, f1, [r5]
+    11: map.len r5, r2
+    12: call _, f1, [r5]
+    13: map.get r5, r2, r0
+    14: call _, f1, [r5]
+    15: const r0, int 0
+    16: ret r0
+}
+entry f2

@@ -955,6 +955,7 @@ edge moves; `[…]` a list.
 | 98 | `map.merge rD, [rX, …]` | `a + b + …`: the entries of every part; a repeated key takes the rightmost value |
 | 99 | `map.diff rD, rX, [rX, …]` | `a - b - …`: the entries of the first map whose keys are in none of the others |
 | 116 | `mbuilder.new rD` | an empty map builder |
+| 167 | `mbuilder.from rD, rX` | a map builder that begins with the entries of a map, which stays as it is; a large map shares them (#1852) |
 | 117 | `mbuilder.put rD, rX, rX, rX` | put one entry; the result is the builder to use next |
 | 118 | `mbuilder.finish rD, rX` | the built map |
 | 165 | `mbuilder.insert rD, rX, rX, rX, N` | put entry `entry` (from 0) of a map literal with guards (#1569); a key already in the builder fails the literal, as `map.new` does |
