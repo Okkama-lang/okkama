@@ -1,8 +1,8 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "representation" take Field, Record, Scalar, Sequence;
-import "representation/json" take RepresentationJson, JsonRepresentation, RepresentationJsonError;
+import "representation" take Field, Record, Scalar, Sequence, RepresentationJson, JsonRepresentation,
+    RepresentationError;
 import "json" take ParsedJson;
 import "math/decimal" take Decimal;
 
@@ -15,16 +15,16 @@ main() is int {
     );
     let source = "{\"n\":12345678901234567890.5,\"a\":[true,null]}";
     c = c.same_text("existing JSON round trip", RepresentationJson(JsonRepresentation(ParsedJson(source).root())).string(), source);
-    c = c.same_text("exact output bound", RepresentationJson(origin: Scalar("ab"), output_limit: 4).string(), "\"ab\"");
+    c = c.same_text("exact output bound", RepresentationJson(origin: Scalar("ab"), maximum_size: 4).string(), "\"ab\"");
     c = c.same_text(
         "output bound",
         try {
-            RepresentationJson(origin: Scalar("ab"), output_limit: 3).string();
+            RepresentationJson(origin: Scalar("ab"), maximum_size: 3).string();
         }
-        catch failure is RepresentationJsonError {
+        catch failure is RepresentationError {
             failure.text();
         },
-        "RepresentationJsonError.output_limit"
+        "RepresentationError.too_large(3)"
     );
     let raw is @byte = [1.byte()];
     c = c.same_text(
@@ -32,10 +32,15 @@ main() is int {
         try {
             RepresentationJson(Scalar(raw)).string();
         }
-        catch failure is RepresentationJsonError {
+        catch failure is RepresentationError {
             failure.text();
         },
-        "RepresentationJsonError.bytes"
+        "RepresentationError.bytes"
+    );
+    c = c.same_text(
+        "arrays in fields",
+        RepresentationJson(Record(Field("tags", ["a", "b"]), Field("n", [1, 2]), Field("j", ParsedJson(source).root()))).string(),
+        "{\"tags\":[\"a\",\"b\"],\"n\":[1,2],\"j\":" + source + "}"
     );
     c.done();
 }

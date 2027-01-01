@@ -2,8 +2,7 @@ module app v1.0.0;
 
 import "conformance/check" take Checks;
 import "representation" take Representation, Receiver, Fields, FieldReceiver, Items, ItemReceiver, Field, Record,
-    InvalidRepresentation;
-import "representation/checked" take CheckedRepresentation;
+    CheckedRepresentation, RepresentationError;
 import "math/decimal" take Decimal;
 import "strings/buffer" take TextBuffer;
 
@@ -20,20 +19,20 @@ main() is int {
     c = c.same_text("checked passes through", shown.text(CheckedRepresentation(pair)), "{a=1;b={c=true;}}");
     c = c.same_text(
         "exact bounds",
-        shown.text(CheckedRepresentation(origin: pair, depth: 3, members: 2)),
+        shown.text(CheckedRepresentation(origin: pair, maximum_depth: 3, maximum_items: 2)),
         "{a=1;b={c=true;}}"
     );
     c = c.same_text(
         "member bound",
-        shown.text(CheckedRepresentation(origin: pair, members: 1)),
-        "InvalidRepresentation.event_limit"
+        shown.text(CheckedRepresentation(origin: pair, maximum_items: 1)),
+        "RepresentationError.too_many_items(1)"
     );
     c = c.same_text(
         "depth bound",
-        shown.text(CheckedRepresentation(origin: pair, depth: 2)),
-        "InvalidRepresentation.depth_limit"
+        shown.text(CheckedRepresentation(origin: pair, maximum_depth: 2)),
+        "RepresentationError.too_deep(2)"
     );
-    c = c.same_text("missing delivery", shown.text(CheckedRepresentation(Silent())), "InvalidRepresentation.missing_delivery");
+    c = c.same_text("missing delivery", shown.text(CheckedRepresentation(Silent())), "RepresentationError.missing_delivery");
     c.done();
 }
 
@@ -103,7 +102,7 @@ object Shown {
             value.describe(Trace(output));
             output.string();
         }
-        catch failure is InvalidRepresentation {
+        catch failure is RepresentationError {
             failure.text();
         };
     }

@@ -8,6 +8,40 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `representation`: #1838. Done 2027-01-01
+
+**What was wrong.** Three modules for one thing, two error enums. Lists of texts were wrapped one by one. `event_limit` meant both a value told
+twice and a record too long. JSON was written through a checking decorator with two wrappers and two closures for each value, and a record
+checked its names twice.
+
+**API.** One module. The protocol (`Representation`, `Receiver`, `Fields`, `FieldReceiver`, `Items`, `ItemReceiver`) is as the owner decided in
+#1644. The table is in the changelog.
+
+**Behaves differently.**
+- A `Record` or a row with a repeated name tells no field; before, it told those before the repeat.
+- A wrong bound is `InvalidArgument` in the constructor. `maximum_depth: 0` is wrong too.
+- `RepresentationJson.write` writes pieces of about 2000 characters, not each token.
+
+**Speed.** ns for a row of four fields, 1000 rows.
+
+| | Before | Now |
+|---|---|---|
+| a description read by a receiver that does nothing | 1000 | 200 to 400 |
+| the same, checked | 2400 | 1350 |
+| `RepresentationJson` of rows | 5500 | 1350 |
+| `RepresentationJson` of a `Json` | 5800 | 2700 |
+| a `Json` built and written, for comparison | 1000 | 1000 |
+
+Python's `json.dumps` of the same rows made into dictionaries takes 490.
+
+**Decided.**
+- `RepresentationJson` makes the checks itself, with one receiver for the whole text. `CheckedRepresentation` is for readers that keep children
+  and enter them later, as the templates package does.
+- No document in between, as in #1644.
+- `Null()` and `Scalar(…)` stay two objects: `Field("note", Null())` reads as it is meant.
+
+**Left.** The package `okkama-templates` imports the old modules and pins a commit of std; it changes the imports and the error when it moves.
+
 ## `regex`: #1837. Done 2027-01-01
 
 **What was wrong.** Seven modules for one thing, and two ways to do most of it: `regex.first(text)` beside `FirstRegexMatch(text, regex)`. The

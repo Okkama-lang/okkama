@@ -3,8 +3,7 @@ module web/reply v1.0.0;
 import "http" take BodyOpening, ByteBody, Header, Headers, HttpVersion, Request, RequestTarget,
     Responding, Response, Status, StatusCode;
 import "json" take Json, JsonField;
-import "representation" take Representation, Record, Field;
-import "representation/json" take RepresentationJson;
+import "representation" take Representation, RepresentationJson, Record, Field;
 import "async/atomic" take Atomic;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "http/sse" take EventStream, ServerEvent;

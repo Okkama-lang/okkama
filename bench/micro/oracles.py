@@ -1234,6 +1234,19 @@ def _w244_digest_read(i):
     return hashlib.sha256(b"p" + data).digest()[0] + hashlib.sha256(data).digest()[0] + hashlib.sha256(b"q" + data).digest()[0]
 
 
+def _representation_json(i):
+    """representation-json"""
+    rows = [{"id": k, "paid": k % 2 == 0} for k in (i, i + 1)]
+    page = {"title": f'order "{i}"', "rows": rows, "tags": ["new", "vip"], "total": 1.5, "extra": [{"a": i}]}
+    return len(json.dumps(page, separators=(",", ":")))
+
+
+def _representation_checked(i):
+    """representation-checked"""
+    rows = sum(2 + k + 4 + (2 if k % 2 == 0 else 3) for k in (i, i + 1))
+    return 4 + rows + 4 + 1 + 4 + i + 3
+
+
 def _regex_pair(i):
     x = str(i % 9 + 1)
     return "k" + x + "=" + x + x + " name=" + x, re.compile(r"(?P<key>[a-z]+)(?P<id>\d)?=(?P<num>\d+)")
@@ -2143,6 +2156,8 @@ WORK244 = {
     'digest-sha3-wide': _w244_digest_sha3_wide,
     'digest-shake': _w244_digest_shake,
     'digest-read': _w244_digest_read,
+    'representation-json': _representation_json,
+    'representation-checked': _representation_checked,
     'regex-searches': _regex_searches,
     'regex-match-groups': _regex_match_groups,
     'regex-maybe-groups': _regex_maybe_groups,

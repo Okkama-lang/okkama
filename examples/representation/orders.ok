@@ -1,7 +1,6 @@
 module representation_orders;
 
-import "representation" take Representation, Record, Field, Rows;
-import "representation/json" take RepresentationJson;
+import "representation" take Representation, RepresentationJson, Record, Field, Rows;
 import "io/stdout" take Stdout;
 
 hidden object Customer {
@@ -12,9 +11,7 @@ hidden object Customer {
     }
 
     shows Presentation {
-        value is Representation {
-            Record(Field("name", name));
-        }
+        value is Representation { Record(Field("name", name)); }
     }
 }
 
@@ -42,7 +39,8 @@ main() is int {
             [Field("number", number)];
         })),
         Field("profile", Customer("Ada")::Presentation::value),
-        Field("campaign_id", "home-7")
+        Field("campaign_id", "home-7"),
+        Field("labels", ["new", "sale"])
     );
     Stdout().writeln(RepresentationJson(page).string());
     0;

@@ -30459,13 +30459,6 @@ is a role`, раздел 4.7).
 |---|---|
 | `parallel/map` | Work on many items at once, in processes, so that it uses all the processors. |
 
-### `representation`
-
-| Модуль | Для чего |
-|---|---|
-| `representation/checked` | Checks that a representation keeps the protocol: exactly one delivery, unique names, no reentry, closed receivers, depth and member bounds. |
-| `representation/json` | JSON and representations, both ways: RepresentationJson writes a description straight as JSON text, and JsonRepresentation describes an existing Json. |
-
 ### `runtime`
 
 | Модуль | Для чего |
@@ -30691,7 +30684,7 @@ is a role`, раздел 4.7).
 | `plist` | Property lists, the settings files of Apple's systems, as XML or binary. |
 | `random` | Random numbers and bytes, and what is drawn with them. |
 | `regex` | A regex that the program knows is a literal of the language (#1546): `text =~ m/…/`, `text =~ s/…/…/` and `qr/…/`, which is a Regex; a mistake in it is a compile error. |
-| `representation` | A recursive, synchronous description independent of its consumer. |
+| `representation` | Application data that describes itself to any reader: a JSON reply, a page template, a report. |
 | `size` | A role for things that know how many elements they hold. |
 | `statistics` | Descriptive statistics over finite builtin floats. |
 | `template` | Runtime EPL templates over flat string bindings. |

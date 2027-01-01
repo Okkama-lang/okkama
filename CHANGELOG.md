@@ -61,6 +61,27 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`representation` is one module, its fields take arrays, and it writes JSON four times faster (#1838).** A row of four fields takes 1.35 µs
+  instead of 5.5. `JsonReply(page)` gains the same.
+
+  ```okkama
+  Record(Field("name", "Ada"), Field("tags", ["new", "vip"]), Field("extra", json));
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `"representation/json"`, `"representation/checked"` | `"representation"` |
+  | `Field("tags", Sequence(Scalar("new"), Scalar("vip")))` | `Field("tags", ["new", "vip"])` |
+  | `Field("extra", JsonRepresentation(json))` | `Field("extra", json)` |
+  | | `Sequence(["new", "vip"])`, and arrays of ints, floats, decimals and booleans |
+  | `field.describe(receiver)` | `field::Member::name`, `field::Member::value` |
+  | `RepresentationJson(page, depth: 8, members: 100, output_limit: 65536)` | `RepresentationJson(page, maximum_depth: 8, maximum_items: 100, maximum_size: 65536)` |
+  | `CheckedRepresentation(page, depth: 8, members: 100)` | `CheckedRepresentation(page, maximum_depth: 8, maximum_items: 100)` |
+  | `InvalidRepresentation`, `RepresentationJsonError` | `RepresentationError` |
+  | `depth_limit`, `event_limit`, `output_limit` | `too_deep(maximum)`, `too_many_items(maximum)` or `second_delivery`, `too_large(maximum)` |
+  | `closed_receiver`, `reentrant_delivery`, `failed_delivery` | `late_delivery`, `broken_delivery` |
+  | `invalid_limits`, `invalid_limit` | `InvalidArgument` |
+
 - **`regex` is one module, and a `Regex` does everything itself (#1837).** Splitting a text takes 26 ns a part instead of 400, all matches 78 ns
   each instead of 259, a replacement by a template 52 ns instead of 3100. Matches found with `text =~ m/…/g` are the same `RegexMatch`, so
   they have `text("name")`, `int(1)`, `start()` and `end()` too.

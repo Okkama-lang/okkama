@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A representation has one module and one error, and JSON is written in one pass (#1838, 2027-01-01)
+
+The protocol of #1644 stays. Fields and sequences take arrays of scalars. The JSON writer checks descriptions itself; `CheckedRepresentation` is
+for readers that keep children. Part of the std revision: details in docs/std-revision-log.md.
+
 ## A regex does everything itself, and no match is `Maybe.none` (#1837, 2027-01-01)
 
 `Regex` has `found`, `first`, `prefix`, `entire`, `all`, `parts`, `replaced` and `expanded`; a part of the text is two numbers, never an object.

@@ -116,7 +116,7 @@
    ],
    [
     "representation",
-    "A recursive, synchronous description independent of its consumer."
+    "Application data that describes itself to any reader: a JSON reply, a page template, a report."
    ],
    [
     "size",
@@ -813,16 +813,6 @@
    [
     "parallel/map",
     "Work on many items at once, in processes, so that it uses all the processors."
-   ]
-  ],
-  "representation": [
-   [
-    "representation/checked",
-    "Checks that a representation keeps the protocol: exactly one delivery, unique names, no reentry, closed receivers, depth and member bounds."
-   ],
-   [
-    "representation/json",
-    "JSON and representations, both ways: RepresentationJson writes a description straight as JSON text, and JsonRepresentation describes an existing Json."
    ]
   ],
   "runtime": [

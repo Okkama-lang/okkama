@@ -1,45 +1,51 @@
 module representation v1.0.0;
 
-import "math/decimal" take Decimal;
-import "strings/buffer" take TextBuffer;
 import "async/atomic" take Atomic;
+import "error" take InvalidArgument;
+import "io/stream" take WritingText;
+import "json" take Json, JsonField, JsonKind, ParsedJson;
+import "math/decimal" take Decimal;
+import "runtime/json" take json_node_write, json_number_node, json_quoted, json_repeated_name;
+import "strings/buffer" take TextBuffer;
 
-// A recursive, synchronous description independent of its consumer.
-// Each describe call completes exactly one typed callback; containers can be
-// ignored by the consumer. Calls are sequential, not concurrent or reentrant.
-// Receivers are borrowed for the duration of the call and must not escape it.
-// Consumers retaining child references must keep their resource owners alive:
-// retention does not extend a resource's deterministic lifetime.
+// Application data that describes itself to any reader: a JSON reply, a page
+// template, a report. Only the fields that are given are seen.
 //
-//     Record(Field("name", "Ada"), Field("active", true)).describe(receiver);
+// ```okkama,run
+// import "io/stdout" take Stdout;
+// let page = Record(
+//     Field("title", "Orders"),
+//     Field("tags", ["new", "vip"]),
+//     Field("orders", Rows([101, 102], (number is int) is @Field { [Field("number", number)]; }))
+// );
+// Stdout().writeln(RepresentationJson(page).string());
+// ```
+// ```output
+// {"title":"Orders","tags":["new","vip"],"orders":[{"number":101},{"number":102}]}
+// ```
 //
-// A domain object can offer a Representation from an action or a view, without
-// exposing its other roles.
-// Repeated describe/fields/items calls may repeat work; no implicit snapshot,
-// memoization, transaction, or authorization is supplied by this protocol.
-// No kind(), downcast, reflection, JSON dependency or required materialization.
+// A domain object offers a Representation from an action or a view, and keeps
+// the rest to itself:
+//
+//     shows Presentation {
+//         value is Representation { Record(Field("name", name)); }
+//     }
+//
+// Record, Sequence and Rows do for most data. An object of its own describes
+// itself by one call of the Receiver; the receiver enters a record or a
+// sequence if it wants to, and may do so again:
+//
+//     describe(output is Receiver) is void { output.text(name); }
+//
+// The calls are synchronous, one after another. A receiver is lent for the
+// call and is not kept. What a description is made of has to live as long as
+// its reader uses it. Nothing is remembered: reading twice computes twice, and
+// may see other data.
+//
+// CheckedRepresentation guards a reader against descriptions that break these
+// rules, and bounds them. RepresentationJson does it itself.
 
-// A violated synchronous delivery contract, or a configured structural bound.
-enum InvalidRepresentation is Error = (
-    // A member bound is negative.
-    invalid_limits,
-    // An entered value exceeds the allowed nesting depth.
-    depth_limit,
-    // Too many callbacks for this value or container.
-    event_limit,
-    // A callback was attempted after its synchronous call returned.
-    closed_receiver,
-    // A callback or enumeration reentered one that is still delivering.
-    reentrant_delivery,
-    // A callback failed, even if its provider swallowed the failure.
-    failed_delivery,
-    // No completed callback was delivered.
-    missing_delivery,
-    // Two fields in one enumeration have the same name.
-    duplicate_field(name is string)
-);
-
-// An explicit capability to describe one value.
+// What can describe itself to any reader.
 role Representation {
     // Delivers this value through exactly one synchronous callback.
     describe(output is Receiver) is void;
@@ -91,126 +97,228 @@ role ItemReceiver {
     item(value is Representation) is void;
 }
 
-// An explicit null value.
+// Why a representation was not read or written. The bounds are those of the reader.
+//
+// - `too_deep`: Values are nested deeper than maximum_depth.
+// - `too_many_items`: One record or sequence has more members than maximum_items.
+// - `too_large`: The text would be longer than maximum_size.
+// - `duplicate_field`: Two fields of one record have this name.
+// - `bytes`: JSON has no bytes; write them as a text, in Base64 or as the reader expects.
+// - `missing_delivery`: A description ended and told nothing.
+// - `second_delivery`: A description told two values.
+// - `late_delivery`: A receiver was kept and called after its description had ended.
+// - `broken_delivery`: A receiver was called, or a value entered, in the middle of its own call or after one that failed.
+enum RepresentationError is Error = (
+    too_deep(maximum is int),
+    too_many_items(maximum is int),
+    too_large(maximum is int),
+    duplicate_field(name is string),
+    bytes,
+    missing_delivery,
+    second_delivery,
+    late_delivery,
+    broken_delivery
+);
+
+// Null, which is not the same as an absent field.
 object Null does Representation {
-    // Binds the null representation.
     Null();
 
-    // Delivers this value through exactly one synchronous callback.
+    // Tells null.
     describe(output is Receiver) is void { output.null_value(); }
 }
 
-// A typed scalar supplied to any representation consumer.
+// One value that is not a record or a sequence: Scalar("new"), Scalar(7).
 object Scalar does Representation {
-    has delivery is (Receiver) is void;
+    has value is Representation;
 
-    // Keeps the bool value and its typed delivery.
+    // true or false.
     Scalar(value is bool) {
-        delivery = (output is Receiver) is void {
-            output.boolean(value);
-        };
+        self.value = BooleanScalar(:value);
     }
 
-    // Keeps the int value and its typed delivery.
+    // An integer.
     Scalar(value is int) {
-        delivery = (output is Receiver) is void {
-            output.integer(value);
-        };
+        self.value = IntegerScalar(:value);
     }
 
-    // Keeps the float value and its typed delivery.
+    // A float.
     Scalar(value is float) {
-        delivery = (output is Receiver) is void {
-            output.floating(value);
-        };
+        self.value = FloatingScalar(:value);
     }
 
-    // Keeps the Decimal value and its typed delivery.
+    // An exact decimal.
     Scalar(value is Decimal) {
-        delivery = (output is Receiver) is void {
-            output.decimal(value);
-        };
+        self.value = DecimalScalar(:value);
     }
 
-    // Keeps the string value and its typed delivery.
+    // A text.
     Scalar(value is string) {
-        delivery = (output is Receiver) is void {
-            output.text(value);
-        };
+        self.value = TextScalar(:value);
     }
 
-    // Keeps the @byte value and its typed delivery.
+    // Bytes.
     Scalar(value is @byte) {
-        delivery = (output is Receiver) is void {
-            output.bytes(value);
-        };
+        self.value = BytesScalar(:value);
     }
 
-    // Delivers this value through exactly one synchronous callback.
-    describe(output is Receiver) is void { delivery(output); }
+    // Tells the value.
+    describe(output is Receiver) is void { value.describe(output); }
 }
 
-// A named child is a record member, not a value variant in its own right.
+hidden object BooleanScalar does Representation {
+    has value is bool;
+
+    BooleanScalar(:value);
+
+    describe(output is Receiver) is void { output.boolean(value); }
+}
+
+hidden object IntegerScalar does Representation {
+    has value is int;
+
+    IntegerScalar(:value);
+
+    describe(output is Receiver) is void { output.integer(value); }
+}
+
+hidden object FloatingScalar does Representation {
+    has value is float;
+
+    FloatingScalar(:value);
+
+    describe(output is Receiver) is void { output.floating(value); }
+}
+
+hidden object DecimalScalar does Representation {
+    has value is Decimal;
+
+    DecimalScalar(:value);
+
+    describe(output is Receiver) is void { output.decimal(value); }
+}
+
+hidden object TextScalar does Representation {
+    has value is string;
+
+    TextScalar(:value);
+
+    describe(output is Receiver) is void { output.text(value); }
+}
+
+hidden object BytesScalar does Representation {
+    has value is @byte;
+
+    BytesScalar(:value);
+
+    describe(output is Receiver) is void { output.bytes(value); }
+}
+
+// One member of a record: Field("id", 42), Field("tags", ["new", "vip"]),
+// Field("customer", customer::Presentation::value).
 object Field {
     has name is string;
     has value is Representation;
 
-    // Binds a name to its representation.
+    // A field that holds value.
     Field(name is string, value is Representation) {
         self.name = name;
         self.value = value;
     }
 
-    // Binds a name to its typed scalar value.
+    // A text.
     Field(name is string, value is string) {
         self.name = name;
-        self.value = Scalar(value);
+        self.value = TextScalar(:value);
     }
 
-    // Binds a name to its typed scalar value.
+    // true or false.
     Field(name is string, value is bool) {
         self.name = name;
-        self.value = Scalar(value);
+        self.value = BooleanScalar(:value);
     }
 
-    // Binds a name to its typed scalar value.
+    // An integer.
     Field(name is string, value is int) {
         self.name = name;
-        self.value = Scalar(value);
+        self.value = IntegerScalar(:value);
     }
 
-    // Binds a name to its typed scalar value.
+    // A float.
     Field(name is string, value is float) {
         self.name = name;
-        self.value = Scalar(value);
+        self.value = FloatingScalar(:value);
     }
 
-    // Binds a name to its typed scalar value.
+    // An exact decimal.
     Field(name is string, value is Decimal) {
         self.name = name;
-        self.value = Scalar(value);
+        self.value = DecimalScalar(:value);
     }
 
-    // Binds a name to its typed scalar value.
+    // Bytes.
     Field(name is string, value is @byte) {
         self.name = name;
-        self.value = Scalar(value);
+        self.value = BytesScalar(:value);
     }
 
-    // Delivers this value through exactly one synchronous callback.
-    describe(output is FieldReceiver) is void { output.field(name, value); }
+    // A JSON value as it is.
+    Field(name is string, value is Json) {
+        self.name = name;
+        self.value = JsonRepresentation(value);
+    }
+
+    // A sequence of values.
+    Field(name is string, items is @Representation) {
+        self.name = name;
+        value = Sequence(items);
+    }
+
+    // A sequence of strings.
+    Field(name is string, strings is @string) {
+        self.name = name;
+        value = Sequence(strings);
+    }
+
+    // A sequence of integers.
+    Field(name is string, ints is @int) {
+        self.name = name;
+        value = Sequence(ints);
+    }
+
+    // A sequence of floats.
+    Field(name is string, floats is @float) {
+        self.name = name;
+        value = Sequence(floats);
+    }
+
+    // A sequence of exact decimals.
+    Field(name is string, decimals is @Decimal) {
+        self.name = name;
+        value = Sequence(decimals);
+    }
+
+    // A sequence of true and false.
+    Field(name is string, booleans is @bool) {
+        self.name = name;
+        value = Sequence(booleans);
+    }
+
+    // The field, as a Receiver of a record gets it.
+    shows Member {
+        // Its name.
+        name is string { name; }
+
+        // What it holds.
+        value is Representation { value; }
+    }
 }
 
-// Immediate or deferred composition of one record level.
+// Fields in order, with different names: Record(Field("id", 42), Field("state", "new")).
 object Record does Representation, Fields {
     has source is () is @Field;
 
-    // Evaluates source only when fields are requested, on every enumeration.
-    Record(source is () is @Field) {
-        self.source = source;
-    }
-
-    // Keeps the supplied fields in order; does not describe their values.
+    // A record of these fields.
     Record(members is ...Field) {
         let fixed is @Field = members...;
         source = () is @Field {
@@ -218,62 +326,103 @@ object Record does Representation, Fields {
         };
     }
 
-    // Keeps the supplied fields in order; does not describe their values.
+    // A record of the fields in an array.
     Record(members is @Field) {
         source = () is @Field {
             members;
         };
     }
 
-    // Delivers this value through exactly one synchronous callback.
+    // A record whose fields are made when a reader enters it, each time.
+    Record(source is () is @Field) {
+        self.source = source;
+    }
+
+    // Offers the record.
     describe(output is Receiver) is void { output.record(self); }
 
-    // Delivers each named child in order; a repeated name throws
-    // InvalidRepresentation.duplicate_field before that child is delivered.
-    fields(output is FieldReceiver) is void {
-        let unique = UniqueNames(output);
-        for source() -> member {
-            member.describe(unique);
+    // Tells the fields in order. Two of one name are RepresentationError.duplicate_field, before any is told.
+    fields(output is FieldReceiver) is void { ToldFields(source()).tell(output); }
+}
+
+hidden object ToldFields {
+    has members is @Field;
+
+    ToldFields(members is @Field) {
+        self.members = members;
+    }
+
+    tell(output is FieldReceiver) is void {
+        if members.size() > 1 {
+            let names = members.map() -> member { member::Member::name; };
+            let repeated = json_repeated_name(names);
+            confirm repeated == names.size()
+                else throw RepresentationError.duplicate_field(names[repeated]);
+        }
+        for members -> member {
+            output.field(member::Member::name, member::Member::value);
         }
     }
 }
 
-// Passes fields on while their names are new in this enumeration.
-hidden object UniqueNames does FieldReceiver {
-    has output is FieldReceiver;
-    has names is Atomic<%string:bool>;
-
-    UniqueNames(output is FieldReceiver) {
-        self.output = output;
-        let empty is %string:bool = [:];
-        names = Atomic(empty);
-    }
-
-    field(name is string, value is Representation) is void {
-        confirm !names.value().has(name) else throw InvalidRepresentation.duplicate_field(name);
-        names.replace(names.value() + [name: true]);
-        output.field(name, value);
-    }
-}
-
-// An ordered collection of already supplied representation references.
+// Values in order: Sequence(["new", "vip"]), Sequence(Scalar(7), Null()).
 object Sequence does Representation, Items {
     has values is @Representation;
 
-    // Keeps the supplied children in order; does not describe them.
+    // A sequence of these values.
     Sequence(values is ...Representation) {
         self.values = values...;
     }
 
-    // Keeps the supplied children in order; does not describe them.
-    Sequence(values is @Representation) {
-        self.values = values;
+    // A sequence of the values in an array.
+    Sequence(items is @Representation) {
+        values = items;
     }
 
-    // Delivers this value through exactly one synchronous callback.
+    // A sequence of strings.
+    Sequence(strings is @string) {
+        values = strings.map() -> value {
+            let told is Representation = TextScalar(:value);
+            told;
+        };
+    }
+
+    // A sequence of integers.
+    Sequence(ints is @int) {
+        values = ints.map() -> value {
+            let told is Representation = IntegerScalar(:value);
+            told;
+        };
+    }
+
+    // A sequence of floats.
+    Sequence(floats is @float) {
+        values = floats.map() -> value {
+            let told is Representation = FloatingScalar(:value);
+            told;
+        };
+    }
+
+    // A sequence of exact decimals.
+    Sequence(decimals is @Decimal) {
+        values = decimals.map() -> value {
+            let told is Representation = DecimalScalar(:value);
+            told;
+        };
+    }
+
+    // A sequence of true and false.
+    Sequence(booleans is @bool) {
+        values = booleans.map() -> value {
+            let told is Representation = BooleanScalar(:value);
+            told;
+        };
+    }
+
+    // Offers the sequence.
     describe(output is Receiver) is void { output.sequence(self); }
 
-    // Delivers each child in order.
+    // Tells the values in order.
     items(output is ItemReceiver) is void {
         for values -> value {
             output.item(value);
@@ -281,28 +430,519 @@ object Sequence does Representation, Items {
     }
 }
 
-// Projects existing domain results only when a consumer enters a row.
+// A record for each element of an array; its fields are made when a reader
+// enters the row: Rows(orders, (order is Order) is @Field { [Field("id", order.id())]; }).
 object Rows<T> does Representation, Items {
     has source is @T;
     has projection is (T) is @Field;
 
-    // Keeps the collection and projection, without projecting its elements.
+    // The rows of source, each with the fields that projection gives.
     Rows(source is @T, projection is (T) is @Field) {
         self.source = source;
         self.projection = projection;
     }
 
-    // Offers the sequence without walking it.
+    // Offers the sequence of rows.
     describe(output is Receiver) is void { output.sequence(self); }
 
-    // Each row stays deferred until its fields are requested; a row's names
-    // are unique as in Record.
+    // Tells a record for each element.
     items(output is ItemReceiver) is void {
         for source -> value {
-            output.item(Record(() is @Field {
-                projection(value);
-            }));
+            output.item(ProjectedRow(:value, :projection));
         }
+    }
+}
+
+hidden object ProjectedRow<T> does Representation, Fields {
+    has value is T;
+    has projection is (T) is @Field;
+
+    ProjectedRow(:value, :projection);
+
+    describe(output is Receiver) is void { output.record(self); }
+
+    fields(output is FieldReceiver) is void { ToldFields(projection(value)).tell(output); }
+}
+
+// A Json as a representation, neither written nor copied. Its numbers are exact decimals.
+object JsonRepresentation does Representation, Fields, Items {
+    has origin is Json;
+
+    // The JSON value as it is.
+    JsonRepresentation(origin is Json) {
+        self.origin = origin;
+    }
+
+    // Tells the value by its kind.
+    describe(output is Receiver) is void {
+        match origin.kind() {
+            case JsonKind.null_value: output.null_value();
+            case JsonKind.boolean_value: output.boolean(origin.boolean());
+            case JsonKind.number_value: output.decimal(origin.number());
+            case JsonKind.string_value: output.text(origin.text());
+            case JsonKind.object_value: output.record(self);
+            case JsonKind.array_value: output.sequence(self);
+        }
+    }
+
+    // Tells the members in the order of the document.
+    fields(output is FieldReceiver) is void {
+        for origin.fields() -> field {
+            output.field(field::Member::name, JsonRepresentation(field::Member::value));
+        }
+    }
+
+    // Tells the elements in order.
+    items(output is ItemReceiver) is void {
+        for origin.items() -> item {
+            output.item(JsonRepresentation(item));
+        }
+    }
+}
+
+// A representation as compact JSON: RepresentationJson(page).string().
+//
+//     RepresentationJson(page, maximum_size: 65536).write(output);
+//
+// It is written as it is described, with no Json between, and a description
+// that breaks the rules is a RepresentationError. A value may be 64 deep, have
+// 100 000 members in each record and sequence and make 4 Mi characters, unless
+// told otherwise. Bytes are RepresentationError.bytes.
+object RepresentationJson {
+    has origin is Representation;
+    has maximum_depth, maximum_items, maximum_size is int;
+
+    // The representation and its bounds.
+    RepresentationJson(
+        origin is Representation,
+        maximum_depth is int = 64,
+        maximum_items is int = 100000,
+        maximum_size is int = 4194304
+    ) {
+        confirm maximum_depth > 0 && maximum_items >= 0 && maximum_size > 0
+            else throw InvalidArgument.because("a JSON text has a value and a character");
+        self.origin = origin;
+        self.maximum_depth = maximum_depth;
+        self.maximum_items = maximum_items;
+        self.maximum_size = maximum_size;
+    }
+
+    // The JSON text.
+    string() is string {
+        let output = TextBuffer();
+        self.write(output);
+        output.string();
+    }
+
+    // Writes the JSON text in pieces. After an error the output may have a
+    // beginning of it. The output is neither flushed nor closed.
+    write(output is WritingText) is void {
+        let writer = JsonWriter(:output, :maximum_depth, :maximum_items, :maximum_size);
+        defer writer.close();
+        writer.value(origin);
+        writer.flush();
+    }
+}
+
+// What a JsonWriter expects next: a value, a member of a record, an item of a
+// sequence, nothing until the description ends, nothing at all after a
+// failure or the end.
+hidden const WRITER_VALUE = 0;
+
+hidden const WRITER_FIELD = 1;
+
+hidden const WRITER_ITEM = 2;
+
+hidden const WRITER_TOLD = 3;
+
+hidden const WRITER_BROKEN = 4;
+
+hidden const WRITER_CLOSED = 5;
+
+// The one receiver of a whole text.
+hidden object JsonWriter does Receiver, FieldReceiver, ItemReceiver {
+    has output is WritingText;
+    has maximum_depth, maximum_items, maximum_size is int;
+    has expected, depth, count, written is Atomic<int> = Atomic(0);
+    has names is Atomic<@string> = Atomic(@string());
+    has pending is Atomic<string> = Atomic("");
+
+    JsonWriter(:output, :maximum_depth, :maximum_items, :maximum_size);
+
+    // Has origin described, as exactly one value.
+    value(origin is Representation) is void {
+        confirm depth.value() < maximum_depth
+            else throw RepresentationError.too_deep(maximum_depth);
+        expected.replace(WRITER_VALUE);
+        depth.replace(depth.value() + 1);
+        origin.describe(self);
+        let state = expected.value();
+        if state != WRITER_TOLD {
+            expected.replace(WRITER_BROKEN);
+            throw RepresentationError.missing_delivery if state == WRITER_VALUE;
+            throw RepresentationError.broken_delivery;
+        }
+        depth.replace(depth.value() - 1);
+    }
+
+    flush() is void {
+        output.write(pending.value());
+        pending.replace("");
+    }
+
+    close() is void { expected.replace(WRITER_CLOSED); }
+
+    // Goes from an expected call to BROKEN, where it stays if the call fails.
+    hidden enter(call is int) is void {
+        let state = expected.value();
+        if state != call {
+            throw RepresentationError.late_delivery if state == WRITER_CLOSED;
+            expected.replace(WRITER_BROKEN);
+            throw RepresentationError.second_delivery if state == WRITER_TOLD
+                && call == WRITER_VALUE;
+            throw RepresentationError.broken_delivery;
+        }
+        expected.replace(WRITER_BROKEN);
+    }
+
+    hidden put(text is string) is void {
+        let size = written.value() + text.length();
+        confirm size <= maximum_size else throw RepresentationError.too_large(maximum_size);
+        written.replace(size);
+        let piece = pending.value() + text;
+        pending.replace(piece);
+        if piece.length() > 2048 {
+            self.flush();
+        }
+    }
+
+    hidden scalar(text is string) is void {
+        self.enter(WRITER_VALUE);
+        self.put(text);
+        expected.replace(WRITER_TOLD);
+    }
+
+    // The next member or item, with a comma before all but the first.
+    hidden next_item(prefix is string) is void {
+        let index = count.value();
+        confirm index < maximum_items else throw RepresentationError.too_many_items(maximum_items);
+        count.replace(index + 1);
+        self.put(if index == 0: prefix else: "," + prefix);
+    }
+
+    // A text that cannot fit is refused before it is quoted.
+    hidden quoted(text is string) is string {
+        confirm written.value() + text.length() + 2 <= maximum_size
+            else throw RepresentationError.too_large(maximum_size);
+        json_quoted(text);
+    }
+
+    // The spelling of Json: 0.000001 and not 1e-06, 0 and not -0.
+    hidden number(text is string) is string {
+        if text.length() < 20 && !text.contains("e") && text != "-0": text else: json_node_write(
+            json_number_node(text),
+            -1
+        );
+    }
+
+    null_value() is void { self.scalar("null"); }
+
+    boolean(value is bool) is void {
+        self.scalar(if value: "true" else: "false");
+    }
+
+    integer(value is int) is void { self.scalar(self.number(value.string())); }
+
+    floating(value is float) is void { self.scalar(self.number(value.string())); }
+
+    decimal(value is Decimal) is void { self.scalar(self.number(value.string())); }
+
+    text(value is string) is void { self.scalar(self.quoted(value)); }
+
+    bytes(value is @byte) is void { throw RepresentationError.bytes; }
+
+    record(fields is Fields) is void {
+        self.enter(WRITER_VALUE);
+        let outer = count.value();
+        let others = names.value();
+        count.replace(0);
+        names.replace(@string());
+        self.put("{");
+        expected.replace(WRITER_FIELD);
+        fields.fields(self);
+        self.enter(WRITER_FIELD);
+        let told = names.value();
+        let repeated = json_repeated_name(told);
+        confirm repeated == told.size()
+            else throw RepresentationError.duplicate_field(told[repeated]);
+        self.put("}");
+        count.replace(outer);
+        names.replace(others);
+        expected.replace(WRITER_TOLD);
+    }
+
+    sequence(items is Items) is void {
+        self.enter(WRITER_VALUE);
+        let outer = count.value();
+        count.replace(0);
+        self.put("[");
+        expected.replace(WRITER_ITEM);
+        items.items(self);
+        self.enter(WRITER_ITEM);
+        self.put("]");
+        count.replace(outer);
+        expected.replace(WRITER_TOLD);
+    }
+
+    field(name is string, value is Representation) is void {
+        self.enter(WRITER_FIELD);
+        names.replace(names.value() + [name]);
+        self.next_item(self.quoted(name) + ":");
+        self.value(value);
+        expected.replace(WRITER_FIELD);
+    }
+
+    item(value is Representation) is void {
+        self.enter(WRITER_ITEM);
+        self.next_item("");
+        self.value(value);
+        expected.replace(WRITER_ITEM);
+    }
+}
+
+// A representation that keeps its reader from broken descriptions: exactly one
+// value is told, the fields of a record have different names, no call is made
+// in the middle of another or after the end, and the bounds hold.
+//
+//     CheckedRepresentation(page, maximum_depth: 16, maximum_items: 1000).describe(reader);
+//
+// Each child is checked when the reader enters it, as often as it does. The
+// bounds count what is told; they do not bound the work of the code that tells it.
+object CheckedRepresentation does Representation {
+    has value is Representation;
+
+    // The representation and its bounds: how deep values are nested, and how many members one record or sequence has.
+    CheckedRepresentation(
+        origin is Representation,
+        maximum_depth is int = 64,
+        maximum_items is int = 100000
+    ) {
+        confirm maximum_depth > 0 && maximum_items >= 0
+            else throw InvalidArgument.because("a representation is a value deep");
+        value = CheckedLevel(:origin, :maximum_depth, :maximum_items, depth: 1);
+    }
+
+    // Tells the value, or why it is none.
+    describe(output is Receiver) is void { value.describe(output); }
+}
+
+hidden object CheckedLevel does Representation {
+    has origin is Representation;
+    has maximum_depth, maximum_items, depth is int;
+    has busy is Atomic<bool> = Atomic(false);
+
+    CheckedLevel(:origin, :maximum_depth, :maximum_items, :depth);
+
+    describe(output is Receiver) is void {
+        confirm depth <= maximum_depth else throw RepresentationError.too_deep(maximum_depth);
+        confirm !busy.value() else throw RepresentationError.broken_delivery;
+        busy.replace(true);
+        defer busy.replace(false);
+        let told = CheckedValue(:output, :maximum_depth, :maximum_items, :depth);
+        defer told.close();
+        origin.describe(told);
+        told.finish();
+    }
+}
+
+// Whether a receiver of one enumeration may be called: a call that throws
+// leaves it broken.
+hidden const DELIVERY_OPEN = 0;
+
+hidden const DELIVERY_BROKEN = 1;
+
+hidden const DELIVERY_TOLD = 2;
+
+hidden const DELIVERY_CLOSED = 3;
+
+hidden object CheckedValue does Receiver {
+    has output is Receiver;
+    has maximum_depth, maximum_items, depth is int;
+    has state is Atomic<int> = Atomic(DELIVERY_OPEN);
+
+    CheckedValue(:output, :maximum_depth, :maximum_items, :depth);
+
+    hidden enter() is void {
+        let now = state.value();
+        if now != DELIVERY_OPEN {
+            throw RepresentationError.late_delivery if now == DELIVERY_CLOSED;
+            state.replace(DELIVERY_BROKEN);
+            throw RepresentationError.second_delivery if now == DELIVERY_TOLD;
+            throw RepresentationError.broken_delivery;
+        }
+        state.replace(DELIVERY_BROKEN);
+    }
+
+    finish() is void {
+        let now = state.value();
+        confirm now != DELIVERY_OPEN else throw RepresentationError.missing_delivery;
+        confirm now == DELIVERY_TOLD else throw RepresentationError.broken_delivery;
+    }
+
+    close() is void { state.replace(DELIVERY_CLOSED); }
+
+    null_value() is void {
+        self.enter();
+        output.null_value();
+        state.replace(DELIVERY_TOLD);
+    }
+
+    boolean(value is bool) is void {
+        self.enter();
+        output.boolean(value);
+        state.replace(DELIVERY_TOLD);
+    }
+
+    integer(value is int) is void {
+        self.enter();
+        output.integer(value);
+        state.replace(DELIVERY_TOLD);
+    }
+
+    floating(value is float) is void {
+        self.enter();
+        output.floating(value);
+        state.replace(DELIVERY_TOLD);
+    }
+
+    decimal(value is Decimal) is void {
+        self.enter();
+        output.decimal(value);
+        state.replace(DELIVERY_TOLD);
+    }
+
+    text(value is string) is void {
+        self.enter();
+        output.text(value);
+        state.replace(DELIVERY_TOLD);
+    }
+
+    bytes(value is @byte) is void {
+        self.enter();
+        output.bytes(value);
+        state.replace(DELIVERY_TOLD);
+    }
+
+    record(fields is Fields) is void {
+        self.enter();
+        output.record(CheckedFields(:fields, :maximum_depth, :maximum_items, :depth));
+        state.replace(DELIVERY_TOLD);
+    }
+
+    sequence(items is Items) is void {
+        self.enter();
+        output.sequence(CheckedItems(:items, :maximum_depth, :maximum_items, :depth));
+        state.replace(DELIVERY_TOLD);
+    }
+}
+
+hidden object CheckedFields does Fields {
+    has fields is Fields;
+    has maximum_depth, maximum_items, depth is int;
+    has busy is Atomic<bool> = Atomic(false);
+
+    CheckedFields(:fields, :maximum_depth, :maximum_items, :depth);
+
+    fields(output is FieldReceiver) is void {
+        confirm !busy.value() else throw RepresentationError.broken_delivery;
+        busy.replace(true);
+        defer busy.replace(false);
+        let told = CheckedFieldReceiver(:output, :maximum_depth, :maximum_items, :depth);
+        defer told.close();
+        fields.fields(told);
+        told.finish();
+    }
+}
+
+hidden object CheckedFieldReceiver does FieldReceiver {
+    has output is FieldReceiver;
+    has maximum_depth, maximum_items, depth is int;
+    has state, count is Atomic<int> = Atomic(0);
+    has names is Atomic<%string:bool> = Atomic([:]);
+
+    CheckedFieldReceiver(:output, :maximum_depth, :maximum_items, :depth);
+
+    finish() is void {
+        confirm state.value() == DELIVERY_OPEN else throw RepresentationError.broken_delivery;
+    }
+
+    close() is void { state.replace(DELIVERY_CLOSED); }
+
+    field(name is string, value is Representation) is void {
+        let now = state.value();
+        if now != DELIVERY_OPEN {
+            throw RepresentationError.late_delivery if now == DELIVERY_CLOSED;
+            state.replace(DELIVERY_BROKEN);
+            throw RepresentationError.broken_delivery;
+        }
+        state.replace(DELIVERY_BROKEN);
+        let index = count.value();
+        confirm index < maximum_items else throw RepresentationError.too_many_items(maximum_items);
+        count.replace(index + 1);
+        confirm !names.value().has(name) else throw RepresentationError.duplicate_field(name);
+        names.replace(names.value() + [name: true]);
+        output.field(
+            name,
+            CheckedLevel(origin: value, :maximum_depth, :maximum_items, depth: depth + 1)
+        );
+        state.replace(DELIVERY_OPEN);
+    }
+}
+
+hidden object CheckedItems does Items {
+    has items is Items;
+    has maximum_depth, maximum_items, depth is int;
+    has busy is Atomic<bool> = Atomic(false);
+
+    CheckedItems(:items, :maximum_depth, :maximum_items, :depth);
+
+    items(output is ItemReceiver) is void {
+        confirm !busy.value() else throw RepresentationError.broken_delivery;
+        busy.replace(true);
+        defer busy.replace(false);
+        let told = CheckedItemReceiver(:output, :maximum_depth, :maximum_items, :depth);
+        defer told.close();
+        items.items(told);
+        told.finish();
+    }
+}
+
+hidden object CheckedItemReceiver does ItemReceiver {
+    has output is ItemReceiver;
+    has maximum_depth, maximum_items, depth is int;
+    has state, count is Atomic<int> = Atomic(0);
+
+    CheckedItemReceiver(:output, :maximum_depth, :maximum_items, :depth);
+
+    finish() is void {
+        confirm state.value() == DELIVERY_OPEN else throw RepresentationError.broken_delivery;
+    }
+
+    close() is void { state.replace(DELIVERY_CLOSED); }
+
+    item(value is Representation) is void {
+        let now = state.value();
+        if now != DELIVERY_OPEN {
+            throw RepresentationError.late_delivery if now == DELIVERY_CLOSED;
+            state.replace(DELIVERY_BROKEN);
+            throw RepresentationError.broken_delivery;
+        }
+        state.replace(DELIVERY_BROKEN);
+        let index = count.value();
+        confirm index < maximum_items else throw RepresentationError.too_many_items(maximum_items);
+        count.replace(index + 1);
+        output.item(CheckedLevel(origin: value, :maximum_depth, :maximum_items, depth: depth + 1));
+        state.replace(DELIVERY_OPEN);
     }
 }
 
@@ -431,32 +1071,32 @@ test "array and deferred records, sequences, and receiver roles compose" {
     test.is(output.string(), "a=b;3;{read=1;}{read=2;}");
 }
 
-test "a record refuses a repeated name before delivering it, fixed, deferred or a row" {
+test "a record with a repeated name tells no field, fixed, deferred or a row" {
     let refusal = (value is Representation) is string {
         let output = TextBuffer();
         try {
             value.describe(TraceReceiver(output));
             "delivered " + output.string();
         }
-        catch failure is InvalidRepresentation {
+        catch failure is RepresentationError {
             failure.text() + " after " + output.string();
         };
     };
     test.is(
         refusal(Record(Field("x", 1), Field("y", 2), Field("x", 3))),
-        "InvalidRepresentation.duplicate_field(\"x\") after {x=1;y=2;"
+        "RepresentationError.duplicate_field(\"x\") after {"
     );
     test.is(
         refusal(Record(() is @Field {
             [Field("a", true), Field("a", false)];
         })),
-        "InvalidRepresentation.duplicate_field(\"a\") after {a=true;"
+        "RepresentationError.duplicate_field(\"a\") after {"
     );
     test.is(
         refusal(Rows([1], (value is int) is @Field {
             [Field("id", value), Field("id", value)];
         })),
-        "InvalidRepresentation.duplicate_field(\"id\") after [{id=1;"
+        "RepresentationError.duplicate_field(\"id\") after [{"
     );
     test.is(refusal(Record(Field("x", 1), Field("X", 2))), "delivered {x=1;X=2;}");
 }
@@ -491,4 +1131,607 @@ hidden object KeptItems does ItemReceiver {
     values() is @Representation { kept.value(); }
 
     item(value is Representation) is void { kept.replace(kept.value() + [value]); }
+}
+
+// Test providers and consumers; each test names the exact refusal.
+hidden object Probe {
+    Probe();
+
+    // The refusal's text, or "delivered".
+    refusal(action is () is void) is string {
+        try {
+            action();
+            "delivered";
+        }
+        catch failure is RepresentationError {
+            failure.text();
+        };
+    }
+}
+
+// mode 0 delivers nothing, 1 delivers twice, 2 swallows the refused second
+// delivery, 3 offers a record with a repeated name, 4 delivers once and keeps
+// the receiver, 5 swallows the consumer's failure and delivers again.
+hidden object ContractSource does Representation, Fields {
+    has mode is int;
+    has saved is Atomic<@Receiver>;
+
+    ContractSource(mode is int, saved is Atomic<@Receiver>) {
+        self.mode = mode;
+        self.saved = saved;
+    }
+
+    describe(output is Receiver) is void {
+        saved.replace([output]);
+        if mode == 0 {
+            return;
+        }
+        if mode == 3 {
+            output.record(self);
+            return;
+        }
+        if mode == 5 {
+            try {
+                output.integer(-1);
+            }
+            catch failure is SinkFailure {}
+            output.integer(2);
+            return;
+        }
+        output.integer(1);
+        if mode == 1 {
+            output.integer(2);
+        }
+        if mode == 2 {
+            try {
+                output.integer(2);
+            }
+            catch failure is RepresentationError {}
+        }
+    }
+
+    fields(output is FieldReceiver) is void {
+        output.field("same", self);
+        output.field("same", self);
+    }
+}
+
+hidden enum SinkFailure is Error = (negative);
+
+// count unique fields of one record; nested records go depth levels down.
+hidden object UniqueSource does Representation, Fields {
+    has count, depth is int;
+
+    UniqueSource(count is int, depth is int = 0) {
+        self.count = count;
+        self.depth = depth;
+    }
+
+    describe(output is Receiver) is void { output.record(self); }
+
+    fields(output is FieldReceiver) is void {
+        for 0..count -> index {
+            if depth > 0 {
+                output.field("f" + index.string(), UniqueSource(count, depth - 1));
+            }
+            else {
+                output.field("f" + index.string(), Scalar(index));
+            }
+        }
+    }
+}
+
+// A receiver that enters records, sequences and (unless told not to) their
+// children, refuses negative integers and, when asked, enters the same record
+// again from inside it.
+hidden object ContractSink does Receiver, FieldReceiver, ItemReceiver {
+    has nested, children is bool;
+    has entered is Atomic<@Fields>;
+
+    ContractSink(nested is bool = false, children is bool = true) {
+        self.nested = nested;
+        self.children = children;
+        let empty is @Fields = [];
+        entered = Atomic(empty);
+    }
+
+    null_value() is void {}
+
+    boolean(value is bool) is void {}
+
+    integer(value is int) is void {
+        confirm value >= 0 else throw SinkFailure.negative;
+    }
+
+    floating(value is float) is void {}
+
+    decimal(value is Decimal) is void {}
+
+    text(value is string) is void {}
+
+    bytes(value is @byte) is void {}
+
+    record(fields is Fields) is void {
+        entered.replace([fields]);
+        fields.fields(self);
+    }
+
+    sequence(items is Items) is void { items.items(self); }
+
+    field(name is string, value is Representation) is void {
+        if nested && entered.value().size() > 0 {
+            entered.value()[0].fields(self);
+        }
+        if children {
+            value.describe(self);
+        }
+    }
+
+    item(value is Representation) is void { value.describe(self); }
+}
+
+test "checked descriptions name missing, repeated and swallowed deliveries" {
+    let probe = Probe();
+    let empty is @Receiver = [];
+    let check = (mode is int) is string {
+        probe.refusal(() is void {
+            CheckedRepresentation(ContractSource(mode, Atomic(empty))).describe(ContractSink());
+        });
+    };
+    test.is(check(0), "RepresentationError.missing_delivery");
+    test.is(check(1), "RepresentationError.second_delivery");
+    test.is(check(2), "RepresentationError.broken_delivery");
+    test.is(check(4), "delivered");
+}
+
+test "a provider that swallows the consumer's failure cannot deliver again" {
+    let empty is @Receiver = [];
+    test.is(
+        Probe().refusal(() is void {
+            CheckedRepresentation(ContractSource(5, Atomic(empty))).describe(ContractSink());
+        }),
+        "RepresentationError.broken_delivery"
+    );
+}
+
+test "duplicate names are refused even when children are ignored" {
+    let empty is @Receiver = [];
+    test.is(
+        Probe().refusal(() is void {
+            CheckedRepresentation(ContractSource(3, Atomic(empty)))
+                .describe(ContractSink(children: false));
+        }),
+        "RepresentationError.duplicate_field(\"same\")"
+    );
+}
+
+test "receivers stay closed after return and after an exceptional exit" {
+    let probe = Probe();
+    let empty is @Receiver = [];
+    let saved = Atomic(empty);
+    CheckedRepresentation(ContractSource(4, saved)).describe(ContractSink());
+    let late = () is void {
+        saved.value()[0].text("late");
+    };
+    test.is(probe.refusal(late), "RepresentationError.late_delivery");
+    test.is(probe.refusal(late), "RepresentationError.late_delivery");
+    test.is(
+        probe.refusal(() is void {
+            CheckedRepresentation(ContractSource(1, saved)).describe(ContractSink());
+        }),
+        "RepresentationError.second_delivery"
+    );
+    test.is(probe.refusal(late), "RepresentationError.late_delivery");
+}
+
+test "entering the same record from inside its enumeration is refused" {
+    test.is(
+        Probe().refusal(() is void {
+            CheckedRepresentation(UniqueSource(2)).describe(ContractSink(nested: true));
+        }),
+        "RepresentationError.broken_delivery"
+    );
+    test.is(
+        Probe().refusal(() is void {
+            CheckedRepresentation(UniqueSource(2)).describe(ContractSink());
+        }),
+        "delivered"
+    );
+}
+
+test "member and depth bounds are exact, per container, and only on entered behavior" {
+    let probe = Probe();
+    let check = (source is Representation, depth is int, members is int) is string {
+        probe.refusal(() is void {
+            CheckedRepresentation(origin: source, maximum_depth: depth, maximum_items: members)
+                .describe(ContractSink());
+        });
+    };
+    test.is(check(UniqueSource(0), 1, 0), "delivered");
+    test.is(check(UniqueSource(1), 1, 0), "RepresentationError.too_many_items(0)");
+    test.is(check(UniqueSource(2), 2, 2), "delivered");
+    test.is(check(UniqueSource(3), 2, 2), "RepresentationError.too_many_items(2)");
+    // three containers of two members each: the bound is per container
+    test.is(check(UniqueSource(2, 1), 3, 2), "delivered");
+    test.is(check(UniqueSource(1, 2), 4, 5), "delivered");
+    test.is(check(UniqueSource(1, 2), 3, 5), "RepresentationError.too_deep(3)");
+    test.throws(InvalidArgument) {
+        CheckedRepresentation(UniqueSource(1), 0, 5);
+    };
+    test.throws(InvalidArgument) {
+        CheckedRepresentation(UniqueSource(1), 2, -1);
+    };
+    test.throws(InvalidArgument) {
+        RepresentationJson(Null(), maximum_size: 0);
+    };
+    // an ignored container is not counted
+    let ignoring = probe.refusal(() is void {
+        CheckedRepresentation(origin: UniqueSource(9), maximum_items: 1).describe(IgnoringSink());
+    });
+    test.is(ignoring, "delivered");
+}
+
+hidden object IgnoringSink does Receiver {
+    IgnoringSink();
+
+    null_value() is void {}
+
+    boolean(value is bool) is void {}
+
+    integer(value is int) is void {}
+
+    floating(value is float) is void {}
+
+    decimal(value is Decimal) is void {}
+
+    text(value is string) is void {}
+
+    bytes(value is @byte) is void {}
+
+    record(fields is Fields) is void {}
+
+    sequence(items is Items) is void {}
+}
+
+// Re-enters a checked value from inside its own callback, once, when asked.
+hidden object EchoSink does Receiver, ItemReceiver {
+    has target is Atomic<@Representation>;
+    has items is Atomic<@Items>;
+
+    EchoSink() {
+        let nothing is @Representation = [];
+        target = Atomic(nothing);
+        let unset is @Items = [];
+        items = Atomic(unset);
+    }
+
+    aim(value is Representation) is void { target.replace([value]); }
+
+    hidden again() is void {
+        let aimed = target.value();
+        let empty is @Representation = [];
+        target.replace(empty);
+        for aimed -> value {
+            value.describe(self);
+        }
+    }
+
+    null_value() is void {}
+
+    boolean(value is bool) is void {}
+
+    integer(value is int) is void { self.again(); }
+
+    floating(value is float) is void {}
+
+    decimal(value is Decimal) is void {}
+
+    text(value is string) is void {}
+
+    bytes(value is @byte) is void {}
+
+    record(fields is Fields) is void {}
+
+    sequence(items is Items) is void {
+        if self.items.value().size() == 0 {
+            self.items.replace([items]);
+            items.items(self);
+        }
+    }
+
+    item(value is Representation) is void {
+        let seen = items.value();
+        if seen.size() == 1 {
+            let done is @Items = [];
+            items.replace(done);
+            seen[0].items(self);
+        }
+    }
+}
+
+test "one checked wrapper serves sequential calls before and after a refusal" {
+    let probe = Probe();
+    let empty is @Receiver = [];
+    let value = CheckedRepresentation(ContractSource(4, Atomic(empty)));
+    let once = () is void {
+        value.describe(ContractSink());
+    };
+    test.is(probe.refusal(once), "delivered");
+    test.is(probe.refusal(once), "delivered");
+    let echo = EchoSink();
+    echo.aim(value);
+    test.is(
+        probe.refusal(() is void {
+            value.describe(echo);
+        }),
+        "RepresentationError.broken_delivery"
+    );
+    test.is(probe.refusal(once), "delivered");
+    let record = CheckedRepresentation(UniqueSource(2));
+    test.is(
+        probe.refusal(() is void {
+            record.describe(ContractSink(nested: true));
+        }),
+        "RepresentationError.broken_delivery"
+    );
+    test.is(
+        probe.refusal(() is void {
+            record.describe(ContractSink());
+        }),
+        "delivered"
+    );
+}
+
+test "entering the same checked sequence from inside its enumeration is refused" {
+    let sequence = CheckedRepresentation(Sequence(Scalar(true), Scalar(false)));
+    test.is(
+        Probe().refusal(() is void {
+            sequence.describe(EchoSink());
+        }),
+        "RepresentationError.broken_delivery"
+    );
+    test.is(
+        Probe().refusal(() is void {
+            sequence.describe(ContractSink());
+        }),
+        "delivered"
+    );
+}
+
+test "existing JSON is described and serialized with exact numbers and order" {
+    let source = "{\"n\":9007199254740993,\"items\":[null,true,\"a\\n\\\"b\"],\"empty\":{}}";
+    test.is(RepresentationJson(JsonRepresentation(ParsedJson(source).root())).string(), source);
+}
+
+test "JSON output rejects bytes and bounds text before writing it" {
+    let bytes is @byte = [1.byte()];
+    test.throws(RepresentationError) {
+        RepresentationJson(JsonBytes(bytes)).string();
+    };
+    let output = TextBuffer();
+    test.throws(RepresentationError) {
+        RepresentationJson(origin: JsonRepresentation(Json("abcd")), maximum_size: 5).write(output);
+    };
+    test.is(output.string(), "");
+}
+
+hidden object JsonBytes does Representation {
+    has value is @byte;
+
+    JsonBytes(value is @byte) {
+        self.value = value;
+    }
+
+    describe(output is Receiver) is void { output.bytes(value); }
+}
+
+hidden object JsonResource does Representation {
+    has closed is Atomic<int>;
+
+    JsonResource(closed is Atomic<int>) {
+        self.closed = closed;
+    }
+
+    describe(output is Receiver) is void {
+        confirm closed.value() == 0;
+        output.text("live");
+    }
+
+    destroy {
+        closed.replace(closed.value() + 1);
+    }
+}
+
+hidden object JsonEphemeral does Representation, Fields {
+    has closed is Atomic<int>;
+
+    JsonEphemeral(closed is Atomic<int>) {
+        self.closed = closed;
+    }
+
+    describe(output is Receiver) is void { output.record(self); }
+
+    fields(output is FieldReceiver) is void { output.field("value", JsonResource(closed)); }
+}
+
+test "direct JSON traversal consumes a callback-local resource before it closes" {
+    let closed = Atomic(0);
+    test.is(RepresentationJson(JsonEphemeral(closed)).string(), "{\"value\":\"live\"}");
+    test.is(closed.value(), 1);
+}
+
+test "JSON output bounds include structure and escapes and permit exact fits" {
+    test.is(
+        RepresentationJson(origin: JsonRepresentation(Json("\n")), maximum_size: 4).string(),
+        "\"\\n\""
+    );
+    let output = TextBuffer();
+    test.throws(RepresentationError) {
+        RepresentationJson(origin: JsonRepresentation(ParsedJson("[1,2]").root()), maximum_size: 4)
+            .write(output);
+    };
+    test.is(output.string(), "");
+}
+
+test "names and text are escaped, numbers keep their spelling" {
+    let value = Record(
+        Field("a\"b\\c", "line\nnul\u{0}é😀"),
+        Field("dec", Decimal("-0.125")),
+        Field("big", Decimal("1e400")),
+        Field("float", 0.1),
+        Field("int", -12345678901234567890)
+    );
+    test.is(
+        RepresentationJson(value).string(),
+        "{\"a\\\"b\\\\c\":\"line\\nnul\\u0000é😀\",\"dec\":-0.125,\"big\":1e400,\"float\":0.1,\"int\":-12345678901234567890}"
+    );
+}
+
+test "the output bound counts characters and refuses long text before encoding it" {
+    test.is(RepresentationJson(origin: Scalar("é😀"), maximum_size: 4).string(), "\"é😀\"");
+    let output = TextBuffer();
+    let refused = try {
+        RepresentationJson(origin: Scalar("é😀"), maximum_size: 3).write(output);
+        "written";
+    }
+    catch failure is RepresentationError {
+        failure.text();
+    };
+    test.is(refused, "RepresentationError.too_large(3)");
+    test.is(output.string(), "");
+}
+
+test "an array is refused at the member bound and a failing writer keeps its prefix" {
+    let refused = try {
+        RepresentationJson(
+            origin: JsonRepresentation(ParsedJson("[1,2,3]").root()),
+            maximum_items: 2
+        )
+            .string();
+    }
+    catch failure is RepresentationError {
+        failure.text();
+    };
+    test.is(refused, "RepresentationError.too_many_items(2)");
+    let written = TextBuffer();
+    let failed = try {
+        RepresentationJson(Sequence((0..5000).map() -> i { i % 10; }))
+            .write(FailingText(written, 1));
+        "written";
+    }
+    catch failure is FailingTextError {
+        failure.text();
+    };
+    test.is(failed, "FailingTextError.full");
+    test.ok(written.string().starts_with("[0,1,2,3"));
+    test.ok(written.string().length() < 5000);
+}
+
+hidden enum FailingTextError is Error = (full);
+
+// Accepts writes until a count of them, then throws.
+hidden object FailingText does WritingText {
+    has output is TextBuffer;
+    has left is Atomic<int>;
+
+    FailingText(output is TextBuffer, writes is int) {
+        self.output = output;
+        left = Atomic(writes);
+    }
+
+    write(values is ...string) is void {
+        confirm left.value() > 0 else throw FailingTextError.full;
+        left.replace(left.value() - 1);
+        output.write(values...);
+    }
+
+    writeln(values is ...string) is void {
+        self.write(values...);
+        self.write("\n");
+    }
+}
+
+test "fields and sequences take arrays, and a JSON value as it is" {
+    let parts is @Representation = [Scalar(7), Null()];
+    let page = Record(
+        Field("tags", ["new", "vip"]),
+        Field("counts", [1, 2]),
+        Field("shares", [0.5, 1e-6]),
+        Field("prices", [Decimal("1.10")]),
+        Field("flags", [true, false]),
+        Field("parts", parts),
+        Field("extra", ParsedJson("{\"a\":[1,{}]}").root()),
+        Field(
+            "rows",
+            Sequence(
+                Sequence([1, 2]),
+                Sequence(@string()),
+                Sequence([1.5]),
+                Sequence([Decimal("2")]),
+                Sequence([true])
+            )
+        )
+    );
+    test.is(
+        RepresentationJson(page).string(),
+        "{\"tags\":[\"new\",\"vip\"],\"counts\":[1,2],\"shares\":[0.5,0.000001],\"prices\":[1.1],\"flags\":[true,false],\"parts\":[7,null],\"extra\":{\"a\":[1,{}]},\"rows\":[[1,2],[],[1.5],[2],[true]]}"
+    );
+}
+
+test "a long text is what Json writes, and numbers are spelled as Json spells them" {
+    let source = Json(
+        (0..400).map() -> i { Json(JsonField("id", i), JsonField("name", "é\n" + i.string())); }
+    );
+    test.is(RepresentationJson(JsonRepresentation(source)).string(), source.string());
+    for [0.0, -0.0, 2.0, 1e20, 1e-7, 123456789012.0, -0.1] -> value {
+        test.is(RepresentationJson(Scalar(value)).string(), Json(value).string());
+    }
+    let big = 123456789012345678901234567890;
+    test.is(RepresentationJson(Scalar(big)).string(), Json(big).string());
+}
+
+test "JSON refuses broken descriptions and bounds by itself" {
+    let empty is @Receiver = [];
+    let saved = Atomic(empty);
+    let refusal = (mode is int) is string {
+        Probe().refusal(() is void {
+            RepresentationJson(ContractSource(mode, saved)).string();
+        });
+    };
+    test.is(refusal(0), "RepresentationError.missing_delivery");
+    test.is(refusal(1), "RepresentationError.second_delivery");
+    test.is(refusal(2), "RepresentationError.broken_delivery");
+    test.is(refusal(4), "delivered");
+    test.is(
+        Probe().refusal(() is void {
+            saved.value()[0].text("late");
+        }),
+        "RepresentationError.late_delivery"
+    );
+    test.is(
+        Probe().refusal(() is void {
+            RepresentationJson(TwiceNamed()).string();
+        }),
+        "RepresentationError.duplicate_field(\"same\")"
+    );
+    let deep = Sequence(Sequence(Sequence()));
+    test.is(RepresentationJson(deep, maximum_depth: 3).string(), "[[[]]]");
+    test.is(
+        Probe().refusal(() is void {
+            RepresentationJson(deep, maximum_depth: 2).string();
+        }),
+        "RepresentationError.too_deep(2)"
+    );
+    test.is(RepresentationJson(Sequence([1, 2]), maximum_items: 2).string(), "[1,2]");
+}
+
+hidden object TwiceNamed does Representation, Fields {
+    TwiceNamed();
+
+    describe(output is Receiver) is void { output.record(self); }
+
+    fields(output is FieldReceiver) is void {
+        output.field("same", Scalar(1));
+        output.field("same", Scalar(2));
+    }
 }

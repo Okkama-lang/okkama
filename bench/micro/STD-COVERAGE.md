@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-266 of 329 non-runtime module files have an explicitly declared measured action.
+267 of 327 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -265,9 +265,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `plist/internal/tree` | — |
 | `random` | pcg-bytes, seeded-uniform, random-continuous-work, random-gamma-beta, random-tail-distributions, random-choices-work, random-samples-work, random-pcg-integer |
 | `regex` | regex-replace, regex-escape, regex-searches, regex-match-groups, regex-maybe-groups, regex-walk, regex-rewrites, regex-parts, regex-first-text |
-| `representation` | — |
-| `representation/checked` | — |
-| `representation/json` | — |
+| `representation` | representation-checked, representation-json |
 | `size` | sizing-role |
 | `statistics` | statistics-median, statistics-sample-work, statistics-spread-work, statistics-pairs-work, statistics-modes-work |
 | `strings/buffer` | text-buffer |

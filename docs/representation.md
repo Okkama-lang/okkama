@@ -5,15 +5,15 @@ It uses ordinary Okkama roles, views, collections and closures. There is no new
 language rule, builder, universal value type, reflection or required JSON tree.
 
 ```okkama
-import "representation" take Field, Record, Rows;
-import "representation/json" take RepresentationJson;
+import "representation" take Field, Record, RepresentationJson, Rows;
 
 let page = Record(
     Field("orders", Rows([101, 102], (number is int) is @Field {
         [Field("number", number)];
     })),
     Field("profile", Record(Field("name", "Ada"))),
-    Field("campaign_id", "home-7")
+    Field("campaign_id", "home-7"),
+    Field("labels", ["new", "sale"])
 );
 let json = RepresentationJson(page).string();
 ```
@@ -37,15 +37,16 @@ without exposing the rest of an object's capabilities.
 
 Calls are synchronous, sequential and non-reentrant. A successful `describe`
 completes exactly one receiver callback. A record emits unique names in its
-chosen order (`Record` and `Rows` rows throw
-`InvalidRepresentation.duplicate_field` before delivering a repeated name); a
-sequence emits elements in its chosen order. Containers may be
+chosen order (`Record` and `Rows` rows with a repeated name throw
+`RepresentationError.duplicate_field` and deliver no field); a sequence emits elements in its chosen order. Containers may be
 empty. A consumer may ignore a container or child without entering it. There
 is no required kind getter, member lookup or collection size operation on a
 domain object. Null is explicit; an absent field is not null.
 
 `Null`, `Scalar`, `Field`, `Record`, `Sequence` and `Rows<T>` are convenience
 objects. `Scalar` and `Field` accept bool, int, float, Decimal, string and @byte.
+`Field` also takes a `Json`, and `Field` and `Sequence` take arrays of scalars:
+`Field("labels", ["new", "sale"])`.
 `Record` accepts variadic fields, an array, or a deferred `() is @Field`.
 `Sequence` accepts an array or variadic representations. `Rows<T>` keeps an
 array of domain results and a `(T) is @Field` projection; enumerating rows
@@ -54,18 +55,23 @@ No projection is memoized by these adapters.
 
 ## Validation and ownership
 
-`representation/checked.CheckedRepresentation(origin, depth, members)` is an
-optional boundary decorator used by the JSON writer and the companion
-templates library. Defaults are 64 entered levels and 100,000 members per
-container. It refuses missing/multiple deliveries, duplicate field names,
-reentrant and escaped receiver callbacks, swallowed callback failures, and
-entering the same checked value, record or sequence again from inside its own
-delivery. A provider that offers itself as its own child makes a new checked
-child each time; such recursion ends at the depth bound. A
-closed or failed receiver stays so. Errors are `InvalidRepresentation` cases,
-declared in `representation`. Ignored descendants are not
-validated. Limits count delivered events, not arbitrary work in provider code;
-this is not a sandbox or a concurrent synchronization protocol.
+`CheckedRepresentation(origin, maximum_depth, maximum_items)` is an optional
+boundary decorator; the companion templates library uses it. Defaults are 64
+entered levels and 100,000 members in each container. Ignored descendants are
+not validated. It refuses, as `RepresentationError`:
+
+| Variant | The description |
+|---|---|
+| `missing_delivery`, `second_delivery` | told no value, or more than one |
+| `late_delivery` | called a receiver after its `describe` had ended |
+| `broken_delivery` | called a receiver, or entered a value, in the middle of its own call or after one that failed, even if the failure was caught |
+| `duplicate_field` | gave two fields of one record the same name |
+| `too_deep`, `too_many_items` | went over a bound, which the error names |
+
+A provider that offers itself as its own child makes a new checked child each
+time; such recursion ends at the depth bound. The bounds count delivered
+events, not arbitrary work in provider code; this is not a sandbox or a
+concurrent synchronization protocol.
 
 Receivers are borrowed only until the call returns and must not be saved by a
 provider. Values supplied to callbacks are usable during that callback. A
@@ -88,13 +94,12 @@ without a stringify/parse round trip. JSON numbers are delivered as exact
 Decimal values. Containers are enumerated only when the consumer enters them.
 
 `RepresentationJson(value).string()` returns complete JSON. Its `write(output
-is WritingText)` traverses callbacks directly and may leave an output prefix
-if a later callback fails; it never closes the destination. Scalar quoting and
-number spelling reuse the existing Json encoder, one scalar at a time. It does
-not construct an intermediate document. Raw bytes require an explicit encoding.
-Structural limits and the default 4,194,304-character output bound are
-configurable; an array of an existing Json is walked one element at a time, and
-text that could not fit even unescaped is refused before it is escaped.
+is WritingText)` writes in pieces as the value is described, with no document
+in between; after an error the output may have a beginning of the text, and it
+is never closed. Numbers and texts are spelled as `Json` spells them. Raw bytes
+require an explicit encoding: they are `RepresentationError.bytes`. It makes
+the checks above by itself, and `maximum_size` bounds the text, 4,194,304
+characters unless told otherwise (`RepresentationError.too_large`).
 
 In a web handler, `JsonReply(value: page)` from `web/reply` writes the
 representation as JSON when the reply is made, so the reply keeps only text.

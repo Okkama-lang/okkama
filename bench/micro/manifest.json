@@ -1884,6 +1884,44 @@
       "regex:Regex.parts"
     ]
   },
+  "representation-checked": {
+    "path": "std/representation-checked.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "representation"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "representation:CheckedRepresentation.new",
+      "representation:CheckedRepresentation.describe",
+      "representation:Record.new",
+      "representation:Record.fields",
+      "representation:Rows.items",
+      "representation:Sequence.items",
+      "representation:Field.new",
+      "representation:Scalar.new"
+    ]
+  },
+  "representation-json": {
+    "path": "std/representation-json.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "representation"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "representation:RepresentationJson.string",
+      "representation:RepresentationJson.write",
+      "representation:JsonRepresentation.describe",
+      "representation:JsonRepresentation.fields",
+      "representation:JsonRepresentation.items",
+      "representation:Sequence.new"
+    ]
+  },
   "regex-parts": {
     "path": "std/regex-parts.ok",
     "unit": "iteration",

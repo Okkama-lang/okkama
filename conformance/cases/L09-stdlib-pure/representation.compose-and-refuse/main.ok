@@ -2,7 +2,7 @@ module app v1.0.0;
 
 import "conformance/check" take Checks;
 import "representation" take Representation, Receiver, Fields, FieldReceiver, Items, ItemReceiver, Field, Record,
-    Sequence, Rows, Scalar, Null, InvalidRepresentation;
+    Sequence, Rows, Scalar, Null, RepresentationError;
 import "math/decimal" take Decimal;
 import "strings/buffer" take TextBuffer;
 import "async/atomic" take Atomic;
@@ -29,7 +29,7 @@ main() is int {
     c = c.same_text(
         "repeated name",
         shown.text(Record(Field("x", 1), Field("x", 2))),
-        "InvalidRepresentation.duplicate_field(\"x\")"
+        "RepresentationError.duplicate_field(\"x\")"
     );
     c.done();
 }
@@ -100,7 +100,7 @@ object Shown {
             value.describe(Trace(output));
             output.string();
         }
-        catch failure is InvalidRepresentation {
+        catch failure is RepresentationError {
             failure.text();
         };
     }

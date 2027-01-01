@@ -1,12 +1,18 @@
 # State (update at the end of every task)
 
+## #1838 — std `representation` (2027-01-01)
+
+- One module, `RepresentationError`; `RepresentationJson` checks and writes with one receiver (`JsonWriter`), `CheckedRepresentation` wraps
+  each child (`CheckedLevel`). Names are compared by the native `json_repeated_name`.
+- `size` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+
 ## #1837 — std `regex` (2027-01-01)
 
 - One module, `std/regex.ok`: `Regex`, `RegexMatch`, `RegexMaybeReader`, `RegexMatches`, `EscapedRegex`, `RegexError`. The checker of regexes
   (`analysis/check/regex.rs`, const `REGEX`), its habits and `okkama regex` know it under this name.
 - Natives `regex_state_all/6`, `_parts/3`, `_replaced/5`, `_template/2` in `sparrow-core/src/host/native_regex.rs`; a regex handle is `Rc<State>`.
   571 natives.
-- `representation` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+- The API, numbers and decisions are in `docs/std-revision-log.md`.
 
 ## #1836 — std `random` (2027-01-01)
 

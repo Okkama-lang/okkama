@@ -22823,10 +22823,14 @@
    "aspects": {
     "boundary": {
      "cases": [
-      "L09.representation.compose-and-refuse"
+      "L09.representation.checked-bounds",
+      "L09.representation.compose-and-refuse",
+      "L09.representation.json-writer"
      ],
      "mandatory_cases": [
-      "L09.representation.compose-and-refuse"
+      "L09.representation.checked-bounds",
+      "L09.representation.compose-and-refuse",
+      "L09.representation.json-writer"
      ],
      "requirement": "required"
     },
@@ -22837,19 +22841,27 @@
     },
     "invalid": {
      "cases": [
-      "L09.representation.compose-and-refuse"
+      "L09.representation.checked-bounds",
+      "L09.representation.compose-and-refuse",
+      "L09.representation.json-writer"
      ],
      "mandatory_cases": [
-      "L09.representation.compose-and-refuse"
+      "L09.representation.checked-bounds",
+      "L09.representation.compose-and-refuse",
+      "L09.representation.json-writer"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
-      "L09.representation.compose-and-refuse"
+      "L09.representation.checked-bounds",
+      "L09.representation.compose-and-refuse",
+      "L09.representation.json-writer"
      ],
      "mandatory_cases": [
-      "L09.representation.compose-and-refuse"
+      "L09.representation.checked-bounds",
+      "L09.representation.compose-and-refuse",
+      "L09.representation.json-writer"
      ],
      "requirement": "required"
     }
@@ -22862,97 +22874,7 @@
     "std/representation.ok"
    ],
    "status": "mandatory",
-   "title": "std representation public contract (Field, FieldReceiver, Fields, InvalidRepresentation, ItemReceiver, Items, Null, Receiver, Record, Representation, Rows, Scalar, Sequence)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L09.representation.checked-bounds"
-     ],
-     "mandatory_cases": [
-      "L09.representation.checked-bounds"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L09.representation.checked-bounds"
-     ],
-     "mandatory_cases": [
-      "L09.representation.checked-bounds"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.representation.checked-bounds"
-     ],
-     "mandatory_cases": [
-      "L09.representation.checked-bounds"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.REPRESENTATION.CHECKED",
-   "discrepancies": [],
-   "family": "Standard library: representation",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/representation/checked.ok"
-   ],
-   "status": "mandatory",
-   "title": "std representation/checked public contract (CheckedRepresentation)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L09.representation.json-writer"
-     ],
-     "mandatory_cases": [
-      "L09.representation.json-writer"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L09.representation.json-writer"
-     ],
-     "mandatory_cases": [
-      "L09.representation.json-writer"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.representation.json-writer"
-     ],
-     "mandatory_cases": [
-      "L09.representation.json-writer"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.REPRESENTATION.JSON",
-   "discrepancies": [],
-   "family": "Standard library: representation",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/representation/json.ok"
-   ],
-   "status": "mandatory",
-   "title": "std representation/json public contract (JsonRepresentation, RepresentationJson, RepresentationJsonError)"
+   "title": "std representation public contract (CheckedRepresentation, Field, FieldReceiver, Fields, ItemReceiver, Items, JsonRepresentation, Null, Receiver, Record, Representation, RepresentationError, RepresentationJson, Rows, Scalar, Sequence)"
   },
   {
    "aspects": {
@@ -32798,5 +32720,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "179c508300b89209ab2c3fd12053d06ef6cc3e85844965fe47a30fad3c88c2c5"
+ "suite_tree_sha256": "f6fa088155eacb8f23f334d98869016f613518ad5ec626b53e835d5ab5a212ec"
 }

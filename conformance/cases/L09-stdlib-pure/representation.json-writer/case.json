@@ -1,12 +1,12 @@
 {
   "schema": "ocs-case/2",
   "id": "L09.representation.json-writer",
-  "title": "representation/json writes and reads JSON exactly and refuses bytes and overlong output",
+  "title": "RepresentationJson writes and reads JSON exactly and refuses bytes and overlong output",
   "purpose": "Verify the public library contract with exact, independently derived values.",
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.REPRESENTATION.JSON",
+      "contract": "STD.REPRESENTATION",
       "aspects": [
         "normal",
         "boundary",
@@ -29,11 +29,11 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - record as JSON\nok 2 - existing JSON round trip\nok 3 - exact output bound\nok 4 - output bound\nok 5 - bytes\nchecks: 5, failed: 0\n"
+      "text": "ok 1 - record as JSON\nok 2 - existing JSON round trip\nok 3 - exact output bound\nok 4 - output bound\nok 5 - bytes\nok 6 - arrays in fields\nchecks: 6, failed: 0\n"
     }
   },
   "spec_refs": [
-    "std/representation/json.ok",
+    "std/representation.ok",
     "RFC 8259"
   ],
   "budget": {
