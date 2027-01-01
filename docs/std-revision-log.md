@@ -34,6 +34,20 @@ decision in #1018; the owner replaced it on 2027-01-01.
 - `Duration(30)` is 30 nanoseconds. Known and accepted; the comment of `Duration` says it first.
 - `Duration(seconds:)` did not stay beside it: a rat in seconds and a rat in nanoseconds look alike, and `Duration(Second / 4)` would be wrong.
 - No unit factories and no wrapper objects, as before.
+## `xml`, prefixes in values: #1931. Done 2027-01-01
+
+**What was wrong.** Found by #1913. The declarations of a document went with the names that used them, so `xmlns:xs` of `xsi:type="xs:string"` was lost when the
+element was written. 0.12.8 has the same fault in its own implementation; the fix for 0.12.9 changes no API.
+
+**API.** New: `XmlElement.prefixes()`, and `prefixes is %string:string = [:]` at the end of `XmlElement(name:, attributes:, nodes:)`.
+
+**Behaves differently.** Two elements that are read with a prefix of the document in a value are equal only if it means the same in both.
+
+**Decided.**
+- An element keeps the prefixes that its own values use, found as a word before a colon, and not every declaration in scope: those would make elements that
+  say the same unequal, and an element taken out of its document would carry all of them.
+- `+` and `-` keep the prefixes that the values still use.
+- A prefix with one meaning in the names and another in the values of one element is `XmlError.unrepresentable`, as between two attributes.
 
 ## Second pass, the names of the whole library: #1892. Done 2027-01-01
 

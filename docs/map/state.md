@@ -4,6 +4,11 @@
 
 - `std/time.ok`: constants `Nanosecond`, `Microsecond`, `Millisecond`, `Second`, `Minute`, `Hour`, `Day`; `Duration` holds `nanoseconds is int` and not seconds as a rat. The whole
   repository is moved over.
+## #1931 — XML prefixes that stand in values (2027-01-01)
+
+- `XmlValuePrefixes` of `std/xml.ok` finds them among those in scope; `XmlReader.made` skips it where the document declares no prefix (`XmlScope.plain`).
+  `XmlWriter.gather` and `meaning` declare them with those of the names.
+- 0.12.9 has the same rule in `std/xml/internal/prefixes.ok`.
 
 ## #1892 — one name for one thing in std (2027-01-01)
 

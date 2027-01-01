@@ -6,6 +6,11 @@
   no operation, while `int / int` is an exact rat: `Duration(3 * Hour / 2)`.
 - `Duration(seconds:)` is gone: a rat in seconds and a rat in nanoseconds cannot be told apart. Old code stops to compile and does not change its meaning.
 - Known and accepted: `Duration(30)` is 30 nanoseconds.
+## An XML element keeps the prefixes that its own values use (#1931, 2027-01-01)
+
+Names carry their namespace, values do not, so a prefix in a value is found by its word before a colon among the prefixes in scope. Keeping every
+declaration would make elements that say the same unequal. A word that is no declared prefix means nothing, and a declaration that is kept for a value
+which only looks like a name does no harm.
 
 ## One name for one thing (#1892, 2027-01-01)
 
