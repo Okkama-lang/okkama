@@ -288,10 +288,7 @@ test "a TOML document becomes settings" {
     test.is(settings.has("cors.empty"), true);
     test.is(settings.maybe("cors.empty").text() else "none given", "none given");
     test.is(settings.source("name"), "app.toml");
-    test.is(
-        TomlSettings(ParsedToml(text).root(), "app.toml").items() == settings.items(),
-        true
-    );
+    test.is(TomlSettings(ParsedToml(text).root(), "app.toml").items() == settings.items(), true);
 }
 
 test "a JSON document becomes settings, and null is none" {

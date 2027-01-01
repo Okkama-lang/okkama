@@ -338,8 +338,8 @@ std.
 | источник | обязательное значение | необязательное | когда его нет |
 |---|---|---|---|
 | JSON | `doc.int("id")` | `doc.maybe("note").text() else "none"` | `JsonError.missing` |
-| запрос URL (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `MissingQueryParameter` |
-| TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `MissingTomlField` |
+| запрос URL (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `UrlError.missing` |
+| TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `TomlError.missing` |
 | INI (#1709) | `ini.get("server").int("port")` | `ini.get("server").maybe("debug").boolean() else false` | `IniError.missing` |
 | настройки (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#1834) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `PlistError.missing` |
@@ -355,7 +355,7 @@ std.
 стоит там, где значение используется. Каждая область сохраняет своё — параметр запроса может быть
 дан дважды, и `list` читает каждое вхождение; пустое поле CSV читается как
 отсутствующее; в TOML есть массивы таблиц, которые обходят через
-`for config.tables("replica")`, — но ни одна не придумывает второго слова
+`for config.list("replica")`, — но ни одна не придумывает второго слова
 для того же действия.
 
 Это и есть выигрыш, обещанный разделом 22.4. Читатель, видевший

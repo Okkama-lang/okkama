@@ -323,8 +323,8 @@ the vocabulary of every structured source in std.
 | source | a required value | an optional one | when it is missing |
 |---|---|---|---|
 | JSON | `doc.int("id")` | `doc.maybe("note").text() else "none"` | `JsonError.missing` |
-| URL query (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `MissingQueryParameter` |
-| TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `MissingTomlField` |
+| URL query (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `UrlError.missing` |
+| TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `TomlError.missing` |
 | INI (#1709) | `ini.get("server").int("port")` | `ini.get("server").maybe("debug").boolean() else false` | `IniError.missing` |
 | settings (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#1834) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `PlistError.missing` |
@@ -339,7 +339,7 @@ and `get` steps into a nested value. A `maybe` reader answers a `Maybe`, so
 the default sits where the value is used. Each domain keeps
 what is its own — a query parameter may be given twice and `list` reads
 every occurrence, a CSV field that is empty reads as absent, TOML has
-arrays of tables walked with `for config.tables("replica")` — but none of
+arrays of tables walked with `for config.list("replica")` — but none of
 them invents a second word for the same act.
 
 The payoff is the one Section 22.4 promised. A reader who has seen

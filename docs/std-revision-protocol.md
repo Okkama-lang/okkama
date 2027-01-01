@@ -124,4 +124,6 @@ The first pass ended on 2027-01-01. What it left that an ordinary program meets 
 | `crypto`: a password is hashed beside the other tasks | #1889 | done 2027-01-01 |
 | `http`: a URL is parsed once, fewer async frames | #1890 | done 2027-01-01 |
 | `http`: a client sends a form with files | #1891 | done 2027-01-01 |
-| all: the same thing has one name | #1892 | |
+| all: the same thing has one name | #1892 | done 2027-01-01 |
+
+The second pass ended on 2027-01-01. New leftovers go to the Backlog and not into this list.

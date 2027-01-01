@@ -166,6 +166,20 @@ actions should still be the questions callers actually ask
   the common use, which is checked to compile.
 - **Named for what it does.** Names say what an object does, and actions say
   what they do to the world or return; no `Manager`, `Helper` or `Util`.
+- **One name for one thing (#1892).** Before a new name, look how the other modules say it:
+
+  | What | Name |
+  |---|---|
+  | The value as a type | `text`, `int`, `float`, `number`, `boolean`, `bytes`, `list`; `local` for a date and time without a zone, `zoned` with one |
+  | The parts of a table and their names | `items()`, `names()`, `has(name)`, `get(name)`, `maybe(name)`; a name with its value is a `…Field`, and they are `fields()` |
+  | The bounds of a reader | `maximum_depth`, `maximum_items`, `maximum_size`; of one read, `limit` |
+  | The bounds of a `…Limits` | what is counted: `fields`, `parts`, `depth`, and `size` or `…_size` for bytes |
+  | A text that is not of its format | `malformed(…, reason)` |
+  | A value that is not what was asked for | `wrong_value(…, expected, value)`; of another kind of the format, `wrong_kind(…, expected, actual)` |
+  | Nothing of that name | `missing(…)`; a name given twice, `duplicate…` |
+  | A source of randomness, a clock | `random`, `clock`, last and with the system's as the default |
+
+  A word of the domain wins over the common one: a directory has `entries()`.
 
 ## 4. Efficient
 

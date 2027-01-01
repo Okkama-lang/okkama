@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## One name for one thing (#1892, 2027-01-01)
+
+- `malformed` is a text that is not of its format, `wrong_value` a value that is not what was asked for, `wrong_kind` a value of another kind of the format.
+- A bound of a reader is `maximum_depth`, `maximum_items`, `maximum_size`; of one read `limit`. Bytes are counted as `size`. A word of the domain wins over the common name.
+
 ## A raw head is read and kept as bytes (#1887, 2027-01-01)
 
 - Lenient in reading, strict in writing: a value beyond ASCII can come only in bytes. It is shown as UTF-8, else in the charset of the message, else as Latin-1,
@@ -3529,7 +3534,7 @@ message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits v
 
 ## ClickHouse findings #1297–#1299: documentation and diagnostics in 0.7.3, behaviour to the owner (2026-12-04; worker's classification, coordinator's brief)
 
-- #1297: `HttpLimits.body_bytes` bounds every client response body, whole or streamed, and the decoded bytes of an
+- #1297: `HttpLimits.body_size` bounds every client response body, whole or streamed, and the decoded bytes of an
   answer the client decodes (okkama-docs http1-body-reading: cumulative; http-client §Compressed answers). Only the
   std comments were wrong. Open for the owner: a separate (or no) limit for `reading()`, a ratio guard against
   decompression bombs, and whether `br, gzip` is offered by default.

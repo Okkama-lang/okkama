@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1892 — one name for one thing in std (2027-01-01)
+
+- Names only, no mechanism: `boolean`, `items`/`names`, `zoned`/`local`, `maximum_*`/`limit`, `TomlField`/`PlistField`, `malformed`/`wrong_value`/`wrong_kind`, `…_size` of the
+  limits. The table is in `docs/std-revision-log.md`, the rule in `docs/std-principles.md` section 3. The second pass is done.
+
 ## #1887 — mail heads beyond ASCII (2027-01-01)
 
 - `message/header`: `MessageHeader.received` has the bytes of a value beyond ASCII; `MessageHeadLines` reads the head as Latin-1, one character for a byte, and
@@ -68,7 +73,7 @@
 
 ## #1851 — std `toml` (2027-01-01)
 
-- `toml` (`Toml`, `TomlMember`, `ParsedToml`, `TomlError`) and `toml/internal/tree` instead of `toml/parse` and `toml/value`; reads TOML 1.1 and writes it.
+- `toml` (`Toml`, `TomlField`, `ParsedToml`, `TomlError`) and `toml/internal/tree` instead of `toml/parse` and `toml/value`; reads TOML 1.1 and writes it.
   `config/document` walks it by kind. `unicode` is next in the revision.
 
 ## #1850 — std `time` (2027-01-01)
@@ -141,7 +146,7 @@
 
 ## #1834 — std `plist` (2027-01-01)
 
-- One module: `Plist`, `PlistMember`, `PlistUid`, `ParsedPlist`, `PlistError`; the tree is in `std/plist/internal/tree.ok`. `xml/internal/events`
+- One module: `Plist`, `PlistField`, `PlistUid`, `ParsedPlist`, `PlistError`; the tree is in `std/plist/internal/tree.ok`. `xml/internal/events`
   serves only `xml` now.
 - The API, numbers and decisions are in `docs/std-revision-log.md`.
 

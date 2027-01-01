@@ -453,7 +453,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `cli:Flag.key` | work | `Flag.key() is string` | — |
 | `cli:Flag.names` | work | `Flag.names() is @string` | — |
 | `cli:Flag.new` | work | `Flag.new(name is string, short is string, help is string, key is string) is Flag` | cli-invocation |
-| `cli:Invocation.bool` | work | `Invocation.bool(name is string) is Maybe<bool>` | cli-invocation-values |
+| `cli:Invocation.boolean` | work | `Invocation.boolean(name is string) is Maybe<bool>` | cli-invocation-values |
 | `cli:Invocation.command` | wrapper | `Invocation.command() is CliCommand` | via callers |
 | `cli:Invocation.flag` | work | `Invocation.flag(name is string) is bool` | cli-invocation |
 | `cli:Invocation.float` | work | `Invocation.float(name is string) is Maybe<float>` | cli-invocation-values |
@@ -481,7 +481,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `cli/arguments:ProcessArguments.first` | work | `ProcessArguments.first() is @byte` | cli-argument-items |
 | `cli/arguments:ProcessArguments.item` | work | `ProcessArguments.item(index is int) is @byte` | cli-argument-items |
 | `cli/arguments:ProcessArguments.last` | work | `ProcessArguments.last() is @byte` | process-arguments |
-| `cli/arguments:ProcessArguments.new` | work | `ProcessArguments.new() is ProcessArguments`<br>`ProcessArguments.new(arguments is @@byte) is ProcessArguments`<br>`ProcessArguments.new(arguments is @@byte, maximum_arguments is int, maximum_bytes is int) is ProcessArguments` | process-arguments |
+| `cli/arguments:ProcessArguments.new` | work | `ProcessArguments.new() is ProcessArguments`<br>`ProcessArguments.new(arguments is @@byte) is ProcessArguments`<br>`ProcessArguments.new(arguments is @@byte, maximum_items is int, maximum_size is int) is ProcessArguments` | process-arguments |
 | `cli/arguments:ProcessArguments.size` | wrapper | `ProcessArguments.size() is int` | process-arguments |
 | `cli/arguments:ProcessArguments.strings` | work | `ProcessArguments.strings() is @string` | process-arguments |
 
@@ -876,14 +876,14 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 
 | target | class | public signatures | measured by |
 |---|---|---|---|
-| `config:Setting.entries` | accessor | `Setting.entries() is @Setting` | via callers |
+| `config:Setting.items` | accessor | `Setting.items() is @Setting` | via callers |
 | `config:Setting.new` | work | `Setting.new(key is string, value is bool, source is string) is Setting`<br>`Setting.new(key is string, value is float, source is string) is Setting`<br>`Setting.new(key is string, value is int, source is string) is Setting`<br>`Setting.new(key is string, value is string, source is string) is Setting`<br>`Setting.new(key is string, values is @string, source is string) is Setting` | config-settings-scalars |
 | `config:SettingError.duplicate` | signature | `SettingError.duplicate(key is string, source is string) is SettingError` | via callers |
-| `config:SettingError.invalid` | signature | `SettingError.invalid(source is string, line is int, column is int, message is string) is SettingError` | via callers |
 | `config:SettingError.invalid_key` | signature | `SettingError.invalid_key(key is string, source is string) is SettingError` | via callers |
-| `config:SettingError.malformed` | signature | `SettingError.malformed(key is string, expected is string, value is string, source is string) is SettingError` | via callers |
+| `config:SettingError.malformed` | signature | `SettingError.malformed(source is string, line is int, column is int, reason is string) is SettingError` | via callers |
 | `config:SettingError.missing` | signature | `SettingError.missing(key is string) is SettingError` | via callers |
 | `config:SettingError.unsupported` | signature | `SettingError.unsupported(key is string, reason is string, source is string) is SettingError` | via callers |
+| `config:SettingError.wrong_value` | signature | `SettingError.wrong_value(key is string, expected is string, value is string, source is string) is SettingError` | via callers |
 | `config:SettingMaybeReader.boolean` | work | `SettingMaybeReader.boolean() is Maybe<bool>` | — |
 | `config:SettingMaybeReader.float` | work | `SettingMaybeReader.float() is Maybe<float>` | — |
 | `config:SettingMaybeReader.get` | work | `SettingMaybeReader.get() is Maybe<Settings>` | — |
@@ -891,16 +891,16 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `config:SettingMaybeReader.new` | accessor | `SettingMaybeReader.new(settings is Settings, key is string) is SettingMaybeReader` | via callers |
 | `config:SettingMaybeReader.source` | work | `SettingMaybeReader.source() is Maybe<string>` | — |
 | `config:SettingMaybeReader.text` | work | `SettingMaybeReader.text() is Maybe<string>` | config-settings-layers |
-| `config:SettingSource.entries` | signature | `SettingSource.entries() is @Setting` | via callers |
+| `config:SettingSource.items` | signature | `SettingSource.items() is @Setting` | via callers |
 | `config:Settings.boolean` | work | `Settings.boolean(key is string) is bool` | config-settings-scalars |
-| `config:Settings.entries` | work | `Settings.entries() is @Setting` | config-settings-layers |
 | `config:Settings.float` | work | `Settings.float(key is string) is float` | config-settings-scalars |
 | `config:Settings.get` | work | `Settings.get(key is string) is Settings` | config-settings-layers |
 | `config:Settings.has` | work | `Settings.has(key is string) is bool` | — |
 | `config:Settings.int` | work | `Settings.int(key is string) is int` | config-settings-scalars, layered-settings |
-| `config:Settings.keys` | work | `Settings.keys() is @string` | config-settings-layers |
+| `config:Settings.items` | work | `Settings.items() is @Setting` | config-settings-layers |
 | `config:Settings.list` | work | `Settings.list(key is string) is @string` | config-settings-scalars |
 | `config:Settings.maybe` | wrapper | `Settings.maybe(key is string) is SettingMaybeReader` | config-settings-layers |
+| `config:Settings.names` | work | `Settings.names() is @string` | config-settings-layers |
 | `config:Settings.new` | work | `Settings.new(sources is @SettingSource, path is string) is Settings`<br>`Settings.new(sources... is SettingSource) is Settings` | config-settings-scalars, layered-settings |
 | `config:Settings.source` | work | `Settings.source(key is string) is string` | config-settings-layers |
 | `config:Settings.text` | work | `Settings.text(key is string) is string` | config-settings-scalars, layered-settings |
@@ -909,18 +909,18 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 
 | target | class | public signatures | measured by |
 |---|---|---|---|
-| `config/document:IniSettings.entries` | work | `IniSettings.entries() is @Setting` | — |
+| `config/document:IniSettings.items` | work | `IniSettings.items() is @Setting` | — |
 | `config/document:IniSettings.new` | work | `IniSettings.new(document is IniDocument, name is string) is IniSettings`<br>`IniSettings.new(text is string, name is string) is IniSettings` | layered-settings |
-| `config/document:JsonSettings.entries` | work | `JsonSettings.entries() is @Setting` | config-document-work |
+| `config/document:JsonSettings.items` | work | `JsonSettings.items() is @Setting` | config-document-work |
 | `config/document:JsonSettings.new` | work | `JsonSettings.new(document is Json, name is string) is JsonSettings`<br>`JsonSettings.new(text is string, name is string) is JsonSettings` | config-document-work |
-| `config/document:TomlSettings.entries` | work | `TomlSettings.entries() is @Setting` | config-document-work |
+| `config/document:TomlSettings.items` | work | `TomlSettings.items() is @Setting` | config-document-work |
 | `config/document:TomlSettings.new` | work | `TomlSettings.new(document is Toml, name is string) is TomlSettings`<br>`TomlSettings.new(text is string, name is string) is TomlSettings` | config-document-work |
 
 ## config/environment — 1/2 measured, work 0/1
 
 | target | class | public signatures | measured by |
 |---|---|---|---|
-| `config/environment:EnvironmentSettings.entries` | work | `EnvironmentSettings.entries() is @Setting` | — |
+| `config/environment:EnvironmentSettings.items` | work | `EnvironmentSettings.items() is @Setting` | — |
 | `config/environment:EnvironmentSettings.new` | accessor | `EnvironmentSettings.new(names is @string:string, environment is Environment) is EnvironmentSettings`<br>`EnvironmentSettings.new(prefix is string, environment is Environment) is EnvironmentSettings` | layered-settings |
 
 ## config/ini — 9/31 measured, work 8/20
@@ -937,20 +937,20 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `config/ini:IniEntry.string` | work | `IniEntry.string() is string` | — |
 | `config/ini:IniError.duplicate` | signature | `IniError.duplicate(section is string, name is string) is IniError` | via callers |
 | `config/ini:IniError.duplicate_section` | signature | `IniError.duplicate_section(name is string) is IniError` | via callers |
-| `config/ini:IniError.invalid` | signature | `IniError.invalid(line is int, column is int, message is string) is IniError` | via callers |
-| `config/ini:IniError.malformed` | signature | `IniError.malformed(section is string, name is string, expected is string, value is string) is IniError` | via callers |
+| `config/ini:IniError.malformed` | signature | `IniError.malformed(line is int, column is int, reason is string) is IniError` | via callers |
 | `config/ini:IniError.missing` | signature | `IniError.missing(section is string, name is string) is IniError` | via callers |
 | `config/ini:IniError.missing_section` | signature | `IniError.missing_section(name is string) is IniError` | via callers |
+| `config/ini:IniError.wrong_value` | signature | `IniError.wrong_value(section is string, name is string, expected is string, value is string) is IniError` | via callers |
 | `config/ini:IniMaybeReader.boolean` | work | `IniMaybeReader.boolean() is Maybe<bool>` | — |
 | `config/ini:IniMaybeReader.float` | work | `IniMaybeReader.float() is Maybe<float>` | — |
 | `config/ini:IniMaybeReader.int` | work | `IniMaybeReader.int() is Maybe<int>` | — |
 | `config/ini:IniMaybeReader.new` | accessor | `IniMaybeReader.new(section is IniSection, name is string) is IniMaybeReader` | via callers |
 | `config/ini:IniMaybeReader.text` | work | `IniMaybeReader.text() is Maybe<string>` | — |
 | `config/ini:IniSection.boolean` | work | `IniSection.boolean(name is string) is bool` | — |
-| `config/ini:IniSection.entries` | accessor | `IniSection.entries() is @IniEntry` | via callers |
 | `config/ini:IniSection.float` | work | `IniSection.float(name is string) is float` | — |
 | `config/ini:IniSection.has` | work | `IniSection.has(name is string) is bool` | ini-parse |
 | `config/ini:IniSection.int` | work | `IniSection.int(name is string) is int` | — |
+| `config/ini:IniSection.items` | accessor | `IniSection.items() is @IniEntry` | via callers |
 | `config/ini:IniSection.maybe` | wrapper | `IniSection.maybe(name is string) is IniMaybeReader` | via callers |
 | `config/ini:IniSection.names` | work | `IniSection.names() is @string` | — |
 | `config/ini:IniSection.new` | work | `IniSection.new(name is string, entries is @IniEntry) is IniSection`<br>`IniSection.new(name is string, entries... is IniEntry) is IniSection` | config-ini-write |
@@ -1254,11 +1254,11 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `csv:Csv.string` | work | `Csv.string() is string` | csv-round-trip |
 | `csv:CsvDialect.new` | work | `CsvDialect.new(delimiter is string, quote is string, line_ending is string) is CsvDialect` | csv-dialect-work |
 | `csv:CsvError.empty_row` | signature | `CsvError.empty_row(row is int) is CsvError` | via callers |
-| `csv:CsvError.invalid` | signature | `CsvError.invalid(offset is int, line is int, column is int, message is string) is CsvError` | via callers |
-| `csv:CsvError.malformed` | signature | `CsvError.malformed(row is int, column is string, expected is string, value is string) is CsvError` | via callers |
+| `csv:CsvError.malformed` | signature | `CsvError.malformed(offset is int, line is int, column is int, reason is string) is CsvError` | via callers |
 | `csv:CsvError.missing` | signature | `CsvError.missing(row is int, column is string) is CsvError` | via callers |
 | `csv:CsvError.missing_column` | signature | `CsvError.missing_column(column is string) is CsvError` | via callers |
 | `csv:CsvError.over_limit` | signature | `CsvError.over_limit(line is int, message is string) is CsvError` | via callers |
+| `csv:CsvError.wrong_value` | signature | `CsvError.wrong_value(row is int, column is string, expected is string, value is string) is CsvError` | via callers |
 | `csv:CsvLimits.new` | work | `CsvLimits.new(total_size is int, rows is int, row_size is int, columns is int, field_size is int) is CsvLimits` | — |
 | `csv:CsvMaybeReader.boolean` | work | `CsvMaybeReader.boolean() is Maybe<bool>` | csv-record-values |
 | `csv:CsvMaybeReader.float` | work | `CsvMaybeReader.float() is Maybe<float>` | — |
@@ -1319,9 +1319,9 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `db:DbDecimal.new` | work | `DbDecimal.new(value is Decimal) is DbDecimal`<br>`DbDecimal.new(value is Maybe<Decimal>) is DbDecimal` | db-statement-values |
 | `db:DbError.ambiguous_column` | signature | `DbError.ambiguous_column(name is string) is DbError` | via callers |
 | `db:DbError.failed` | signature | `DbError.failed(kind is DbFailureKind, operation is DbOperation, code is string, message is string) is DbError` | via callers |
-| `db:DbError.malformed` | signature | `DbError.malformed(column is string, expected is string, found is string) is DbError` | via callers |
 | `db:DbError.missing_column` | signature | `DbError.missing_column(name is string) is DbError` | via callers |
 | `db:DbError.over_limit` | signature | `DbError.over_limit(limit is int, what is string) is DbError` | via callers |
+| `db:DbError.wrong_kind` | signature | `DbError.wrong_kind(column is string, expected is string, actual is string) is DbError` | via callers |
 | `db:DbExecuting.execution` | signature | `async DbExecuting.execution(sql is string, values... is DbValue) is Execution`<br>`async DbExecuting.execution(statement is Statement) is Execution` | via callers |
 | `db:DbExecuting.query` | signature | `DbExecuting.query(sql is string, values... is DbValue) is Query`<br>`DbExecuting.query(statement is Statement) is Query` | via callers |
 | `db:DbExecuting.reading` | signature | `async DbExecuting.reading(statement is Statement) is RowReading` | via callers |
@@ -2017,7 +2017,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `fs/root:RootedEntry.bytes_at` | work | `RootedEntry.bytes_at(offset is int, limit is int) is @byte` | fs-temporary-tree |
 | `fs/root:RootedEntry.close` | work | `RootedEntry.close() is void` | fs-temporary-tree |
 | `fs/root:RootedEntry.closed` | wrapper | `RootedEntry.closed() is bool` | via callers |
-| `fs/root:RootedEntry.names` | work | `RootedEntry.names(maximum is int) is @string` | fs-root-stat |
+| `fs/root:RootedEntry.names` | work | `RootedEntry.names(limit is int) is @string` | fs-root-stat |
 | `fs/root:RootedEntry.new` | accessor | `RootedEntry.new(state is rooted/RootedEntryState, location is string) is RootedEntry` | via callers |
 | `fs/root:RootedEntry.piece` | work | `async RootedEntry.piece(offset is int, limit is int) is @byte` | fs-root-stat |
 | `fs/root:RootedEntry.stat` | work | `RootedEntry.stat() is FileStat` | fs-root-stat |
@@ -2105,7 +2105,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `http:Header.new` | work | `Header.new(name is string, value is string) is Header` | http-cache-control-seconds, http-cache-response, http-cookie-jar-store, http-header-int, http-header-queries, http-redirect-response, http-trailers-check, websocket-origin-allowed |
 | `http:Header.value` | accessor | `Header.value() is string` | http-trailers-check |
 | `http:HeaderField.header` | signature | `HeaderField.header() is Header` | via callers |
-| `http:HeaderLimits.new` | work | `HeaderLimits.new(entries is int, bytes is int) is HeaderLimits` | http-header-queries |
+| `http:HeaderLimits.new` | work | `HeaderLimits.new(fields is int, size is int) is HeaderLimits` | http-header-queries |
 | `http:HeaderMaybeReader.int` | work | `HeaderMaybeReader.int() is Maybe<int>` | http-header-queries |
 | `http:HeaderMaybeReader.new` | accessor | `HeaderMaybeReader.new(name is string, value is Maybe<string>) is HeaderMaybeReader` | via callers |
 | `http:HeaderMaybeReader.text` | accessor | `HeaderMaybeReader.text() is Maybe<string>` | via callers |
@@ -2248,7 +2248,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `http/cache:MemoryCache.closed` | wrapper | `MemoryCache.closed() is bool` | via callers |
 | `http/cache:MemoryCache.forget` | work | `MemoryCache.forget(url is string) is void` | http-cache-storage |
 | `http/cache:MemoryCache.kept` | work | `MemoryCache.kept(url is string) is @CachedResponse` | http-cache-full, http-cache-storage |
-| `http/cache:MemoryCache.new` | work | `MemoryCache.new(maximum is int) is MemoryCache` | http-cache-response, http-cache-storage |
+| `http/cache:MemoryCache.new` | work | `MemoryCache.new(maximum_size is int) is MemoryCache` | http-cache-response, http-cache-storage |
 | `http/cache:MemoryCache.store` | work | `MemoryCache.store(response is CachedResponse) is void` | http-cache-full, http-cache-storage |
 
 ## http/cache_control — 4/8 measured, work 4/6
@@ -2290,7 +2290,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 |---|---|---|---|
 | `http/client_policy:ClientPolicy.new` | work | `ClientPolicy.new(protocols is HttpProtocols, limits is HttpLimits, timeouts is ClientTimeouts, connections is int, endpoints is EndpointAllowing) is ClientPolicy` | http-client-protocols-selected |
 | `http/client_policy:ClientTimeouts.new` | work | `ClientTimeouts.new(connection is Duration, headers is Duration, body_idle is Duration) is ClientTimeouts` | http-policy-protocols |
-| `http/client_policy:HttpLimits.new` | work | `HttpLimits.new(header_bytes is int, line_bytes is int, body_bytes is int) is HttpLimits` | — |
+| `http/client_policy:HttpLimits.new` | work | `HttpLimits.new(header_size is int, line_size is int, body_size is int) is HttpLimits` | — |
 
 ## http/coding — 5/10 measured, work 5/8
 
@@ -2314,7 +2314,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `http/conditional:ByteRange.new` | work | `ByteRange.new(start is int, end is int) is ByteRange` | http-conditional-ranges |
 | `http/conditional:ByteRange.string` | work | `ByteRange.string() is string` | http-conditional-ranges |
 | `http/conditional:ByteRanges.header` | work | `ByteRanges.header() is Header` | — |
-| `http/conditional:ByteRanges.new` | work | `ByteRanges.new(range is ByteRange, others... is ByteRange) is ByteRanges`<br>`ByteRanges.new(text is string, maximum is int) is ByteRanges` | http-conditional-ranges |
+| `http/conditional:ByteRanges.new` | work | `ByteRanges.new(range is ByteRange, others... is ByteRange) is ByteRanges`<br>`ByteRanges.new(text is string, maximum_items is int) is ByteRanges` | http-conditional-ranges |
 | `http/conditional:ByteRanges.satisfiable` | work | `ByteRanges.satisfiable(size is int) is bool` | http-conditional-ranges |
 | `http/conditional:ByteRanges.string` | work | `ByteRanges.string() is string` | http-conditional-ranges |
 | `http/conditional:ByteRanges.within` | work | `ByteRanges.within(size is int) is @ByteRange` | http-conditional-ranges |
@@ -2459,7 +2459,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `http/form:FileBody.media_type` | work | `FileBody.media_type() is string` | — |
 | `http/form:FileBody.new` | accessor | `FileBody.new(file is File) is FileBody`<br>`FileBody.new(file is File, media_type is string) is FileBody` | via callers |
 | `http/form:FileBody.opening` | wrapper | `FileBody.opening() is BodyOpening` | http-form-send |
-| `http/form:FormLimits.new` | work | `FormLimits.new(fields is int, files is int, field_bytes is int, file_bytes is int, total_bytes is int) is FormLimits` | — |
+| `http/form:FormLimits.new` | work | `FormLimits.new(fields is int, files is int, field_size is int, file_size is int, total_size is int) is FormLimits` | — |
 | `http/form:FormPart.body` | work | `FormPart.body() is BodyReading` | — |
 | `http/form:FormPart.bytes` | work | `async FormPart.bytes() is @byte` | — |
 | `http/form:FormPart.headers` | work | `FormPart.headers() is Headers` | — |
@@ -2468,7 +2468,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `http/form:FormPart.saved` | work | `async FormPart.saved(file is TemporaryFile) is TemporaryFile` | — |
 | `http/form:FormPart.text` | work | `async FormPart.text(charset is string) is string` | http-form-read |
 | `http/form:MultipartBody.media_type` | wrapper | `MultipartBody.media_type() is string` | http-form-send |
-| `http/form:MultipartBody.new` | work | `MultipartBody.new(parts is @FormPart, source is Randomizing) is MultipartBody`<br>`MultipartBody.new(parts... is FormPart) is MultipartBody` | — |
+| `http/form:MultipartBody.new` | work | `MultipartBody.new(parts is @FormPart, random is Randomizing) is MultipartBody`<br>`MultipartBody.new(parts... is FormPart) is MultipartBody` | — |
 | `http/form:MultipartBody.opening` | work | `MultipartBody.opening() is BodyOpening` | http-form-send |
 | `http/form:MultipartForm.close` | wrapper | `MultipartForm.close() is void` | via callers |
 | `http/form:MultipartForm.closed` | wrapper | `MultipartForm.closed() is bool` | via callers |
@@ -3257,7 +3257,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `http/websocket:WebSocketError.handshake` | signature | `WebSocketError.handshake(reason is string) is WebSocketError` | via callers |
 | `http/websocket:WebSocketError.refused` | signature | `WebSocketError.refused(status is Status) is WebSocketError` | via callers |
 | `http/websocket:WebSocketError.violation` | signature | `WebSocketError.violation(code is int, reason is string) is WebSocketError` | via callers |
-| `http/websocket:WebSocketLimits.new` | work | `WebSocketLimits.new(message_bytes is int, frame_bytes is int, queue is int) is WebSocketLimits` | websocket-client-limits, websocket-server-protocols |
+| `http/websocket:WebSocketLimits.new` | work | `WebSocketLimits.new(message_size is int, frame_size is int, queue is int) is WebSocketLimits` | websocket-client-limits, websocket-server-protocols |
 | `http/websocket:WebSocketMessage.bytes` | work | `WebSocketMessage.bytes() is @byte` | websocket-messages-accept |
 | `http/websocket:WebSocketMessage.json` | work | `WebSocketMessage.json() is Json` | websocket-frame-headers |
 | `http/websocket:WebSocketMessage.new` | accessor | `WebSocketMessage.new(bytes is @byte) is WebSocketMessage`<br>`WebSocketMessage.new(text is string) is WebSocketMessage` | websocket-session-memory, websocket-text |
@@ -3311,7 +3311,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `http/xmlrpc:XmlRpcClient.new` | work | `XmlRpcClient.new(origin is Exchanging, url is string, headers is Headers) is XmlRpcClient` | http-xmlrpc-exchange |
 | `http/xmlrpc:XmlRpcClient.result` | work | `async XmlRpcClient.result(call is XmlRpcCall) is XmlRpcValue` | http-xmlrpc-exchange |
 | `http/xmlrpc:XmlRpcError.fault` | signature | `XmlRpcError.fault(code is int, message is string) is XmlRpcError` | via callers |
-| `http/xmlrpc:XmlRpcError.invalid` | signature | `XmlRpcError.invalid(reason is string) is XmlRpcError` | via callers |
+| `http/xmlrpc:XmlRpcError.malformed` | signature | `XmlRpcError.malformed(reason is string) is XmlRpcError` | via callers |
 | `http/xmlrpc:XmlRpcError.missing` | signature | `XmlRpcError.missing(name is string) is XmlRpcError` | via callers |
 | `http/xmlrpc:XmlRpcError.refused` | signature | `XmlRpcError.refused(status is Status) is XmlRpcError` | via callers |
 | `http/xmlrpc:XmlRpcError.wrong_kind` | signature | `XmlRpcError.wrong_kind(name is string, expected is XmlRpcKind, actual is XmlRpcKind) is XmlRpcError` | via callers |
@@ -3320,9 +3320,9 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `http/xmlrpc:XmlRpcHandling.new` | work | `XmlRpcHandling.new(calling is XmlRpcCalling, limit is int) is XmlRpcHandling` | http-xmlrpc-exchange |
 | `http/xmlrpc:XmlRpcMaybeReader.boolean` | work | `XmlRpcMaybeReader.boolean() is Maybe<bool>` | — |
 | `http/xmlrpc:XmlRpcMaybeReader.bytes` | work | `XmlRpcMaybeReader.bytes() is Maybe<@byte>` | — |
-| `http/xmlrpc:XmlRpcMaybeReader.datetime` | work | `XmlRpcMaybeReader.datetime() is Maybe<LocalDateTime>` | — |
 | `http/xmlrpc:XmlRpcMaybeReader.int` | work | `XmlRpcMaybeReader.int() is Maybe<int>` | — |
 | `http/xmlrpc:XmlRpcMaybeReader.list` | work | `XmlRpcMaybeReader.list() is Maybe<@XmlRpcValue>` | — |
+| `http/xmlrpc:XmlRpcMaybeReader.local` | work | `XmlRpcMaybeReader.local() is Maybe<LocalDateTime>` | — |
 | `http/xmlrpc:XmlRpcMaybeReader.new` | accessor | `XmlRpcMaybeReader.new(name is string, value is Maybe<XmlRpcValue>) is XmlRpcMaybeReader` | via callers |
 | `http/xmlrpc:XmlRpcMaybeReader.number` | work | `XmlRpcMaybeReader.number() is Maybe<Decimal>` | — |
 | `http/xmlrpc:XmlRpcMaybeReader.text` | work | `XmlRpcMaybeReader.text() is Maybe<string>` | — |
@@ -3330,13 +3330,13 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `http/xmlrpc:XmlRpcValue.at` | work | `XmlRpcValue.at(index is int) is XmlRpcValue` | http-xmlrpc-containers |
 | `http/xmlrpc:XmlRpcValue.boolean` | work | `XmlRpcValue.boolean() is bool`<br>`XmlRpcValue.boolean(name is string) is bool` | — |
 | `http/xmlrpc:XmlRpcValue.bytes` | work | `XmlRpcValue.bytes() is @byte`<br>`XmlRpcValue.bytes(name is string) is @byte` | — |
-| `http/xmlrpc:XmlRpcValue.datetime` | work | `XmlRpcValue.datetime() is LocalDateTime`<br>`XmlRpcValue.datetime(name is string) is LocalDateTime` | http-xmlrpc-containers |
 | `http/xmlrpc:XmlRpcValue.get` | work | `XmlRpcValue.get(name is string) is XmlRpcValue` | — |
 | `http/xmlrpc:XmlRpcValue.has` | work | `XmlRpcValue.has(name is string) is bool` | — |
 | `http/xmlrpc:XmlRpcValue.int` | work | `XmlRpcValue.int() is int`<br>`XmlRpcValue.int(name is string) is int` | http-xmlrpc-bytes, http-xmlrpc-containers |
 | `http/xmlrpc:XmlRpcValue.items` | work | `XmlRpcValue.items() is @XmlRpcValue` | — |
 | `http/xmlrpc:XmlRpcValue.kind` | work | `XmlRpcValue.kind() is XmlRpcKind` | — |
 | `http/xmlrpc:XmlRpcValue.list` | work | `XmlRpcValue.list(name is string) is @XmlRpcValue` | — |
+| `http/xmlrpc:XmlRpcValue.local` | work | `XmlRpcValue.local() is LocalDateTime`<br>`XmlRpcValue.local(name is string) is LocalDateTime` | http-xmlrpc-containers |
 | `http/xmlrpc:XmlRpcValue.maybe` | work | `XmlRpcValue.maybe(name is string) is XmlRpcMaybeReader` | — |
 | `http/xmlrpc:XmlRpcValue.names` | work | `XmlRpcValue.names() is @string` | — |
 | `http/xmlrpc:XmlRpcValue.new` | work | `XmlRpcValue.new() is XmlRpcValue`<br>`XmlRpcValue.new(bytes is @byte) is XmlRpcValue`<br>`XmlRpcValue.new(fields is @XmlRpcField) is XmlRpcValue`<br>`XmlRpcValue.new(items is @XmlRpcValue) is XmlRpcValue`<br>`XmlRpcValue.new(members... is XmlRpcField) is XmlRpcValue`<br>`XmlRpcValue.new(value is Decimal) is XmlRpcValue`<br>`XmlRpcValue.new(value is LocalDateTime) is XmlRpcValue`<br>`XmlRpcValue.new(value is bool) is XmlRpcValue`<br>`XmlRpcValue.new(value is float) is XmlRpcValue`<br>`XmlRpcValue.new(value is int) is XmlRpcValue`<br>`XmlRpcValue.new(value is string) is XmlRpcValue` | http-xmlrpc-bytes, http-xmlrpc-containers |
@@ -3535,15 +3535,15 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `json:Json.string` | wrapper | `Json.string() is string` | json-render, json-round-trip |
 | `json:Json.text` | work | `Json.text() is string`<br>`Json.text(name is string) is string` | json-node-reads |
 | `json:Json.values` | work | `Json.values() is @Json` | json-node-reads |
-| `json:JsonError.duplicate_member` | signature | `JsonError.duplicate_member(name is string) is JsonError` | via callers |
-| `json:JsonError.duplicate_member_at` | signature | `JsonError.duplicate_member_at(name is string, offset is int, line is int, column is int) is JsonError` | via callers |
-| `json:JsonError.invalid` | signature | `JsonError.invalid(offset is int, line is int, column is int, message is string) is JsonError` | via callers |
+| `json:JsonError.duplicate_field` | signature | `JsonError.duplicate_field(name is string) is JsonError` | via callers |
+| `json:JsonError.duplicate_field_at` | signature | `JsonError.duplicate_field_at(name is string, offset is int, line is int, column is int) is JsonError` | via callers |
 | `json:JsonError.invalid_number` | signature | `JsonError.invalid_number(pointer is string, spelling is string, reason is string) is JsonError` | via callers |
+| `json:JsonError.malformed` | signature | `JsonError.malformed(offset is int, line is int, column is int, reason is string) is JsonError` | via callers |
 | `json:JsonError.missing` | signature | `JsonError.missing(pointer is string) is JsonError` | via callers |
 | `json:JsonError.wrong_kind` | signature | `JsonError.wrong_kind(pointer is string, expected is JsonKind, actual is JsonKind) is JsonError` | via callers |
 | `json:JsonField.new` | work | `JsonField.new(name is string, booleans is @bool) is JsonField`<br>`JsonField.new(name is string, decimals is @Decimal) is JsonField`<br>`JsonField.new(name is string, floats is @float) is JsonField`<br>`JsonField.new(name is string, ints is @int) is JsonField`<br>`JsonField.new(name is string, items is @Json) is JsonField`<br>`JsonField.new(name is string, strings is @string) is JsonField`<br>`JsonField.new(name is string, value is Decimal) is JsonField`<br>`JsonField.new(name is string, value is Json) is JsonField`<br>`JsonField.new(name is string, value is bool) is JsonField`<br>`JsonField.new(name is string, value is float) is JsonField`<br>`JsonField.new(name is string, value is int) is JsonField`<br>`JsonField.new(name is string, value is string) is JsonField` | json-changes, json-log-line, json-render, jwt-hs256-sign |
 | `json:JsonItems.batch` | work | `JsonItems.batch() is @Json` | json-changes |
-| `json:JsonItems.new` | work | `JsonItems.new(origin is AsyncReading, maximum_item is int, maximum_depth is int) is JsonItems`<br>`JsonItems.new(origin is Reading, maximum_item is int, maximum_depth is int) is JsonItems` | json-streaming |
+| `json:JsonItems.new` | work | `JsonItems.new(origin is AsyncReading, maximum_size is int, maximum_depth is int) is JsonItems`<br>`JsonItems.new(origin is Reading, maximum_size is int, maximum_depth is int) is JsonItems` | json-streaming |
 | `json:JsonItems.next` | work | `async JsonItems.next() is Maybe<Json>` | json-streaming |
 | `json:JsonKindName.new` | accessor | `JsonKindName.new(origin is JsonKind) is JsonKindName` | via callers |
 | `json:JsonKindName.string` | work | `JsonKindName.string() is string` | json-node-shape |
@@ -3980,12 +3980,12 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 
 | target | class | public signatures | measured by |
 |---|---|---|---|
-| `mail/date:MailDate.date_time` | work | `MailDate.date_time() is ZonedDateTime` | mail-message-values |
 | `mail/date:MailDate.instant` | wrapper | `MailDate.instant() is Instant` | via callers |
 | `mail/date:MailDate.new` | work | `MailDate.new(instant is Instant) is MailDate`<br>`MailDate.new(text is string) is MailDate`<br>`MailDate.new(time is ZonedDateTime, offset_known is bool) is MailDate` | mail-message-values |
 | `mail/date:MailDate.offset_known` | accessor | `MailDate.offset_known() is bool` | mail-message-values |
 | `mail/date:MailDate.order` | work | `MailDate.order(other is MailDate) is Order` | — |
 | `mail/date:MailDate.string` | work | `MailDate.string() is string` | mail-message-values |
+| `mail/date:MailDate.zoned` | work | `MailDate.zoned() is ZonedDateTime` | mail-message-values |
 
 ## mail/error — 0/3 measured, work 0/0
 
@@ -4528,7 +4528,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `mime/part:Attachment.new` | work | `Attachment.new(name is string, content is @byte) is Attachment`<br>`Attachment.new(name is string, content is @byte, type is string) is Attachment`<br>`Attachment.new(name is string, text is string) is Attachment`<br>`Attachment.new(name is string, text is string, type is string) is Attachment` | mime-part-build |
 | `mime/part:Attachment.part` | work | `Attachment.part() is MimePart` | mime-part-build |
 | `mime/part:MimeEntity.part` | signature | `MimeEntity.part() is MimePart` | via callers |
-| `mime/part:MimeLimits.new` | work | `MimeLimits.new(bytes is int, header_bytes is int, parts is int, levels is int) is MimeLimits` | — |
+| `mime/part:MimeLimits.new` | work | `MimeLimits.new(size is int, header_size is int, parts is int, depth is int) is MimeLimits` | — |
 | `mime/part:MimePart.bytes` | accessor | `MimePart.bytes() is @byte` | mime-part-build |
 | `mime/part:MimePart.content` | work | `MimePart.content() is @byte` | mime-parse, mime-text-body |
 | `mime/part:MimePart.disposition` | work | `MimePart.disposition() is Maybe<ContentDisposition>` | — |
@@ -4924,8 +4924,8 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `os/environment:Environment.temporary` | work | `Environment.temporary() is Directory` | fs-temporary-tree |
 | `os/environment:Environment.text` | work | `Environment.text(name is string) is string` | os-environment-read |
 | `os/environment:Environment.variables` | accessor | `Environment.variables() is @string:string` | via callers |
-| `os/environment:EnvironmentError.invalid` | signature | `EnvironmentError.invalid(name is string, value is string, expected is string) is EnvironmentError` | via callers |
 | `os/environment:EnvironmentError.missing` | signature | `EnvironmentError.missing(name is string) is EnvironmentError` | via callers |
+| `os/environment:EnvironmentError.wrong_value` | signature | `EnvironmentError.wrong_value(name is string, expected is string, value is string) is EnvironmentError` | via callers |
 | `os/environment:EnvironmentMaybeReader.boolean` | work | `EnvironmentMaybeReader.boolean() is Maybe<bool>` | os-environment-read |
 | `os/environment:EnvironmentMaybeReader.int` | work | `EnvironmentMaybeReader.int() is Maybe<int>` | os-environment-read |
 | `os/environment:EnvironmentMaybeReader.new` | accessor | `EnvironmentMaybeReader.new(name is string, value is Maybe<string>) is EnvironmentMaybeReader` | via callers |
@@ -5054,6 +5054,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `plist:Plist.boolean` | work | `Plist.boolean() is bool`<br>`Plist.boolean(name is string) is bool` | plist-reads |
 | `plist:Plist.bytes` | work | `Plist.bytes() is @byte`<br>`Plist.bytes(name is string) is @byte` | plist-binary, plist-reads |
 | `plist:Plist.date` | work | `Plist.date() is Instant`<br>`Plist.date(name is string) is Instant` | plist-reads |
+| `plist:Plist.fields` | work | `Plist.fields() is @PlistField` | — |
 | `plist:Plist.float` | work | `Plist.float() is float`<br>`Plist.float(name is string) is float` | plist-reads |
 | `plist:Plist.get` | work | `Plist.get(name is string) is Plist` | plist-reads |
 | `plist:Plist.has` | work | `Plist.has(name is string) is bool` | plist-changes |
@@ -5062,18 +5063,17 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `plist:Plist.kind` | work | `Plist.kind() is PlistKind` | — |
 | `plist:Plist.list` | work | `Plist.list(name is string) is @Plist` | plist-binary, plist-reads |
 | `plist:Plist.maybe` | work | `Plist.maybe(name is string) is PlistMaybeReader` | plist-maybe |
-| `plist:Plist.members` | work | `Plist.members() is @PlistMember` | — |
 | `plist:Plist.minus` | work | `Plist.minus(name is string) is Plist` | plist-changes |
 | `plist:Plist.names` | work | `Plist.names() is @string` | plist-changes |
-| `plist:Plist.new` | work | `Plist.new(booleans is @bool) is Plist`<br>`Plist.new(floats is @float) is Plist`<br>`Plist.new(ints is @int) is Plist`<br>`Plist.new(items is @Plist) is Plist`<br>`Plist.new(members is @PlistMember) is Plist`<br>`Plist.new(members... is PlistMember) is Plist`<br>`Plist.new(node is PlistNode, place is PlistPlace) is Plist`<br>`Plist.new(strings is @string) is Plist`<br>`Plist.new(value is @byte) is Plist`<br>`Plist.new(value is Instant) is Plist`<br>`Plist.new(value is PlistUid) is Plist`<br>`Plist.new(value is bool) is Plist`<br>`Plist.new(value is float) is Plist`<br>`Plist.new(value is int) is Plist`<br>`Plist.new(value is string) is Plist` | plist-binary, plist-changes, plist-maybe, plist-write |
-| `plist:Plist.plus` | work | `Plist.plus(other is PlistMember) is Plist` | plist-changes |
+| `plist:Plist.new` | work | `Plist.new(booleans is @bool) is Plist`<br>`Plist.new(fields is @PlistField) is Plist`<br>`Plist.new(fields... is PlistField) is Plist`<br>`Plist.new(floats is @float) is Plist`<br>`Plist.new(ints is @int) is Plist`<br>`Plist.new(items is @Plist) is Plist`<br>`Plist.new(node is PlistNode, place is PlistPlace) is Plist`<br>`Plist.new(strings is @string) is Plist`<br>`Plist.new(value is @byte) is Plist`<br>`Plist.new(value is Instant) is Plist`<br>`Plist.new(value is PlistUid) is Plist`<br>`Plist.new(value is bool) is Plist`<br>`Plist.new(value is float) is Plist`<br>`Plist.new(value is int) is Plist`<br>`Plist.new(value is string) is Plist` | plist-binary, plist-changes, plist-maybe, plist-write |
+| `plist:Plist.plus` | work | `Plist.plus(other is PlistField) is Plist` | plist-changes |
 | `plist:Plist.pointer` | wrapper | `Plist.pointer() is string` | plist-reads |
 | `plist:Plist.size` | work | `Plist.size() is int` | plist-changes |
 | `plist:Plist.text` | work | `Plist.text() is string`<br>`Plist.text(name is string) is string` | plist-reads |
 | `plist:Plist.uid` | work | `Plist.uid() is int` | plist-binary |
 | `plist:Plist.values` | work | `Plist.values() is @Plist` | — |
 | `plist:Plist.xml` | work | `Plist.xml() is string` | plist-write |
-| `plist:PlistError.duplicate_member` | signature | `PlistError.duplicate_member(name is string) is PlistError` | via callers |
+| `plist:PlistError.duplicate_field` | signature | `PlistError.duplicate_field(name is string) is PlistError` | via callers |
 | `plist:PlistError.malformed` | signature | `PlistError.malformed(offset is int, reason is string) is PlistError` | via callers |
 | `plist:PlistError.missing` | signature | `PlistError.missing(pointer is string) is PlistError` | via callers |
 | `plist:PlistError.too_deep` | signature | `PlistError.too_deep(offset is int, limit is int) is PlistError` | via callers |
@@ -5081,6 +5081,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `plist:PlistError.too_many_items` | signature | `PlistError.too_many_items(offset is int, limit is int) is PlistError` | via callers |
 | `plist:PlistError.unrepresentable` | signature | `PlistError.unrepresentable(reason is string) is PlistError` | via callers |
 | `plist:PlistError.wrong_kind` | signature | `PlistError.wrong_kind(pointer is string, expected is PlistKind, actual is PlistKind) is PlistError` | via callers |
+| `plist:PlistField.new` | work | `PlistField.new(name is string, ints is @int) is PlistField`<br>`PlistField.new(name is string, items is @Plist) is PlistField`<br>`PlistField.new(name is string, strings is @string) is PlistField`<br>`PlistField.new(name is string, value is @byte) is PlistField`<br>`PlistField.new(name is string, value is Instant) is PlistField`<br>`PlistField.new(name is string, value is Plist) is PlistField`<br>`PlistField.new(name is string, value is bool) is PlistField`<br>`PlistField.new(name is string, value is float) is PlistField`<br>`PlistField.new(name is string, value is int) is PlistField`<br>`PlistField.new(name is string, value is string) is PlistField` | plist-binary, plist-changes, plist-maybe |
 | `plist:PlistMaybeReader.boolean` | work | `PlistMaybeReader.boolean() is Maybe<bool>` | plist-maybe |
 | `plist:PlistMaybeReader.bytes` | work | `PlistMaybeReader.bytes() is Maybe<@byte>` | — |
 | `plist:PlistMaybeReader.date` | work | `PlistMaybeReader.date() is Maybe<Instant>` | — |
@@ -5091,7 +5092,6 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `plist:PlistMaybeReader.node` | accessor | `PlistMaybeReader.node() is Maybe<Plist>` | via callers |
 | `plist:PlistMaybeReader.present` | work | `PlistMaybeReader.present() is bool` | plist-maybe |
 | `plist:PlistMaybeReader.text` | work | `PlistMaybeReader.text() is Maybe<string>` | plist-maybe |
-| `plist:PlistMember.new` | work | `PlistMember.new(name is string, ints is @int) is PlistMember`<br>`PlistMember.new(name is string, items is @Plist) is PlistMember`<br>`PlistMember.new(name is string, strings is @string) is PlistMember`<br>`PlistMember.new(name is string, value is @byte) is PlistMember`<br>`PlistMember.new(name is string, value is Instant) is PlistMember`<br>`PlistMember.new(name is string, value is Plist) is PlistMember`<br>`PlistMember.new(name is string, value is bool) is PlistMember`<br>`PlistMember.new(name is string, value is float) is PlistMember`<br>`PlistMember.new(name is string, value is int) is PlistMember`<br>`PlistMember.new(name is string, value is string) is PlistMember` | plist-binary, plist-changes, plist-maybe |
 | `plist:PlistUid.new` | work | `PlistUid.new(value is int) is PlistUid` | plist-binary |
 
 ## plist/internal/tree — 0/11 measured, work 0/0
@@ -5107,8 +5107,8 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `plist/internal/tree:PlistNode.int` | signature | `PlistNode.int(value is int) is PlistNode` | via callers |
 | `plist/internal/tree:PlistNode.text` | signature | `PlistNode.text(value is string) is PlistNode` | via callers |
 | `plist/internal/tree:PlistNode.uid` | signature | `PlistNode.uid(value is int) is PlistNode` | via callers |
+| `plist/internal/tree:PlistPlace.field` | signature | `PlistPlace.field(above is PlistPlace, name is string) is PlistPlace` | via callers |
 | `plist/internal/tree:PlistPlace.item` | signature | `PlistPlace.item(above is PlistPlace, index is int) is PlistPlace` | via callers |
-| `plist/internal/tree:PlistPlace.member` | signature | `PlistPlace.member(above is PlistPlace, name is string) is PlistPlace` | via callers |
 
 ## random — 30/40 measured, work 28/31
 
@@ -5227,9 +5227,9 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `representation:Record.new` | work | `Record.new(members is @Field) is Record`<br>`Record.new(members... is Field) is Record`<br>`Record.new(source is () is @Field) is Record` | representation-checked |
 | `representation:Representation.describe` | signature | `Representation.describe(output is Receiver) is void` | via callers |
 | `representation:RepresentationError.duplicate_field` | signature | `RepresentationError.duplicate_field(name is string) is RepresentationError` | via callers |
-| `representation:RepresentationError.too_deep` | signature | `RepresentationError.too_deep(maximum is int) is RepresentationError` | via callers |
-| `representation:RepresentationError.too_large` | signature | `RepresentationError.too_large(maximum is int) is RepresentationError` | via callers |
-| `representation:RepresentationError.too_many_items` | signature | `RepresentationError.too_many_items(maximum is int) is RepresentationError` | via callers |
+| `representation:RepresentationError.too_deep` | signature | `RepresentationError.too_deep(limit is int) is RepresentationError` | via callers |
+| `representation:RepresentationError.too_large` | signature | `RepresentationError.too_large(limit is int) is RepresentationError` | via callers |
+| `representation:RepresentationError.too_many_items` | signature | `RepresentationError.too_many_items(limit is int) is RepresentationError` | via callers |
 | `representation:RepresentationJson.new` | work | `RepresentationJson.new(origin is Representation, maximum_depth is int, maximum_items is int, maximum_size is int) is RepresentationJson` | — |
 | `representation:RepresentationJson.string` | work | `RepresentationJson.string() is string` | representation-json |
 | `representation:RepresentationJson.write` | work | `RepresentationJson.write(output is WritingText) is void` | representation-json |
@@ -5314,7 +5314,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `strings:TextBuffer.string` | wrapper | `TextBuffer.string() is string` | text-buffer |
 | `strings:TextBuffer.write` | work | `TextBuffer.write(values... is string) is void` | text-buffer |
 | `strings:TextBuffer.writeln` | work | `TextBuffer.writeln(values... is string) is void` | text-buffer |
-| `strings:Truth.bool` | work | `Truth.bool() is bool` | strings-number-work |
+| `strings:Truth.boolean` | work | `Truth.boolean() is bool` | strings-number-work |
 | `strings:Truth.new` | accessor | `Truth.new(origin is string) is Truth` | via callers |
 
 ## template — 3/17 measured, work 0/2
@@ -5731,6 +5731,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `toml:Toml.at` | work | `Toml.at(index is int) is Toml` | toml-table-lists |
 | `toml:Toml.boolean` | work | `Toml.boolean() is bool`<br>`Toml.boolean(name is string) is bool` | toml-table-scalars |
 | `toml:Toml.date` | work | `Toml.date() is Date`<br>`Toml.date(name is string) is Date` | toml-temporal |
+| `toml:Toml.fields` | work | `Toml.fields() is @TomlField` | toml-table-scalars |
 | `toml:Toml.float` | work | `Toml.float() is float`<br>`Toml.float(name is string) is float` | toml-table-scalars |
 | `toml:Toml.get` | work | `Toml.get(name is string) is Toml` | toml-table-scalars |
 | `toml:Toml.has` | work | `Toml.has(name is string) is bool` | toml-table-scalars |
@@ -5740,11 +5741,10 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `toml:Toml.list` | work | `Toml.list(name is string) is @Toml` | toml-table-lists, toml-table-scalars |
 | `toml:Toml.local` | work | `Toml.local() is LocalDateTime`<br>`Toml.local(name is string) is LocalDateTime` | toml-temporal |
 | `toml:Toml.maybe` | work | `Toml.maybe(name is string) is TomlMaybeReader` | toml-maybe-scalars |
-| `toml:Toml.members` | work | `Toml.members() is @TomlMember` | toml-table-scalars |
 | `toml:Toml.minus` | work | `Toml.minus(name is string) is Toml` | toml-values-built |
 | `toml:Toml.names` | work | `Toml.names() is @string` | toml-table-scalars |
-| `toml:Toml.new` | work | `Toml.new(booleans is @bool) is Toml`<br>`Toml.new(floats is @float) is Toml`<br>`Toml.new(ints is @int) is Toml`<br>`Toml.new(items is @Toml) is Toml`<br>`Toml.new(members is @TomlMember) is Toml`<br>`Toml.new(members... is TomlMember) is Toml`<br>`Toml.new(node is TomlNode, place is TomlPlace) is Toml`<br>`Toml.new(strings is @string) is Toml`<br>`Toml.new(value is Date) is Toml`<br>`Toml.new(value is LocalDateTime) is Toml`<br>`Toml.new(value is TimeOfDay) is Toml`<br>`Toml.new(value is TomlSpecial) is Toml`<br>`Toml.new(value is ZonedDateTime) is Toml`<br>`Toml.new(value is bool) is Toml`<br>`Toml.new(value is float) is Toml`<br>`Toml.new(value is int) is Toml`<br>`Toml.new(value is string) is Toml` | toml-values-built |
-| `toml:Toml.plus` | work | `Toml.plus(other is TomlMember) is Toml` | toml-values-built |
+| `toml:Toml.new` | work | `Toml.new(booleans is @bool) is Toml`<br>`Toml.new(fields is @TomlField) is Toml`<br>`Toml.new(fields... is TomlField) is Toml`<br>`Toml.new(floats is @float) is Toml`<br>`Toml.new(ints is @int) is Toml`<br>`Toml.new(items is @Toml) is Toml`<br>`Toml.new(node is TomlNode, place is TomlPlace) is Toml`<br>`Toml.new(strings is @string) is Toml`<br>`Toml.new(value is Date) is Toml`<br>`Toml.new(value is LocalDateTime) is Toml`<br>`Toml.new(value is TimeOfDay) is Toml`<br>`Toml.new(value is TomlSpecial) is Toml`<br>`Toml.new(value is ZonedDateTime) is Toml`<br>`Toml.new(value is bool) is Toml`<br>`Toml.new(value is float) is Toml`<br>`Toml.new(value is int) is Toml`<br>`Toml.new(value is string) is Toml` | toml-values-built |
+| `toml:Toml.plus` | work | `Toml.plus(other is TomlField) is Toml` | toml-values-built |
 | `toml:Toml.pointer` | wrapper | `Toml.pointer() is string` | via callers |
 | `toml:Toml.size` | work | `Toml.size() is int` | toml-table-lists |
 | `toml:Toml.special` | work | `Toml.special() is TomlSpecial`<br>`Toml.special(name is string) is TomlSpecial` | toml-table-scalars |
@@ -5753,7 +5753,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `toml:Toml.time` | work | `Toml.time() is TimeOfDay`<br>`Toml.time(name is string) is TimeOfDay` | toml-temporal |
 | `toml:Toml.values` | work | `Toml.values() is @Toml` | toml-table-scalars |
 | `toml:Toml.zoned` | work | `Toml.zoned() is ZonedDateTime`<br>`Toml.zoned(name is string) is ZonedDateTime` | toml-temporal |
-| `toml:TomlError.duplicate_member` | signature | `TomlError.duplicate_member(name is string) is TomlError` | via callers |
+| `toml:TomlError.duplicate_field` | signature | `TomlError.duplicate_field(name is string) is TomlError` | via callers |
 | `toml:TomlError.malformed` | signature | `TomlError.malformed(offset is int, line is int, column is int, reason is string) is TomlError` | via callers |
 | `toml:TomlError.missing` | signature | `TomlError.missing(pointer is string) is TomlError` | via callers |
 | `toml:TomlError.too_deep` | signature | `TomlError.too_deep(offset is int, limit is int) is TomlError` | via callers |
@@ -5761,6 +5761,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `toml:TomlError.too_many_items` | signature | `TomlError.too_many_items(offset is int, limit is int) is TomlError` | via callers |
 | `toml:TomlError.unrepresentable` | signature | `TomlError.unrepresentable(reason is string) is TomlError` | via callers |
 | `toml:TomlError.wrong_kind` | signature | `TomlError.wrong_kind(pointer is string, expected is TomlKind, actual is TomlKind) is TomlError` | via callers |
+| `toml:TomlField.new` | work | `TomlField.new(name is string, ints is @int) is TomlField`<br>`TomlField.new(name is string, items is @Toml) is TomlField`<br>`TomlField.new(name is string, strings is @string) is TomlField`<br>`TomlField.new(name is string, value is Date) is TomlField`<br>`TomlField.new(name is string, value is LocalDateTime) is TomlField`<br>`TomlField.new(name is string, value is TimeOfDay) is TomlField`<br>`TomlField.new(name is string, value is Toml) is TomlField`<br>`TomlField.new(name is string, value is ZonedDateTime) is TomlField`<br>`TomlField.new(name is string, value is bool) is TomlField`<br>`TomlField.new(name is string, value is float) is TomlField`<br>`TomlField.new(name is string, value is int) is TomlField`<br>`TomlField.new(name is string, value is string) is TomlField` | toml-values-built |
 | `toml:TomlMaybeReader.boolean` | work | `TomlMaybeReader.boolean() is Maybe<bool>` | toml-maybe-scalars |
 | `toml:TomlMaybeReader.date` | work | `TomlMaybeReader.date() is Maybe<Date>` | toml-temporal |
 | `toml:TomlMaybeReader.float` | work | `TomlMaybeReader.float() is Maybe<float>` | toml-maybe-scalars |
@@ -5774,7 +5775,6 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `toml:TomlMaybeReader.text` | work | `TomlMaybeReader.text() is Maybe<string>` | toml-maybe-scalars |
 | `toml:TomlMaybeReader.time` | work | `TomlMaybeReader.time() is Maybe<TimeOfDay>` | toml-temporal |
 | `toml:TomlMaybeReader.zoned` | work | `TomlMaybeReader.zoned() is Maybe<ZonedDateTime>` | toml-maybe-scalars |
-| `toml:TomlMember.new` | work | `TomlMember.new(name is string, ints is @int) is TomlMember`<br>`TomlMember.new(name is string, items is @Toml) is TomlMember`<br>`TomlMember.new(name is string, strings is @string) is TomlMember`<br>`TomlMember.new(name is string, value is Date) is TomlMember`<br>`TomlMember.new(name is string, value is LocalDateTime) is TomlMember`<br>`TomlMember.new(name is string, value is TimeOfDay) is TomlMember`<br>`TomlMember.new(name is string, value is Toml) is TomlMember`<br>`TomlMember.new(name is string, value is ZonedDateTime) is TomlMember`<br>`TomlMember.new(name is string, value is bool) is TomlMember`<br>`TomlMember.new(name is string, value is float) is TomlMember`<br>`TomlMember.new(name is string, value is int) is TomlMember`<br>`TomlMember.new(name is string, value is string) is TomlMember` | toml-values-built |
 
 ## toml/internal/tree — 0/13 measured, work 0/0
 
@@ -5791,8 +5791,8 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `toml/internal/tree:TomlNode.text` | signature | `TomlNode.text(value is string) is TomlNode` | via callers |
 | `toml/internal/tree:TomlNode.time` | signature | `TomlNode.time(value is TimeOfDay) is TomlNode` | via callers |
 | `toml/internal/tree:TomlNode.zoned` | signature | `TomlNode.zoned(value is Instant, offset is Duration) is TomlNode` | via callers |
+| `toml/internal/tree:TomlPlace.field` | signature | `TomlPlace.field(above is TomlPlace, name is string) is TomlPlace` | via callers |
 | `toml/internal/tree:TomlPlace.item` | signature | `TomlPlace.item(above is TomlPlace, index is int) is TomlPlace` | via callers |
-| `toml/internal/tree:TomlPlace.member` | signature | `TomlPlace.member(above is TomlPlace, name is string) is TomlPlace` | via callers |
 
 ## unicode — 7/7 measured, work 2/2
 
@@ -5853,7 +5853,7 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 | `url:UrlError.relative` | signature | `UrlError.relative(url is string) is UrlError` | via callers |
 | `url:UrlError.too_large` | signature | `UrlError.too_large(size is int, limit is int) is UrlError` | via callers |
 | `url:UrlError.too_many_items` | signature | `UrlError.too_many_items(size is int, limit is int) is UrlError` | via callers |
-| `url:UrlError.wrong_value` | signature | `UrlError.wrong_value(name is string, value is string, expected is string) is UrlError` | via callers |
+| `url:UrlError.wrong_value` | signature | `UrlError.wrong_value(name is string, expected is string, value is string) is UrlError` | via callers |
 | `url:UrlHost.address` | signature | `UrlHost.address(address is IpAddress) is UrlHost` | via callers |
 | `url:UrlHost.future` | signature | `UrlHost.future(text is string) is UrlHost` | via callers |
 | `url:UrlHost.name` | signature | `UrlHost.name(name is HostName) is UrlHost` | via callers |

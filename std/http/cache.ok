@@ -222,7 +222,8 @@ object MemoryCache does CacheStoring, Closing {
 
     // An empty store for at most maximum_size bytes, 64 MiB unless told.
     MemoryCache(maximum_size is int = 67108864) {
-        confirm maximum_size >= 0 else throw InvalidArgument.because("a store holds 0 bytes or more");
+        confirm maximum_size >= 0
+            else throw InvalidArgument.because("a store holds 0 bytes or more");
         self.maximum_size = maximum_size;
         let empty is %string:@ShelvedResponse = [:];
         shelves = Atomic(empty);

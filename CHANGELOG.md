@@ -87,7 +87,6 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   | `WebSocketLimits(message_bytes:, frame_bytes:)` | `message_size:`, `frame_size:` |
   | `FormLimits(field_bytes:, file_bytes:, total_bytes:)` | `field_size:`, `file_size:`, `total_size:` |
   | `MimeLimits(bytes:, header_bytes:, levels:)` | `size:`, `header_size:`, `depth:` |
-  <!-- #1892 -->
 
 - **Mail with raw letters in its head is read (#1887).** A subject, a name or the name of a file in UTF-8 without encoding, or in the charset of an old program, no
   longer makes the whole message an error. `field.bytes()` has the value as it came, and it is sent on so.

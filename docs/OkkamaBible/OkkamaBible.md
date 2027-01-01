@@ -4541,10 +4541,10 @@ configuration files, JSON, databases — absence arrives as data, and the
 standard library draws the same line everywhere: **absent is a value,
 malformed is an error.** `Environment.maybe("PORT").int()` is `Maybe.none` when
 the variable is not set and `Maybe.some(8080)` when it holds `8080`; when it
-holds `80a0`, the read throws `EnvironmentError.invalid` naming the variable,
+holds `80a0`, the read throws `EnvironmentError.wrong_value` naming the variable,
 because a value that is there but wrong is not the same fact as a value that is
 not there. `Settings` reads by the same rule: `maybe("server.port").int()` is `Maybe.none`
-for a key that no source has, and `SettingError.malformed`, which names the key
+for a key that no source has, and `SettingError.wrong_value`, which names the key
 and its source, for a value that is not a number.
 The json reader offers both views of a member: `maybe(name)` answers `Maybe`
 and treats an absent key and a `null` alike, while `presence(name)` keeps them
@@ -4577,7 +4577,7 @@ module app v1.0.0;
 import "io/stdout" take Stdout;
 import "strings" take Number, StringsError;
 
-enum SettingError is Error = (malformed(name is string, text is string));
+enum SettingError is Error = (wrong_value(name is string, text is string));
 
 // Settings as read from a file: a name and its text, nothing more.
 object Settings {
@@ -4595,7 +4595,7 @@ object Settings {
             case Maybe.some(raw): Maybe.some(try {
             Number(raw).int();
         } catch failure is StringsError {
-            throw SettingError.malformed(name, raw);
+            throw SettingError.wrong_value(name, raw);
         });
             case Maybe.none: Maybe<int>.none;
         };
@@ -4609,7 +4609,7 @@ object Server {
 
     port() is int { settings.int("port") else 8080; }
     certificate() is string { match settings.text("certificate") { case Maybe.some(path): "TLS with " + path; case Maybe.none: "plain HTTP"; }; }
-    workers() is int { settings.int("workers") else throw SettingError.malformed("workers", "(missing)"); }
+    workers() is int { settings.int("workers") else throw SettingError.wrong_value("workers", "(missing)"); }
 }
 
 main() is int {
@@ -4619,10 +4619,10 @@ main() is int {
     let sparse = Server(settings: Settings(entries: ["workers": "2"]));
     out.writeln(sparse.port().string() + ", " + sparse.certificate() + ", " + sparse.workers().string() + " workers");
     let broken = Server(settings: Settings(entries: ["port": "90o0"]));
-    let port = try { broken.port().string(); } catch SettingError.malformed(name, text) { name + " is not a number: " + text; };
+    let port = try { broken.port().string(); } catch SettingError.wrong_value(name, text) { name + " is not a number: " + text; };
     out.writeln(port);
     let lean = Server(settings: Settings(entries: ["port": "80"]));
-    let workers = try { lean.workers().string(); } catch SettingError.malformed(name, text) { name + " " + text; };
+    let workers = try { lean.workers().string(); } catch SettingError.wrong_value(name, text) { name + " " + text; };
     out.writeln(workers);
     0;
 }
@@ -4645,7 +4645,7 @@ workers (missing)
   run without it, so absence is an error, thrown with the setting's name.
 
 The `Settings` object knows none of this. It answers `Maybe` for "not there"
-and throws `SettingError.malformed` for "there but not a number", and it leaves
+and throws `SettingError.wrong_value` for "there but not a number", and it leaves
 every decision about absence to its caller. That split — the reader reports,
 the user decides — is the design the standard library's readers follow.
 
@@ -23335,8 +23335,8 @@ the vocabulary of every structured source in std.
 | source | a required value | an optional one | when it is missing |
 |---|---|---|---|
 | JSON | `doc.int("id")` | `doc.maybe("note").text() else "none"` | `JsonError.missing` |
-| URL query (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `MissingQueryParameter` |
-| TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `MissingTomlMember` |
+| URL query (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `UrlError.missing` |
+| TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `TomlError.missing` |
 | INI (#1709) | `ini.get("server").int("port")` | `ini.get("server").maybe("debug").boolean() else false` | `IniError.missing` |
 | settings (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#1834) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `PlistError.missing` |
@@ -23351,7 +23351,7 @@ and `get` steps into a nested value. A `maybe` reader answers a `Maybe`, so
 the default sits where the value is used. Each domain keeps
 what is its own — a query parameter may be given twice and `list` reads
 every occurrence, a CSV field that is empty reads as absent, TOML has
-arrays of tables walked with `for config.tables("replica")` — but none of
+arrays of tables walked with `for config.list("replica")` — but none of
 them invents a second word for the same act.
 
 The payoff is the one Section 22.4 promised. A reader who has seen
@@ -23680,7 +23680,7 @@ needs quoting: the field with a comma, and the field with a quote, whose
 quote doubles. The dialect (separator, quote and line end) is a value. A
 document that is read may end its lines with LF or CRLF; a written one ends
 them with CRLF, as RFC 4180 does, unless the dialect says otherwise. A
-malformed document is refused whole: `CsvError.invalid` names the line, the
+malformed document is refused whole: `CsvError.malformed` names the line, the
 column and the reason, and no record of it is given. `CsvReading` reads a
 file or an upload as it comes, in the same words, with `for` or `for await`;
 it has already given the earlier records when it meets a mistake.
@@ -23779,7 +23779,7 @@ module bible/toml v1.0.0;
 
 // A configuration file read the way json is read: by name, with the type
 // asked for at the point of use, and absence decided where it is allowed.
-import "toml" take ParsedToml, TomlError, TomlMember;
+import "toml" take ParsedToml, TomlError, TomlField;
 import "io/stdout" take Stdout;
 
 main() is int {
@@ -23796,7 +23796,7 @@ main() is int {
     }
     out.writeln(try { ParsedToml("port = 80\nport = 81\n").root().int("port").string(); }
         catch e is TomlError { "refused: " + e.text(); });
-    out.write((server + TomlMember("port", 9090)).string());
+    out.write((server + TomlField("port", 9090)).string());
     0;
 }
 ```
@@ -23822,7 +23822,7 @@ which the loop takes one by one. Nothing is parsed when the object is made:
 `TomlError.malformed` with the offset, the line and the column. Dates and times
 are those of `time`. TOML's `inf` and `nan` are read by `special(name)`, never
 as a float, because Okkama's floats are finite. A table changes by member, as a
-json object does, `server + TomlMember("port", 9090)` and `server - "port"`, and
+json object does, `server + TomlField("port", 9090)` and `server - "port"`, and
 `string()` writes the document; comments are not kept.
 
 ### Documents: `xml`
@@ -25518,7 +25518,7 @@ flag: 2
   (environment.maybe("TALLY_TOP").int() else 3)`. Each `else` is the next
   layer down, and the order can be read off the line.
 - A malformed value is not silently skipped. `--top many` is a
-  `CliFailure`, and `TALLY_TOP=many` is an `EnvironmentError.invalid` naming
+  `CliFailure`, and `TALLY_TOP=many` is an `EnvironmentError.wrong_value` naming
   the variable. A layer that is present but wrong is an error, not a reason
   to fall through to the next layer.
 

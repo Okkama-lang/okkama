@@ -8,6 +8,52 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## Second pass, the names of the whole library: #1892. Done 2027-01-01
+
+**What was wrong.** The modules were revised one by one, so the same thing could have another name in another module. The worst were two names of failures:
+`malformed` was a text that is not of its format in TOML, XML, CBOR and plists, and a value of another type in CSV, INI and settings, where such a text was
+`invalid`.
+
+**API.** Only names change, and the order of `UrlError.wrong_value`.
+
+| Before | Now |
+|---|---|
+| `Invocation.bool(name)` of `cli` | `boolean(name)`, as every other reader |
+| `Truth(text).bool()` of `strings` | `Truth(text).boolean()` |
+| `entries()` of `Settings`, `SettingSource` and `IniSection` | `items()` |
+| `Settings.keys()` | `names()` |
+| `MailDate.date_time()` of `mail/date` | `zoned()`, as in TOML |
+| `datetime()` of an XML-RPC value, `datetime(name)` | `local()`, `local(name)`, as in TOML |
+| `ProcessArguments(maximum_arguments:, maximum_bytes:)` | `maximum_items:`, `maximum_size:` |
+| `JsonItems(maximum_item:)`, `MemoryCache(maximum:)` | `maximum_size:` |
+| `ByteRanges(text:, maximum:)` | `maximum_items:` |
+| `RootedEntry.names(maximum:)`, `maximum` in the cases of `RepresentationError` | `limit` |
+| `TomlMember`, `PlistMember`, `members()` and `members:` of `Toml` and `Plist` | `TomlField`, `PlistField`, `fields()`, `fields:`, as `JsonField` |
+| `duplicate_member` of `JsonError`, `TomlError`, `PlistError`; `duplicate_member_at` | `duplicate_field`, `duplicate_field_at` |
+| `MultipartBody(parts:, source:)` | `random:` |
+| `invalid(…, message)` of `JsonError`, `CsvError`, `IniError`, `SettingError`; `XmlRpcError.invalid(reason)`: the text is not of this format | `malformed(…, reason)`, as in TOML, XML, CBOR and plists |
+| `malformed(…, expected, value)` of `CsvError`, `IniError`, `SettingError`; `EnvironmentError.invalid(name, value, expected)`: the value is not what was asked for | `wrong_value(…, expected, value)`, as in XML |
+| `UrlError.wrong_value(name, value, expected)` | `wrong_value(name, expected, value)` |
+| `DbError.malformed(column, expected, found)` | `wrong_kind(column, expected, actual)` |
+| `HeaderLimits(entries:, bytes:)` | `HeaderLimits(fields:, size:)` |
+| `HttpLimits(header_bytes:, line_bytes:, body_bytes:)` | `header_size:`, `line_size:`, `body_size:` |
+| `WebSocketLimits(message_bytes:, frame_bytes:)` | `message_size:`, `frame_size:` |
+| `FormLimits(field_bytes:, file_bytes:, total_bytes:)` | `field_size:`, `file_size:`, `total_size:` |
+| `MimeLimits(bytes:, header_bytes:, levels:)` | `size:`, `header_size:`, `depth:` |
+
+**The names from now on** are in [std-principles.md](std-principles.md), section 3.
+
+**Behaves differently.** Nothing.
+
+**Looked at and kept.**
+- `entries()` of a directory, an archive, a catalogue of translations and `CborEntry`: there an entry is the word of the domain.
+- `keys()` of `TextTemplate` and `HtmlTemplate`: they are the keys of the map with the values. `Cbor.keys()`: a key there need not be a text.
+- `PoolOptions(minimum:, maximum:)`, `AnyInteger(minimum:, maximum:)`, `digits(minimum:, maximum:)`: a range, not a bound of a reader.
+- `maximum` of `over_limit` in `archive`, `compression` and `regex`: there `limit` names which bound it was.
+- `XmlRpcKind.datetime`: the name of the type in the protocol; the reader is `local()`, for the value has no zone.
+- `invalid` of `JwtError`, `CertificateError` and `CryptoError`: a text of the right form that is refused.
+- `MediaType` of `http` and of `mime/media_type`: two objects, decided in #1793.
+
 ## Second pass, `message` and `mail`, heads beyond ASCII: #1887. Done 2027-01-01
 
 **What was wrong.** A message whose head has letters beyond ASCII as they are was refused whole. RFC 6532 allows UTF-8 there, and older programs send the bytes

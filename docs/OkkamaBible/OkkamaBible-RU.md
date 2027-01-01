@@ -4596,11 +4596,11 @@ main() is int {
 стандартная библиотека везде проводит одну и ту же черту: **отсутствующее —
 значение, испорченное — ошибка.** `Environment.maybe("PORT").int()` — это
 `Maybe.none`, если переменная не задана, и `Maybe.some(8080)`, если в ней
-`8080`; если в ней `80a0`, чтение бросает `EnvironmentError.invalid` с именем
+`8080`; если в ней `80a0`, чтение бросает `EnvironmentError.wrong_value` с именем
 переменной, потому что значение, которое есть, но неверно, — не тот же факт,
 что значение, которого нет. `Settings` читает по тому же правилу:
 `maybe("server.port").int()` — это `Maybe.none`, если ключа нет ни в одном
-источнике, и `SettingError.malformed` с именем ключа и источника, если значение
+источнике, и `SettingError.wrong_value` с именем ключа и источника, если значение
 — не число. Читатель json даёт оба взгляда на член объекта:
 `maybe(name)` отвечает `Maybe` и не различает отсутствующий ключ и `null`, а
 `presence(name)` разводит их как `Presence.missing` и `Presence.none`; в обоих
@@ -4632,7 +4632,7 @@ module app v1.0.0;
 import "io/stdout" take Stdout;
 import "strings" take Number, StringsError;
 
-enum SettingError is Error = (malformed(name is string, text is string));
+enum SettingError is Error = (wrong_value(name is string, text is string));
 
 // Settings as read from a file: a name and its text, nothing more.
 object Settings {
@@ -4650,7 +4650,7 @@ object Settings {
             case Maybe.some(raw): Maybe.some(try {
             Number(raw).int();
         } catch failure is StringsError {
-            throw SettingError.malformed(name, raw);
+            throw SettingError.wrong_value(name, raw);
         });
             case Maybe.none: Maybe<int>.none;
         };
@@ -4664,7 +4664,7 @@ object Server {
 
     port() is int { settings.int("port") else 8080; }
     certificate() is string { match settings.text("certificate") { case Maybe.some(path): "TLS with " + path; case Maybe.none: "plain HTTP"; }; }
-    workers() is int { settings.int("workers") else throw SettingError.malformed("workers", "(missing)"); }
+    workers() is int { settings.int("workers") else throw SettingError.wrong_value("workers", "(missing)"); }
 }
 
 main() is int {
@@ -4674,10 +4674,10 @@ main() is int {
     let sparse = Server(settings: Settings(entries: ["workers": "2"]));
     out.writeln(sparse.port().string() + ", " + sparse.certificate() + ", " + sparse.workers().string() + " workers");
     let broken = Server(settings: Settings(entries: ["port": "90o0"]));
-    let port = try { broken.port().string(); } catch SettingError.malformed(name, text) { name + " is not a number: " + text; };
+    let port = try { broken.port().string(); } catch SettingError.wrong_value(name, text) { name + " is not a number: " + text; };
     out.writeln(port);
     let lean = Server(settings: Settings(entries: ["port": "80"]));
-    let workers = try { lean.workers().string(); } catch SettingError.malformed(name, text) { name + " " + text; };
+    let workers = try { lean.workers().string(); } catch SettingError.wrong_value(name, text) { name + " " + text; };
     out.writeln(workers);
     0;
 }
@@ -4701,7 +4701,7 @@ workers (missing)
   ошибка, брошенная с именем настройки.
 
 Объект `Settings` ничего этого не знает. Он отвечает `Maybe` на «нет» и бросает
-`SettingError.malformed` на «есть, но не число», а все решения об отсутствии
+`SettingError.wrong_value` на «есть, но не число», а все решения об отсутствии
 оставляет вызывающему. Такое разделение — читатель сообщает, пользователь
 решает — и есть устройство, которому следуют читатели стандартной библиотеки.
 
@@ -23570,8 +23570,8 @@ std.
 | источник | обязательное значение | необязательное | когда его нет |
 |---|---|---|---|
 | JSON | `doc.int("id")` | `doc.maybe("note").text() else "none"` | `JsonError.missing` |
-| запрос URL (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `MissingQueryParameter` |
-| TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `MissingTomlMember` |
+| запрос URL (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `UrlError.missing` |
+| TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `TomlError.missing` |
 | INI (#1709) | `ini.get("server").int("port")` | `ini.get("server").maybe("debug").boolean() else false` | `IniError.missing` |
 | настройки (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#1834) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `PlistError.missing` |
@@ -23587,7 +23587,7 @@ std.
 стоит там, где значение используется. Каждая область сохраняет своё — параметр запроса может быть
 дан дважды, и `list` читает каждое вхождение; пустое поле CSV читается как
 отсутствующее; в TOML есть массивы таблиц, которые обходят через
-`for config.tables("replica")`, — но ни одна не придумывает второго слова
+`for config.list("replica")`, — но ни одна не придумывает второго слова
 для того же действия.
 
 Это и есть выигрыш, обещанный разделом 22.4. Читатель, видевший
@@ -23920,7 +23920,7 @@ quote,1,"say ""hi"""
 удваивается. Диалект (разделитель, кавычка, конец строки) — значение. Строки
 читаемого документа могут кончаться на LF или на CRLF; записанного — на CRLF,
 как в RFC 4180, если диалект не говорит иного. Испорченный документ
-отвергается целиком: `CsvError.invalid` называет строку, столбец и причину, и
+отвергается целиком: `CsvError.malformed` называет строку, столбец и причину, и
 ни одной записи из него не выдаётся. `CsvReading` читает файл или загрузку по
 мере поступления, теми же словами, через `for` или `for await`; к моменту
 ошибки он уже отдал предыдущие записи.
@@ -24020,7 +24020,7 @@ module bible/toml v1.0.0;
 
 // A configuration file read the way json is read: by name, with the type
 // asked for at the point of use, and absence decided where it is allowed.
-import "toml" take ParsedToml, TomlError, TomlMember;
+import "toml" take ParsedToml, TomlError, TomlField;
 import "io/stdout" take Stdout;
 
 main() is int {
@@ -24037,7 +24037,7 @@ main() is int {
     }
     out.writeln(try { ParsedToml("port = 80\nport = 81\n").root().int("port").string(); }
         catch e is TomlError { "refused: " + e.text(); });
-    out.write((server + TomlMember("port", 9090)).string());
+    out.write((server + TomlField("port", 9090)).string());
     0;
 }
 ```
@@ -24063,7 +24063,7 @@ port = 9090
 дважды) — это `TomlError.malformed` со смещением, строкой и столбцом. Даты и
 время — те же, что в `time`. `inf` и `nan` из TOML читает `special(name)`, а не
 `float`, потому что float в Okkama конечны. Таблица меняется по ключам, как
-объект json: `server + TomlMember("port", 9090)` и `server - "port"`, — а
+объект json: `server + TomlField("port", 9090)` и `server - "port"`, — а
 `string()` записывает документ; комментарии не сохраняются.
 
 ### Документы: `xml`
@@ -25769,7 +25769,7 @@ flag: 2
   `call.int("top") else (environment.maybe("TALLY_TOP").int() else 3)`.
   Каждый `else` — следующий слой вниз, и порядок читается прямо из строки.
 - Испорченное значение не пропускается молча. `--top many` — это
-  `CliFailure`, а `TALLY_TOP=many` — `EnvironmentError.invalid` с именем
+  `CliFailure`, а `TALLY_TOP=many` — `EnvironmentError.wrong_value` с именем
   переменной. Слой, который есть, но неверен, — ошибка, а не повод перейти к
   следующему слою.
 

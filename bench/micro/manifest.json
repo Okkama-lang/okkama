@@ -1711,7 +1711,7 @@
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "plist:Plist.new",
-      "plist:PlistMember.new",
+      "plist:PlistField.new",
       "plist:Plist.maybe",
       "plist:PlistMaybeReader.boolean",
       "plist:PlistMaybeReader.int",
@@ -1731,7 +1731,7 @@
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "plist:Plist.new",
-      "plist:PlistMember.new",
+      "plist:PlistField.new",
       "plist:PlistUid.new",
       "plist:Plist.binary",
       "plist:ParsedPlist.new",
@@ -1752,7 +1752,7 @@
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "plist:Plist.new",
-      "plist:PlistMember.new",
+      "plist:PlistField.new",
       "plist:Plist.plus",
       "plist:Plist.minus",
       "plist:Plist.size",
@@ -6130,7 +6130,7 @@
       "http/xmlrpc:XmlRpcValue.at",
       "http/xmlrpc:XmlRpcValue.int",
       "http/xmlrpc:XmlRpcValue.number",
-      "http/xmlrpc:XmlRpcValue.datetime",
+      "http/xmlrpc:XmlRpcValue.local",
       "http/xmlrpc:XmlRpcField.new"
     ],
     "interpretation": "Optimized composite iteration including construction, dispatch, checksum and loop; not isolated call latency."
@@ -6247,7 +6247,7 @@
       "mail/message"
     ],
     "actions": [
-      "mail/date:MailDate.date_time",
+      "mail/date:MailDate.zoned",
       "mail/date:MailDate.new",
       "mail/date:MailDate.offset_known",
       "mail/date:MailDate.string",
@@ -6983,7 +6983,7 @@
       "toml:Toml.int",
       "toml:Toml.kind",
       "toml:Toml.list",
-      "toml:Toml.members",
+      "toml:Toml.fields",
       "toml:Toml.names",
       "toml:Toml.special",
       "toml:Toml.values"
@@ -7058,7 +7058,7 @@
       "toml:Toml.new",
       "toml:Toml.plus",
       "toml:Toml.string",
-      "toml:TomlMember.new"
+      "toml:TomlField.new"
     ]
   },
   "cbor-round-trip": {
@@ -8596,7 +8596,7 @@
       "strings:Number.byte",
       "strings:Number.float",
       "strings:Number.rat",
-      "strings:Truth.bool"
+      "strings:Truth.boolean"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -8737,9 +8737,9 @@
     "actions": [
       "config:SettingMaybeReader.int",
       "config:SettingMaybeReader.text",
-      "config:Settings.entries",
+      "config:Settings.items",
       "config:Settings.get",
-      "config:Settings.keys",
+      "config:Settings.names",
       "config:Settings.maybe",
       "config:Settings.source"
     ],
@@ -8756,9 +8756,9 @@
       "toml"
     ],
     "actions": [
-      "config/document:JsonSettings.entries",
+      "config/document:JsonSettings.items",
       "config/document:JsonSettings.new",
-      "config/document:TomlSettings.entries",
+      "config/document:TomlSettings.items",
       "config/document:TomlSettings.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
@@ -9350,7 +9350,7 @@
       "cli:Invocation.text",
       "cli:Invocation.texts",
       "cli:Invocation.float",
-      "cli:Invocation.bool",
+      "cli:Invocation.boolean",
       "cli:Invocation.path"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
