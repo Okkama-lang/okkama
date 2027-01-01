@@ -1049,9 +1049,11 @@ hidden object XmlWriter {
             }
         }
         let kept = element.prefixes();
-        for kept.keys() -> prefix {
-            if prefix != "" && !used.value().has(prefix) {
-                used.replace(used.value() + [prefix: kept[prefix] else ""]);
+        if kept.size() > 0 {
+            for kept.keys() -> prefix {
+                if prefix != "" && !used.value().has(prefix) {
+                    used.replace(used.value() + [prefix: kept[prefix] else ""]);
+                }
             }
         }
         for element.nodes() -> node {
@@ -1138,10 +1140,12 @@ hidden object XmlWriter {
         let name = element.name();
         let now = Cell(scope);
         let kept = element.prefixes();
-        for kept.keys() -> prefix {
-            let namespace = kept[prefix] else "";
-            if (now.value()[prefix] else "") != namespace {
-                now.replace(now.value() + [prefix: namespace]);
+        if kept.size() > 0 {
+            for kept.keys() -> prefix {
+                let namespace = kept[prefix] else "";
+                if (now.value()[prefix] else "") != namespace {
+                    now.replace(now.value() + [prefix: namespace]);
+                }
             }
         }
         if (now.value()[name.prefix()] else "") != name.namespace() && name.prefix() != "xml" {
@@ -1309,8 +1313,8 @@ hidden object XmlScope {
         let nothing is %string:XmlName = [:];
         elements = Atomic(nothing);
         attributes = Atomic(nothing);
-        plain = meanings.size() == 0
-            || meanings.keys().filter() -> prefix { prefix != "" && prefix != "xml"; }.size() == 0;
+        // "" and `xml` are there from the start.
+        plain = meanings.size() == 2;
     }
 
     // Whether no prefix is declared here but `xml`, which always is.
