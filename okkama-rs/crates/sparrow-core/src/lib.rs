@@ -51,6 +51,8 @@ pub mod clock;
 pub mod reach;
 #[cfg(feature = "jit")]
 mod code_memory;
+#[cfg(not(target_family = "wasm"))]
+pub mod debug;
 mod contracts;
 pub mod drivers;
 mod dump;
@@ -205,6 +207,25 @@ pub fn observe(engine: Engine, bytes: Vec<u8>, arguments: Vec<Vec<u8>>, limits: 
             (error.0, uncaught)
         });
         Ok(Observed { result, stdout, stderr })
+    })
+}
+
+/// `run_described` under a debugger (#1865), on the interpreter: `hold` is the run's end of [`debug::session`], over the same
+/// program. The run is over for the debugger when this returns or the program does not load.
+#[cfg(not(target_family = "wasm"))]
+pub fn run_held(
+    bytes: Vec<u8>,
+    arguments: Vec<Vec<u8>>,
+    worker_command: Vec<std::ffi::OsString>,
+    limits: budget::Limits,
+    hold: debug::Hold,
+) -> Result<Result<i64, (Error, Option<Uncaught>)>, Error> {
+    on_vm_thread(move || {
+        let program = decode_runtime(&bytes).map_err(|e| Error(e.to_string()))?;
+        let mut runtime = configured_runtime(program, arguments, false, worker_command, limits)?;
+        runtime.use_engine(Engine::Interpreter);
+        runtime.hold(hold);
+        Ok(execute(&mut runtime).map_err(|failure| *failure))
     })
 }
 

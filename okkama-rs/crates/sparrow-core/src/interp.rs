@@ -59,6 +59,9 @@ pub(crate) struct Interp {
     /// Calls and back edges of each function without code; [`REFUSED`] once the JIT could not compile it.
     calls: Vec<u32>,
     edges: Vec<u32>,
+    /// #1865: the debugger of this run, when it has one: then every entry runs the loop that looks at places.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) hold: Option<Box<crate::debug::Hold>>,
 }
 
 impl std::fmt::Debug for Interp {
@@ -322,6 +325,8 @@ impl Interp {
             tier: None,
             calls: vec![0; functions],
             edges: vec![0; functions],
+            #[cfg(not(target_family = "wasm"))]
+            hold: None,
         }
     }
 
@@ -528,7 +533,7 @@ fn invoke_entered(ctx: *mut Ctx, function: usize, words: &[Word]) -> Word {
             return 0;
         }
     }
-    run(ctx, interp, base, 0)
+    enter_loop(ctx, interp, base, 0)
 }
 
 /// Start or resume the async body of `frame` (#1122): its registers are the frame's (`tasks::REGISTERS`), so a
@@ -558,7 +563,7 @@ pub(crate) fn resume(ctx: *mut Ctx, function: usize, frame: Word) -> bool {
         resume => resume as usize - 1,
     };
     unsafe { (*interp).depth += 1 };
-    let pending = run(ctx, interp, base, start) != 0;
+    let pending = enter_loop(ctx, interp, base, start) != 0;
     unsafe { (*interp).depth -= 1 };
     pending
 }
@@ -905,11 +910,37 @@ fn unwind(ctx: *mut Ctx, interp: *mut Interp, base: usize, pc: usize) -> bool {
     false
 }
 
+/// The loop of this run: a debugger's has one of its own (#1865), so that an ordinary one checks nothing for it.
+#[inline(always)]
+fn enter_loop(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
+    #[cfg(not(target_family = "wasm"))]
+    if unsafe { (*interp).hold.is_some() } {
+        return run::<true>(ctx, interp, base, start);
+    }
+    run::<false>(ctx, interp, base, start)
+}
+
+/// The innermost activation of `ctx` is at a place of its debugger: true when the debugger ended the run.
+#[cfg(not(target_family = "wasm"))]
+#[cold]
+#[inline(never)]
+fn held(ctx: *mut Ctx, interp: *mut Interp) -> bool {
+    // SAFETY: as for `run`; the hold runs no code of the program, so nothing else reaches the interpreter meanwhile.
+    let Interp { activations, hold, .. } = unsafe { &mut *interp };
+    let frames = || activations.iter().rev().map(|at| crate::debug::Frame { function: at.function, pc: at.pc }).collect();
+    if hold.as_mut().expect("a debugger").arrive(frames) == crate::debug::After::Go {
+        return false;
+    }
+    let (runtime, _) = unsafe { parts(ctx) };
+    runtime.exhaust(unsafe { &mut *ctx }, crate::budget::Exhausted::Interrupted);
+    true
+}
+
 /// The loop: run the activation on top until the one at `base` returns (its result) or the run fails or stops
 /// (0, the status set, every activation above `base` left).
 ///
-/// `ctx` and `interp` as for [`parts`]; the activation at `base` was just entered.
-fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
+/// `ctx` and `interp` as for [`parts`]; the activation at `base` was just entered. `HELD`: the run has a debugger.
+fn run<const HELD: bool>(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
     let runtime: *mut Runtime = unsafe { (*ctx).runtime };
     macro_rules! rt {
         () => {
@@ -1173,6 +1204,14 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
         }};
     }
     loop {
+        #[cfg(not(target_family = "wasm"))]
+        if HELD {
+            // A `destroy` or a callback runs inside an instruction that no call published.
+            it!().activations.last_mut().expect("an activation").pc = pc as u32;
+            if it!().hold.as_ref().is_some_and(|hold| hold.is_place(function, pc)) && held(ctx, interp) {
+                fail!();
+            }
+        }
         let instruction = &code[pc];
         #[cfg(test)]
         tests::executed(instruction.mnemonic());

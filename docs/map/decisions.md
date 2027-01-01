@@ -35,6 +35,9 @@ every command, so the rest is lowered too and then dropped. A file without `main
   value is not there on every way, such as in the cleanup after a failure. Names the compiler makes are not shown, `$` of a short action is.
 - `self` in a constructor is the fields bound so far. In a successor it is the old object, and the new fields stand beside it.
 - `InstKind::Scope` does not count as a use of the values it names: `futures.rs` and the ownership steps would decide differently.
+- One `okkama` with both loops, no second build for the debugger (#1865): it costs 52 KB.
+- Only the VM thread reads the runtime, and only while it is stopped. An order names the stop it speaks of; one for another stop is refused.
+- A debugger that goes away ends the run, as an interrupt does.
 - P0 keeps the metadata in memory. Attach, several processes, JIT and recording are in the Backlog.
 
 ## `run` and `build` leave out the imports of tests (#1934, 2027-01-01)

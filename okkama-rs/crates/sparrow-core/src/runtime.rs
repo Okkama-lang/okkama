@@ -354,6 +354,14 @@ impl Runtime {
         };
     }
 
+    /// #1865: a debugger holds this run, which is on the interpreter without tiers.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn hold(&mut self, hold: crate::debug::Hold) {
+        let interp = self.interp.as_ref().expect("the interpreter").ptr();
+        // SAFETY: a live interpreter, and nothing runs yet.
+        unsafe { (*interp).hold = Some(Box::new(hold)) };
+    }
+
     /// A new closure of `closure`'s function over the same captures (`worker.bind`).
     pub(crate) fn closure_copy(&mut self, closure: Word) -> Word {
         let function = heap::payload(self.heap.header_of(closure));
