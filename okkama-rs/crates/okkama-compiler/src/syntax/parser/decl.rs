@@ -1071,6 +1071,7 @@ impl Parser<'_> {
             TokenKind::LeftBrace,
             &format!("Expect \"{{\" before {context}."),
         )?;
+        let start = self.pos;
         let mut depth = 1usize;
         loop {
             if self.is_at_end() {
@@ -1082,6 +1083,7 @@ impl Parser<'_> {
                 TokenKind::RightBrace => {
                     depth -= 1;
                     if depth == 0 {
+                        self.skipped.push(start..self.pos);
                         return Ok(open.span.to(token.span));
                     }
                 }

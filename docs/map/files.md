@@ -2,7 +2,7 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 48 files, 32590 lines
+## front — 48 files, 32626 lines
 
 - `okkama-compiler/src/analysis/flow.rs` 1179 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 123 — Семантический анализ: всё, что можно проверить до исполнения.
@@ -37,13 +37,13 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/syntax/regex.rs` 492 — Regex literals (#1546): `m/…/`, `s/…/…/` and `qr/…/`, each also with braces (`m{…}`, `s{…}{…}`, `qr{…}`).
 - `okkama-compiler/src/syntax/token.rs` 459 — Tokens produced by the lexer.
 - `okkama-compiler/src/syntax/ast/expr.rs` 414 — Expressions.
-- `okkama-compiler/src/syntax/ast/mod.rs` 298 — The typed abstract syntax tree.
+- `okkama-compiler/src/syntax/ast/mod.rs` 299 — The typed abstract syntax tree.
 - `okkama-compiler/src/syntax/ast/stmt.rs` 139 — Statements and blocks.
 - `okkama-compiler/src/syntax/ast/types.rs` 54 — Type expressions and action result specifications.
 - `okkama-compiler/src/syntax/lexer/mod.rs` 927 — The Okkama lexer.
-- `okkama-compiler/src/syntax/parser/decl.rs` 973 — Module items and object/role members.
+- `okkama-compiler/src/syntax/parser/decl.rs` 975 — Module items and object/role members.
 - `okkama-compiler/src/syntax/parser/expr.rs` 1678 — Expressions.
-- `okkama-compiler/src/syntax/parser/mod.rs` 603 — The Okkama parser.
+- `okkama-compiler/src/syntax/parser/mod.rs` 636 — The Okkama parser.
 - `okkama-compiler/src/syntax/parser/stmt.rs` 669 — Blocks and statements.
 - `okkama-compiler/src/syntax/parser/types.rs` 195 — Type expressions, result specifications and generic parameter lists.
 - `okkama-compiler/src/syntax/print/build.rs` 688 — Conversion of the typed AST into the printer [`Node`] description.
@@ -53,7 +53,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/syntax/print/tree.rs` 95 — The `tree` format: an indented tree with node kinds and labelled fields.
 - `okkama-compiler/src/syntax/regex/explain.rs` 415 — Why a pattern or a replacement is refused, in words, and the text that mends it (#1546). The runtime's parser 
 
-## lower — 17 files, 14348 lines
+## lower — 17 files, 14352 lines
 
 - `okkama-compiler/src/lowering/builder.rs` 258 — Построение тела функции OIR.
 - `okkama-compiler/src/lowering/ctx.rs` 1647 — Контекст lowering из THIR: специализации, функции, объявления OIR.
@@ -61,10 +61,10 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/lowering/futures.rs` 204 — Conservative unique-cache proofs, independent of optional OIR passes (#581).
 - `okkama-compiler/src/lowering/intrinsics.rs` 413 — Intrinsics std `async/*` (OIR-1 §14.2): действия и конструкторы объектов,
 - `okkama-compiler/src/lowering/mod.rs` 1227 — Lowering: проверенная программа (THIR анализа, `lower_analyzed`) → модуль OIR-2.
-- `okkama-compiler/src/lowering/modules.rs` 337 — Загрузка импортов и связывание модулей программы (OIR-1 §2).
+- `okkama-compiler/src/lowering/modules.rs` 340 — Загрузка импортов и связывание модулей программы (OIR-1 §2).
 - `okkama-compiler/src/lowering/natives.rs` 97 — A native declaration against the runtime's native table (#1098): a
 - `okkama-compiler/src/lowering/sort_keys.rs` 123 — The fields an object is ordered by, read from the body of its `order` (#1932).
-- `okkama-compiler/src/lowering/std_paths.rs` 585 — Пути `std.…`: объявление стандартной библиотеки без импорта, как `std::`
+- `okkama-compiler/src/lowering/std_paths.rs` 586 — Пути `std.…`: объявление стандартной библиотеки без импорта, как `std::`
 - `okkama-compiler/src/lowering/body/adapters.rs` 788 — Адаптеры встроенных значений к стандартным ролям (§9.9, §12): массив как
 - `okkama-compiler/src/lowering/body/builtins.rs` 199 — Builtins built from existing instructions (#210, #211, #231): searches and
 - `okkama-compiler/src/lowering/body/calls.rs` 1004 — Вызовы: actions объектов и ролей, конструкторы, natives, builtins,

@@ -2466,6 +2466,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - Blade runs `[[generate]]` code generators before build, run, test and check, and with `blade generate`: each input file becomes an Okkama module under `target/generated/`, regenerated only when its input, generator or toolchain changes. New `blade test` and `blade check` (#1621).
 
 ### Fixed
+- `run` and `build` no longer look for a module that only the tests of a file import, so a program runs where the modules of its tests are absent
+  (#1934). `check` and `run -t` still load it, and an import that nothing uses is loaded as before.
 
 - A quotient with a name that is only asked for its whole part, `let share = total / n; share.int()`, is one whole division as
   `(total / n).int()` is, and takes 1 ns instead of 52 (#1909). A zero divisor fails where the division is written, as before.

@@ -59,6 +59,7 @@ pub(super) fn desugar(program: &mut ast::Program) -> Result<(), LoweringError> {
             }),
             take: Vec::new(),
             uses: Vec::new(),
+            tests_only: false,
             span,
         });
     }

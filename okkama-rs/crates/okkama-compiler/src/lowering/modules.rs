@@ -278,6 +278,9 @@ impl Walk<'_> {
             let index = frame.next - 1;
             let frame = stack.last().expect("frame");
             let import = &frame.program().imports[index];
+            if import.tests_only {
+                continue;
+            }
             let folder = if file.is_none() { import.folder().map(str::to_string) } else { None };
             let path = file.unwrap_or_else(|| import.path.literal.value.clone());
             let (path_span, span) = (import.path.span, import.span);

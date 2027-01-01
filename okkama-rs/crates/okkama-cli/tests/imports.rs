@@ -184,3 +184,91 @@ fn a_pattern_of_an_enum_that_is_not_imported_says_so() {
     let said = report("import \"./other\" take Shape;\n", top);
     assert!(said.contains("Pattern Shape.round(r) cannot match a value of type Shape") && !said.contains("not imported"), "{said}");
 }
+
+/// `okkama COMMAND main.ok` in `dir`.
+fn okkama(dir: &Path, command: &str) -> Output {
+    tree::okkama().arg(command).arg("main.ok").current_dir(dir).output().unwrap()
+}
+
+/// What `okkama run` of the directory's `main.ok` prints.
+fn ran(dir: &Path) -> String {
+    let output = okkama(dir, "run");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// #1934: what only the tests of a file name is theirs: a program runs and builds without loading it, here without
+/// the module there at all. `check` and `run -t` read the tests, so they need it.
+#[test]
+fn a_program_loads_nothing_that_only_tests_name() {
+    let dir = WorkDir::new();
+    let root = dir.files(&[
+        (
+            "main.ok",
+            "module app;\nimport \"io/stdout\" take Stdout;\nimport \"thing\" take Thing;\nimport \"absent\" take Sample;\n\
+             main() is int { Stdout().write(Thing().size()); 0; }\ntest \"a sample\" { Sample(); }\n",
+        ),
+        (
+            "thing.ok",
+            "module thing;\nimport \"absent\" as gone;\nimport \"absent\" take Sample;\nobject Thing {\n    Thing();\n    size() is int { 1; }\n    \
+             test \"a sample\" { let text = `{Sample()}`; gone.Other(); }\n}\n",
+        ),
+    ]);
+    assert_eq!(ran(root), "1");
+    let built = tree::okkama().args(["build", "main.ok", "-o", "main.spb"]).current_dir(root).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    for command in [&["check"][..], &["run", "-t"]] {
+        let output = tree::okkama().args(command).arg("main.ok").current_dir(root).output().unwrap();
+        assert!(!output.status.success(), "{command:?}");
+        let said = [output.stdout, output.stderr].concat();
+        assert!(String::from_utf8_lossy(&said).contains("semantic error: Import \"absent\" not found"), "{command:?}: {}", String::from_utf8_lossy(&said));
+    }
+}
+
+/// #1934: an import that the program names anywhere, or that nothing names, is loaded as before.
+#[test]
+fn a_program_loads_what_it_names_and_what_nothing_names() {
+    for (line, named) in [
+        ("import \"absent\" take Sample;", "object Held { has one is Sample; }"),
+        ("import \"absent\" take Sample;", "object Held { Held(); text() is string { `{Sample().text()}`; } }"),
+        ("import \"absent\" as gone;", "object Held { Held(); make() is void { gone.Sample(); } }"),
+        ("import \"absent\" take Sample;", "role Held { text() is string; fake { text() is string { Sample().text(); } } }"),
+        ("import \"absent\" take Other;", ""),
+    ] {
+        let dir = WorkDir::new();
+        let text = format!("module app;\n{line}\nmain() is int {{ 0; }}\n{named}\ntest \"a sample\" {{ Sample(); gone.Sample(); }}\n");
+        let output = okkama(dir.files(&[("main.ok", &text)]), "run");
+        assert_eq!(output.status.code(), Some(1), "{text}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("main.ok:2:1: semantic error: Import \"absent\" not found"), "{text}{stderr}");
+    }
+}
+
+/// #1934: of a folder, a program loads the files whose names it writes outside the tests.
+#[test]
+fn a_program_loads_of_a_folder_what_it_names_outside_tests() {
+    let dir = WorkDir::new();
+    std::fs::create_dir(dir.0.join("parts")).unwrap();
+    std::fs::write(dir.0.join("parts/one.ok"), "module parts/one;\nobject One { One(); size() is int { 1; } }\n").unwrap();
+    std::fs::write(dir.0.join("parts/two.ok"), "module parts/two;\nimport \"absent\" take Sample;\nobject Two { Two(); make() is void { Sample(); } }\n").unwrap();
+    let root = dir.files(&[(
+        "main.ok",
+        "module app;\nimport \"io/stdout\" take Stdout;\nimport \"parts/*\";\nmain() is int { Stdout().write(parts.One().size()); 0; }\n\
+         test \"two\" { parts.Two(); }\n",
+    )]);
+    assert_eq!(ran(root), "1");
+    assert_eq!(okkama(root, "check").status.code(), Some(1));
+}
+
+/// #1934: `ordering()` and `order()` are there once `compare` is loaded, whoever names what it takes.
+#[test]
+fn the_order_of_values_needs_no_name_of_its_module() {
+    let dir = WorkDir::new();
+    let root = dir.files(&[(
+        "main.ok",
+        "module app;\nimport \"io/stdout\" take Stdout;\nimport \"compare\" take Order;\n\
+         main() is int { Stdout().write([2, 1].ordering().map() -> n { n.string(); }.join(\" \")); 0; }\n\
+         test \"less\" { test.equal(1.order(2), Order.less); }\n",
+    )]);
+    assert_eq!(ran(root), "1 2");
+}

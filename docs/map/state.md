@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1934 — a program does not load what only tests import (2027-01-01)
+
+- `Parser::leave_to_tests` (`syntax/parser/mod.rs`): a production parse keeps the token ranges of the test bodies it skips and marks an import
+  `tests_only` when its names stand there and nowhere else. `modules.rs` `imports_of` leaves it out. A folder's `uses` lose the names of tests.
+- Of 2094 imports of std 112 are such. `json` loads 17 modules instead of 30, `web/app` 200 instead of 207. A module whose hidden objects serve its
+  tests (`net/tcp`) keeps its imports. The start time of these programs did not change measurably. Tests: `okkama-cli/tests/imports.rs`.
+
 ## #1909, #1919 — a named quotient is a whole division (2027-01-01)
 
 - `okkama-compiler/src/ir/quotients.rs`, in the pass `fold` after inlining and the scalar pass: a `rat.new` read by nothing but `cvt` to int becomes

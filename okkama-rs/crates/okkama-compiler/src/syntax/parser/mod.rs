@@ -136,7 +136,13 @@ pub(crate) struct Parser<'s> {
     /// Positions of the `>` that `split_greater` cut off a compound token, in order: a trial parse
     /// that backtracks puts the tokens back together (`unsplit_since`).
     splits: Vec<usize>,
+    /// The tokens of the test bodies a production parse skipped, in order.
+    skipped: Vec<std::ops::Range<usize>>,
 }
+
+/// Modules a program may need without writing a name of theirs: `ordering()`, `order()` and `cursor()` of a builtin
+/// value exist once these are loaded.
+const UNNAMED_USE: [&str; 2] = ["compare", "collections/iteration"];
 
 impl<'s> Parser<'s> {
     fn new(text: &'s str, mut tokens: Vec<Token>, options: ParseOptions) -> Self {
@@ -163,6 +169,7 @@ impl<'s> Parser<'s> {
             damaged: false,
             if_values: std::collections::HashSet::new(),
             splits: Vec::new(),
+            skipped: Vec::new(),
         }
     }
 
@@ -304,6 +311,7 @@ impl<'s> Parser<'s> {
         while !self.is_at_end() {
             items.push(self.module_item()?);
         }
+        self.leave_to_tests(&mut imports);
         let end = self.peek().span.end;
         Ok(Program {
             span: Span::new(module.span.start, end),
@@ -403,6 +411,7 @@ impl<'s> Parser<'s> {
             alias,
             take,
             uses: Vec::new(),
+            tests_only: false,
             span: keyword.to(semicolon.span),
         };
         if import.folder().is_some() && import.take.is_empty() {
@@ -410,7 +419,7 @@ impl<'s> Parser<'s> {
                 let path = &import.path.literal.value;
                 return Err(self.error_at(&path_token, format!("Import \"{path}\" has no folder name for a namespace: add `as NAME` or `take`.")));
             }
-            import.uses = self.qualified_names(import.namespace());
+            import.uses = self.qualified_names(&self.tokens, import.namespace());
         }
         Ok(import)
     }
@@ -428,13 +437,45 @@ impl<'s> Parser<'s> {
         Err(self.error_at(token, message))
     }
 
-    /// Every `NAME` the file writes as `namespace.NAME`, once, in order.
-    fn qualified_names(&self, namespace: &str) -> Vec<String> {
+    /// After a production parse: an import whose names only the skipped tests write is theirs alone (#1934), and a
+    /// folder's import takes the names the rest of the file writes. An import that nothing writes stays as it is.
+    fn leave_to_tests(&self, imports: &mut [ImportDecl]) {
+        let (Some(last), false) = (imports.last(), self.skipped.is_empty()) else { return };
+        // The items: the imports name what they take.
+        let mut from = self.tokens.partition_point(|token| token.span.start < last.span.end);
+        let mut kept = Vec::new();
+        let mut tests = Vec::new();
+        for skipped in &self.skipped {
+            kept.push(&self.tokens[from..skipped.start]);
+            tests.push(&self.tokens[skipped.clone()]);
+            from = skipped.end;
+        }
+        kept.push(&self.tokens[from..]);
+        let writes = |parts: &[&[Token]], name: &str| parts.iter().any(|part| part.iter().any(|token| self.lexeme(token) == name));
+        for import in imports.iter_mut().filter(|import| !UNNAMED_USE.contains(&import.path.literal.value.as_str())) {
+            let named = |parts: &[&[Token]]| {
+                writes(parts, import.namespace()) || import.take.iter().any(|name| writes(parts, &name.text))
+            };
+            import.tests_only = named(&tests) && !named(&kept);
+            if !import.uses.is_empty() {
+                let mut uses: Vec<String> = Vec::new();
+                for name in kept.iter().flat_map(|part| self.qualified_names(part, import.namespace())) {
+                    if !uses.contains(&name) {
+                        uses.push(name);
+                    }
+                }
+                import.uses = uses;
+            }
+        }
+    }
+
+    /// Every `NAME` that `tokens` write as `namespace.NAME`, once, in order.
+    fn qualified_names(&self, tokens: &[Token], namespace: &str) -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
-        for (at, three) in self.tokens.windows(3).enumerate() {
+        for (at, three) in tokens.windows(3).enumerate() {
             if three[1].kind == TokenKind::Dot
                 && self.lexeme(&three[0]) == namespace
-                && (at == 0 || self.tokens[at - 1].kind != TokenKind::Dot)
+                && (at == 0 || tokens[at - 1].kind != TokenKind::Dot)
             {
                 let name = self.lexeme(&three[2]);
                 if !names.iter().any(|known| known == name) {

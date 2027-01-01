@@ -271,6 +271,11 @@ change what the library's modules see. A program that shadows a library
 module cannot also name it by a `std.` path. One program has one file for one
 module path.
 
+An import that only the tests of a file need costs the program nothing.
+`okkama run` and `okkama build` leave out a module whose names stand in
+`test` blocks alone; `okkama check` and `okkama run -t` load it, so a wrong
+import is still found.
+
 The import graph is bounded: at most 1,024 nested imports from the root,
 16,384 modules and 256 MiB of module sources. An import that crosses a bound
 is an error at that import. The bounds exist because compiling an untrusted

@@ -1,5 +1,12 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## `run` and `build` leave out the imports of tests (#1934, 2027-01-01)
+
+- Left out is an import whose names occur in `test` bodies and nowhere else. One that occurs nowhere is loaded, so a wrong one is an error as before.
+- The rule reads words, not meanings: a field of the same name keeps the import. That only costs time.
+- `compare` and `collections/iteration` always stay: `ordering()`, `order()` and `cursor()` need them loaded and name nothing of theirs.
+- `check` and `run -t` load everything. A `fake` is code of every build (#1494), so its imports stay.
+
 ## A `reduce` owns what its steps make (#1852, 2027-01-01)
 
 - The start of a map accumulator belongs to whoever gave it; every later value to the `reduce` alone. So the builder begins with the entries of the

@@ -5046,6 +5046,10 @@ Hidden directories, `target/` and `pkg/` are never searched for inputs.
   folder's import. Only the files whose names are used are loaded, so the
   others can neither break the build nor close a cycle. `*` is the whole last
   part of the path: `"*"`, `"db/p*"` and `"*/pool"` are syntax errors.
+- **Imports of tests:** `okkama run` and `okkama build` leave out an import
+  whose names only the `test` blocks of the file use: the module is not looked
+  up, and may be absent. `okkama check` and `okkama run -t` load it. An import
+  whose names stand nowhere is loaded by every command.
 - **Dependency closure:** selected declarations keep the transitive closure
   needed for registration and execution, but it creates no consumer bindings.
   Constructors, actions, defaults, lifecycle blocks, and role fakes resolve

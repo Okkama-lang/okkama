@@ -106,6 +106,9 @@ pub struct ImportDecl {
     /// For a folder (`"DIR/*"`, #1534) without `take`: every `NAME` the file writes as `namespace.NAME`. The walk of
     /// the imports loads the folder's files that declare them.
     pub uses: Vec<String>,
+    /// In a production parse: only the skipped tests of the file write its names (#1934). The walk of the imports
+    /// leaves it out.
+    pub tests_only: bool,
     pub span: Span,
 }
 
