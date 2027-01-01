@@ -14,10 +14,17 @@ module message/header v2.0.0;
 //     head.headers().text("Subject");
 //     message.slice(head.end(), message.size());      // the body
 //
-// Names are printable ASCII without `:`, and so are values, with spaces and tabs. A value beyond ASCII is written with
-// EncodedWord of `mime/word`; MailMessage of `mail/message` does so itself.
+// Names are printable ASCII without `:`, and so are values that a program writes, with spaces and tabs. A value beyond ASCII is
+// written with EncodedWord of `mime/word`; MailMessage of `mail/message` does so itself.
+//
+// A message that is received may have such a value as it is: in UTF-8 (RFC 6532), or in an old charset. What is not UTF-8 is
+// read in the charset that the Content-Type of the same head names, and as Latin-1 when it names none or a wrong one. The bytes
+// stay at hand, and are what is sent on:
+//
+//     Charset("koi8-r").decoded(field.bytes());       // for a program that knows better
 
-import "encoding/binary" take ByteRange, ByteSearch;
+import "encoding/binary" take ByteSearch;
+import "encoding/charset" take Charset, Latin1Decoded, Latin1Encoded;
 import "encoding/error" take EncodingError;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
 import "error" take InvalidArgument;
@@ -36,6 +43,8 @@ enum MessageError is Error = (
 // One field: a name and a value.
 object MessageHeader {
     has name, key, value is string;
+    // The value as it came, when it has bytes beyond ASCII; empty otherwise.
+    has received is @byte;
 
     // name with value; MessageError.field for a name or a value that is not one. The lines of a folded value are joined, and
     // spaces and tabs around it are removed.
@@ -55,6 +64,26 @@ object MessageHeader {
                 else throw MessageFieldFault(name: name, value: value).error();
             joined =~ s/^[ \t]+|[ \t]+$//g;
         };
+        received = [];
+    }
+
+    // name with a value as another program sent it, which may be beyond ASCII: in UTF-8, or else in charset, or else in Latin-1.
+    // MessageError.field for a name that is not one, and for a control in the value.
+    MessageHeader(name is string, value is @byte, charset is string = "ISO-8859-1") {
+        // Latin-1 is one character for one byte.
+        let joined = Latin1Decoded(value).string() =~ s/\r?\n([ \t])/$1/g;
+        let plain = joined =~ s/[^\t\x{20}-\x{7e}\x{80}-\x{ff}]/?/g;
+        confirm name =~ m/^[\x{21}-\x{39}\x{3b}-\x{7e}]+$/
+            && !name.contains("\n")
+            && plain == joined
+            else throw MessageFieldFault(name: name, value: joined =~ s/[\x{80}-\x{ff}]/?/g)
+            .error();
+        self.name = name;
+        key = name.lower();
+        let trimmed = joined =~ s/^[ \t]+|[ \t]+$//g;
+        let bytes = Latin1Encoded(trimmed).bytes();
+        received = bytes;
+        self.value = ReceivedText(bytes, charset).string();
     }
 
     // The name as it was spelled.
@@ -66,8 +95,34 @@ object MessageHeader {
     // The value on one line.
     value() is string { value; }
 
+    // The value on one line in bytes, as they came when it was received.
+    bytes() is @byte {
+        if received.size() > 0: received else: Utf8Encoded(value).bytes();
+    }
+
     // Whether this is the field name, in any case.
     named(name is string) is bool { key == name.lower(); }
+}
+
+// Bytes that are text in some charset.
+hidden object ReceivedText {
+    has origin is @byte;
+    has charset is string;
+
+    ReceivedText(origin is @byte, charset is string) {
+        self.origin = origin;
+        self.charset = charset;
+    }
+
+    string() is string {
+        for ["UTF-8", charset] -> name {
+            try {
+                return Charset(name).decoded(origin);
+            }
+            catch _not_in_it is EncodingError {}
+        }
+        Latin1Decoded(origin).string();
+    }
 }
 
 // Where a name or a value is wrong. It is looked for only when one is.
@@ -196,23 +251,27 @@ object MessageHeaders does Adding<MessageHeader, MessageHeaders>,
     bytes(limit is int = 1048576) is @byte {
         confirm limit >= 0
             else throw InvalidArgument.because("a limit of header bytes must be nonnegative");
-        let lines is @string = fields.map() -> field {
-            let line = field.name() + ": " + field.value();
-            if line.length() <= 78 {
-                line;
-            }
-            else {
-                FoldedMessageLine(name: field.name(), origin: line).string();
-            }
-        };
-        let text = if lines.size() == 0 {
-            "";
-        }
-        else {
-            lines.join("\r\n") + "\r\n";
-        };
+        let text = self.lines(false);
         confirm text.length() <= limit else throw MessageError.too_many("bytes");
-        Utf8Encoded(text).bytes();
+        let bytes = Utf8Encoded(text).bytes();
+        if bytes.size() == text.length() {
+            return bytes;
+        }
+        // A field that came beyond ASCII goes as it came.
+        let sent = self.lines(true);
+        confirm sent.length() <= limit else throw MessageError.too_many("bytes");
+        Latin1Encoded(sent).bytes();
+    }
+
+    // The fields, each on its lines. In bytes one character of Latin-1 is one byte of a value.
+    hidden lines(in_bytes is bool) is string {
+        let lines is @string = fields.map() -> field {
+            let value = if in_bytes: Latin1Decoded(field.bytes()).string() else: field.value();
+            let line = field.name() + ": " + value;
+            if line.length() <= 78: line else: FoldedMessageLine(name: field.name(), origin: line)
+                .string();
+        };
+        if lines.size() == 0: "" else: lines.join("\r\n") + "\r\n";
     }
 }
 
@@ -339,28 +398,36 @@ hidden object MessageHeadLines {
     end() is int { end; }
 
     headers() is MessageHeaders {
-        let text = try {
-            ByteRange(origin, start, blank).text();
-        }
-        catch EncodingError.malformed(_, offset) {
-            throw MessageError.field("", start + offset, "a byte that is not text");
-        };
-        if text == "" {
+        if start == blank {
             return MessageHeaders([], limit);
         }
-        let lines = (text =~ s/\r?\n([ \t])/$1/g).split("\n");
+        // Latin-1 is one character for one byte, so a value in any charset comes through the lines whole.
+        let text = Latin1Decoded(origin.slice(start, blank)).string();
+        let joined = text =~ s/\r?\n([ \t])/$1/g;
+        let lines = joined.split("\n");
         let count = if text.ends_with("\n"): lines.size() - 1 else: lines.size();
+        let charset = if text =~ m/[\x{80}-\x{ff}]/ {
+            joined =~ m/^Content-Type:[^\n]*;[ \t]*charset[ \t]*=[ \t]*"?([^";\s]+)/im else "ISO-8859-1";
+        }
+        else {
+            "";
+        };
         let fields is @MessageHeader = (0..count)
-            .map() -> index { self.field(index, lines[index]); };
+            .map() -> index { self.field(index, lines[index], charset); };
         MessageHeaders(fields, limit);
     }
 
-    hidden field(index is int, line is string) is MessageHeader {
+    // charset is "" in a head that is all ASCII.
+    hidden field(index is int, line is string, charset is string) is MessageHeader {
         let colon = line.find(":") else throw self.fault(index, "", "a line without a colon");
         let name = line.slice(0, colon);
         let end = if line.ends_with("\r"): line.length() - 1 else: line.length();
         try {
-            MessageHeader(name, line.slice(colon + 1, end));
+            let value = line.slice(colon + 1, end);
+            if charset != "" && value =~ m/[\x{80}-\x{ff}]/ {
+                return MessageHeader(name, Latin1Encoded(value).bytes(), charset);
+            }
+            MessageHeader(name, value);
         }
         catch MessageError.field(_, _, reason) {
             throw self.fault(index, name, reason);
@@ -509,11 +576,49 @@ test "a head ends at the empty line" {
     test.is(part.end(), 25);
 }
 
+test "a head beyond ASCII is read in UTF-8, in the charset of the message or as Latin-1, and goes on as it came" {
+    let head = (subject is @byte, rest is string) is MessageHead {
+        MessageHead(
+            Utf8Encoded("To: a\r\nSubject: ").bytes() + subject +
+                Utf8Encoded("\r\n x\r\n" + rest + "\r\n").bytes()
+        );
+    };
+    let russian = Charset("koi8-r").encoded("Обед");
+    let typed = "Content-Type: text/plain;\r\n charset=\"KOI8-R\"\r\n";
+    for [
+        [Utf8Encoded("Обед").bytes(), Utf8Encoded("Обед").bytes()],
+        [russian, russian]
+    ] -> given {
+        let fields = head(given[0], typed).headers();
+        test.is(fields.text("Subject"), "Обед x");
+        test.is(fields.items()[1].bytes(), given[1] + Utf8Encoded(" x").bytes());
+        test.is(fields.items()[0].bytes(), Utf8Encoded("a").bytes());
+        let sent = MessageHead((fields - "To").bytes()).headers();
+        test.is(sent.items()[0].bytes(), fields.items()[1].bytes());
+        test.is(sent.text("Subject"), "Обед x");
+    }
+    for ["", "Content-Type: text/plain; charset=none-such\r\n"] -> rest {
+        test.is(head([233.byte()], rest).headers().text("Subject"), "é x");
+    }
+    test.is(MessageHeader("X", [152.byte()], "windows-1251").value(), "\u{98}");
+    test.is(MessageHeader("X", Utf8Encoded(" a\r\n b ").bytes()).value(), "a b");
+    for [[233, 10, 66], [0], [127]] -> wrong {
+        test.throws(MessageError) {
+            MessageHeader("X", wrong.map() -> code { code.byte(); });
+        };
+    }
+    let long = MessageHeaders(MessageHeader("X", Utf8Encoded("слово ".repeat(40)).bytes()));
+    for Utf8Decoded(long.bytes()).string().split("\r\n") -> line {
+        test.ok(Utf8Encoded(line).bytes().size() <= 78);
+    }
+}
+
 test "a wrong head says where the field begins" {
     for [
         ["To: a\r\n b\r\nno colon\r\n\r\n", "11"],
         [" To: a\r\n\r\n", "0"],
-        ["To: a\r\nX: \u{e9}\r\n\r\n", "7"],
+        ["To: a\r\nX: \u{e9}\u{1}\r\n\r\n", "7"],
+        ["To: a\r\nX\u{e9}: b\r\n\r\n", "7"],
         ["To: a\rb\r\n\r\n", "0"]
     ] -> given {
         try {

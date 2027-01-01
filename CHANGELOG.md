@@ -61,6 +61,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **Mail with raw letters in its head is read (#1887).** A subject, a name or the name of a file in UTF-8 without encoding, or in the charset of an old program, no
+  longer makes the whole message an error. `field.bytes()` has the value as it came, and it is sent on so.
+
 - **A client sends a form with files (#1891).** `MultipartBody` is a content made of parts, and a part is a text, a file or any other content. A file is read
   while it is sent, so its size does not matter: 100 MB take 41 ms on one machine. `FileBody` is a file that is a body by itself.
 

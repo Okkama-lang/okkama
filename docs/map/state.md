@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1887 — mail heads beyond ASCII (2027-01-01)
+
+- `message/header`: `MessageHeader.received` has the bytes of a value beyond ASCII; `MessageHeadLines` reads the head as Latin-1, one character for a byte, and
+  each such value by `ReceivedText`.
+
 ## #1891 — a client sends forms with files (2027-01-01)
 
 - `http/form`: `MultipartBody`, `FileBody` and the constructors of `FormPart` for a part to send. `JoinedBody` sends several bodies as one, `FileReading` a file.

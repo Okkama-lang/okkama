@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A raw head is read and kept as bytes (#1887, 2027-01-01)
+
+- Lenient in reading, strict in writing: a value beyond ASCII can come only in bytes. It is shown as UTF-8, else in the charset of the message, else as Latin-1,
+  and never lost: the field is sent on as it came.
+
 ## One `FormPart` for both sides (#1891, 2027-01-01)
 
 - What a server reads and what a client sends are the same object, so a part can be sent on. `MultipartBody` is a `Content` like `JsonBody` and `FormBody`.

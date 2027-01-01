@@ -8,6 +8,26 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## Second pass, `message` and `mail`, heads beyond ASCII: #1887. Done 2027-01-01
+
+**What was wrong.** A message whose head has letters beyond ASCII as they are was refused whole. RFC 6532 allows UTF-8 there, and older programs send the bytes
+of a local charset, so such a message in a mailbox could not be opened at all.
+
+**API.** Nothing is renamed. New: `field.bytes()`, the value as it came; `MessageHeader(name, bytes, charset)`, a field as another program sent it;
+`data.beyond_ascii()` of `SmtpData`.
+
+**Behaves differently.**
+- A value that is received is read as UTF-8; when it is not, in the charset that the Content-Type of the same head names; when there is none, or the
+  bytes are not in it, as Latin-1. So `subject()`, `addresses()` and `filename()` work for such a message.
+- Such a field is sent on with the bytes it came with, also after another field was added or taken away.
+- SMTP says `SMTPUTF8` for such a head when the server offers it, and sends it as it is when not.
+- `MessageHeader(name, text)` takes ASCII alone, as before: what a program writes beyond it is an `EncodedWord`.
+
+**Speed.** The head of seven fields in ASCII: 5.4 → 5.8 µs to read, 0.31 to write, as before. With a name and a subject in raw UTF-8: 8.9 and 1.9.
+
+**Decided.** The fallback is the charset of the message and not a parameter: the sender of a raw head used the charset of its text. A program that knows
+better has the bytes.
+
 ## Second pass, `http/form`, a client sends a form: #1891. Done 2027-01-01
 
 **What was wrong.** A client could send a `FormBody`, which has no files. For a file a program had to write the boundaries and the heads of the parts itself,

@@ -782,7 +782,13 @@ hidden object SmtpMailCommand {
         "MAIL FROM:<" + envelope.sender() + ">" +
             (if offered.has("SIZE"): " SIZE=" + size.string() else: "") +
             self.needed(data.eight_bit(), "8BITMIME", " BODY=8BITMIME") +
-            self.needed(envelope.international(), "SMTPUTF8", " SMTPUTF8");
+            self.needed(self.international(), "SMTPUTF8", " SMTPUTF8");
+    }
+
+    // An address beyond ASCII needs SMTPUTF8. A head that came so is announced when the server knows the word, and goes to
+    // another server as it is, as mail servers pass such heads to each other.
+    hidden international() is bool {
+        envelope.international() || (offered.has("SMTPUTF8") && data.beyond_ascii());
     }
 
     hidden needed(needed is bool, extension is string, parameter is string) is string {

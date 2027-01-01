@@ -43,6 +43,12 @@ object SmtpData does ByteSource {
     // Whether it has bytes beyond ASCII, or a part that says so: a server without 8BITMIME does not take it.
     eight_bit() is bool { text =~ m/[^\x{0}-\x{7f}]/ || self.encoded(TransferEncoding.eight_bit); }
 
+    // Whether its head has bytes beyond ASCII, as another program sent it.
+    beyond_ascii() is bool {
+        let end = text.find("\n\n") else text.length();
+        text.slice(0, end) =~ m/[^\x{0}-\x{7f}]/;
+    }
+
     // Whether it has a binary part or a NUL: DATA cannot carry it.
     binary() is bool { text.contains("\u{0}") || self.encoded(TransferEncoding.binary); }
 
@@ -68,7 +74,7 @@ test "the data has no Bcc, doubles the dots and ends with one" {
         "Subject: x\r\n\r\n..\r\nand ..\r\n...two\r\n.\r\n"
     );
     test.is(data.size(), Utf8Encoded("Subject: x\r\n\r\n.\r\nand ..\r\n..two\r\n").bytes().size());
-    test.ok(!data.eight_bit());
+    test.ok(!data.eight_bit() && !data.beyond_ascii());
     test.ok(!data.binary());
     let empty = SmtpData(ParsedMail(Utf8Encoded("\r\n.\r\n").bytes()).message());
     test.is(Utf8Decoded(empty.bytes()).string(), "\r\n..\r\n.\r\n");
@@ -90,7 +96,10 @@ test "what the server must take is told" {
         "Content-Transfer-Encoding: 8bit\r\n\r\nHi\r\n--b--\r\n";
     test.ok(SmtpData(ParsedMail(Utf8Encoded(inside).bytes()).message()).eight_bit());
     let high = ParsedMail(Utf8Encoded("Subject: x\r\n\r\né\r\n").bytes()).message();
-    test.ok(SmtpData(high).eight_bit());
+    test.ok(SmtpData(high).eight_bit() && !SmtpData(high).beyond_ascii());
+    let raw = ParsedMail(Utf8Encoded("Subject: é\r\nBcc: a@b.test\r\n\r\nx\r\n").bytes()).message();
+    test.ok(SmtpData(raw).beyond_ascii());
+    test.is(Utf8Decoded(SmtpData(raw).bytes()).string(), "Subject: é\r\n\r\nx\r\n.\r\n");
     test.is(SmtpData(high).size(), 18);
     let binary = ParsedMail(Utf8Encoded("Content-Transfer-Encoding: binary\r\n\r\nx\r\n").bytes())
         .message();

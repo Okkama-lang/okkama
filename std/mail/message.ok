@@ -28,7 +28,7 @@ module mail/message v2.0.0;
 //
 //     message + MessageHeader("In-Reply-To", mail.headers().text("Message-ID"));
 
-import "encoding/charset" take Latin1Decoded;
+import "encoding/charset" take Charset, Latin1Decoded;
 import "encoding/error" take EncodingError;
 import "encoding/hex" take HexEncoded;
 import "encoding/utf" take Utf8Decoded, Utf8Encoded;
@@ -393,6 +393,27 @@ test "a message with files gives its texts and its files" {
     let own = MailMessage(MessageHeaders(MessageHeader("Subject", "Menu")), MimePart("Soup"));
     test.is(own.headers().text("MIME-Version"), "1.0");
     test.is(own.date(), Maybe<MailDate>.none);
+}
+
+test "a message with a head beyond ASCII is read, and goes on with the bytes it came with" {
+    for ["UTF-8", "windows-1251"] -> name {
+        let charset = Charset(name);
+        let wire = charset.encoded(
+            "From: Ада <ada@example.test>\r\nTo: \"Грейс, Х.\" <g@example.test>, b@example.test\r\n" +
+                "Subject: Обед =?UTF-8?B?0LIg?= два\r\nBcc: c@example.test\r\n" +
+                "Content-Type: text/plain; charset=" + name + "; name=\"меню.txt\"\r\n" +
+                "Content-Disposition: attachment; filename=\"меню.txt\"\r\n\r\nСуп"
+        );
+        let mail = ParsedMail(wire).message();
+        test.is(mail.subject(), "Обед в  два");
+        test.is(mail.addresses("From").map($.name()), ["Ада"]);
+        test.is(mail.addresses("To").map($.name()), ["Грейс, Х.", ""]);
+        test.is(mail.part().filename() else "", "меню.txt");
+        test.is(mail.part().text(), "Суп");
+        test.is(mail.bytes(), wire);
+        let sent = charset.decoded((mail - "Bcc").bytes());
+        test.is(sent, charset.decoded(wire).replace("Bcc: c@example.test\r\n", ""));
+    }
 }
 
 test "a message that was read badly says where" {
