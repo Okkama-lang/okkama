@@ -156,7 +156,7 @@ fn settle_where_needed(ctx: &mut ctx::Ctx<'_, '_>, functions: &mut [ir::Function
 /// The `once let` slots left for the whole program (#520): their value type
 /// may reach a resource only through a function value or a role, and that is
 /// decided now, from every closure's captures and every specialization.
-fn check_once_lets(ctx: &ctx::Ctx<'_, '_>, functions: &[ir::Function]) -> std::result::Result<(), (usize, LoweringError)> {
+fn check_once_lets(ctx: &ctx::Ctx<'_, '_>, functions: &[&ir::Function]) -> std::result::Result<(), (usize, LoweringError)> {
     if ctx.once_checks.is_empty() {
         return Ok(());
     }
@@ -218,6 +218,7 @@ pub fn lower_program(program: &ast::Program) -> Result<ir::Module> {
         program,
         imports: Vec::new(),
         source: None,
+        replaces_std: false,
     }];
     let unresolved = program
         .imports
@@ -229,7 +230,7 @@ pub fn lower_program(program: &ast::Program) -> Result<ir::Module> {
             span: import.span,
         })
         .collect();
-    lower_modules(modules, 1, program, unresolved, false)
+    lower_modules(modules, 1, program, unresolved, false, Extent::Whole)
         .map(|(module, _)| module)
         .map_err(|(_, error)| error)
 }
@@ -251,7 +252,7 @@ pub fn lower_linked_with_warnings(
     root_name: &str,
     loader: &mut dyn ModuleLoader,
 ) -> std::result::Result<(ir::Module, Vec<CheckError>), LinkError> {
-    lower_roots(&[(program, root_name, None)], loader, false)
+    lower_roots(&[(program, root_name, None)], loader, false, Extent::Program)
 }
 
 /// Файл многофайлового корневого модуля (§5.1): программа и её исходник.
@@ -275,7 +276,16 @@ pub fn lower_linked_files(
     files: &[RootFile<'_>],
     loader: &mut dyn ModuleLoader,
 ) -> std::result::Result<(ir::Module, Vec<CheckError>), LinkError> {
-    lower_roots(&roots(files), loader, false)
+    lower_roots(&roots(files), loader, false, Extent::Program)
+}
+
+/// [`lower_linked_files`] with every declaration of the root files, those `main` does not reach included: the REPL
+/// starts an action of a cell's object, and a later cell uses what an earlier one declared.
+pub fn lower_linked_whole(
+    files: &[RootFile<'_>],
+    loader: &mut dyn ModuleLoader,
+) -> std::result::Result<(ir::Module, Vec<CheckError>), LinkError> {
+    lower_roots(&roots(files), loader, false, Extent::Whole)
 }
 
 /// [`lower_linked_files`] в тестовом режиме (§14): программы разобраны с
@@ -284,7 +294,7 @@ pub fn lower_linked_tests(
     files: &[RootFile<'_>],
     loader: &mut dyn ModuleLoader,
 ) -> std::result::Result<(ir::Module, Vec<CheckError>), LinkError> {
-    lower_roots(&roots(files), loader, true)
+    lower_roots(&roots(files), loader, true, Extent::Whole)
 }
 
 /// Исходник модуля `module` связанной программы (`None` — его рендерит вызывающий).
@@ -320,6 +330,7 @@ fn lower_roots(
     roots: &[modules::Root<'_>],
     loader: &mut dyn ModuleLoader,
     test_mode: bool,
+    extent: Extent,
 ) -> std::result::Result<(ir::Module, Vec<CheckError>), LinkError> {
     let programs = desugared(roots)?;
     let roots: Vec<modules::Root<'_>> = programs
@@ -331,7 +342,7 @@ fn lower_roots(
     let graph = modules::load_graph(roots, loader)?;
     let sources = modules::source_modules(&graph, roots);
     let first_root = graph.loaded.len();
-    lower_modules(sources, roots.len(), roots[0].0, Vec::new(), test_mode)
+    lower_modules(sources, roots.len(), roots[0].0, Vec::new(), test_mode, extent)
         .map(|(mut module, warnings)| {
             module.debug.first_root = first_root;
             module.debug.sources = (0..first_root + roots.len())
@@ -451,7 +462,7 @@ fn check_roots(
     // A program that `okkama run` rejects at compile time is rejected here
     // too: lowering finds the specialization limit, infinite recursion and
     // what IR lowering does not support yet (#317).
-    if let Err((module, error)) = lower_analyzed(&analysis, roots[0].0, Vec::new(), test_mode, false) {
+    if let Err((module, error)) = lower_analyzed(&analysis, roots[0].0, Vec::new(), test_mode, Extent::Checked) {
         let error = checked_lowering_error(module, &error);
         return Err(Ok(vec![CheckError {
             source: source_of(&graph, roots, module),
@@ -482,6 +493,7 @@ fn lower_modules(
     program: &ast::Program,
     imports: Vec<ir::Import>,
     test_mode: bool,
+    extent: Extent,
 ) -> std::result::Result<(ir::Module, Vec<crate::analysis::SemanticError>), (usize, LoweringError)>
 {
     let analysis = crate::analysis::analyze_mode(modules, roots, test_mode).map_err(|errors| {
@@ -496,7 +508,7 @@ fn lower_modules(
         };
         (first.module, error)
     })?;
-    lower_analyzed(&analysis, program, imports, test_mode, true)
+    lower_analyzed(&analysis, program, imports, test_mode, extent)
 }
 
 /// #1475, when every body is lowered: each `okkama.closure.ready` gets the bound actions whose receiver it checks.
@@ -542,30 +554,26 @@ fn settle_ready_checks(ctx: &ctx::Ctx<'_, '_>, functions: &mut [ir::Function]) {
     }
 }
 
-/// Lowering of an analysed program and the checks that only lowering can
-/// make: the specialization limit, infinite recursion, an invalid IR.
-/// `optimize` runs the OIR passes; `okkama check` lowers without them (#317).
-fn lower_analyzed(
-    analysis: &crate::analysis::Analysis<'_>,
-    program: &ast::Program,
-    imports: Vec<ir::Import>,
-    test_mode: bool,
-    optimize: bool,
-) -> std::result::Result<(ir::Module, Vec<crate::analysis::SemanticError>), (usize, LoweringError)>
-{
-    let root = analysis.registry.entry_module;
-    let mut ctx = ctx::Ctx::new(&analysis.registry, &analysis.bodies);
-    ctx.collect().map_err(|error| (root, error))?;
-    if test_mode {
-        ctx.collect_tests();
-    }
+/// What of the root files a module has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Extent {
+    /// Every declaration, with the OIR passes off: `okkama check` reads the errors only (#317).
+    Checked,
+    /// Every declaration: one program without its imports, and a build with tests.
+    Whole,
+    /// What `main` reaches, as of an imported module (#1933); every declaration when there is no `main`.
+    Program,
+}
+
+/// Lowers the tasks from `first` on, until bodies ask for no more.
+fn lower_tasks(ctx: &mut ctx::Ctx<'_, '_>, first: usize) -> std::result::Result<Vec<ir::Function>, (usize, LoweringError)> {
     // Очередь растёт, пока тела запрашивают специализации и shorthand-формы.
     let mut functions = Vec::new();
-    let mut next = 0;
+    let mut next = first;
     while next < ctx.tasks.len() {
         let module = ctx.task_module(next);
         ctx.current = Some(next);
-        let function = body::lower_task(&mut ctx, ir::FuncId(next)).map_err(|error| (module, error))?;
+        let function = body::lower_task(ctx, ir::FuncId(next)).map_err(|error| (module, error))?;
         if let Some(message) = ctx.overflow.take() {
             return Err((module, LoweringError::invalid(function.span, message)));
         }
@@ -573,32 +581,69 @@ fn lower_analyzed(
         next += 1;
     }
     ctx.current = None;
+    Ok(functions)
+}
+
+/// Вызов, который не может завершиться ничем, кроме рекурсии, — ошибка.
+fn check_recursion(ctx: &ctx::Ctx<'_, '_>, functions: &[&ir::Function]) -> std::result::Result<(), (usize, LoweringError)> {
+    let infinite = ir::recursion::infinite(functions);
+    let Some(func) = infinite.first() else { return Ok(()) };
+    let name = |id: &ir::FuncId| {
+        let symbol = &functions[id.0].symbol;
+        format!("\"{}\"", symbol.split('#').next().unwrap_or(symbol))
+    };
+    let others: Vec<String> = infinite.iter().filter(|other| *other != func).map(name).collect();
+    let message = if others.is_empty() {
+        format!("Infinite recursion: {} cannot complete without calling itself", name(func))
+    } else {
+        format!(
+            "Infinite recursion: {} cannot complete without recursive calls through {}",
+            name(func),
+            others.join(", ")
+        )
+    };
+    Err((ctx.task_module(func.0), LoweringError::invalid(functions[func.0].span, message)))
+}
+
+/// Lowering of an analysed program and the checks that only lowering can
+/// make: the specialization limit, infinite recursion, an invalid IR.
+fn lower_analyzed(
+    analysis: &crate::analysis::Analysis<'_>,
+    program: &ast::Program,
+    imports: Vec<ir::Import>,
+    test_mode: bool,
+    extent: Extent,
+) -> std::result::Result<(ir::Module, Vec<crate::analysis::SemanticError>), (usize, LoweringError)>
+{
+    let root = analysis.registry.entry_module;
+    let optimize = extent != Extent::Checked;
+    let mut ctx = ctx::Ctx::new(&analysis.registry, &analysis.bodies);
+    let reached = extent == Extent::Program && !test_mode && ctx.collect_entry();
+    if !reached {
+        ctx.collect().map_err(|error| (root, error))?;
+    }
+    if test_mode {
+        ctx.collect_tests();
+    }
+    let mut functions = lower_tasks(&mut ctx, 0)?;
     settle_ready_checks(&ctx, &mut functions);
-    check_once_lets(&ctx, &functions)?;
+    check_once_lets(&ctx, &functions.iter().collect::<Vec<_>>())?;
     futures::take_unique(&mut ctx, &mut functions);
     futures::own_awaited_temporaries(&mut functions);
     settle_where_needed(&mut ctx, &mut functions);
     let owners: Vec<usize> = (0..functions.len()).map(|index| ctx.task_module(index)).collect();
     let mut module = ctx.module(program, imports, functions);
-    module.debug.function_modules = owners.clone();
-    // Вызов, который не может завершиться ничем, кроме рекурсии, — ошибка.
-    let infinite = ir::recursion::infinite(&module);
-    if let Some(func) = infinite.first() {
-        let name = |id: &ir::FuncId| {
-            let symbol = &module.functions[id.0].symbol;
-            format!("\"{}\"", symbol.split('#').next().unwrap_or(symbol))
-        };
-        let others: Vec<String> = infinite.iter().filter(|other| *other != func).map(name).collect();
-        let message = if others.is_empty() {
-            format!("Infinite recursion: {} cannot complete without calling itself", name(func))
-        } else {
-            format!(
-                "Infinite recursion: {} cannot complete without recursive calls through {}",
-                name(func),
-                others.join(", ")
-            )
-        };
-        return Err((owners[func.0], LoweringError::invalid(module.functions[func.0].span, message)));
+    module.debug.function_modules = owners;
+    check_recursion(&ctx, &module.functions.iter().collect::<Vec<_>>())?;
+    if reached {
+        // What `main` does not reach is no part of the module, but its errors are the program's.
+        ctx.collect().map_err(|error| (root, error))?;
+        let unused = lower_tasks(&mut ctx, module.functions.len())?;
+        if !unused.is_empty() {
+            let all: Vec<&ir::Function> = module.functions.iter().chain(&unused).collect();
+            check_once_lets(&ctx, &all)?;
+            check_recursion(&ctx, &all)?;
+        }
     }
     // One census serves the untracking below and the statics pass: neither reads the region operations it changes.
     // `okkama check` builds no code, and a track of a borrowed result changes nothing, so it skips both.
@@ -673,7 +718,7 @@ fn lower_analyzed(
         }
     }
     if passes.sabotage {
-        sabotage_int_add(&mut module);
+        sabotage_int_add(&mut module, analysis.registry.root_start);
     }
     dev_ir("ir after passes", &module);
     verify_lowered(&module, program.span, verify_ownership()).map_err(|error| (root, error))?;
@@ -954,7 +999,7 @@ fn inspect_stages(
     let (registry, bodies) = match late {
         Some(late) if registry.errors.is_empty() => {
             let analysis = crate::analysis::Analysis { registry, bodies, warnings: Vec::new() };
-            match lower_analyzed(&analysis, program, Vec::new(), test_mode, false) {
+            match lower_analyzed(&analysis, program, Vec::new(), test_mode, Extent::Checked) {
                 Err((module, error)) => report(&checked_lowering_error(module, &error), Severity::Error),
                 Ok(_) => {
                     let found = late(&analysis, first_root, &|module| files.get(module).cloned(), loader);
@@ -1207,9 +1252,12 @@ fn dev_ir(stage: &'static str, module: &ir::Module) {
 /// program can still run becomes `int.sub`. #1207: after `inline` a callee's own body may be dead (every call to it
 /// was copied into its callers), and corrupting it changed nothing the suite could see; a dead body is the last
 /// resort only.
-fn sabotage_int_add(module: &mut ir::Module) {
+fn sabotage_int_add(module: &mut ir::Module, first_root: usize) {
     let live = runnable_functions(module);
-    let order = (0..module.functions.len()).filter(|f| live[*f]).chain((0..module.functions.len()).filter(|f| !live[*f]));
+    // The program's own functions first: code of an imported module may be reachable and still not run.
+    let own = |f: &usize| module.debug.function_modules.get(*f).is_none_or(|owner| *owner >= first_root);
+    let all = || 0..module.functions.len();
+    let order = all().filter(|f| live[*f] && own(f)).chain(all().filter(|f| live[*f] && !own(f))).chain(all().filter(|f| !live[*f]));
     for index in order.collect::<Vec<_>>() {
         for block in &mut module.functions[index].blocks {
             for inst in &mut block.insts {
@@ -1375,15 +1423,15 @@ mod internal_error_tests {
                     case P.both(Maybe.none, _) { 1; } case P.none { 0; } } }";
         let source = SourceFile::new("test.ok", text).unwrap();
         let ast = syntax_program(&source);
-        let modules = vec![crate::analysis::SourceModule { path: modules::module_path(&ast), program: &ast, imports: Vec::new(), source: None }];
+        let modules = vec![crate::analysis::SourceModule { path: modules::module_path(&ast), program: &ast, imports: Vec::new(), source: None, replaces_std: false }];
         let mut analysis = crate::analysis::analyze_mode(modules, 1, false).unwrap();
-        assert!(lower_analyzed(&analysis, &ast, Vec::new(), false, false).is_ok());
+        assert!(lower_analyzed(&analysis, &ast, Vec::new(), false, Extent::Checked).is_ok());
         let mut stripped = 0;
         for body in &mut analysis.bodies {
             strip(&mut body.block, &mut stripped);
         }
         assert_eq!(stripped, 1);
-        let (_, error) = lower_analyzed(&analysis, &ast, Vec::new(), false, false).unwrap_err();
+        let (_, error) = lower_analyzed(&analysis, &ast, Vec::new(), false, Extent::Checked).unwrap_err();
         assert!(matches!(error, LoweringError::Internal { .. }), "{error:?}");
         assert!(error.message().contains("a variant pattern in a match without a decision tree"), "{error}");
     }

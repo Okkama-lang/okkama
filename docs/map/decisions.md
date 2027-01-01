@@ -4,6 +4,36 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A connection that broke off is no failure of the listener (#1940, #1941; 0.12.9)
+
+The runtime leaves such a connection out instead of reporting it: no caller of `accept` can do anything else, and one that forgets to
+ends with it. Running out of files is reported, because a program may want to close something; the HTTP server waits and tries again, as
+nginx and Go's server do.
+
+## The root keeps a finished task only for what its close still does (#1939; 0.12.9)
+
+A task that outlived its scope belongs to the root (#817). Once it has ended, the root has two things left to do with it: report a failure
+nobody took and destroy what its result holds. Without either it leaves the root's list, and the collector decides. It is not closed: a
+Future in an `Atomic` can still be awaited. This is done at a collection, not when the task ends: the end of a task is a hot path, and
+only the collector can tell that nobody holds it.
+
+## The runtime's objects are std's files, not std's names (#1935; 0.12.9)
+
+A project may have a module with the path of a std module, and then the module's own code runs, always. A loader that finds no std file of
+that name leaves the name to std. The roles of the language (`compare`, `collections/iteration`, `size`) are still found by name.
+
+## The main file is built as any other module is: what `main` reaches (#1933; 0.12.9)
+
+Errors that only lowering finds (a field without a value, endless recursion, a resource in `once let`) are reported for the whole file by
+every command, so the rest is lowered too and then dropped. A file without `main`, a test build and the REPL keep everything.
+
+## An XML element keeps the prefixes that its own values use (#1931; 0.12.9)
+
+Names carry their namespace, values do not, so a prefix in a value is found by its word before a colon among the prefixes in scope.
+Keeping every declaration was the other way: then elements that say the same would differ by what their document happened to declare,
+and an element taken out of it would carry all of that. A word that is no declared prefix means nothing, and a declaration kept for a
+value that only looks like a name does no harm.
+
 ## A patch follows the documentation, and does not change a type (#1845, #1881; 0.12.8)
 
 - `TerminalSession.move` counts from 1, as it always said; 0 stays the first row and column.

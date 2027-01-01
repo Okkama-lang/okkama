@@ -8179,6 +8179,22 @@
         "invalid": "required",
         "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
       }
+    },
+    {
+      "id": "STD.XML.INTERNAL.PREFIXES",
+      "title": "std xml/internal/prefixes public contract (XmlValuePrefixes)",
+      "family": "Standard library: xml",
+      "spec_refs": [
+        "std/xml/internal/prefixes.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
     }
   ]
 }

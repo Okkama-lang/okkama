@@ -1,5 +1,41 @@
 # State (update at the end of every task)
 
+## 0.12.9 is released (2027-01-02)
+
+- v0.12.9: #1931, #1933, #1935, #1936, #1939, #1940, #1941. Released with seven tickets and not ten: #1940 and #1941 let a client stop a web server.
+  The next patch milestone is v0.12.10.
+
+## 0.12.9: a client cannot stop the server (2027-01-01; #1940, #1941)
+
+- #1940: `accepted` (`sparrow-core/src/host/native_network.rs`) takes connections until one is still there: `lost_in_the_queue` names the
+  errors of `accept` that speak of a connection, `broke_off` those of its addresses and options. `Stream::tcp` reads both ends when the
+  stream is made, and `tcp_endpoint` gives these: the system does not know them after a reset. `native_unix.rs` has the same loop.
+- #1941: `HttpServerPeer.serve` (`std/http/server.ok`) waits 50 ms and lets the next peer try. `TcpListener.connection()` still throws.
+- Tests: `a_connection_reset_at_once_*`, `a_server_out_of_files_*` in `okkama-cli/tests/signals.rs`.
+
+## 0.12.9: finished tasks leave the root (2027-01-01; #1939)
+
+- `Runtime::prune_root` (`sparrow-core/src/discarding.rs`) runs on every collection beside `prune_spawned`, and before the root closes. It
+  takes out of the root region every Future that ended with nothing to close or report (`ended_with_nothing_to_close`). The owner stays
+  the root, so a Future somebody still holds is awaited as before. Tests: `a_finished_task_*` in `okkama-cli/tests/cli.rs`.
+- Still kept until the program ends: a result with a `destroy`, a failure nobody took, what a task borrowed (Bible 20.9).
+- Found by the load test of #1923 (develop, `bench/soak`).
+
+## 0.12.9: own modules with std's paths, unused code of the main file, `Maybe` of extensions (2027-01-01; #1933, #1935, #1936)
+
+- #1935: `SourceModule::replaces_std`, set by `lowering/modules.rs` from `ModuleLoader::resolve_std` and `identity`, and
+  `ModuleInfo::is_std(name)`. Every rule that knows an object of std by its name asks `is_std`. Test: `okkama-cli/tests/imports.rs`.
+- #1933: `lower_analyzed` takes an `Extent`. `Program` lowers what `main` reaches, makes the module of it, then lowers the rest of the root
+  for its errors only. `Whole` is for test builds, `lower_program` and the REPL (`commands::lower_whole`). Test: `okkama-cli/tests/unused.rs`.
+- #1936: `collection_slots` (`sparrow-core/src/host/native_ext/values.rs`) looks for the `Maybe` of the declared result first. The bug is
+  older; the new order of types only showed it.
+
+## 0.12.9: an XML prefix used only in a value (2027-01-01; #1931)
+
+- `XmlParseFrame.element` (`std/xml/parse.ok`) hands the scope and the values of an element to `XmlValuePrefixes`
+  (`std/xml/internal/prefixes.ok`); `XmlElement` keeps the result in `kept`, and `XmlElementContent.xml` writes it. An element whose
+  document declares no prefix takes the old path. develop has another implementation, in `std/xml.ok`, with the same rule.
+
 ## 0.12.8: fix release (2027-01-01; #1832, #1839, #1841, #1845, #1848, #1855, #1856, #1882, #1883)
 
 Branch `release/0128` from main; the defects were found by the std revision in develop.

@@ -285,7 +285,7 @@ fn all_requested_region_kinds_are_reported() {
 fn leave_with_known_keep_still_checks_other_region_contents() {
     let module = linked("import \"async/atomic\" take Atomic;",
         "object Use { Use(); run() is Res { let risky = Res(n: 1); \
-         let cell = Atomic(risky); Res(n: 2); } } main() is int { 0; }");
+         let cell = Atomic(risky); Res(n: 2); } } main() is int { Use().run(); 0; }");
     let report = ownership::analyze(&module);
     let run = function(&report, "Use.run");
     assert!(has_reason(run, "atomic"));

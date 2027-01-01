@@ -5,7 +5,7 @@
 
 use super::ctx::Ctx;
 use super::{LoweringError, Result};
-use crate::analysis::registry::{CtorShape, ObjectInfo, TypeRef};
+use crate::analysis::registry::{CtorShape, ModuleInfo, ObjectInfo, TypeRef};
 use crate::analysis::ty::Ty;
 use crate::ir::{self, ObjectId, ResultType, Type};
 use crate::source::Span;
@@ -50,8 +50,8 @@ fn family(module: &str) -> &str {
 
 /// Whether the runtime holds the state of std object `name` of `module` (#956):
 /// such an object is not a value, it compares by identity and cannot key a map.
-pub(crate) fn runtime_backed(module: &str, name: &str) -> bool {
-    OBJECTS.contains(&(module, name))
+pub(crate) fn runtime_backed(module: &ModuleInfo<'_>, name: &str) -> bool {
+    OBJECTS.iter().any(|(std, object)| *object == name && module.is_std(std))
 }
 
 /// Действие или конструктор объекта.
@@ -157,11 +157,11 @@ impl Ctx<'_, '_> {
     pub(super) fn intrinsic_name(&self, object: ObjectId, member: Member) -> Option<String> {
         let decl = self.objects[object.0].decl;
         let info = &self.reg.objects[decl.0];
-        let module = self.reg.modules[info.module].name.as_str();
-        if !OBJECTS.contains(&(module, info.name.as_str())) {
+        let module = &self.reg.modules[info.module];
+        if !runtime_backed(module, &info.name) {
             return None;
         }
-        let family = family(module);
+        let family = family(&module.name);
         let action = match member {
             Member::Method(method) => info.methods[method].name.clone(),
             Member::Ctor(ctor) => std::iter::once("new".to_string())

@@ -20881,10 +20881,12 @@ The second rule has a price. What a running child borrows is kept until the
 program ends, not until the child finishes, because two children can borrow
 the same value. A server that starts one detached child per request and lets
 each borrow a large value keeps all of them alive. Wait for the children
-(`await group.wait()`, a `FutureScope`) when that matters. The standard
-library's HTTP server and client look after their own work: a server's
-connection, an HTTP/2 stream and a client's connections are let go when they
-end, with what they held, instead of waiting for the end of the program.
+(`await group.wait()`, a `FutureScope`) when that matters. A child that
+borrows no value with a `destroy` leaves nothing behind once it has finished.
+The standard library's HTTP server and client look after their own work: a
+server's connection, an HTTP/2 stream and a client's connections are let go
+when they end, with what they held, instead of waiting for the end of the
+program.
 Closing a client, or letting it leave its scope, ends its connections; their
 work stops on the scheduler's next turns.
 
@@ -28380,7 +28382,7 @@ them by kind, because the kinds call for different answers:
 
 Each item appears in one group only. Items with an issue are cited by its
 number, so a reader can check the state after December 2026, when this
-chapter was last checked against release 0.12.8; items without one point to
+chapter was last checked against release 0.12.9; items without one point to
 the section that argues them.
 
 ## 27.1 Closed while this book was written
@@ -28468,7 +28470,7 @@ Chapter 9 and Sections 6.11 and 16.3 describe them.
 Interpreters, parsers and compilers are the classic programs written with
 recursive types and nested patterns, and both are now declared and matched
 directly (Section 16.3). With them, no language feature that the design
-intends is missing in 0.12.8; what remains open about the language are the
+intends is missing in 0.12.9; what remains open about the language are the
 questions of Section 27.4.
 
 ## 27.3 The library and the tools
@@ -29342,7 +29344,7 @@ error, and `x.rat()` converts one value.
 
 # Appendix C. Standard Library Index
 
-The 465 public modules of the standard library of release 0.12.8, by area, with
+The 465 public modules of the standard library of release 0.12.9, by area, with
 the one-line summary each module's own documentation gives. The list is
 generated from `okkama man` (Section 22.12), which reads the same comments,
 so `okkama man MODULE` prints the full page of any module named here. The

@@ -184,3 +184,26 @@ fn a_pattern_of_an_enum_that_is_not_imported_says_so() {
     let said = report("import \"./other\" take Shape;\n", top);
     assert!(said.contains("Pattern Shape.round(r) cannot match a value of type Shape") && !said.contains("not imported"), "{said}");
 }
+
+/// #1935: a project's module may have the path of a std module, and then its objects are its own: the runtime's
+/// implementation belongs to std's `Lock`, `Event` and `Atomic` alone.
+#[test]
+fn a_projects_own_lock_event_and_atomic_run_their_own_code() {
+    let dir = WorkDir::new();
+    std::fs::create_dir(dir.0.join("async")).unwrap();
+    for (name, text) in [
+        ("lock", "object Lock { has closed is bool; Lock(closed is bool) { self.closed = closed; } locked() is bool { closed; } }"),
+        ("event", "object Event { has title is string; Event(title is string) { self.title = title; } set() is string { \"moved \" + title; } }"),
+        ("atomic", "object Atomic { has held is int; Atomic(value is int) { held = value; } value() is int { held * 100; } }"),
+    ] {
+        std::fs::write(dir.0.join(format!("async/{name}.ok")), format!("module async/{name};\n{text}\n")).unwrap();
+    }
+    let root = dir.files(&[(
+        "main.ok",
+        "module app;\nimport \"async/lock\" take Lock;\nimport \"async/event\" take Event;\nimport \"async/atomic\" take Atomic;\n\
+         import \"io/stdout\" take Stdout;\nmain() is int {\n    let held is %Atomic:int = [Atomic(1): 1];\n    \
+         Stdout().write([Lock(true).locked().string(), Lock(false).locked().string(), Event(\"party\").set(), Atomic(7).value().string(), held[Atomic(1)].string()].join(\" \"));\n    0;\n}\n",
+    )]);
+    let output = tree::okkama().args(["run", "main.ok"]).current_dir(root).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "true false moved party 700 1", "{}", String::from_utf8_lossy(&output.stderr));
+}

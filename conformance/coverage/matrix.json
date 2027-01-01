@@ -31252,6 +31252,42 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.XML.INTERNAL.PREFIXES",
+   "discrepancies": [],
+   "family": "Standard library: xml",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/xml/internal/prefixes.ok"
+   ],
+   "status": "mandatory",
+   "title": "std xml/internal/prefixes public contract (XmlValuePrefixes)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.XML.NAME",
    "discrepancies": [],
    "family": "Standard library: xml",
@@ -36622,6 +36658,9 @@
    "STD.XML.INTERNAL.EVENTS [normal]",
    "STD.XML.INTERNAL.EVENTS [boundary]",
    "STD.XML.INTERNAL.EVENTS [invalid]",
+   "STD.XML.INTERNAL.PREFIXES [normal]",
+   "STD.XML.INTERNAL.PREFIXES [boundary]",
+   "STD.XML.INTERNAL.PREFIXES [invalid]",
    "STD.XML.NAME [normal]",
    "STD.XML.NAME [boundary]",
    "STD.XML.NAME [invalid]",
@@ -36992,6 +37031,7 @@
    "STD.WEB.SESSION",
    "STD.WEB.TESTING",
    "STD.XML.INTERNAL.EVENTS",
+   "STD.XML.INTERNAL.PREFIXES",
    "STD.XML.NAME",
    "STD.XML.NODE",
    "STD.XML.PARSE",
@@ -37001,5 +37041,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "723d78eda48307fc68a835d3f7ad2f285b689dcfb0f73e6e18ed91694747ddf6"
+ "suite_tree_sha256": "bb052d1ded0198fdcff6bb0e60215f27ce19ac9d52d58efa8f287cc1e59c10dc"
 }

@@ -1528,7 +1528,7 @@ impl Runtime {
     /// #1320: `task` failed and its failure reached no one (no `await` returned it, no collector consumed it), so the
     /// run reports it. A plain cancellation is not reported (the scheduler asked for it); one carrying a secondary
     /// failure (a cleanup that failed while it unwound) is.
-    fn undelivered(&self, task: Word) -> bool {
+    pub(crate) fn undelivered(&self, task: Word) -> bool {
         get(task, STATE) == FAILURE_STATE
             && get(task, FLAGS) & OBSERVED == 0
             && !self.failure(get(task, FAILURE))

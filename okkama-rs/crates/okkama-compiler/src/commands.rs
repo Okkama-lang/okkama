@@ -249,18 +249,33 @@ pub fn lower<L: ModuleLoader>(
     tests: bool,
     loader: &mut impl FnMut(bool) -> L,
 ) -> Result<(ir::Module, Report), Report> {
+    lower_as(sources, tests, loader, if tests { lowering::lower_linked_tests } else { lowering::lower_linked_files })
+}
+
+/// [`lower`] of a production program with every declaration of `sources`, those `main` does not reach included:
+/// the REPL's session.
+pub fn lower_whole<L: ModuleLoader>(
+    sources: &[SourceFile],
+    loader: &mut impl FnMut(bool) -> L,
+) -> Result<(ir::Module, Report), Report> {
+    lower_as(sources, false, loader, lowering::lower_linked_whole)
+}
+
+type Lowered = Result<(ir::Module, Vec<lowering::CheckError>), LinkError>;
+
+fn lower_as<L: ModuleLoader>(
+    sources: &[SourceFile],
+    tests: bool,
+    loader: &mut impl FnMut(bool) -> L,
+    lowering: fn(&[RootFile<'_>], &mut dyn ModuleLoader) -> Lowered,
+) -> Result<(ir::Module, Report), Report> {
     missing_docs(sources, &mut loader(false))?;
     let mode = if tests { ParseMode::Full } else { ParseMode::Production };
     let programs = profile(parse(sources, mode)?, tests);
     let source = &sources[0];
     let mut loader = loader(tests);
     let roots = roots(sources, &programs);
-    let lowered = if tests {
-        lowering::lower_linked_tests(&roots, &mut loader)
-    } else {
-        lowering::lower_linked_files(&roots, &mut loader)
-    };
-    match lowered {
+    match lowering(&roots, &mut loader) {
         Ok((module, warnings)) => {
             Ok((module, Report::listed(warnings.iter().map(|found| Finding::warning(found, source)).collect())))
         }

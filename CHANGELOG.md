@@ -6,6 +6,31 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.12.9] — 2027-01-02
+
+A fix release of the stable line. **Update if you run a web server**: with 0.12.8 a client could stop it from outside, by resetting its connections at
+once or by opening more of them than the server has files for. A program that compiled with 0.12.8 compiles with 0.12.9 and needs no change. Tasks that
+have finished leave memory, a module of your own may have the path of one of std's, and a build leaves out what `main` does not use.
+
+### Fixed
+
+- A client that resets its connection right after it has opened it no longer stops the web server, and every other connection with it:
+  about 130 such connections were enough. A connection that broke off before its turn is left out, by `TcpListener` and
+  `UnixListener` too (#1940).
+- A web server that has no file descriptor left for the next connection keeps those it has and goes on when one is free. It ended with an
+  error (#1941).
+- A spawned task that outlives the scope that started it leaves memory when it has finished. It stayed until the program ended, as soon
+  as the program had one object with a `destroy`, so a server that starts a task per request, such as one that sends server-sent
+  events, grew without a limit (#1939).
+- A project's own `Lock`, `Event` or `Atomic`, or any other object of a module with the path of a std module such as `async/lock`, runs its
+  own code. The runtime's implementation took its place, and the program failed with an internal message or did not compile (#1935).
+- `build` leaves out of the `.spb` what `main` of the main file does not reach, such as the helpers of its tests, as it always did for
+  imported modules. `check`, `run` and `build` still report the errors in such code (#1933).
+- A native extension that returns an array or a map of `Maybe` gets the type its declaration gives. It stopped the program with an
+  internal error when all the values were empty and the program had used another `Maybe` with an extension before (#1936).
+- XML that `ParsedXml` read keeps the declaration of a prefix that stands only in a value: `xmlns:xs` of `xsi:type="xs:string"` was left
+  out when the element was written, so the value meant nothing to the next reader (#1931).
+
 ## [0.12.8] — 2027-01-01
 
 A fix release of the stable line. A program that compiled with 0.12.7 compiles with 0.12.8. One kind of program needs a change: one
@@ -11812,7 +11837,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.8...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.9...HEAD
+[0.12.9]: https://github.com/Okkama-lang/okkama/compare/v0.12.8...v0.12.9
 [0.12.8]: https://github.com/Okkama-lang/okkama/compare/v0.12.7...v0.12.8
 [0.12.7]: https://github.com/Okkama-lang/okkama/compare/v0.12.6...v0.12.7
 [0.12.6]: https://github.com/Okkama-lang/okkama/compare/v0.12.5...v0.12.6
