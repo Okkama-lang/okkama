@@ -106,8 +106,8 @@ main() is int {
         "refused"
     );
     let out = TextBuffer();
-    HtmlOut(destination: out).text("<\"'&>");
-    HtmlOut(destination: out).raw("<i>");
+    HtmlOut(out).text("<\"'&>");
+    HtmlOut(out).raw("<i>");
     c = c.same_text(
         "html out escapes quotes, raw does not",
         out.string(),

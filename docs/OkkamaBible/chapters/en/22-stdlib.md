@@ -911,6 +911,7 @@ The parameter declaration is optional for pages without parameters. Imports
 precede parameters; a layout follows them, before the body. Layouts declare
 `content is Html` and insert the page with `<%= content %>`. Includes and layouts
 resolve by name during generation; unknown names and invalid parameters are errors.
+A template may include itself, as a comment with its replies does.
 
 ```okkama,ignore
 import "template2" take Template2;

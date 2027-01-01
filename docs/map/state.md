@@ -1,10 +1,16 @@
 # State (update at the end of every task)
 
+## #1844 — std `template2` (2027-01-01)
+
+- The generator is rewritten: `PieceReading`, `HeadReading`, `PageWriting`, `ModuleText` (indent and source map), `TemplateRegistry`. The code scanner is
+  `FilterCode` in `template/internal/syntax`, shared with `template`. The generated text is the same as before.
+- `terminal` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+
 ## #1843 — std `template` (2027-01-01)
 
 - `TemplateError` with a source, a line and a column; `TextFilter`. A source is read by one regex (`TemplateReading`), `template/internal/syntax`
   speaks in offsets. `template_output_size` moved from runtime-core to `sparrow-core/src/natives.rs`.
-- `template2` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+- The API, numbers and decisions are in `docs/std-revision-log.md`.
 
 ## #1842, #1841 — std `strings` (2027-01-01)
 

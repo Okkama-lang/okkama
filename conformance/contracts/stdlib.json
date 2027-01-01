@@ -5317,7 +5317,7 @@
     },
     {
       "id": "STD.TEMPLATE.INTERNAL.SYNTAX",
-      "title": "std template/internal/syntax public contract (FilterSyntaxFailure, TemplateIdentifier)",
+      "title": "std template/internal/syntax public contract (FilterSyntaxFailure, TemplateIdentifier, regex_end)",
       "family": "Standard library: template",
       "spec_refs": [
         "std/template/internal/syntax.ok"
@@ -5333,7 +5333,7 @@
     },
     {
       "id": "STD.TEMPLATE2.GENERATE",
-      "title": "std template2/generate public contract (GeneratedTemplate, GenerationError, TemplateImport, TemplateParameter, main)",
+      "title": "std template2/generate public contract (GeneratedTemplate, GenerationError, SourceTemplate, main, mapped)",
       "family": "Standard library: template2",
       "spec_refs": [
         "std/template2/generate.ok"

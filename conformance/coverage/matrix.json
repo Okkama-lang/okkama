@@ -25226,7 +25226,7 @@
     "std/template/internal/syntax.ok"
    ],
    "status": "mandatory",
-   "title": "std template/internal/syntax public contract (FilterSyntaxFailure, TemplateIdentifier)"
+   "title": "std template/internal/syntax public contract (FilterSyntaxFailure, TemplateIdentifier, regex_end)"
   },
   {
    "aspects": {
@@ -25262,7 +25262,7 @@
     "std/template2/generate.ok"
    ],
    "status": "mandatory",
-   "title": "std template2/generate public contract (GeneratedTemplate, GenerationError, TemplateImport, TemplateParameter, main)"
+   "title": "std template2/generate public contract (GeneratedTemplate, GenerationError, SourceTemplate, main, mapped)"
   },
   {
    "aspects": {
@@ -32562,5 +32562,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "ab7e0f3c6f7eac742b2a2be02c6baffda554fc8b4a4548ce406af0e40feba71b"
+ "suite_tree_sha256": "e9a435a56a5317c62b318b1785859285d63889f5997288537a4ddad730af0d05"
 }

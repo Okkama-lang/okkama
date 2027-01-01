@@ -24762,7 +24762,8 @@ HTML, который собирают в `TextTemplate` или в сыром т�
 Для страницы без параметров строка `% params` не нужна. Импорты идут перед
 параметрами, layout — перед телом. Layout объявляет `content is Html` и вставляет
 страницу через `<%= content %>`. Имена layout и include разрешаются при генерации;
-неизвестное имя или неверные параметры дают ошибку.
+неизвестное имя или неверные параметры дают ошибку. Шаблон может включать сам
+себя, например комментарий с ответами на него.
 
 ```okkama,ignore
 import "template2" take Template2;
@@ -30524,7 +30525,7 @@ is a role`, раздел 4.7).
 | Модуль | Для чего |
 |---|---|
 | `template2/generate` | Compile .tok templates to ordinary typed Okkama modules, without runtime parsing. |
-| `template2/html` | Typed output for generated templates. |
+| `template2/html` | What the modules that template2 generates run on. |
 
 ### `terminal`
 

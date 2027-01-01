@@ -1,5 +1,9 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## Generated templates are written without a sync (#1844, 2027-01-01)
+
+They are made again from their `.tok`, so `File.write` is enough. Nothing is written when one template of the project is wrong.
+
 ## A template error names the source, the line and the column (#1843, 2027-01-01)
 
 The three come first in every variant that has a place, as plain values. The source of an include is the way to it, `page > menu`. A filter without

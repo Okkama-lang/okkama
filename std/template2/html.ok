@@ -1,7 +1,13 @@
-module template2/html v1.0.0;
+module template2/html v2.0.0;
 
-// Typed output for generated templates. Scalars escape HTML, including quotes,
-// in every context. URL checks and other encodings require explicit filters.
+// What the modules that template2 generates run on. A program meets two names of
+// it: Html, for markup that must not be escaped, and HtmlRendering, which every
+// `render` returns.
+//
+//     let page = Template2().render(=> "page", body: Html.trusted("<b>Hi</b>"));
+//     page.write(Stdout());      // as it is rendered
+//     page.html();               // whole
+
 import "io/stream" take WritingText;
 import "html" take EscapedHtml;
 import "strings" take TextBuffer;
@@ -9,184 +15,118 @@ import "template/filter" take TemplateFilter;
 import "async/atomic" take Atomic;
 import "error" take InvalidArgument;
 
-// Markup from a generated template or an explicitly trusted source.
+// Markup, which templates do not escape.
 enum Html = (
-    // Markup explicitly admitted by the caller, without additional escaping.
+    // The text is markup because the caller says so.
     trusted(text is string)
 );
 
-// The synchronous contract implemented by generated templates.
+// A template with its values, ready to be written.
 role HtmlRendering {
-    // Streams the rendered markup.
+    // Writes the page to the destination.
     write(destination is WritingText) is void;
-    // Buffers the rendered markup as trusted HTML.
+
+    // The page as markup.
     html() is Html;
 }
 
-// Filters accept only string, int, float, rat, bool and char. Their spelling
-// is shared with scalar output. Html, HtmlRendering and containers have no
-// overload: passing them through a filter is a compiler error.
+// The value before the first `|` as a string. A value of another type than these
+// cannot go through a filter, and the compiler says so.
 object FilterInput {
-    // Stateless scalar conversion.
+    // Holds nothing.
     FilterInput();
 
-    // Strings keep their original contents.
     string(value is string) is string { value; }
 
-    // The ordinary textual spelling of int.
     string(value is int) is string { value.string(); }
 
-    // The ordinary textual spelling of float.
     string(value is float) is string { value.string(); }
 
-    // The ordinary textual spelling of rat.
     string(value is rat) is string { value.string(); }
 
-    // The ordinary textual spelling of bool.
     string(value is bool) is string { value.string(); }
 
-    // The ordinary textual spelling of char.
     string(value is char) is string { value.string(); }
 }
 
-// A role-checked invocation used by generated code. Built-ins are validated
-// during generation; custom arguments are checked on first rendering of this
-// invocation, before apply. Cached validation is reused by subsequent renders.
+// One `| name(arguments)` of a generated template. The arguments of a built-in
+// filter are checked when the template is generated, those of another one when
+// the template is rendered for the first time.
 object FilterCall {
     has filter is TemplateFilter;
     has arguments is @string;
 
-    // Keeps the filter and its statically parsed literal arguments.
+    // The filter, and the arguments as they are written in the template.
     FilterCall(:filter, :arguments);
 
-    hidden validated() is bool {
-        once let valid = self.check_arguments();
-        valid;
-    }
-
-    hidden check_arguments() is bool {
+    hidden checked() is bool {
         filter.validate(arguments);
         true;
     }
 
-    // Validates once; generated templates call this on their first rendering,
-    // before the body, even for an invocation in a branch that is not selected.
-    validate() is void { self.validated(); }
+    // Refuses wrong arguments. They are checked once.
+    validate() is void {
+        once let valid = self.checked();
+    }
 
-    // Applies the pure transformation after the cached argument validation.
+    // The value after the filter.
     apply(value is string) is string {
-        self.validated();
+        self.validate();
         filter.apply(value, arguments);
     }
 }
 
-// A destination with overloads selected by the compiler at every insertion.
-// Html and HtmlRendering explicitly admit markup, including in attributes.
+// Where a generated template writes. Which action is called is decided when the
+// template is compiled, by the type of the value.
 object HtmlOut {
     has destination is WritingText;
 
-    // Binds the synchronous destination.
-    HtmlOut(:destination);
+    // Writes to the destination as the values come.
+    HtmlOut(destination is WritingText) {
+        self.destination = destination;
+    }
 
-    // Escapes every HTML-sensitive scalar, including both quotes.
+    // `<%= value %>`: everything that means something in HTML is escaped, both
+    // quotes too, so a value is safe in a text and in a quoted attribute.
     text(value is string) is void { destination.write(EscapedHtml(value).string()); }
 
-    // Writes explicitly trusted markup.
-    text(value is Html) is void {
+    // Html is not escaped: it is markup already.
+    text(value is Html) is void { self.raw(value); }
+
+    // What another template renders is markup too.
+    text(value is HtmlRendering) is void { value.write(destination); }
+
+    // A number has nothing to escape.
+    text(value is int) is void { destination.write(value.string()); }
+
+    text(value is float) is void { destination.write(value.string()); }
+
+    text(value is rat) is void { destination.write(value.string()); }
+
+    text(value is bool) is void { destination.write(value.string()); }
+
+    text(value is char) is void { self.text(value.string()); }
+
+    // `<%== value %>`: as it is.
+    raw(value is string) is void { destination.write(value); }
+
+    raw(value is Html) is void {
         match value {
             case Html.trusted(text): destination.write(text);
         };
     }
 
-    // Streams explicitly trusted markup.
-    text(value is HtmlRendering) is void { value.write(destination); }
+    raw(value is HtmlRendering) is void { value.write(destination); }
 
-    // Writes an explicitly raw string.
-    raw(value is string) is void { destination.write(value); }
+    raw(value is int) is void { destination.write(value.string()); }
 
-    // Uniform HTML output for int.
-    text(value is int) is void { self.text(FilterInput().string(value)); }
+    raw(value is float) is void { destination.write(value.string()); }
 
-    // Uniform HTML output for float.
-    text(value is float) is void { self.text(FilterInput().string(value)); }
+    raw(value is rat) is void { destination.write(value.string()); }
 
-    // Uniform HTML output for rat.
-    text(value is rat) is void { self.text(FilterInput().string(value)); }
+    raw(value is bool) is void { destination.write(value.string()); }
 
-    // Uniform HTML output for bool.
-    text(value is bool) is void { self.text(FilterInput().string(value)); }
-
-    // Uniform HTML output for char.
-    text(value is char) is void { self.text(FilterInput().string(value)); }
-
-    // Raw output for Html.
-    raw(value is Html) is void { self.text(value); }
-
-    // Raw output for HtmlRendering.
-    raw(value is HtmlRendering) is void { self.text(value); }
-
-    // Raw output for int.
-    raw(value is int) is void { self.raw(FilterInput().string(value)); }
-
-    // Raw output for float.
-    raw(value is float) is void { self.raw(FilterInput().string(value)); }
-
-    // Raw output for rat.
-    raw(value is rat) is void { self.raw(FilterInput().string(value)); }
-
-    // Raw output for bool.
-    raw(value is bool) is void { self.raw(FilterInput().string(value)); }
-
-    // Raw output for char.
-    raw(value is char) is void { self.raw(FilterInput().string(value)); }
-
-    // Uniform HTML output for string.
-    attribute(value is string) is void { self.text(value); }
-
-    // Uniform HTML output for Html.
-    attribute(value is Html) is void { self.text(value); }
-
-    // Uniform HTML output for HtmlRendering.
-    attribute(value is HtmlRendering) is void { self.text(value); }
-
-    // Uniform HTML output for int.
-    attribute(value is int) is void { self.text(FilterInput().string(value)); }
-
-    // Uniform HTML output for float.
-    attribute(value is float) is void { self.text(FilterInput().string(value)); }
-
-    // Uniform HTML output for rat.
-    attribute(value is rat) is void { self.text(FilterInput().string(value)); }
-
-    // Uniform HTML output for bool.
-    attribute(value is bool) is void { self.text(FilterInput().string(value)); }
-
-    // Uniform HTML output for char.
-    attribute(value is char) is void { self.text(FilterInput().string(value)); }
-
-    // Uniform HTML output for string.
-    rcdata(value is string) is void { self.text(value); }
-
-    // Uniform HTML output for Html.
-    rcdata(value is Html) is void { self.text(value); }
-
-    // Uniform HTML output for HtmlRendering.
-    rcdata(value is HtmlRendering) is void { self.text(value); }
-
-    // Uniform HTML output for int.
-    rcdata(value is int) is void { self.text(FilterInput().string(value)); }
-
-    // Uniform HTML output for float.
-    rcdata(value is float) is void { self.text(FilterInput().string(value)); }
-
-    // Uniform HTML output for rat.
-    rcdata(value is rat) is void { self.text(FilterInput().string(value)); }
-
-    // Uniform HTML output for bool.
-    rcdata(value is bool) is void { self.text(FilterInput().string(value)); }
-
-    // Uniform HTML output for char.
-    rcdata(value is char) is void { self.text(FilterInput().string(value)); }
+    raw(value is char) is void { destination.write(value.string()); }
 }
 
 hidden object Sample does HtmlRendering {
@@ -197,49 +137,40 @@ hidden object Sample does HtmlRendering {
     html() is Html { Html.trusted("<b>partial</b>"); }
 }
 
-test "uniform escaping and trusted overloads work in every place" {
+test "every value is escaped except markup" {
     let buffer = TextBuffer();
-    let out = HtmlOut(destination: buffer);
+    let out = HtmlOut(buffer);
     out.text("<&\"'");
-    out.attribute("<&\"'");
-    out.rcdata("<&\"'");
+    out.text('"');
     out.text(42);
-    out.text(true);
-    out.text('x');
     out.text(1.5);
     out.text(1 / 2);
-    out.attribute(Html.trusted("<i>trusted</i>"));
-    out.attribute(Sample());
-    out.rcdata(Html.trusted("ok"));
-    out.rcdata(Sample());
-    test.is(
-        buffer.string(),
-        "&lt;&amp;&quot;&#39;&lt;&amp;&quot;&#39;&lt;&amp;&quot;&#39;42truex1.51/2<i>trusted</i><b>partial</b>ok<b>partial</b>"
-    );
+    out.text(true);
+    out.text(Html.trusted("<i>ok</i>"));
+    out.text(Sample());
+    test.is(buffer.string(), "&lt;&amp;&quot;&#39;&quot;421.51/2true<i>ok</i><b>partial</b>");
     let rendering is HtmlRendering = Sample();
     test.is(rendering.html(), Html.trusted("<b>partial</b>"));
 }
 
-test "every scalar spelling is shared by filters and output" {
-    let buffer = TextBuffer();
-    let out = HtmlOut(destination: buffer);
-    out.attribute(1);
-    out.attribute(1.5);
-    out.attribute(1 / 2);
-    out.attribute(false);
-    out.attribute('"');
-    out.rcdata(3);
-    out.rcdata(3.5);
-    out.rcdata(3 / 4);
-    out.rcdata(true);
-    out.rcdata('<');
-    test.is(buffer.string(), "11.51/2false&quot;33.53/4true&lt;");
-    test.is(FilterInput().string("x"), "x");
+test "a filter gets a value as it would be written" {
+    let input = FilterInput();
+    test.is(
+        [
+            input.string("<"),
+            input.string(1),
+            input.string(1.5),
+            input.string(1 / 2),
+            input.string(false),
+            input.string('"')
+        ],
+        ["<", "1", "1.5", "1/2", "false", "\""]
+    );
 }
 
-test "raw overloads preserve markup scalars and unchecked URLs" {
+test "raw writes values as they are" {
     let buffer = TextBuffer();
-    let out = HtmlOut(destination: buffer);
+    let out = HtmlOut(buffer);
     out.raw("<&");
     out.raw(42);
     out.raw(1.5);
@@ -270,7 +201,7 @@ hidden object CountingFilter does TemplateFilter {
     }
 }
 
-test "FilterCall validates once before applying and refuses invalid custom arguments" {
+test "the arguments of a filter are checked once, before it is applied" {
     let validations = Atomic(0);
     let applications = Atomic(0);
     let filter = CountingFilter(:validations, :applications);

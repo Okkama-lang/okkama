@@ -1086,7 +1086,7 @@
    ],
    [
     "template2/html",
-    "Typed output for generated templates."
+    "What the modules that template2 generates run on."
    ]
   ],
   "terminal": [

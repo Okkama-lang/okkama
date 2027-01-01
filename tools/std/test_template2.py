@@ -346,6 +346,42 @@ object Slug does TemplateFilter {
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, '<section>a<section>b</section></section><section>c</section>\n<section>d\n</section>')
 
+    def test_recursive_include_and_positional_wrapper(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / 'wrap.ok').write_text('module wrap; import "template2/html" take Html; '
+                'object Wrap { Wrap(); box(a, b is string, content is Html) is Html { match content { '
+                'case Html.trusted(text): Html.trusted(a + b + text); }; } }')
+            # A template may include itself, and a string may be the last argument before the content.
+            source = ('% import "wrap" take Wrap;\n% params (n is int);\n'
+                      '<%= Wrap().box("<", ">") begin %><%= n %><% end %>'
+                      '<% if n > 0 { %><%= include "page", n: n - 1 %><% } %>')
+            result = self.generate(folder, source)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assert_source_map((folder / 'target/generated/page.ok').read_text(), source)
+            (folder / 'main.ok').write_text('module main; import "template2" take Template2; import "io/stdout" take Stdout; '
+                'main() is int { Template2().render(=> "page", n: 2).write(Stdout()); 0; }')
+            result = command(OKKAMA, 'run', folder / 'main.ok')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, '<>2<>1<>0')
+
+    def test_own_layout_call_has_a_source_map(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / 'layout.ok').write_text('module layout; import "template2/html" take Html, HtmlRendering; import "io/stream" take WritingText; '
+                'object Plain does HtmlRendering { has title is string; has content is Html; Plain(title is string, content is Html) { '
+                'self.title = title; self.content = content; } write(destination is WritingText) is void { '
+                'match content { case Html.trusted(text): destination.write(title, text); }; } html() is Html { content; } }')
+            source = '% import "layout" take Plain;\n% layout Plain("t:") ;\nbody'
+            result = self.generate(folder, source)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assert_source_map((folder / 'target/generated/page.ok').read_text(), source)
+            (folder / 'main.ok').write_text('module main; import "template2" take Template2; import "io/stdout" take Stdout; '
+                'main() is int { Template2().render(=> "page").write(Stdout()); 0; }')
+            result = command(OKKAMA, 'run', folder / 'main.ok')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, 't:body')
+
     def test_keyed_four_real_templates_and_reply(self):
         import shutil
         fixture = ROOT / 'okkama-rs/crates/blade/tests/fixtures/template2-keyed'

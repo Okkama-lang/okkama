@@ -8,6 +8,42 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `template2/generate`, `template2/html`: #1844. Done 2027-01-01
+
+The language was decided in #1622 and #1647 and is not touched.
+
+**What was wrong.** A source was walked one character at a time with several slices for each; the line of every generated line was counted from the
+beginning. Each file was read twice, a layout was parsed for every page that uses it, each file was written with a sync to the disk. Four mistakes in
+what was generated: a page that includes itself had no import; no comma before `content:` after a string; the source map of a call in `% layout`
+was one character off; an import without quotes broke the registry instead of being refused.
+
+**API.** The table is in the changelog. Blade and the language server call the program as before: `ROOT IN OUT …`, `FILE:LINE:COL: message`.
+
+**Behaves differently.** Nothing is written when one of the templates is wrong; before, those before it were. Of two mistakes another one may be
+told first. Code with nothing in it, `<% %>`, generates no line. Checked with the old generator beside the new one: 400 templates of the tests and
+3,000 random projects give the same files, byte for byte, apart from the mistakes above.
+
+**Speed.** ms, the whole process:
+
+| | Before | Now |
+|---|---|---|
+| `examples/feedback-service`, 4 templates | 87 | 13 |
+| a page of 10 KB | 176 | 28 |
+| a page of 40 KB | 562 | 49 |
+| 100 pages of 110 characters and a layout | 975 | 65 |
+
+`HtmlOut.text(int)` 95 → 50 ns, `text(bool)` 98 → 56.
+
+**How.** `FilterCode` in `template/internal/syntax`, which `template` uses too: `visible()` is the code with the characters of strings, regexes and
+comments replaced, each at its offset, so brackets, commas and names are found by plain regexes; `until(mark, from)` finds the end of a tag.
+`TemplateReading` keeps the pieces and the declarations of a template for all that include it.
+
+**Decided.**
+- Generated files are written with `write`, not `replace`: they are made again from the templates, and a sync costs 6.5 ms each.
+- `FilterInput` and `FilterCall` stay public: generated modules import them.
+
+**Left.** Two templates that include each other are an import cycle, and the compiler says so about the generated modules.
+
 ## `template`, `template/filter`: #1843. Done 2027-01-01
 
 The language was decided in #1647 and is not touched.

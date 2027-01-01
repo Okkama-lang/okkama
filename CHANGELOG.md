@@ -61,6 +61,18 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`template2` compiles templates many times faster, and a template may include itself (#1844).** A page of 40 KB is compiled in 49 ms
+  instead of 562, a hundred pages with one layout in 65 ms instead of 975; the language server does this after every edit. What it generates
+  is the same. A string may be the last argument of a wrapper, `<%= W(1, "x") begin %>`, a call in `% layout` has the right places in the
+  source map, and `% import name;` without quotes is refused with its line.
+
+  | Before | Now |
+  |---|---|
+  | `HtmlOut(destination: out)`; `attribute(value)`, `rcdata(value)` | `HtmlOut(out)`; `text(value)`, which did the same |
+  | `GeneratedTemplate(source:, file: "page.tok", module_name: "page", templates: ["card": "views/card"], parameter_lists: ["card": "title is string"])` | `GeneratedTemplate(SourceTemplate(text, "page.tok"), ["card": SourceTemplate(card, "views/card.tok")])` |
+  | `GenerationError.at(line, column, message)` | `GenerationError.at(source, line, column, reason)` |
+  | `TemplateParameter`, `TemplateImport` | not public: only the generator used them |
+
 - **`template` reads a page five times faster and writes it twice as fast, and its errors are one enum with the line (#1843).** A page of 10 KB with
   300 values is read in 0.8 ms instead of 4.0 and written in 73 µs instead of 144. The `safe_url` filter takes 0.2 µs instead of 0.9. The
   language of the templates is the same.

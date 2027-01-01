@@ -2,20 +2,20 @@ module t v1.0.0;
 
 import "tap" take Tap;
 import "template2/html" take Html, HtmlOut;
-import "template2/generate" take GeneratedTemplate;
+import "template2/generate" take GeneratedTemplate, SourceTemplate, GenerationError;
 import "template/filter" take SafeUrlFilter;
 import "strings" take TextBuffer;
 
 main() is int {
-    let tap = Tap(4);
+    let tap = Tap(6);
     let buffer = TextBuffer();
-    let out = HtmlOut(destination: buffer);
+    let out = HtmlOut(buffer);
     out.text("<b>&\"'");
-    out.attribute(Html.trusted("<b>trusted</b>"));
+    out.text(Html.trusted("<b>trusted</b>"));
     tap = tap.is(
         buffer.string(),
         "&lt;b&gt;&amp;&quot;&#39;<b>trusted</b>",
-        "uniform escaping and trusted attribute markup"
+        "a string is escaped and trusted markup is not"
     );
     out.text("javascript:x");
     tap = tap.ok(buffer.string().ends_with("javascript:x"), "URLs have no implicit checks");
@@ -26,11 +26,34 @@ main() is int {
     );
     tap = tap.ok(
         GeneratedTemplate(
-            source: "% params (x is string);\n<script><%= x %></script><p onclick=<%== x %>>",
-            file: "p.tok",
-            module_name: "p"
+            SourceTemplate(
+                "% params (x is string);\n<script><%= x %></script><p onclick=<%== x %>>",
+                "p.tok"
+            )
         ).string().contains(".text( x );"),
         "all HTML contexts generate with current params syntax"
+    );
+    let card = SourceTemplate("% params (title is string);\n<b><%= title %></b>", "views/card.tok");
+    let list = GeneratedTemplate(
+        SourceTemplate("<%= include \"card\", title: \"Hi\" %>", "views/list.tok"),
+        ["card": card]
+    );
+    tap = tap.ok(
+        list.string().contains(".Rendering(title: \"Hi\"));") && list.string() == list.string(),
+        "a template includes another by its name"
+    );
+    tap = tap.is(
+        try {
+            GeneratedTemplate(
+                SourceTemplate("<p>\n<%= include \"card\" %>", "views/list.tok"),
+                ["card": card]
+            ).string();
+        }
+        catch GenerationError.at(source, line, column, reason) {
+            source + ":" + line.string() + ":" + column.string() + ": " + reason;
+        },
+        "views/list.tok:2:5: missing parameter title for template card",
+        "a mistake is told with its file, line and column"
     );
     tap.done();
 }
