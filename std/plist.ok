@@ -20,9 +20,9 @@ import "time" take Duration, Instant;
 // ```okkama,run
 // import "io/stdout" take Stdout;
 // let info = Plist(
-//     PlistMember("CFBundleIdentifier", "org.okkama.demo"),
-//     PlistMember("CFBundleVersion", 42),
-//     PlistMember("Tags", ["new", "vip"]),
+//     PlistField("CFBundleIdentifier", "org.okkama.demo"),
+//     PlistField("CFBundleVersion", 42),
+//     PlistField("Tags", ["new", "vip"]),
 // );
 // let read = ParsedPlist(info.binary()).root();
 // Stdout().writeln(read.text("CFBundleIdentifier"), " ", read.int("CFBundleVersion").string());
@@ -75,12 +75,12 @@ enum PlistKind = (
 // One property list value, read or built: read it without casts, write it in one call.
 //
 // ```okkama
-// let window = Plist(PlistMember("Width", 800), PlistMember("Height", 600));
-// let info = Plist(PlistMember("Window", window));
+// let window = Plist(PlistField("Width", 800), PlistField("Height", 600));
+// let info = Plist(PlistField("Window", window));
 // let width = info.get("Window").int("Width");
-// let wider = info + PlistMember("Window", window + PlistMember("Width", 1024));
+// let wider = info + PlistField("Window", window + PlistField("Width", 1024));
 // ```
-object Plist does Adding<PlistMember, Plist>, Subtracting<string, Plist> {
+object Plist does Adding<PlistField, Plist>, Subtracting<string, Plist> {
     has node is PlistNode;
     has place is PlistPlace;
 
@@ -162,16 +162,16 @@ object Plist does Adding<PlistMember, Plist>, Subtracting<string, Plist> {
         place = PlistPlace.root;
     }
 
-    // A dictionary of these members in this order; a repeated name is PlistError.duplicate_member. Plist(members: [])
+    // A dictionary of these fields in this order; a repeated name is PlistError.duplicate_field. Plist(fields: [])
     // is the empty one.
-    Plist(members is @PlistMember) {
-        node = PlistDictionaryNode(members).node();
+    Plist(fields is @PlistField) {
+        node = PlistDictionaryNode(fields).node();
         place = PlistPlace.root;
     }
 
-    // A dictionary written out member by member: Plist(PlistMember("id", 7), PlistMember("state", "new")).
-    Plist(members is ...PlistMember) {
-        let all is @PlistMember = members...;
+    // A dictionary written out field by field: Plist(PlistField("id", 7), PlistField("state", "new")).
+    Plist(fields is ...PlistField) {
+        let all is @PlistField = fields...;
         node = PlistDictionaryNode(all).node();
         place = PlistPlace.root;
     }
@@ -253,7 +253,7 @@ object Plist does Adding<PlistMember, Plist>, Subtracting<string, Plist> {
         }
     }
 
-    // How many items this array has, or members this dictionary.
+    // How many items this array has, or fields this dictionary.
     size() is int {
         match node {
             case PlistNode.array(items): items.size();
@@ -288,7 +288,7 @@ object Plist does Adding<PlistMember, Plist>, Subtracting<string, Plist> {
         }
     }
 
-    // The names of this dictionary's members, in order.
+    // The names of this dictionary's fields, in order.
     names() is @string {
         match node {
             case PlistNode.dictionary(names, _, _): names;
@@ -296,28 +296,28 @@ object Plist does Adding<PlistMember, Plist>, Subtracting<string, Plist> {
         }
     }
 
-    // The values of this dictionary's members, in order.
+    // The values of this dictionary's fields, in order.
     values() is @Plist {
         match node {
             case PlistNode.dictionary(names, values, _) {
                 (0..names.size())
                     .map() -> index {
-                        Plist(node: values[index], place: PlistPlace.member(place, names[index]));
+                        Plist(node: values[index], place: PlistPlace.field(place, names[index]));
                     };
             }
             else { throw self.wrong(PlistKind.dictionary_value); }
         }
     }
 
-    // This dictionary's members, in order.
-    members() is @PlistMember {
+    // This dictionary's fields, in order.
+    fields() is @PlistField {
         let names = self.names();
         let values = self.values();
-        (0..names.size()).map() -> index { PlistMember(names[index], values[index]); };
+        (0..names.size()).map() -> index { PlistField(names[index], values[index]); };
     }
 
-    // This dictionary with the member: a new one is the last, one of the same name is replaced in its place.
-    plus(other is PlistMember) is Plist {
+    // This dictionary with the field: a new one is the last, one of the same name is replaced in its place.
+    plus(other is PlistField) is Plist {
         let name = other::Entry::name;
         let value = other::Entry::value::Tree::node;
         match node {
@@ -345,13 +345,13 @@ object Plist does Adding<PlistMember, Plist>, Subtracting<string, Plist> {
         }
     }
 
-    // This dictionary without the member called name; the same when it has none.
+    // This dictionary without the field called name; the same when it has none.
     minus(name is string) is Plist {
-        let kept = self.members().filter() -> member { member::Entry::name != name; };
-        Plist(members: kept);
+        let kept = self.fields().filter() -> field { field::Entry::name != name; };
+        Plist(fields: kept);
     }
 
-    // Whether this dictionary has the member.
+    // Whether this dictionary has the field.
     has(name is string) is bool {
         match node {
             case PlistNode.dictionary(_, _, places): places.has(name);
@@ -359,68 +359,68 @@ object Plist does Adding<PlistMember, Plist>, Subtracting<string, Plist> {
         }
     }
 
-    // The member called name; PlistError.missing when there is none.
+    // The field called name; PlistError.missing when there is none.
     get(name is string) is Plist {
-        Plist(node: self.member(name), place: PlistPlace.member(place, name));
+        Plist(node: self.field(name), place: PlistPlace.field(place, name));
     }
 
-    // A member that may be absent: its reads give Maybe, so a fallback is `info.maybe("Hidden").boolean() else false`.
-    // A member of another kind is still PlistError.wrong_kind.
+    // A field that may be absent: its reads give Maybe, so a fallback is `info.maybe("Hidden").boolean() else false`.
+    // A field of another kind is still PlistError.wrong_kind.
     maybe(name is string) is PlistMaybeReader {
         PlistMaybeReader(
             found: if self.has(name): Maybe.some(self.get(name)) else: Maybe<Plist>.none
         );
     }
 
-    // The member as true or false.
+    // The field as true or false.
     boolean(name is string) is bool {
-        match self.member(name) {
+        match self.field(name) {
             case PlistNode.boolean(value): value;
             else { self.get(name).boolean(); }
         }
     }
 
-    // The member as an integer.
+    // The field as an integer.
     int(name is string) is int {
-        match self.member(name) {
+        match self.field(name) {
             case PlistNode.int(value): value;
             else { self.get(name).int(); }
         }
     }
 
-    // The member as a float.
+    // The field as a float.
     float(name is string) is float {
-        match self.member(name) {
+        match self.field(name) {
             case PlistNode.float(value): value;
             else { self.get(name).float(); }
         }
     }
 
-    // The member as a text.
+    // The field as a text.
     text(name is string) is string {
-        match self.member(name) {
+        match self.field(name) {
             case PlistNode.text(value): value;
             else { self.get(name).text(); }
         }
     }
 
-    // The member as bytes.
+    // The field as bytes.
     bytes(name is string) is @byte {
-        match self.member(name) {
+        match self.field(name) {
             case PlistNode.bytes(value): value;
             else { self.get(name).bytes(); }
         }
     }
 
-    // The member as a moment.
+    // The field as a moment.
     date(name is string) is Instant {
-        match self.member(name) {
+        match self.field(name) {
             case PlistNode.date(value): value;
             else { self.get(name).date(); }
         }
     }
 
-    // The member's array items: `info.list("Documents").map() -> document { document.text("Name"); }`.
+    // The field's array items: `info.list("Documents").map() -> document { document.text("Name"); }`.
     list(name is string) is @Plist { self.get(name).items(); }
 
     // The XML form, as Apple's tools write it: a tab for each level. A UID, a character XML does not allow and a date
@@ -437,11 +437,11 @@ object Plist does Adding<PlistMember, Plist>, Subtracting<string, Plist> {
         objects.document(node);
     }
 
-    hidden member(name is string) is PlistNode {
+    hidden field(name is string) is PlistNode {
         match node {
             case PlistNode.dictionary(_, values, places) {
                 let index = places[name] else throw PlistError.missing(
-                    self.spelled(PlistPlace.member(place, name))
+                    self.spelled(PlistPlace.field(place, name))
                 );
                 values[index];
             }
@@ -452,7 +452,7 @@ object Plist does Adding<PlistMember, Plist>, Subtracting<string, Plist> {
     hidden spelled(at is PlistPlace) is string {
         match at {
             case PlistPlace.root: "";
-            case PlistPlace.member(above, name) {
+            case PlistPlace.field(above, name) {
                 self.spelled(above) + "/" + name.replace("~", "~0").replace("/", "~1");
             }
             case PlistPlace.item(above, index): self.spelled(above) + "/" + index.string();
@@ -464,8 +464,8 @@ object Plist does Adding<PlistMember, Plist>, Subtracting<string, Plist> {
     }
 }
 
-// A dictionary member: a name and its value.
-object PlistMember {
+// A dictionary field: a name and its value.
+object PlistField {
     has name is string;
     has value is Plist;
 
@@ -478,62 +478,62 @@ object PlistMember {
         value is Plist { value; }
     }
 
-    // A member of any value.
-    PlistMember(name is string, value is Plist) {
+    // A field of any value.
+    PlistField(name is string, value is Plist) {
         self.name = name;
         self.value = value;
     }
 
     // A text.
-    PlistMember(name is string, value is string) {
+    PlistField(name is string, value is string) {
         self.name = name;
         self.value = Plist(value);
     }
 
     // An integer.
-    PlistMember(name is string, value is int) {
+    PlistField(name is string, value is int) {
         self.name = name;
         self.value = Plist(value);
     }
 
     // A float.
-    PlistMember(name is string, value is float) {
+    PlistField(name is string, value is float) {
         self.name = name;
         self.value = Plist(value);
     }
 
     // true or false.
-    PlistMember(name is string, value is bool) {
+    PlistField(name is string, value is bool) {
         self.name = name;
         self.value = Plist(value);
     }
 
     // Bytes.
-    PlistMember(name is string, value is @byte) {
+    PlistField(name is string, value is @byte) {
         self.name = name;
         self.value = Plist(value);
     }
 
     // A moment.
-    PlistMember(name is string, value is Instant) {
+    PlistField(name is string, value is Instant) {
         self.name = name;
         self.value = Plist(value);
     }
 
-    // An array: PlistMember("Documents", items: [first, second]).
-    PlistMember(name is string, items is @Plist) {
+    // An array: PlistField("Documents", items: [first, second]).
+    PlistField(name is string, items is @Plist) {
         self.name = name;
         self.value = Plist(items: items);
     }
 
-    // An array of texts: PlistMember("Tags", ["new", "vip"]).
-    PlistMember(name is string, strings is @string) {
+    // An array of texts: PlistField("Tags", ["new", "vip"]).
+    PlistField(name is string, strings is @string) {
         self.name = name;
         self.value = Plist(strings: strings);
     }
 
     // An array of integers.
-    PlistMember(name is string, ints is @int) {
+    PlistField(name is string, ints is @int) {
         self.name = name;
         self.value = Plist(ints: ints);
     }
@@ -561,9 +561,9 @@ hidden object PlistDictionaryNode {
     has names is @string;
     has values is @PlistNode;
 
-    PlistDictionaryNode(members is @PlistMember) {
-        names = members.map() -> member { member::Entry::name; };
-        values = members.map() -> member { member::Entry::value::Tree::node; };
+    PlistDictionaryNode(fields is @PlistField) {
+        names = fields.map() -> field { field::Entry::name; };
+        values = fields.map() -> field { field::Entry::value::Tree::node; };
     }
 
     PlistDictionaryNode(:names, :values);
@@ -572,21 +572,21 @@ hidden object PlistDictionaryNode {
         let nothing is %string:int = [:];
         let places = (0..names.size()).reduce(nothing) -> known, index {
             confirm !known.has(names[index])
-                else throw PlistError.duplicate_member(names[index]);
+                else throw PlistError.duplicate_field(names[index]);
             known + [names[index]: index];
         };
         PlistNode.dictionary(names, values, places);
     }
 }
 
-// The reads of a member that may be absent; see Plist.maybe.
+// The reads of a field that may be absent; see Plist.maybe.
 object PlistMaybeReader {
     has found is Maybe<Plist>;
 
     // Made by Plist.maybe; not constructed directly.
     PlistMaybeReader(:found);
 
-    // Whether the member is there.
+    // Whether the field is there.
     present() is bool {
         match found {
             case Maybe.some(_value): true;
@@ -594,10 +594,10 @@ object PlistMaybeReader {
         }
     }
 
-    // The member of any kind, or none.
+    // The field of any kind, or none.
     node() is Maybe<Plist> { found; }
 
-    // The member as true or false, or none.
+    // The field as true or false, or none.
     boolean() is Maybe<bool> {
         match found {
             case Maybe.some(value): Maybe.some(value.boolean());
@@ -605,7 +605,7 @@ object PlistMaybeReader {
         }
     }
 
-    // The member as an integer, or none.
+    // The field as an integer, or none.
     int() is Maybe<int> {
         match found {
             case Maybe.some(value): Maybe.some(value.int());
@@ -613,7 +613,7 @@ object PlistMaybeReader {
         }
     }
 
-    // The member as a float, or none.
+    // The field as a float, or none.
     float() is Maybe<float> {
         match found {
             case Maybe.some(value): Maybe.some(value.float());
@@ -621,7 +621,7 @@ object PlistMaybeReader {
         }
     }
 
-    // The member as a text, or none.
+    // The field as a text, or none.
     text() is Maybe<string> {
         match found {
             case Maybe.some(value): Maybe.some(value.text());
@@ -629,7 +629,7 @@ object PlistMaybeReader {
         }
     }
 
-    // The member as bytes, or none.
+    // The field as bytes, or none.
     bytes() is Maybe<@byte> {
         match found {
             case Maybe.some(value): Maybe.some(value.bytes());
@@ -637,7 +637,7 @@ object PlistMaybeReader {
         }
     }
 
-    // The member as a moment, or none.
+    // The field as a moment, or none.
     date() is Maybe<Instant> {
         match found {
             case Maybe.some(value): Maybe.some(value.date());
@@ -645,7 +645,7 @@ object PlistMaybeReader {
         }
     }
 
-    // The member's array items, or none.
+    // The field's array items, or none.
     list() is Maybe<@Plist> {
         match found {
             case Maybe.some(value): Maybe.some(value.items());
@@ -663,8 +663,8 @@ object PlistMaybeReader {
 //   twice.
 // - `too_deep`: Arrays and dictionaries are nested deeper than maximum_depth.
 // - `wrong_kind`: The value is of another kind than the read.
-// - `missing`: There is no such member or item.
-// - `duplicate_member`: Two members of one dictionary have this name.
+// - `missing`: There is no such field or item.
+// - `duplicate_field`: Two fields of one dictionary have this name.
 // - `unrepresentable`: The form has no way to write this value.
 enum PlistError is Error = (
     malformed(offset is int, reason is string),
@@ -673,7 +673,7 @@ enum PlistError is Error = (
     too_deep(offset is int, limit is int),
     wrong_kind(pointer is string, expected is PlistKind, actual is PlistKind),
     missing(pointer is string),
-    duplicate_member(name is string),
+    duplicate_field(name is string),
     unrepresentable(reason is string)
 );
 
@@ -830,7 +830,7 @@ hidden object PlistXmlReader {
                 confirm self.opening() == "key"
                     else throw PlistError.malformed(at, "expected <key>");
                 let name = self.content(at, self.code(position.value() - 2) == 47);
-                confirm !places.value().has(name) else throw PlistError.duplicate_member(name);
+                confirm !places.value().has(name) else throw PlistError.duplicate_field(name);
                 places.replace(places.value() + [name: names.value().size()]);
                 names.replace(names.value() + [name]);
                 self.blank();
@@ -1349,7 +1349,7 @@ hidden object PlistBinaryReader {
             let at = self.offset(self.number(from + index * width, width));
             let kind = origin[at].int() >> 4;
             confirm kind == 5 || kind == 6
-                else throw PlistError.malformed(at, "the name of a member is no text");
+                else throw PlistError.malformed(at, "the name of a field is no text");
             self.text(at);
         };
         let values is @PlistNode = (0..count)
@@ -1395,7 +1395,7 @@ hidden object PlistBinaryReader {
         high * 18446744073709551616 + PlistBinaryNumber(origin).at(end - 8, 8);
     }
 
-    // How many items, members, bytes or units the object at start has: up to 14 in its first byte, more in an integer
+    // How many items, fields, bytes or units the object at start has: up to 14 in its first byte, more in an integer
     // after it.
     hidden length(start is int) is int {
         let small = origin[start].int() & 15;
@@ -1750,15 +1750,15 @@ test "a dictionary reads by name" {
     test.is(info.values()[1].int(), 42);
 }
 
-test "a member that may be absent" {
+test "a field that may be absent" {
     let info = Plist(
-        PlistMember("a", true),
-        PlistMember("b", 1),
-        PlistMember("c", 2.5),
-        PlistMember("d", "text"),
-        PlistMember("e", @byte(7)),
-        PlistMember("f", Instant(unix_seconds: 5)),
-        PlistMember("g", [1, 2])
+        PlistField("a", true),
+        PlistField("b", 1),
+        PlistField("c", 2.5),
+        PlistField("d", "text"),
+        PlistField("e", @byte(7)),
+        PlistField("f", Instant(unix_seconds: 5)),
+        PlistField("g", [1, 2])
     );
     test.is(info.maybe("a").boolean() else false, true);
     test.is(info.maybe("b").int() else 0, 1);
@@ -1784,8 +1784,8 @@ test "a member that may be absent" {
 
 test "a value that does not fit says where it is" {
     let info = Plist(
-        PlistMember("Documents", items: [Plist(PlistMember("a/b~c", "x"))]),
-        PlistMember("n", 1)
+        PlistField("Documents", items: [Plist(PlistField("a/b~c", "x"))]),
+        PlistField("n", 1)
     );
     let said = try {
         info.list("Documents")[0].int("a/b~c");
@@ -1832,7 +1832,7 @@ test "each value knows its kind" {
         Plist([1.5]),
         Plist([true, false]),
         Plist(items: []),
-        Plist(members: [])
+        Plist(fields: [])
     ];
     let kinds = [
         PlistKind.boolean_value,
@@ -1860,18 +1860,18 @@ test "each value knows its kind" {
     };
 }
 
-test "a dictionary changes by member and keeps its order" {
-    let window = Plist(PlistMember("Width", 800), PlistMember("Height", 600));
-    let wider = window + PlistMember("Width", 1024) + PlistMember("Title", "Main");
+test "a dictionary changes by field and keeps its order" {
+    let window = Plist(PlistField("Width", 800), PlistField("Height", 600));
+    let wider = window + PlistField("Width", 1024) + PlistField("Title", "Main");
     test.is(wider.names(), ["Width", "Height", "Title"]);
     test.is(wider.int("Width"), 1024);
     test.is(window.int("Width"), 800);
     let less = wider - "Width" - "Nothing";
     test.is(less.names(), ["Height", "Title"]);
     test.is(less.int("Height"), 600);
-    test.is(Plist(members: wider.members()).text("Title"), "Main");
+    test.is(Plist(fields: wider.fields()).text("Title"), "Main");
     test.throws(PlistError) {
-        Plist(PlistMember("a", 1), PlistMember("a", 2));
+        Plist(PlistField("a", 1), PlistField("a", 2));
     };
 }
 
@@ -1895,13 +1895,13 @@ test "both forms keep every value" {
     ];
     let words = ["", "fourteen bytes", "fifteen  bytes.", "чай & <b> 😀", "a\r\nb\tc", "]]>"];
     let origin = Plist(
-        PlistMember("ints", ints),
-        PlistMember("floats", Plist([0.0, -1.5, 1e-5, 1e300, 0.1])),
-        PlistMember("words", words),
-        PlistMember("bytes", (0..300).map() -> index { (index % 256).byte(); }),
-        PlistMember("truths", Plist([true, false, true])),
-        PlistMember("moment", Instant(unix_seconds: -62135596800)),
-        PlistMember("empty", Plist(items: [Plist(items: []), Plist(members: [])]))
+        PlistField("ints", ints),
+        PlistField("floats", Plist([0.0, -1.5, 1e-5, 1e300, 0.1])),
+        PlistField("words", words),
+        PlistField("bytes", (0..300).map() -> index { (index % 256).byte(); }),
+        PlistField("truths", Plist([true, false, true])),
+        PlistField("moment", Instant(unix_seconds: -62135596800)),
+        PlistField("empty", Plist(items: [Plist(items: []), Plist(fields: [])]))
     );
     for [ParsedPlist(origin.xml()).root(), ParsedPlist(origin.binary()).root()] -> read {
         test.is(read.list("ints").map() -> value { value.int(); }, ints);

@@ -24,7 +24,7 @@ object Printer {
             }
             case TomlKind.table_value {
                 out.writeln("table " + value.size().string());
-                for value.members() -> member {
+                for value.fields() -> member {
                     out.writeln("key " + member::Entry::name);
                     self.print(member::Entry::value);
                 }

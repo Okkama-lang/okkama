@@ -16,7 +16,7 @@ object Bench {
         let total = root.int("port") + root.float("ratio").int() + (if root.boolean("on") { 1; } else { 0; })
             + root.list("tags").size() + root.list("ports")[1].int() + root.get("server").text("host").length()
             + (if root.get("port").kind() == TomlKind.int_value { 1; } else { 0; }) + root.names().size()
-            + (if root.has("on") && root.special("most") == TomlSpecial.infinity { 1; } else { 0; }) + root.values().size() + root.members().size();
+            + (if root.has("on") && root.special("most") == TomlSpecial.infinity { 1; } else { 0; }) + root.values().size() + root.fields().size();
         self.run(i + 1, n, acc + total % 7);
     }
 }

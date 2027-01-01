@@ -339,7 +339,7 @@ std.
 |---|---|---|---|
 | JSON | `doc.int("id")` | `doc.maybe("note").text() else "none"` | `JsonError.missing` |
 | запрос URL (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `MissingQueryParameter` |
-| TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `MissingTomlMember` |
+| TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `MissingTomlField` |
 | INI (#1709) | `ini.get("server").int("port")` | `ini.get("server").maybe("debug").boolean() else false` | `IniError.missing` |
 | настройки (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#1834) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `PlistError.missing` |
@@ -661,7 +661,7 @@ Okkama берёт у Java встроенную базу и отказывает�
 дважды) — это `TomlError.malformed` со смещением, строкой и столбцом. Даты и
 время — те же, что в `time`. `inf` и `nan` из TOML читает `special(name)`, а не
 `float`, потому что float в Okkama конечны. Таблица меняется по ключам, как
-объект json: `server + TomlMember("port", 9090)` и `server - "port"`, — а
+объект json: `server + TomlField("port", 9090)` и `server - "port"`, — а
 `string()` записывает документ; комментарии не сохраняются.
 
 ### Документы: `xml`

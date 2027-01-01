@@ -324,7 +324,7 @@ the vocabulary of every structured source in std.
 |---|---|---|---|
 | JSON | `doc.int("id")` | `doc.maybe("note").text() else "none"` | `JsonError.missing` |
 | URL query (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `MissingQueryParameter` |
-| TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `MissingTomlMember` |
+| TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `MissingTomlField` |
 | INI (#1709) | `ini.get("server").int("port")` | `ini.get("server").maybe("debug").boolean() else false` | `IniError.missing` |
 | settings (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#1834) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `PlistError.missing` |
@@ -640,7 +640,7 @@ which the loop takes one by one. Nothing is parsed when the object is made:
 `TomlError.malformed` with the offset, the line and the column. Dates and times
 are those of `time`. TOML's `inf` and `nan` are read by `special(name)`, never
 as a float, because Okkama's floats are finite. A table changes by member, as a
-json object does, `server + TomlMember("port", 9090)` and `server - "port"`, and
+json object does, `server + TomlField("port", 9090)` and `server - "port"`, and
 `string()` writes the document; comments are not kept.
 
 ### Documents: `xml`

@@ -102,7 +102,7 @@ object JsonSettings does SettingSource {
                 catch JsonError.invalid(offset, line, column, message) {
                     throw SettingError.invalid(name, line, column, message);
                 }
-                catch JsonError.duplicate_member_at(member, offset, line, column) {
+                catch JsonError.duplicate_field_at(member, offset, line, column) {
                     throw SettingError.invalid(name, line, column, "duplicate member " + member);
                 }
             }

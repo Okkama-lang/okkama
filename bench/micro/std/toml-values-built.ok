@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "time" take Date;
-import "toml" take Toml, TomlMember;
+import "toml" take Toml, TomlField;
 
 // A table built in code, changed by member and written.
 object Bench {
@@ -13,10 +13,10 @@ object Bench {
         let v = i % 9 + 1;
         let x = v.string();
         let table = Toml(
-            TomlMember("a", v), TomlMember("b", x), TomlMember("day", Date(2000 + v, v, v)),
-            TomlMember("ports", [1, v]), TomlMember("server", Toml(TomlMember("on", true)))
+            TomlField("a", v), TomlField("b", x), TomlField("day", Date(2000 + v, v, v)),
+            TomlField("ports", [1, v]), TomlField("server", Toml(TomlField("on", true)))
         );
-        let changed = table + TomlMember("a", v + 1) - "b";
+        let changed = table + TomlField("a", v + 1) - "b";
         let total = table.int("a") + changed.int("a") + changed.size() + changed.string().length();
         self.run(i + 1, n, acc + total % 7);
     }

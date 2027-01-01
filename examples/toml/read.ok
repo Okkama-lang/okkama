@@ -1,7 +1,7 @@
 module examples/toml/read v1.0.0;
 
 import "io/stdout" take Stdout;
-import "toml" take ParsedToml, Toml, TomlError, TomlKind, TomlMember;
+import "toml" take ParsedToml, Toml, TomlError, TomlKind, TomlField;
 
 // Parse a TOML document, read the values a program needs by name, as json
 // values are read, then print every value with its dotted name: the kind of a
@@ -17,7 +17,7 @@ object Printer {
     print(value is Toml, name is string) is void {
         match value.kind() {
             case TomlKind.table_value {
-                for value.members() -> member {
+                for value.fields() -> member {
                     let below = member::Entry::name;
                     self.print(member::Entry::value, if name == "": below else: name + "." + below);
                 }
@@ -86,7 +86,7 @@ main() is int {
     };
     out.writeln(broken);
 
-    let changed = database + TomlMember("timeout", 4.0) - "checked";
-    out.write((document + TomlMember("database", changed)).string());
+    let changed = database + TomlField("timeout", 4.0) - "checked";
+    out.write((document + TomlField("database", changed)).string());
     0;
 }

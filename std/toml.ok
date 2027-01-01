@@ -20,7 +20,7 @@ import "toml/internal/tree" take TomlNode, TomlPlace;
 // let server = config.get("server");
 // Stdout().writeln(config.text("title"), " on ", server.text("host"), ":", server.int("port"));
 // Stdout().writeln(config.maybe("debug").boolean() else false);
-// let changed = config + TomlMember("server", server + TomlMember("port", 9090));
+// let changed = config + TomlField("server", server + TomlField("port", 9090));
 // Stdout().write(changed.string());
 // ```
 // ```output
@@ -75,7 +75,7 @@ enum TomlKind = (
 enum TomlSpecial = (infinity, negative_infinity, nan);
 
 // One TOML value, read or built: read it without casts, write it in one call.
-object Toml does Adding<TomlMember, Toml>, Subtracting<string, Toml> {
+object Toml does Adding<TomlField, Toml>, Subtracting<string, Toml> {
     has node is TomlNode;
     has place is TomlPlace;
 
@@ -173,15 +173,15 @@ object Toml does Adding<TomlMember, Toml>, Subtracting<string, Toml> {
         place = TomlPlace.root;
     }
 
-    // A table of these members; TomlError.duplicate_member when two have one name.
-    Toml(members is @TomlMember) {
-        node = TomlTableNode(members).node();
+    // A table of these fields; TomlError.duplicate_field when two have one name.
+    Toml(fields is @TomlField) {
+        node = TomlTableNode(fields).node();
         place = TomlPlace.root;
     }
 
-    // A table written out: Toml(TomlMember("title", "shop"), TomlMember("port", 8080)).
-    Toml(members is ...TomlMember) {
-        let all is @TomlMember = members...;
+    // A table written out: Toml(TomlField("title", "shop"), TomlField("port", 8080)).
+    Toml(fields is ...TomlField) {
+        let all is @TomlField = fields...;
         node = TomlTableNode(all).node();
         place = TomlPlace.root;
     }
@@ -287,7 +287,7 @@ object Toml does Adding<TomlMember, Toml>, Subtracting<string, Toml> {
         }
     }
 
-    // How many items an array or members a table has.
+    // How many items an array or fields a table has.
     size() is int {
         match node {
             case TomlNode.array(items): items.size();
@@ -336,22 +336,22 @@ object Toml does Adding<TomlMember, Toml>, Subtracting<string, Toml> {
             case TomlNode.table(names, values, _) {
                 (0..names.size())
                     .map() -> index {
-                        Toml(node: values[index], place: TomlPlace.member(place, names[index]));
+                        Toml(node: values[index], place: TomlPlace.field(place, names[index]));
                     };
             }
             else { throw self.wrong(TomlKind.table_value); }
         }
     }
 
-    // The members of a table, in order.
-    members() is @TomlMember {
+    // The fields of a table, in order.
+    fields() is @TomlField {
         let names = self.names();
         let values = self.values();
-        (0..names.size()).map() -> index { TomlMember(names[index], values[index]); };
+        (0..names.size()).map() -> index { TomlField(names[index], values[index]); };
     }
 
-    // This table with the member: a new one is the last, one of the same name takes the place of the old.
-    plus(other is TomlMember) is Toml {
+    // This table with the field: a new one is the last, one of the same name takes the place of the old.
+    plus(other is TomlField) is Toml {
         let name = other::Entry::name;
         let value = other::Entry::value::Tree::node;
         match node {
@@ -376,13 +376,13 @@ object Toml does Adding<TomlMember, Toml>, Subtracting<string, Toml> {
         }
     }
 
-    // This table without the member called name; the same when it has none.
+    // This table without the field called name; the same when it has none.
     minus(name is string) is Toml {
-        let kept = self.members().filter() -> member { member::Entry::name != name; };
-        Toml(members: kept);
+        let kept = self.fields().filter() -> field { field::Entry::name != name; };
+        Toml(fields: kept);
     }
 
-    // Whether this table has the member.
+    // Whether this table has the field.
     has(name is string) is bool {
         match node {
             case TomlNode.table(_, _, places): places.has(name);
@@ -390,84 +390,84 @@ object Toml does Adding<TomlMember, Toml>, Subtracting<string, Toml> {
         }
     }
 
-    // The member called name; TomlError.missing when there is none.
+    // The field called name; TomlError.missing when there is none.
     get(name is string) is Toml {
-        Toml(node: self.member(name), place: TomlPlace.member(place, name));
+        Toml(node: self.field(name), place: TomlPlace.field(place, name));
     }
 
-    // A reader of a member that may be absent: config.maybe("port").int() else 8080.
+    // A reader of a field that may be absent: config.maybe("port").int() else 8080.
     maybe(name is string) is TomlMaybeReader {
         TomlMaybeReader(
             found: if self.has(name): Maybe.some(self.get(name)) else: Maybe<Toml>.none
         );
     }
 
-    // The member called name as true or false.
+    // The field called name as true or false.
     boolean(name is string) is bool {
-        match self.member(name) {
+        match self.field(name) {
             case TomlNode.boolean(value): value;
             else { self.get(name).boolean(); }
         }
     }
 
-    // The member called name as an integer.
+    // The field called name as an integer.
     int(name is string) is int {
-        match self.member(name) {
+        match self.field(name) {
             case TomlNode.int(value): value;
             else { self.get(name).int(); }
         }
     }
 
-    // The member called name as a float.
+    // The field called name as a float.
     float(name is string) is float {
-        match self.member(name) {
+        match self.field(name) {
             case TomlNode.float(value): value;
             else { self.get(name).float(); }
         }
     }
 
-    // The member called name as an infinity or NaN.
+    // The field called name as an infinity or NaN.
     special(name is string) is TomlSpecial { self.get(name).special(); }
 
-    // The member called name as a text.
+    // The field called name as a text.
     text(name is string) is string {
-        match self.member(name) {
+        match self.field(name) {
             case TomlNode.text(value): value;
             else { self.get(name).text(); }
         }
     }
 
-    // The member called name as a day.
+    // The field called name as a day.
     date(name is string) is Date {
-        match self.member(name) {
+        match self.field(name) {
             case TomlNode.date(value): value;
             else { self.get(name).date(); }
         }
     }
 
-    // The member called name as a time of day.
+    // The field called name as a time of day.
     time(name is string) is TimeOfDay {
-        match self.member(name) {
+        match self.field(name) {
             case TomlNode.time(value): value;
             else { self.get(name).time(); }
         }
     }
 
-    // The member called name as a day and a time.
+    // The field called name as a day and a time.
     local(name is string) is LocalDateTime {
-        match self.member(name) {
+        match self.field(name) {
             case TomlNode.local(value): value;
             else { self.get(name).local(); }
         }
     }
 
-    // The member called name as a moment with its offset.
+    // The field called name as a moment with its offset.
     zoned(name is string) is ZonedDateTime { self.get(name).zoned(); }
 
     // The items of the array called name.
     list(name is string) is @Toml { self.get(name).items(); }
 
-    // The document of a table: its plain members first, then its tables under their headers, in order. Any other value is written as it
+    // The document of a table: its plain fields first, then its tables under their headers, in order. Any other value is written as it
     // stands after `=`. TomlError.unrepresentable for an integer over 64 bits and for what RFC 3339 cannot write.
     string() is string {
         match node {
@@ -476,11 +476,11 @@ object Toml does Adding<TomlMember, Toml>, Subtracting<string, Toml> {
         }
     }
 
-    hidden member(name is string) is TomlNode {
+    hidden field(name is string) is TomlNode {
         match node {
             case TomlNode.table(_, values, places) {
                 let index = places[name] else throw TomlError.missing(
-                    self.spelled(TomlPlace.member(place, name))
+                    self.spelled(TomlPlace.field(place, name))
                 );
                 values[index];
             }
@@ -491,7 +491,7 @@ object Toml does Adding<TomlMember, Toml>, Subtracting<string, Toml> {
     hidden spelled(at is TomlPlace) is string {
         match at {
             case TomlPlace.root: "";
-            case TomlPlace.member(above, name) {
+            case TomlPlace.field(above, name) {
                 self.spelled(above) + "/" + name.replace("~", "~0").replace("/", "~1");
             }
             case TomlPlace.item(above, index): self.spelled(above) + "/" + index.string();
@@ -503,8 +503,8 @@ object Toml does Adding<TomlMember, Toml>, Subtracting<string, Toml> {
     }
 }
 
-// A name and its value, a member of a table.
-object TomlMember {
+// A name and its value, a field of a table.
+object TomlField {
     has name is string;
     has value is Toml;
 
@@ -517,107 +517,107 @@ object TomlMember {
         value is Toml { value; }
     }
 
-    // A member with this value.
-    TomlMember(name is string, value is Toml) {
+    // A field with this value.
+    TomlField(name is string, value is Toml) {
         self.name = name;
         self.value = value;
     }
 
     // true or false.
-    TomlMember(name is string, value is bool) {
+    TomlField(name is string, value is bool) {
         self.name = name;
         self.value = Toml(value);
     }
 
     // An integer.
-    TomlMember(name is string, value is int) {
+    TomlField(name is string, value is int) {
         self.name = name;
         self.value = Toml(value);
     }
 
     // A float.
-    TomlMember(name is string, value is float) {
+    TomlField(name is string, value is float) {
         self.name = name;
         self.value = Toml(value);
     }
 
     // A text.
-    TomlMember(name is string, value is string) {
+    TomlField(name is string, value is string) {
         self.name = name;
         self.value = Toml(value);
     }
 
     // A day.
-    TomlMember(name is string, value is Date) {
+    TomlField(name is string, value is Date) {
         self.name = name;
         self.value = Toml(value);
     }
 
     // A time of day.
-    TomlMember(name is string, value is TimeOfDay) {
+    TomlField(name is string, value is TimeOfDay) {
         self.name = name;
         self.value = Toml(value);
     }
 
     // A day and a time without an offset.
-    TomlMember(name is string, value is LocalDateTime) {
+    TomlField(name is string, value is LocalDateTime) {
         self.name = name;
         self.value = Toml(value);
     }
 
     // A moment with its offset from UTC.
-    TomlMember(name is string, value is ZonedDateTime) {
+    TomlField(name is string, value is ZonedDateTime) {
         self.name = name;
         self.value = Toml(value);
     }
 
-    // An array: TomlMember("mirror", items: [first, second]).
-    TomlMember(name is string, items is @Toml) {
+    // An array: TomlField("mirror", items: [first, second]).
+    TomlField(name is string, items is @Toml) {
         self.name = name;
         self.value = Toml(items: items);
     }
 
-    // An array of texts: TomlMember("origins", ["a", "b"]).
-    TomlMember(name is string, strings is @string) {
+    // An array of texts: TomlField("origins", ["a", "b"]).
+    TomlField(name is string, strings is @string) {
         self.name = name;
         self.value = Toml(strings: strings);
     }
 
     // An array of integers.
-    TomlMember(name is string, ints is @int) {
+    TomlField(name is string, ints is @int) {
         self.name = name;
         self.value = Toml(ints: ints);
     }
 }
 
-// The node of a table of distinct names; a repeated one is TomlError.duplicate_member.
+// The node of a table of distinct names; a repeated one is TomlError.duplicate_field.
 hidden object TomlTableNode {
     has names is @string;
     has values is @TomlNode;
 
-    TomlTableNode(members is @TomlMember) {
-        names = members.map() -> member { member::Entry::name; };
-        values = members.map() -> member { member::Entry::value::Tree::node; };
+    TomlTableNode(fields is @TomlField) {
+        names = fields.map() -> field { field::Entry::name; };
+        values = fields.map() -> field { field::Entry::value::Tree::node; };
     }
 
     node() is TomlNode {
         let nothing is %string:int = [:];
         let places = (0..names.size()).reduce(nothing) -> known, index {
-            confirm !known.has(names[index]) else throw TomlError.duplicate_member(names[index]);
+            confirm !known.has(names[index]) else throw TomlError.duplicate_field(names[index]);
             known + [names[index]: index];
         };
         TomlNode.table(names, values, places);
     }
 }
 
-// Reads a member that may be absent. An absent one is none; one of another kind is TomlError.wrong_kind.
+// Reads a field that may be absent. An absent one is none; one of another kind is TomlError.wrong_kind.
 object TomlMaybeReader {
     has found is Maybe<Toml>;
 
     // Made by Toml.maybe; not constructed directly.
     TomlMaybeReader(:found);
 
-    // Whether the member is there.
+    // Whether the field is there.
     present() is bool {
         match found {
             case Maybe.some(_value): true;
@@ -625,10 +625,10 @@ object TomlMaybeReader {
         }
     }
 
-    // The member of any kind, or none.
+    // The field of any kind, or none.
     node() is Maybe<Toml> { found; }
 
-    // The member as true or false, or none.
+    // The field as true or false, or none.
     boolean() is Maybe<bool> {
         match found {
             case Maybe.some(value): Maybe.some(value.boolean());
@@ -636,7 +636,7 @@ object TomlMaybeReader {
         }
     }
 
-    // The member as an integer, or none.
+    // The field as an integer, or none.
     int() is Maybe<int> {
         match found {
             case Maybe.some(value): Maybe.some(value.int());
@@ -644,7 +644,7 @@ object TomlMaybeReader {
         }
     }
 
-    // The member as a float, or none.
+    // The field as a float, or none.
     float() is Maybe<float> {
         match found {
             case Maybe.some(value): Maybe.some(value.float());
@@ -652,7 +652,7 @@ object TomlMaybeReader {
         }
     }
 
-    // The member as an infinity or NaN, or none.
+    // The field as an infinity or NaN, or none.
     special() is Maybe<TomlSpecial> {
         match found {
             case Maybe.some(value): Maybe.some(value.special());
@@ -660,7 +660,7 @@ object TomlMaybeReader {
         }
     }
 
-    // The member as a text, or none.
+    // The field as a text, or none.
     text() is Maybe<string> {
         match found {
             case Maybe.some(value): Maybe.some(value.text());
@@ -668,7 +668,7 @@ object TomlMaybeReader {
         }
     }
 
-    // The member as a day, or none.
+    // The field as a day, or none.
     date() is Maybe<Date> {
         match found {
             case Maybe.some(value): Maybe.some(value.date());
@@ -676,7 +676,7 @@ object TomlMaybeReader {
         }
     }
 
-    // The member as a time of day, or none.
+    // The field as a time of day, or none.
     time() is Maybe<TimeOfDay> {
         match found {
             case Maybe.some(value): Maybe.some(value.time());
@@ -684,7 +684,7 @@ object TomlMaybeReader {
         }
     }
 
-    // The member as a day and a time, or none.
+    // The field as a day and a time, or none.
     local() is Maybe<LocalDateTime> {
         match found {
             case Maybe.some(value): Maybe.some(value.local());
@@ -692,7 +692,7 @@ object TomlMaybeReader {
         }
     }
 
-    // The member as a moment with its offset, or none.
+    // The field as a moment with its offset, or none.
     zoned() is Maybe<ZonedDateTime> {
         match found {
             case Maybe.some(value): Maybe.some(value.zoned());
@@ -700,7 +700,7 @@ object TomlMaybeReader {
         }
     }
 
-    // The member's array items, or none.
+    // The field's array items, or none.
     list() is Maybe<@Toml> {
         match found {
             case Maybe.some(value): Maybe.some(value.items());
@@ -717,8 +717,8 @@ object TomlMaybeReader {
 // - `too_many_items`: There are more values than maximum_items.
 // - `too_deep`: Arrays and tables are nested deeper than maximum_depth.
 // - `wrong_kind`: The value is of another kind than the read.
-// - `missing`: There is no such member or item.
-// - `duplicate_member`: Two members given for one table have this name.
+// - `missing`: There is no such field or item.
+// - `duplicate_field`: Two fields given for one table have this name.
 // - `unrepresentable`: TOML has no way to write this value.
 enum TomlError is Error = (
     malformed(offset is int, line is int, column is int, reason is string),
@@ -727,7 +727,7 @@ enum TomlError is Error = (
     too_deep(offset is int, limit is int),
     wrong_kind(pointer is string, expected is TomlKind, actual is TomlKind),
     missing(pointer is string),
-    duplicate_member(name is string),
+    duplicate_field(name is string),
     unrepresentable(reason is string)
 );
 
@@ -783,7 +783,7 @@ hidden enum TomlSlot = (
     tables(all is Atomic<@TomlGrowingTable>)
 );
 
-// A table while its document is read. Plain members only join the end, which costs little; their names are looked through when a header or
+// A table while its document is read. Plain fields only join the end, which costs little; their names are looked through when a header or
 // a dotted key asks for one, and when the table is finished.
 hidden object TomlGrowingTable {
     has reader is TomlReader;
@@ -820,7 +820,7 @@ hidden object TomlGrowingTable {
         slots.replace(slots.value() + [slot]);
     }
 
-    // Where each name is; a second member of one name is refused here.
+    // Where each name is; a second field of one name is refused here.
     hidden places() is %string:int {
         let known = places.value();
         let all = names.value();
@@ -838,7 +838,7 @@ hidden object TomlGrowingTable {
         (0..all.size()).reduce(nothing) -> before, index { before + [all[index]: index]; };
     }
 
-    // The first member from `from` on whose name an earlier one has.
+    // The first field from `from` on whose name an earlier one has.
     hidden repeated(from is int, all is @string) is TomlError {
         let known = Cell(places.value());
         for from..all.size() -> index {
@@ -899,7 +899,7 @@ hidden object TomlReader {
                 here.replace(self.header(root));
             }
             else {
-                self.member(here.value());
+                self.field(here.value());
             }
             self.blank();
             let end = self.comment(position.value());
@@ -1013,7 +1013,7 @@ hidden object TomlReader {
     }
 
     // `key = value`, added to table.
-    hidden member(table is TomlGrowingTable) is void {
+    hidden field(table is TomlGrowingTable) is void {
         let start = position.value();
         let name = Cell(self.key());
         let above = Cell(table);
@@ -1068,7 +1068,7 @@ hidden object TomlReader {
         loop {
             self.space();
             last if self.code(position.value()) == 125;
-            self.member(table);
+            self.field(table);
             self.space();
             last if self.code(position.value()) == 125;
             self.expect(44, "expected , or }");
@@ -1534,11 +1534,11 @@ hidden object TomlText {
             }
             case TomlNode.table(names, values, _) {
                 return "{}" if names.size() == 0;
-                let members is @string = (0..names.size())
+                let fields is @string = (0..names.size())
                     .map() -> index {
                         TomlKey(names[index]).text() + " = " + TomlText(values[index]).value();
                     };
-                "{ " + members.join(", ") + " }";
+                "{ " + fields.join(", ") + " }";
             }
         }
     }
@@ -1645,12 +1645,12 @@ test "a document reads by name" {
     test.is(config.list("replica")[1].get("limits").names(), ["rate", "burst"]);
     test.is(config.get("ports").at(1).int(), 443);
     test.is([config.get("ports").size(), config.get("server").size()], [2, 3]);
-    test.is(config.get("server").members()[1]::Entry::name, "port");
+    test.is(config.get("server").fields()[1]::Entry::name, "port");
     test.is(config.get("server").values()[1].int(), 8080);
     test.is(ParsedToml("").root().size(), 0);
 }
 
-test "a member that may be absent" {
+test "a field that may be absent" {
     let server = TomlSample().root().get("server");
     test.is(server.maybe("port").int() else 1, 8080);
     let absent is TomlMaybeReader = server.maybe("none");
@@ -1833,40 +1833,40 @@ test "reading stops at its limits" {
 
 test "a table is built, changed and written" {
     let built = Toml(
-        TomlMember("name", "a \"b\"\n"),
-        TomlMember("on", true),
-        TomlMember("size", 3),
-        TomlMember("part", 2.0),
-        TomlMember("day", Date(2026, 8, 11)),
-        TomlMember("at", TimeOfDay(9, 30)),
-        TomlMember("local", LocalDateTime(Date(2026, 8, 11), TimeOfDay(9, 30))),
-        TomlMember("moment", ZonedDateTime("2026-08-11T09:30:00+02:00")),
-        TomlMember("most", Toml(TomlSpecial.infinity)),
-        TomlMember("tags", ["a", "b"]),
-        TomlMember("ports", [80, 443]),
-        TomlMember("mixed", [Toml(1), Toml(TomlMember("x y", 1)), Toml(members: [])]),
-        TomlMember("server", Toml(TomlMember("tls", Toml(TomlMember("on", false))))),
-        TomlMember("empty", Toml(members: [])),
-        TomlMember("mirror", [Toml(TomlMember("url", "a")), Toml(TomlMember("url", "b"))])
+        TomlField("name", "a \"b\"\n"),
+        TomlField("on", true),
+        TomlField("size", 3),
+        TomlField("part", 2.0),
+        TomlField("day", Date(2026, 8, 11)),
+        TomlField("at", TimeOfDay(9, 30)),
+        TomlField("local", LocalDateTime(Date(2026, 8, 11), TimeOfDay(9, 30))),
+        TomlField("moment", ZonedDateTime("2026-08-11T09:30:00+02:00")),
+        TomlField("most", Toml(TomlSpecial.infinity)),
+        TomlField("tags", ["a", "b"]),
+        TomlField("ports", [80, 443]),
+        TomlField("mixed", [Toml(1), Toml(TomlField("x y", 1)), Toml(fields: [])]),
+        TomlField("server", Toml(TomlField("tls", Toml(TomlField("on", false))))),
+        TomlField("empty", Toml(fields: [])),
+        TomlField("mirror", [Toml(TomlField("url", "a")), Toml(TomlField("url", "b"))])
     );
     let text = "name = \"a \\\"b\\\"\\n\"\non = true\nsize = 3\npart = 2.0\nday = 2026-08-11\nat = 09:30:00\n" +
         "local = 2026-08-11T09:30:00\nmoment = 2026-08-11T09:30:00+02:00\nmost = inf\ntags = [\"a\", \"b\"]\nports = [80, 443]\n" +
         "mixed = [1, { \"x y\" = 1 }, {}]\n\n[server.tls]\non = false\n\n[empty]\n\n[[mirror]]\nurl = \"a\"\n\n[[mirror]]\nurl = \"b\"\n";
     test.is(built.string(), text);
     test.is(ParsedToml(text).root(), built);
-    let changed = built + TomlMember("size", 4) + TomlMember("last", 1) - "name" - "absent";
+    let changed = built + TomlField("size", 4) + TomlField("last", 1) - "name" - "absent";
     test.is(changed.int("size"), 4);
     test.is(changed.names()[0], "on");
     test.is(changed.names()[changed.size() - 1], "last");
     test.is(built.int("size"), 3);
     test.is(Toml(floats: [1.5, 2.0]).string(), "[1.5, 2.0]");
     test.is(Toml(booleans: [true]).string(), "[true]");
-    test.is(Toml(members: []).string(), "");
+    test.is(Toml(fields: []).string(), "");
     test.throws(TomlError) {
-        Toml(TomlMember("a", 1), TomlMember("a", 2));
+        Toml(TomlField("a", 1), TomlField("a", 2));
     };
     test.throws(TomlError) {
-        Toml(1) + TomlMember("a", 2);
+        Toml(1) + TomlField("a", 2);
     };
 }
 

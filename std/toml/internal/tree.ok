@@ -4,7 +4,7 @@ module toml/internal/tree v1.0.0;
 
 import "time" take Date, Duration, Instant, LocalDateTime, TimeOfDay;
 
-// The value itself. A table keeps its members in order, and the place of each name among them.
+// The value itself. A table keeps its fields in order, and the place of each name among them.
 enum TomlNode = (
     // true or false.
     boolean(value is bool),
@@ -34,8 +34,8 @@ enum TomlNode = (
 enum TomlPlace = (
     // The whole document.
     root,
-    // A member of a table.
-    member(above is TomlPlace, name is string),
+    // A field of a table.
+    field(above is TomlPlace, name is string),
     // An item of an array.
     item(above is TomlPlace, index is int)
 );

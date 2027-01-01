@@ -57,7 +57,7 @@ import "runtime/number_text" take int_parse, int_parse_valid;
 // JsonError.missing, a number that is not the integer asked for
 // JsonError.invalid_number; each names the RFC 6901 pointer of the value
 // ("" is the root). Strict RFC 8259 parsing keeps member order, rejects
-// repeated names (JsonError.duplicate_member_at) and nests at most 128 values deep
+// repeated names (JsonError.duplicate_field_at) and nests at most 128 values deep
 // unless told otherwise. Numbers are kept as they are written: int() reads an
 // integer of up to 4096 bits, number() any number exactly, and float() gives
 // the nearest float. Text output writes numbers positionally while that stays
@@ -127,7 +127,7 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
         root = made;
     }
 
-    // An object; repeated names are JsonError.duplicate_member. Json(fields: []) is {}.
+    // An object; repeated names are JsonError.duplicate_field. Json(fields: []) is {}.
     Json(fields is @JsonField) {
         let names is @string = fields.map() -> field { field::Member::name; };
         let values is @JsonNodeState = fields.map() -> field {
@@ -475,7 +475,7 @@ object Json does ByteSource, Adding<JsonField, Json>, Subtracting<string, Json> 
     }
 }
 
-// An object node of distinct names; a repeated one is JsonError.duplicate_member.
+// An object node of distinct names; a repeated one is JsonError.duplicate_field.
 // The runtime refuses repeats itself, so the names are searched for the one to
 // report only then (#1180).
 hidden object JsonObjectNode {
@@ -493,7 +493,7 @@ hidden object JsonObjectNode {
         }
         catch failure is NativeFailure {
             let repeated = json_repeated_name(names);
-            confirm repeated == names.size() else throw JsonError.duplicate_member(names[repeated]);
+            confirm repeated == names.size() else throw JsonError.duplicate_field(names[repeated]);
             throw failure;
         }
     }
@@ -589,7 +589,7 @@ object JsonField {
 }
 
 // Strict JSON text exposed through root(): JsonError.invalid for a syntax
-// error, JsonError.duplicate_member_at for a repeated member name.
+// error, JsonError.duplicate_field_at for a repeated member name.
 object ParsedJson {
     has state is JsonParseState;
 
@@ -614,7 +614,7 @@ object ParsedJson {
             Json(json_parse_root(state));
         }
         else if json_parse_has_duplicate(state) {
-            throw JsonError.duplicate_member_at(
+            throw JsonError.duplicate_field_at(
                 json_parse_duplicate(state),
                 json_parse_offset(state),
                 json_parse_line(state),
@@ -1092,8 +1092,8 @@ object JsonLocation {
 // - `missing`: No value exists at the RFC 6901 pointer.
 // - `invalid_number`: The number at pointer cannot represent the requested type; spelling and reason explain the refusal.
 // - `invalid`: Invalid JSON text, with zero-based byte offset and one-based line and column, plus a message.
-// - `duplicate_member`: Building an object supplied the same member name more than once.
-// - `duplicate_member_at`: Parsing found a repeated name, with its byte offset and one-based line and column.
+// - `duplicate_field`: Building an object supplied the same member name more than once.
+// - `duplicate_field_at`: Parsing found a repeated name, with its byte offset and one-based line and column.
 enum JsonError is Error = (
     wrong_kind(pointer is string, expected is JsonKind, actual is JsonKind),
     missing(
@@ -1106,8 +1106,8 @@ enum JsonError is Error = (
         column is int,
         message is string
     ),
-    duplicate_member(name is string),
-    duplicate_member_at(
+    duplicate_field(name is string),
+    duplicate_field_at(
         name is string,
         offset is int,
         line is int,
@@ -1147,7 +1147,7 @@ test "values built in code are written compact and pretty" {
         try {
             Json(JsonField("a", 1), JsonField("a", 2)).string();
         }
-        catch JsonError.duplicate_member(name) {
+        catch JsonError.duplicate_field(name) {
             name
         },
         "a"
@@ -1180,7 +1180,7 @@ test "repeated names are rejected when built and when parsed" {
             Json([JsonField("a", 1), JsonField("b", 2), JsonField("a", 3)]);
             "";
         }
-        catch JsonError.duplicate_member(name) {
+        catch JsonError.duplicate_field(name) {
             name
         },
         "a"
@@ -1190,10 +1190,10 @@ test "repeated names are rejected when built and when parsed" {
             Json([JsonField("x", 1), JsonField("x", 2)]);
             false;
         }
-        catch JsonError.duplicate_member_at(_, _, _, _) {
+        catch JsonError.duplicate_field_at(_, _, _, _) {
             true;
         }
-        catch JsonError.duplicate_member(_) {
+        catch JsonError.duplicate_field(_) {
             false
         },
         false
@@ -1202,7 +1202,7 @@ test "repeated names are rejected when built and when parsed" {
         ParsedJson("{\"k\":1,\n \"k\":2}").root();
         "";
     }
-    catch JsonError.duplicate_member_at(name, _, line, column) {
+    catch JsonError.duplicate_field_at(name, _, line, column) {
         name + "@" + line.string() + ":" + column.string();
     };
     test.is(parsed, "k@2:2");
@@ -1235,10 +1235,10 @@ test "repeated names are rejected when built and when parsed" {
             ParsedJson(wide).root();
             "";
         }
-        catch JsonError.duplicate_member(name) {
+        catch JsonError.duplicate_field(name) {
             name
         }
-        catch JsonError.duplicate_member_at(name, _, _, _) {
+        catch JsonError.duplicate_field_at(name, _, _, _) {
             name
         },
         "m3"

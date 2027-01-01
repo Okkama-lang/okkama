@@ -22683,7 +22683,7 @@
     "std/plist.ok"
    ],
    "status": "mandatory",
-   "title": "std plist public contract (ParsedPlist, Plist, PlistError, PlistKind, PlistMaybeReader, PlistMember, PlistUid)"
+   "title": "std plist public contract (ParsedPlist, Plist, PlistError, PlistField, PlistKind, PlistMaybeReader, PlistUid)"
   },
   {
    "aspects": {
@@ -25992,7 +25992,7 @@
     "std/toml.ok"
    ],
    "status": "mandatory",
-   "title": "std toml public contract (ParsedToml, Toml, TomlError, TomlKind, TomlMaybeReader, TomlMember, TomlSpecial)"
+   "title": "std toml public contract (ParsedToml, Toml, TomlError, TomlField, TomlKind, TomlMaybeReader, TomlSpecial)"
   },
   {
    "aspects": {
@@ -31489,5 +31489,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "4fe4b7b5c83e456647e1f72aa7471d01a913256e5b354592209dc55e60a4f882"
+ "suite_tree_sha256": "941ed95c5fb92527a29dd76f610af44a5125eb22073786898292e7a8aec5b80c"
 }

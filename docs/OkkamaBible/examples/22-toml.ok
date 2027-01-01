@@ -2,7 +2,7 @@ module bible/toml v1.0.0;
 
 // A configuration file read the way json is read: by name, with the type
 // asked for at the point of use, and absence decided where it is allowed.
-import "toml" take ParsedToml, TomlError, TomlMember;
+import "toml" take ParsedToml, TomlError, TomlField;
 import "io/stdout" take Stdout;
 
 main() is int {
@@ -19,6 +19,6 @@ main() is int {
     }
     out.writeln(try { ParsedToml("port = 80\nport = 81\n").root().int("port").string(); }
         catch e is TomlError { "refused: " + e.text(); });
-    out.write((server + TomlMember("port", 9090)).string());
+    out.write((server + TomlField("port", 9090)).string());
     0;
 }

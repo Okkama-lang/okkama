@@ -4,7 +4,7 @@ module plist/internal/tree v1.0.0;
 
 import "time" take Instant;
 
-// The value itself. A dictionary keeps its members in order, and the place of each name among them.
+// The value itself. A dictionary keeps its fields in order, and the place of each name among them.
 enum PlistNode = (
     // true or false.
     boolean(value is bool),
@@ -30,8 +30,8 @@ enum PlistNode = (
 enum PlistPlace = (
     // The whole document.
     root,
-    // A member of a dictionary.
-    member(above is PlistPlace, name is string),
+    // A field of a dictionary.
+    field(above is PlistPlace, name is string),
     // An item of an array.
     item(above is PlistPlace, index is int)
 );

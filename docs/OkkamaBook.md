@@ -5234,8 +5234,8 @@ answer when asked; `Storage(Path("/srv"))` is the room on a disk now. `examples/
 `config.maybe("debug").boolean() else false` read it. `kind()` tells what a
 value is when the program does not know. Dates and times are `Date`,
 `TimeOfDay`, `LocalDateTime` and `ZonedDateTime` of `time`; `inf` and `nan` are
-`TomlSpecial`. `Toml(TomlMember("port", 8080))` builds a table, `config +
-member` and `config - "port"` change it, `string()` writes it. `TomlError` is
+`TomlSpecial`. `Toml(TomlField("port", 8080))` builds a table, `config +
+field` and `config - "port"` change it, `string()` writes it. `TomlError` is
 one: `malformed(offset, line, column, reason)` names what is wrong in a text.
 `examples/toml/` shows a whole document walked and written back.
 
@@ -5243,7 +5243,7 @@ one: `malformed(offset, line, column, reason)` names what is wrong in a text.
 `Plist`, used as `Json` is: `ParsedPlist(bytes).root()` tells the form by
 itself, `info.text("CFBundleIdentifier")`, `info.get("Window").int("Width")`
 and `info.maybe("LSUIElement").boolean() else false` read it, and
-`Plist(PlistMember("Width", 800))` builds one. Besides the kinds of JSON it
+`Plist(PlistField("Width", 800))` builds one. Besides the kinds of JSON it
 has `bytes`, `date` and `uid`; it has no null, and an integer is not a float.
 `xml()` writes the text that Apple's tools write, `binary()` the bytes.
 What does not fit is a `PlistError`.

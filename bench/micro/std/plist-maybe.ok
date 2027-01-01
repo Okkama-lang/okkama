@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "plist" take Plist, PlistMember;
+import "plist" take Plist, PlistField;
 
 // Members that may be absent, of a built dictionary.
 object Bench {
@@ -11,7 +11,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 9 + 1;
         let x = v.string();
-        let root = Plist(PlistMember("on", true), PlistMember("n", v), PlistMember("name", "App " + x), PlistMember("tags", ["a", x]));
+        let root = Plist(PlistField("on", true), PlistField("n", v), PlistField("name", "App " + x), PlistField("tags", ["a", x]));
         let total = (if root.maybe("on").boolean() else false { 1; } else { 0; }) + (root.maybe("n").int() else 0)
             + (root.maybe("name").text() else "").length() + (root.maybe("tags").list() else []).size()
             + (root.maybe("absent").int() else 3) + (if root.maybe("absent").present() { 1; } else { 0; });

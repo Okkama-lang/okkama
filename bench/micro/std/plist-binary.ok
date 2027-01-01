@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "plist" take ParsedPlist, Plist, PlistMember, PlistUid;
+import "plist" take ParsedPlist, Plist, PlistField, PlistUid;
 
 // A dictionary to the binary form and back.
 object Bench {
@@ -11,9 +11,9 @@ object Bench {
         if i == n { return acc; }
         let v = i % 9 + 1;
         let x = v.string();
-        let inner = Plist(PlistMember("k", "v" + x), PlistMember("ratio", 1.5), PlistMember("uid", Plist(PlistUid(v))));
-        let bytes = Plist(PlistMember("name", "App " + x), PlistMember("n", v * 1000), PlistMember("blob", @byte(1, 2, 3)),
-            PlistMember("items", items: [inner, inner])).binary();
+        let inner = Plist(PlistField("k", "v" + x), PlistField("ratio", 1.5), PlistField("uid", Plist(PlistUid(v))));
+        let bytes = Plist(PlistField("name", "App " + x), PlistField("n", v * 1000), PlistField("blob", @byte(1, 2, 3)),
+            PlistField("items", items: [inner, inner])).binary();
         let root = ParsedPlist(bytes).root();
         let total = root.text("name").length() + root.int("n") + root.bytes("blob").size()
             + root.list("items").map() -> item { item.get("uid").uid(); }.reduce(0) -> sum, uid { sum + uid; };

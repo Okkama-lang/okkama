@@ -5436,7 +5436,7 @@ value, expected)`. `Platform()`, `User()`, `Group("staff")` и
 `config.maybe("debug").boolean() else false`. `kind()` говорит, что это за
 значение, когда программа этого не знает. Даты и время — `Date`, `TimeOfDay`,
 `LocalDateTime` и `ZonedDateTime` из `time`; `inf` и `nan` — `TomlSpecial`.
-`Toml(TomlMember("port", 8080))` собирает таблицу, `config + member` и
+`Toml(TomlField("port", 8080))` собирает таблицу, `config + field` и
 `config - "port"` меняют её, `string()` записывает. Ошибка одна, `TomlError`:
 `malformed(offset, line, column, reason)` называет место и причину в тексте.
 `examples/toml/` показывает обход целого документа и запись.
@@ -5446,7 +5446,7 @@ value, expected)`. `Platform()`, `User()`, `Group("staff")` и
 узнаёт форму, `info.text("CFBundleIdentifier")`,
 `info.get("Window").int("Width")` и
 `info.maybe("LSUIElement").boolean() else false` читают его, а
-`Plist(PlistMember("Width", 800))` строит. Кроме видов из JSON у него есть
+`Plist(PlistField("Width", 800))` строит. Кроме видов из JSON у него есть
 `bytes`, `date` и `uid`; null нет, и целое число — не float. `xml()`
 записывает тот же текст, что и программы Apple, `binary()` — байты.
 То, что не подходит, — это `PlistError`.

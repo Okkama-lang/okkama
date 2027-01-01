@@ -229,7 +229,7 @@ object Logger does Adding<JsonField, Logger> {
         let added = try {
             Json(given);
         }
-        catch JsonError.duplicate_member(_) {
+        catch JsonError.duplicate_field(_) {
             given.reduce(Json(fields: [])) -> known, field { known + field; };
         };
         if bare: added else: fields.merged(added);
