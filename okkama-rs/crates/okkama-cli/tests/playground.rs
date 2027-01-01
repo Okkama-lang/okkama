@@ -299,7 +299,8 @@ impl Lsp {
         let id = self.next;
         self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
         loop {
-            let message = self.messages.recv_timeout(std::time::Duration::from_secs(30)).expect("an LSP response");
+            // Only for a server that hangs: a busy runner takes more than half a minute for the whole std (#1945).
+            let message = self.messages.recv_timeout(std::time::Duration::from_secs(180)).expect("an LSP response");
             if message.get("id") == Some(&json!(id)) {
                 assert!(message.get("error").is_none(), "{message}");
                 return message["result"].clone();
