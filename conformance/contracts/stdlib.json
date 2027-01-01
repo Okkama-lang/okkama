@@ -533,6 +533,22 @@
       }
     },
     {
+      "id": "STD.TERMINAL",
+      "title": "std terminal public contract (ClearRegion, Terminal, TerminalError, TerminalMode, TerminalModeLease, TerminalResizes, TerminalScreen, TerminalSize, TerminalStream)",
+      "family": "Standard library: terminal",
+      "spec_refs": [
+        "std/terminal.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.ARCHIVE.TAR",
       "title": "std archive/tar public contract (ParsedTar, TarArchive, TarFormat, TarReading, TarWriting)",
       "family": "Standard library: archive",
@@ -5364,104 +5380,8 @@
       }
     },
     {
-      "id": "STD.TERMINAL.CAPABILITY",
-      "title": "std terminal/capability public contract (ColorPolicy, DetectedTerminalCapabilities, InvalidTerminalSize, TerminalCapabilities, TerminalColorDepth, TerminalSize)",
-      "family": "Standard library: terminal",
-      "spec_refs": [
-        "std/terminal/capability.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TERMINAL.ERROR",
-      "title": "std terminal/error public contract (TerminalClosed, TerminalFailure, TerminalInputLimit, TerminalProblem, TerminalUnavailable)",
-      "family": "Standard library: terminal",
-      "spec_refs": [
-        "std/terminal/error.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TERMINAL.MODE",
-      "title": "std terminal/mode public contract (AppliedTerminalMode, TerminalMode, TerminalModeApplying, TerminalModeLease)",
-      "family": "Standard library: terminal",
-      "spec_refs": [
-        "std/terminal/mode.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TERMINAL.PROMPT",
-      "title": "std terminal/prompt public contract (PromptedLine, PromptedSecret)",
-      "family": "Standard library: terminal",
-      "spec_refs": [
-        "std/terminal/prompt.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TERMINAL.SCREEN",
-      "title": "std terminal/screen public contract (ClearRegion, TerminalResizeOpening, TerminalResizeReader, TerminalResizeReading, TerminalResizes, TerminalScreen, TerminalScreenApplying)",
-      "family": "Standard library: terminal",
-      "spec_refs": [
-        "std/terminal/screen.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TERMINAL.SESSION",
-      "title": "std terminal/session public contract (OpenedControllingTerminal, OpenedStandardTerminal, TerminalInput, TerminalObservation, TerminalOutput, TerminalOutputKind, TerminalSession)",
-      "family": "Standard library: terminal",
-      "spec_refs": [
-        "std/terminal/session.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.TERMINAL.STYLE",
-      "title": "std terminal/style public contract (BasicColor, DefaultColor, IndexedColor, InvalidTerminalStyle, NamedColor, RgbColor, StyledText, TerminalColor, TextAttribute, TextStyle)",
+      "title": "std terminal/style public contract (Color, ColorDepth, ColorPolicy, StyledText, TerminalColors, TextStyle)",
       "family": "Standard library: terminal",
       "spec_refs": [
         "std/terminal/style.ok"
@@ -5477,7 +5397,7 @@
     },
     {
       "id": "STD.TERMINAL.WIDTH",
-      "title": "std terminal/width public contract (DisplayLines, DisplayPrefix, DisplayWidth, InvalidDisplayText, InvalidDisplayWidth, TruncatedDisplay, WrappedDisplay)",
+      "title": "std terminal/width public contract (DisplayError, DisplayWidth, TruncatedDisplay, WrappedDisplay)",
       "family": "Standard library: terminal",
       "spec_refs": [
         "std/terminal/width.ok"

@@ -1,468 +1,389 @@
-module terminal/style v1.0.0;
+module terminal/style v2.0.0;
 
-// Colors and text attributes, rendered for the terminal's color depth.
+// Coloured and emphasized text.
 //
-//     let warning = TextStyle(foreground: NamedColor(BasicColor.yellow), background: DefaultColor(), attributes: [TextAttribute.bold]);
-//     session.output().writeln(StyledText(origin: "careful", style: warning));
-//     StyledText(origin: "x", style: warning).rendered(TerminalColorDepth.basic);   // escape codes and text
+//     let warning = TextStyle(Color.yellow, bold: true);
+//     Terminal().writeln(StyledText("careful", warning));          // as the terminal shows it
+//     StyledText("careful", warning).rendered(ColorDepth.basic);   // "\u{1b}[1;33mcareful\u{1b}[0m"
 //
-// A color is lowered to what the terminal shows: true color to 256 colors to 8,
-// and nothing when colors are off.
+// A colour the terminal does not have becomes the nearest one that it has, and
+// without colours a styled text is the text.
 
-import "terminal/capability" take TerminalColorDepth;
-import "collections/sequence" take Sequencing;
-import "encoding/utf" take Utf8Decoded;
+import "error" take InvalidArgument;
+import "os/environment" take Environment;
 
-// The 8 basic colors.
-enum BasicColor = (black, red, green, yellow, blue, magenta, cyan, white);
+// How many colours are shown: none, 8, 256 or all of them.
+enum ColorDepth = (disabled, basic, indexed, true_color);
 
-// Bold, dim, italic, underline, reverse and strike.
-enum TextAttribute = (bold, dim, italic, underline, reverse, strike);
+// Whether to use colours: where they can be seen, never, or always.
+enum ColorPolicy = (automatic, never, always);
 
-// A color.
-role TerminalColor {
-    // The escape code for depth, as background or foreground.
-    code(depth is TerminalColorDepth, background is bool) is string;
-}
+// A colour of the text or of what is behind it.
+enum Color = (
+    // The terminal's own.
+    default,
+    black,
+    red,
+    green,
+    yellow,
+    blue,
+    magenta,
+    cyan,
+    white,
+    // One of the 256 colours, from 0 to 255.
+    indexed(index is int),
+    // Parts from 0 to 255.
+    rgb(red is int, green is int, blue is int)
+);
 
-// The terminal's own color.
-object DefaultColor does TerminalColor {
-    // The default.
-    DefaultColor();
+// How many colours to use for an output, decided as other programs do. By
+// ColorPolicy.automatic there are none when the output is not a terminal,
+// NO_COLOR is set and not empty, or TERM is dumb. COLORTERM of truecolor or
+// 24bit gives all colours, a TERM with 256color gives 256, any other 8.
+// Terminal.colors() asks this of itself.
+object TerminalColors {
+    has interactive is bool;
+    has policy is ColorPolicy;
+    has environment is Environment;
 
-    // The escape code for depth, as background or foreground; "" when colors
-    // are off.
-    code(depth is TerminalColorDepth, background is bool) is string {
-        if background {
-            "49";
-        }
-        else {
-            "39";
-        }
-    }
-}
-
-// One of the 8 basic colors.
-object NamedColor does TerminalColor {
-    has value is BasicColor;
-
-    // value.
-    NamedColor(value is BasicColor) {
-        self.value = value;
-    }
-
-    // The color.
-    color() is BasicColor { value; }
-
-    // The escape code for depth, as background or foreground; "" when colors
-    // are off.
-    code(depth is TerminalColorDepth, background is bool) is string {
-        let index = match value {
-            case BasicColor.black { 0; }
-            case BasicColor.red { 1; }
-            case BasicColor.green { 2; }
-            case BasicColor.yellow { 3; }
-            case BasicColor.blue { 4; }
-            case BasicColor.magenta { 5; }
-            case BasicColor.cyan { 6; }
-            case BasicColor.white { 7; }
-        };
-        (index + if background {
-            40;
-        }
-        else {
-            30;
-        }).string();
-    }
-}
-
-// One of 256 indexed colors.
-object IndexedColor does TerminalColor {
-    has value is int;
-
-    // value, 0 to 255; InvalidTerminalStyle otherwise.
-    IndexedColor(value is int) {
-        confirm value >= 0 && value <= 255 else throw InvalidTerminalStyle.invalid;
-        self.value = value;
-    }
-
-    // The index.
-    index() is int { value; }
-
-    // The escape code for depth, as background or foreground; "" when colors
-    // are off.
-    code(depth is TerminalColorDepth, background is bool) is string {
-        if depth == TerminalColorDepth.basic {
-            let rgb = IndexedRgb(value);
-            (rgb.basic() + if background {
-                40;
-            }
-            else {
-                30;
-            }).string();
-        }
-        else {
-            let prefix = if background {
-                "48;5;";
-            }
-            else {
-                "38;5;";
-            };
-            prefix + value.string();
-        }
-    }
-}
-
-// A true color.
-object RgbColor does TerminalColor {
-    has red, green, blue is byte;
-
-    // red, green and blue.
-    RgbColor(red is byte, green is byte, blue is byte) {
-        self.red = red;
-        self.green = green;
-        self.blue = blue;
-    }
-
-    // The escape code for depth, as background or foreground; "" when colors
-    // are off.
-    code(depth is TerminalColorDepth, background is bool) is string {
-        let color = ColorRgb(red: red.int(), green: green.int(), blue: blue.int());
-        if depth == TerminalColorDepth.true_color {
-            let prefix = if background {
-                "48;2;";
-            }
-            else {
-                "38;2;";
-            };
-            prefix + red.int().string() + ";" + green.int().string() + ";" + blue.int().string();
-        }
-        else {
-            if depth == TerminalColorDepth.indexed {
-                IndexedColor(color.indexed()).code(depth, background);
-            }
-            else {
-                (color.basic() + if background {
-                    40;
-                }
-                else {
-                    30;
-                }).string();
-            }
-        }
-    }
-
-    // The red, green and blue bytes.
-    shows Channels {
-        red is byte { red; }
-
-        green is byte { green; }
-
-        blue is byte { blue; }
-    }
-}
-
-hidden object IndexedRgb {
-    has origin is ColorRgb;
-
-    IndexedRgb(index is int) {
-        let levels = [0, 95, 135, 175, 215, 255];
-        if index < 16 {
-            let palette = [
-                [0, 0, 0],
-                [128, 0, 0],
-                [0, 128, 0],
-                [128, 128, 0],
-                [0, 0, 128],
-                [128, 0, 128],
-                [0, 128, 128],
-                [192, 192, 192],
-                [128, 128, 128],
-                [255, 0, 0],
-                [0, 255, 0],
-                [255, 255, 0],
-                [0, 0, 255],
-                [255, 0, 255],
-                [0, 255, 255],
-                [255, 255, 255]
-            ];
-            origin = ColorRgb(
-                red: palette[index][0],
-                green: palette[index][1],
-                blue: palette[index][2]
-            );
-        }
-        else {
-            if index < 232 {
-                let at = index - 16;
-                origin = ColorRgb(
-                    red: levels[(at / 36).int()],
-                    green: levels[((at % 36) / 6).int()],
-                    blue: levels[at % 6]
-                );
-            }
-            else {
-                let component = 8 + 10 * (index - 232);
-                origin = ColorRgb(red: component, green: component, blue: component);
-            }
-        }
-    }
-
-    basic() is int { origin.basic(); }
-}
-
-hidden object ColorRgb {
-    has red, green, blue is int;
-
-    ColorRgb(red is int, green is int, blue is int) {
-        self.red = red;
-        self.green = green;
-        self.blue = blue;
-    }
-
-    basic() is int {
-        let palette = [
-            [0, 0, 0],
-            [128, 0, 0],
-            [0, 128, 0],
-            [128, 128, 0],
-            [0, 0, 128],
-            [128, 0, 128],
-            [0, 128, 128],
-            [192, 192, 192]
-        ];
-        let best = (0..8)
-            .reduce(ColorDistance(index: 0, distance: 195076)) -> old, index {
-                old.closer(
-                    index,
-                    self.distance(palette[index][0], palette[index][1], palette[index][2])
-                );
-            };
-        best.index();
-    }
-
-    indexed() is int {
-        let r = ColorCubeIndex(red).index();
-        let g = ColorCubeIndex(green).index();
-        let b = ColorCubeIndex(blue).index();
-        let levels = [0, 95, 135, 175, 215, 255];
-        let cube = 16 + 36 * r + 6 * g + b;
-        let avg = ((red + green + blue) / 3).int();
-        let raw = ((avg - 8 + 5) / 10).int();
-        let gray = if raw < 0 {
-            0;
-        }
-        else {
-            if raw > 23 {
-                23;
-            }
-            else {
-                raw;
-            }
-        };
-        let component = 8 + gray * 10;
-        if self.distance(component, component, component) < self.distance(
-            levels[r],
-            levels[g],
-            levels[b]
-        ) {
-            232 + gray;
-        }
-        else {
-            cube;
-        }
-    }
-
-    hidden distance(r is int, g is int, b is int) is int {
-        (red - r) * (red - r) + (green - g) * (green - g) + (blue - b) * (blue - b);
-    }
-}
-
-hidden object ColorCubeIndex {
-    has index is int;
-
-    ColorCubeIndex(component is int) {
-        index = if component < 48 {
-            0;
-        }
-        else {
-            if component < 115 {
-                1;
-            }
-            else {
-                if component < 155 {
-                    2;
-                }
-                else {
-                    if component < 195 {
-                        3;
-                    }
-                    else {
-                        if component < 235 {
-                            4;
-                        }
-                        else {
-                            5;
-                        }
-                    }
-                }
-            }
-        };
-    }
-
-    index() is int { index; }
-}
-
-hidden object ColorDistance {
-    has at, distance is int;
-
-    ColorDistance(index is int, distance is int) {
-        at = index;
-        self.distance = distance;
-    }
-
-    closer(index is int, distance is int) is ^ColorDistance {
-        if distance < self.distance {
-            ^at = index;
-            ^distance = distance;
-        }
-    }
-
-    index() is int { at; }
-}
-
-// A foreground, a background and attributes.
-object TextStyle {
-    has foreground, background is TerminalColor;
-    has attributes is @TextAttribute;
-
-    // As given.
-    TextStyle(
-        foreground is TerminalColor,
-        background is TerminalColor,
-        attributes is Sequencing<TextAttribute>
+    // For an output that is a terminal when interactive, by the variables of
+    // this process unless others are given.
+    TerminalColors(
+        interactive is bool,
+        policy is ColorPolicy = ColorPolicy.automatic,
+        environment is Environment = Environment()
     ) {
-        let size = attributes.size();
-        confirm size >= 0 && size <= 6 else throw InvalidTerminalStyle.invalid;
-        let snapshot is @TextAttribute = (0..size).map() -> index { attributes.item(index); };
-        for (0..size) -> index {
-            for (0..index) -> previous {
-                confirm (snapshot[index] != snapshot[previous])
-                    else throw InvalidTerminalStyle.invalid;
-            }
-        }
-        self.foreground = foreground;
-        self.background = background;
-        self.attributes = snapshot;
+        self.interactive = interactive;
+        self.policy = policy;
+        self.environment = environment;
     }
 
-    // The foreground.
-    foreground() is TerminalColor { foreground; }
-
-    // The background.
-    background() is TerminalColor { background; }
-
-    // The attributes.
-    attributes() is Sequencing<TextAttribute> { attributes; }
-
-    // The escape codes for depth.
-    code(depth is TerminalColorDepth) is string {
-        let values is @string = attributes.map() -> attribute {
-            match attribute {
-                case TextAttribute.bold { "1"; }
-                case TextAttribute.dim { "2"; }
-                case TextAttribute.italic { "3"; }
-                case TextAttribute.underline { "4"; }
-                case TextAttribute.reverse { "7"; }
-                case TextAttribute.strike { "9"; }
-            }
+    // The colours to use.
+    depth() is ColorDepth {
+        let term = self.variable("TERM");
+        let wanted = match policy {
+            case ColorPolicy.never: false;
+            case ColorPolicy.always: true;
+            case ColorPolicy.automatic: interactive
+                && self.variable("NO_COLOR") == ""
+                && term != "dumb";
         };
-        let prefix = if values.size() > 0 {
-            values.join(";") + ";";
-        }
-        else {
-            "";
-        };
-        prefix + foreground.code(depth, false) + ";" + background.code(depth, true);
+        return ColorDepth.disabled if !wanted;
+        let all = self.variable("COLORTERM");
+        return ColorDepth.true_color if all == "truecolor" || all == "24bit";
+        if term.contains("256color"): ColorDepth.indexed else: ColorDepth.basic;
+    }
+
+    hidden variable(name is string) is string { environment.maybe(name).text() else ""; }
+}
+
+// Colours and emphasis for a text.
+object TextStyle {
+    has foreground, background is Color;
+    has bold, dim, italic, underline, reverse, strike is bool;
+
+    // What is not given stays as the terminal has it. A part of a colour outside
+    // 0 to 255 is InvalidArgument.
+    TextStyle(
+        foreground is Color = Color.default,
+        background is Color = Color.default,
+        bold is bool = false,
+        dim is bool = false,
+        italic is bool = false,
+        underline is bool = false,
+        reverse is bool = false,
+        strike is bool = false
+    ) {
+        self.foreground = ColorInRange(foreground).color();
+        self.background = ColorInRange(background).color();
+        self.bold = bold;
+        self.dim = dim;
+        self.italic = italic;
+        self.underline = underline;
+        self.reverse = reverse;
+        self.strike = strike;
+    }
+
+    // The numbers of the escape code that begins the style, such as `1;33`; ""
+    // when there is nothing to change or there are no colours.
+    codes(depth is ColorDepth) is string {
+        return "" if depth == ColorDepth.disabled;
+        let codes = (if bold: ";1" else: "") + (if dim: ";2" else: "") +
+            (if italic: ";3" else: "") + (if underline: ";4" else: "") +
+            (if reverse: ";7" else: "") + (if strike: ";9" else: "") +
+            ColorCode(foreground, depth, 30).string() + ColorCode(background, depth, 40).string();
+        if codes == "": "" else: codes.slice(1, codes.length());
     }
 }
 
-// Text with a style.
+// A text in a style.
 object StyledText {
-    has origin is string;
+    has text is string;
     has style is TextStyle;
 
-    // origin in style.
-    StyledText(origin is string, style is TextStyle) {
-        self.origin = origin;
+    // text in style.
+    StyledText(text is string, style is TextStyle) {
+        self.text = text;
         self.style = style;
     }
 
-    // The text.
-    text() is string { origin; }
-
-    // The style.
-    style() is TextStyle { style; }
-
-    // The text with escape codes for depth and a reset after it; plain text
-    // when colors are off.
-    rendered(depth is TerminalColorDepth) is string {
-        if depth == TerminalColorDepth.disabled {
-            origin;
-        }
-        else {
-            let esc = Utf8Decoded([27.byte()]).string();
-            esc + "[" + style.code(depth) + "m" + origin + esc + "[0m";
-        }
+    // The text between the escape codes for depth; the text alone when there is
+    // nothing to change.
+    rendered(depth is ColorDepth) is string {
+        let codes = style.codes(depth);
+        if codes == "": text else: "\u{1b}[" + codes + "m" + text + "\u{1b}[0m";
     }
 }
 
-// A color out of range.
-enum InvalidTerminalStyle is Error = (invalid);
+hidden object ColorInRange {
+    has color is Color;
 
-test "colors answer SGR codes for each depth" {
-    test.is(DefaultColor().code(TerminalColorDepth.basic, false), "39");
-    test.is(DefaultColor().code(TerminalColorDepth.basic, true), "49");
-    test.is(NamedColor(BasicColor.red).code(TerminalColorDepth.basic, false), "31");
-    test.is(NamedColor(BasicColor.white).code(TerminalColorDepth.true_color, true), "47");
-    test.is(NamedColor(BasicColor.cyan).color() == BasicColor.cyan, true);
-    test.is(IndexedColor(196).code(TerminalColorDepth.indexed, false), "38;5;196");
-    test.is(IndexedColor(196).code(TerminalColorDepth.basic, true), "41");
-    test.is(IndexedColor(196).index(), 196);
-    let red = RgbColor(red: 255.byte(), green: 0.byte(), blue: 0.byte());
-    test.is(red.code(TerminalColorDepth.true_color, false), "38;2;255;0;0");
-    test.is(red.code(TerminalColorDepth.indexed, true), "48;5;196");
-    test.is(red.code(TerminalColorDepth.basic, false), "31");
-    test.is(red::Channels::red.int(), 255);
-    test.throws(InvalidTerminalStyle) {
-        IndexedColor(256);
-    };
+    ColorInRange(color is Color) {
+        self.color = color;
+    }
+
+    color() is Color {
+        let fits = match color {
+            case Color.indexed(index): self.part(index);
+            case Color.rgb(red, green, blue): self.part(red) && self.part(green) && self.part(blue);
+            else { true; }
+        };
+        confirm fits else throw InvalidArgument.because("a colour has numbers from 0 to 255");
+        color;
+    }
+
+    hidden part(number is int) is bool { number >= 0 && number <= 255; }
 }
 
-test "a style joins attributes and colors; styled text resets after itself" {
-    let style = TextStyle(
-        foreground: NamedColor(BasicColor.red),
-        background: DefaultColor(),
-        attributes: [TextAttribute.bold, TextAttribute.underline]
+// The escape code of a colour for depth after a `;`, or "". First is the code of
+// black: 30 for the text, 40 for what is behind it.
+hidden object ColorCode {
+    has color is Color;
+    has depth is ColorDepth;
+    has first is int;
+
+    ColorCode(color is Color, depth is ColorDepth, first is int) {
+        self.color = color;
+        self.depth = depth;
+        self.first = first;
+    }
+
+    string() is string {
+        match color {
+            case Color.default: "";
+            case Color.black: self.short(0);
+            case Color.red: self.short(1);
+            case Color.green: self.short(2);
+            case Color.yellow: self.short(3);
+            case Color.blue: self.short(4);
+            case Color.magenta: self.short(5);
+            case Color.cyan: self.short(6);
+            case Color.white: self.short(7);
+            case Color.indexed(index): self.indexed(index);
+            case Color.rgb(red, green, blue): self.rgb(red, green, blue);
+        };
+    }
+
+    hidden indexed(index is int) is string {
+        if depth != ColorDepth.basic {
+            return self.long("5;" + index.string());
+        }
+        let shown = if index < 16 {
+            let parts = TERMINAL_PALETTE[index];
+            ColorParts(parts[0], parts[1], parts[2]);
+        }
+        else if index < 232 {
+            let at = index - 16;
+            ColorParts(
+                CUBE_LEVELS[(at / 36).int()],
+                CUBE_LEVELS[(at / 6).int() % 6],
+                CUBE_LEVELS[at % 6]
+            );
+        }
+        else {
+            let gray = 8 + 10 * (index - 232);
+            ColorParts(gray, gray, gray);
+        };
+        self.short(shown.basic());
+    }
+
+    hidden rgb(red is int, green is int, blue is int) is string {
+        match depth {
+            case ColorDepth.true_color: self.long(`2;{red};{green};{blue}`);
+            case ColorDepth.indexed: self.long(
+                "5;" + ColorParts(red, green, blue).indexed().string()
+            );
+            else { self.short(ColorParts(red, green, blue).basic()); }
+        };
+    }
+
+    hidden short(color is int) is string { ";" + (first + color).string(); }
+
+    hidden long(rest is string) is string { ";" + (first + 8).string() + ";" + rest; }
+}
+
+// What a terminal shows for the first 16 of the 256 colours.
+hidden const TERMINAL_PALETTE = [
+    [0, 0, 0],
+    [128, 0, 0],
+    [0, 128, 0],
+    [128, 128, 0],
+    [0, 0, 128],
+    [128, 0, 128],
+    [0, 128, 128],
+    [192, 192, 192],
+    [128, 128, 128],
+    [255, 0, 0],
+    [0, 255, 0],
+    [255, 255, 0],
+    [0, 0, 255],
+    [255, 0, 255],
+    [0, 255, 255],
+    [255, 255, 255]
+];
+
+// The steps of a side of the 6 by 6 by 6 cube that the next 216 are.
+hidden const CUBE_LEVELS = [0, 95, 135, 175, 215, 255];
+
+// A colour to find the nearest of.
+hidden object ColorParts {
+    has red, green, blue is int;
+
+    ColorParts(red is int, green is int, blue is int) {
+        self.red = red;
+        self.green = green;
+        self.blue = blue;
+    }
+
+    // The nearest of the first 8.
+    basic() is int {
+        (1..8).reduce(0) -> best, index {
+            if self.from_basic(index) < self.from_basic(best): index else: best;
+        };
+    }
+
+    // The nearest of the cube and the 24 grays.
+    indexed() is int {
+        let r = self.step(red);
+        let g = self.step(green);
+        let b = self.step(blue);
+        let gray = ((((red + green + blue) / 3).int() - 3) / 10).int();
+        let shade = if gray < 0: 0 else: (if gray > 23: 23 else: gray);
+        let level = 8 + 10 * shade;
+        if self.from(level, level, level) < self.from(
+            CUBE_LEVELS[r],
+            CUBE_LEVELS[g],
+            CUBE_LEVELS[b]
+        ): 232 + shade else: 16 + 36 * r + 6 * g + b;
+    }
+
+    // The nearest step of the cube.
+    hidden step(part is int) is int {
+        return 0 if part < 48;
+        return 1 if part < 115;
+        return 2 if part < 155;
+        return 3 if part < 195;
+        if part < 235: 4 else: 5;
+    }
+
+    // The square of the distance to another colour.
+    hidden from(other_red is int, other_green is int, other_blue is int) is int {
+        let r = red - other_red;
+        let g = green - other_green;
+        let b = blue - other_blue;
+        r * r + g * g + b * b;
+    }
+
+    hidden from_basic(index is int) is int {
+        let parts = TERMINAL_PALETTE[index];
+        self.from(parts[0], parts[1], parts[2]);
+    }
+}
+
+test "the colours follow the policy, NO_COLOR, TERM and COLORTERM" {
+    let wide = Environment(values: ["TERM": "xterm-256color"]);
+    let full = Environment(values: ["TERM": "xterm", "COLORTERM": "truecolor"]);
+    let quiet = Environment(values: ["TERM": "xterm", "NO_COLOR": "1"]);
+    let dumb = Environment(values: ["TERM": "dumb"]);
+    let asked is @ColorDepth = [
+        TerminalColors(interactive: true, environment: wide).depth(),
+        TerminalColors(interactive: true, environment: full).depth(),
+        TerminalColors(interactive: true, environment: Environment(values: [:])).depth(),
+        TerminalColors(interactive: true, environment: quiet).depth(),
+        TerminalColors(interactive: true, environment: dumb).depth(),
+        TerminalColors(interactive: false, environment: full).depth(),
+        TerminalColors(interactive: false, policy: ColorPolicy.always, environment: full).depth(),
+        TerminalColors(interactive: false, policy: ColorPolicy.always, environment: quiet).depth(),
+        TerminalColors(interactive: true, policy: ColorPolicy.never, environment: full).depth()
+    ];
+    test.is(
+        asked,
+        [
+            ColorDepth.indexed,
+            ColorDepth.true_color,
+            ColorDepth.basic,
+            ColorDepth.disabled,
+            ColorDepth.disabled,
+            ColorDepth.disabled,
+            ColorDepth.true_color,
+            ColorDepth.basic,
+            ColorDepth.disabled
+        ]
     );
-    test.is(style.code(TerminalColorDepth.basic), "1;4;31;49");
-    test.is(style.attributes().size(), 2);
-    let text = StyledText(origin: "hi", style: style);
-    test.is(text.rendered(TerminalColorDepth.disabled), "hi");
-    let esc = Utf8Decoded([27.byte()]).string();
-    test.is(text.rendered(TerminalColorDepth.basic), esc + "[1;4;31;49mhi" + esc + "[0m");
-    test.is(text.text(), "hi");
-    test.throws(InvalidTerminalStyle) {
-        TextStyle(
-            foreground: DefaultColor(),
-            background: DefaultColor(),
-            attributes: [TextAttribute.bold, TextAttribute.bold]
-        );
-    };
 }
 
-test "every color is a TerminalColor that answers its own SGR code" {
-    let colors is @TerminalColor = [DefaultColor(), NamedColor(BasicColor.green), IndexedColor(2)];
-    let codes is @string = colors.map() -> color { color.code(TerminalColorDepth.basic, false); };
-    test.is(codes, ["39", "32", "32"]);
+test "NO_COLOR counts only when it is not empty" {
+    for ["", "0", "false", "1"] -> value {
+        let environment = Environment(values: ["TERM": "xterm", "NO_COLOR": value]);
+        let depth = TerminalColors(interactive: true, environment: environment).depth();
+        test.is(depth == ColorDepth.disabled, value != "");
+    }
+}
+
+test "a style is the codes of what it changes" {
+    test.is(TextStyle().codes(ColorDepth.basic), "");
+    test.is(TextStyle(Color.red).codes(ColorDepth.basic), "31");
+    test.is(TextStyle(background: Color.white).codes(ColorDepth.true_color), "47");
+    test.is(TextStyle(Color.red, bold: true, underline: true).codes(ColorDepth.basic), "1;4;31");
+    test.is(
+        TextStyle(dim: true, italic: true, reverse: true, strike: true).codes(ColorDepth.indexed),
+        "2;3;7;9"
+    );
+    test.is(TextStyle(Color.red, bold: true).codes(ColorDepth.disabled), "");
+    let names is @Color = [
+        Color.black,
+        Color.red,
+        Color.green,
+        Color.yellow,
+        Color.blue,
+        Color.magenta,
+        Color.cyan,
+        Color.white
+    ];
+    let codes is @string = names.map() -> color { TextStyle(color).codes(ColorDepth.basic); };
+    test.is(codes, ["30", "31", "32", "33", "34", "35", "36", "37"]);
+}
+
+test "a colour becomes the nearest one that is shown" {
+    let red = TextStyle(Color.rgb(255, 0, 0), background: Color.indexed(196));
+    test.is(red.codes(ColorDepth.true_color), "38;2;255;0;0;48;5;196");
+    test.is(red.codes(ColorDepth.indexed), "38;5;196;48;5;196");
+    test.is(red.codes(ColorDepth.basic), "31;41");
+    test.is(TextStyle(Color.rgb(200, 30, 30)).codes(ColorDepth.indexed), "38;5;160");
+    test.is(TextStyle(Color.rgb(120, 121, 122)).codes(ColorDepth.indexed), "38;5;243");
+    test.is(TextStyle(Color.rgb(0, 0, 0)).codes(ColorDepth.indexed), "38;5;16");
+    test.is(TextStyle(Color.indexed(255)).codes(ColorDepth.basic), "37");
+    test.is(TextStyle(Color.indexed(12)).codes(ColorDepth.basic), "34");
+    for [Color.indexed(256), Color.indexed(-1), Color.rgb(0, 300, 0)] -> color {
+        test.throws(InvalidArgument) {
+            TextStyle(color);
+        };
+    }
+}
+
+test "a styled text ends its style, and is plain without colours" {
+    let text = StyledText("hi", TextStyle(Color.yellow, bold: true));
+    test.is(text.rendered(ColorDepth.basic), "\u{1b}[1;33mhi\u{1b}[0m");
+    test.is(text.rendered(ColorDepth.disabled), "hi");
+    test.is(StyledText("hi", TextStyle()).rendered(ColorDepth.basic), "hi");
 }

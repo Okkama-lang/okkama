@@ -10,17 +10,28 @@ use std::process::Command;
 #[test]
 #[cfg(unix)]
 fn terminal_reads_survive_cancellation_and_resizes_report_geometry() {
+    under_a_terminal("pty_driver.py", "cancel.ok");
+}
+
+/// #1846: coloured text, a question, a secret that is not shown, a line that is too long, a key, a screen of its own and
+/// the end of the input, all on the standard streams; the mode, the cursor and the screen come back.
+#[test]
+#[cfg(unix)]
+fn a_terminal_asks_and_draws_and_is_given_back() {
+    under_a_terminal("talk.py", "talk.ok");
+}
+
+#[cfg(unix)]
+fn under_a_terminal(driver: &str, program: &str) {
     if Command::new("python3").arg("--version").output().is_err() {
         eprintln!("skipped: no python3");
         return;
     }
-    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let driver = here.join("tests/terminal/pty_driver.py");
-    let program = here.join("tests/terminal/cancel.ok");
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/terminal");
     let output = Command::new("python3")
-        .arg(&driver)
+        .arg(here.join(driver))
         .arg(tree::OKKAMA)
-        .arg(&program)
+        .arg(here.join(program))
         .env("OKKAMA_STDLIB_DIR", tree::std_dir())
         .output()
         .expect("run the pty driver");

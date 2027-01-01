@@ -1,192 +1,217 @@
-module terminal/width v1.0.0;
+module terminal/width v2.0.0;
 
-// How many columns text takes on a terminal, by grapheme cluster: wide East
-// Asian characters and emoji take two, combining marks none. Clusters and
-// widths follow one Unicode version, 17.0.0: the extended grapheme clusters,
-// and the East Asian Width, emoji and mark properties of their characters.
+// How many columns a text takes on a terminal, and how to fit it into fewer.
 //
-//     DisplayWidth("日本").columns();                        // 4
-//     TruncatedDisplay(origin: title, width: 20, ellipsis: "…").string();
-//     WrappedDisplay(origin: paragraph, width: 72).string();
+//     DisplayWidth("日本").columns();                     // 4
+//     TruncatedDisplay(title, 20).string();               // "A title that is too…"
+//     WrappedDisplay(paragraph, 72).string();             // lines of whole words
 //
-// Control characters are refused with InvalidDisplayText.
+// Wide East Asian characters and emoji take two columns, combining marks none.
+// A cluster, what a reader sees as one character, is never divided. Clusters
+// and widths follow one Unicode version, 17.0.0.
+//
+// A control character has no width: DisplayError.control(index) names the first
+// one. A line break is one too, except for WrappedDisplay.
 
-import "runtime/unicode_character" take display_clusters, display_widths, display_invalid_index;
+import "error" take InvalidArgument;
+import "runtime/unicode_character" take display_columns, display_pieces, display_start;
 
-// The columns text takes.
+// What goes wrong with a text to show.
+enum DisplayError is Error = (
+    // The character at index, counted from 0, is a control character.
+    control(index is int)
+);
+
+// The columns that a text takes.
 object DisplayWidth {
-    has origin is string;
+    has text is string;
 
-    // The text.
-    DisplayWidth(origin is string) {
-        self.origin = origin;
+    // The width of text.
+    DisplayWidth(text is string) {
+        self.text = text;
     }
 
-    // Its width; InvalidDisplayText for a control character.
+    // Its columns.
     columns() is int {
-        let invalid = display_invalid_index(origin);
-        confirm invalid < 0
-            else throw InvalidDisplayText.detailed(invalid, "control character in display text");
-        display_widths(origin).reduce(0) -> width, cluster { width + cluster; };
+        let columns = display_columns(text);
+        confirm columns >= 0 else throw DisplayError.control(-1 - columns);
+        columns;
     }
 }
 
-// Text cut to a width.
+// A text cut to a width.
 object TruncatedDisplay {
-    has origin, ellipsis is string;
+    has text, ellipsis is string;
     has width is int;
 
-    // origin cut to width columns, ellipsis included when cut;
-    // InvalidDisplayWidth when negative.
-    TruncatedDisplay(origin is string, width is int, ellipsis is string) {
-        self.origin = origin;
+    // text in at most width columns. One that is cut ends with ellipsis, unless
+    // ellipsis alone is wider than that.
+    TruncatedDisplay(text is string, width is int, ellipsis is string = "…") {
+        confirm width >= 0 else throw InvalidArgument.because("a width is not negative");
+        self.text = text;
         self.width = width;
         self.ellipsis = ellipsis;
     }
 
     // The text, whole when it fits.
     string() is string {
-        confirm width >= 0 else throw InvalidDisplayWidth.invalid;
+        return text if DisplayWidth(text).columns() <= width;
         let ending = DisplayWidth(ellipsis).columns();
-        confirm ending <= width else throw InvalidDisplayWidth.invalid;
-        let actual = DisplayWidth(origin).columns();
-        if actual <= width {
-            origin;
-        }
-        else {
-            let clusters = display_clusters(origin);
-            let sizes = display_widths(origin);
-            let prefix = (0..clusters.size())
-                .reduce(DisplayPrefix(width - ending)) -> old, index {
-                    old.added(clusters[index], sizes[index]);
-                };
-            prefix.string() + ellipsis;
-        }
+        return display_start(text, width) if ending > width;
+        display_start(text, width - ending) + ellipsis;
     }
 }
 
-// The start of a text that fits a width; used inside terminal/width.
-object DisplayPrefix {
-    has origin is string = "";
-    has remaining is int;
-    has ended is bool = false;
-
-    // Empty, width columns at most.
-    DisplayPrefix(width is int) {
-        remaining = width;
-    }
-
-    // This prefix with cluster of width columns, when it fits.
-    added(cluster is string, width is int) is ^DisplayPrefix {
-        if !ended && width <= remaining {
-            ^origin = origin + cluster;
-            ^remaining = remaining - width;
-        }
-        else {
-            ^ended = true;
-        }
-    }
-
-    // The prefix.
-    string() is string { origin; }
-}
-
-// Text with a character that has no width; index and reason say which.
-enum InvalidDisplayText is Error = (detailed(index is int, reason is string));
-
-// A negative width.
-enum InvalidDisplayWidth is Error = (invalid);
-
-// Wrap at extended grapheme boundaries, preserving text and existing lines.
+// A text in lines of a width.
+//
+//     WrappedDisplay("to be or not", 5).lines();                    // ["to be", "or", "not"]
+//     WrappedDisplay(text: "to be or not", width: 5, words: false).lines();   // ["to be", " or n", "ot"]
 object WrappedDisplay {
-    has origin is string;
+    has text is string;
     has width is int;
+    has words is bool;
 
-    // origin wrapped to width columns at grapheme boundaries.
-    WrappedDisplay(origin is string, width is int) {
-        self.origin = origin;
+    // text in lines of at most width columns. Its own line breaks stay. Lines
+    // are broken at spaces, and a word wider than width stands on a line of its
+    // own; without words they are broken wherever they are full.
+    WrappedDisplay(text is string, width is int, words is bool = true) {
+        confirm width > 0 else throw InvalidArgument.because("a line has a column or more");
+        self.text = text;
+        self.width = width;
+        self.words = words;
+    }
+
+    // The lines. Spaces where a line is broken go, the others stay.
+    lines() is @string {
+        // Every control character is found here, with its place in the whole text.
+        let columns = DisplayWidth(text.replace("\n", " ")).columns();
+        let lines = text.split("\n");
+        return lines if columns <= width;
+        lines.reduce(@string()) -> done, line {
+            done + if !words: display_pieces(line, width) else: self.broken(line);
+        };
+    }
+
+    // The lines with line breaks between them.
+    string() is string { self.lines().join("\n"); }
+
+    hidden broken(line is string) is @string {
+        return [line] if display_columns(line) <= width;
+        line.split(" ")
+            .reduce(WrappedWords(width)) -> filled, word {
+                filled.added(word, display_columns(word));
+            }
+            .lines();
+    }
+}
+
+// Words laid out in lines. An empty word stands between two spaces.
+hidden object WrappedWords {
+    has width is int;
+    has before is @string = [];
+    has line is string = "";
+    has used is int = 0;
+    has spaces is int = 0;
+
+    WrappedWords(width is int) {
         self.width = width;
     }
 
-    // The wrapped text.
-    string() is string {
-        confirm width > 0 else throw InvalidDisplayWidth.invalid;
-        origin.split("\n").map() -> line {
-            DisplayWidth(line).columns();
-            let clusters = display_clusters(line);
-            let sizes = display_widths(line);
-            let wrapped = (0..clusters.size())
-                .reduce(DisplayLines(width)) -> old, index {
-                    old.added(clusters[index], sizes[index]);
-                };
-            wrapped.string();
-        }.join("\n");
-    }
-}
-
-// Lines being wrapped; used inside terminal/width.
-object DisplayLines {
-    has origin is string = "";
-    has maximum, used is int;
-
-    // No lines yet, width columns each.
-    DisplayLines(width is int) {
-        maximum = width;
-        used = 0;
-    }
-
-    // These lines with cluster of width columns.
-    added(cluster is string, width is int) is ^DisplayLines {
-        confirm width <= maximum else throw InvalidDisplayWidth.invalid;
-        let gap = if used > 0 && width > maximum - used {
-            "\n";
+    added(word is string, columns is int) is ^WrappedWords {
+        if word == "" {
+            ^spaces += 1;
+        }
+        else if line == "" || used + spaces + columns <= width {
+            ^line = line + " ".repeat(spaces) + word;
+            ^used = used + spaces + columns;
+            ^spaces = 1;
         }
         else {
-            "";
-        };
-        ^origin = origin + gap + cluster;
-        ^used = if gap == "" {
-            used + width;
+            ^before = before + [line];
+            ^line = word;
+            ^used = columns;
+            ^spaces = 1;
         }
-        else {
-            width;
-        };
     }
 
-    // The lines joined.
-    string() is string { origin; }
+    lines() is @string { before + [line]; }
 }
 
-test "display coordinates preserve joined emoji and combining clusters" {
-    test.is(DisplayWidth("é界👩‍💻").columns(), 5);
-    test.is(TruncatedDisplay(origin: "👩‍💻a", width: 2, ellipsis: "").string(), "👩‍💻");
-}
-
-test "clusters are Unicode 17.0 grapheme clusters" {
-    // U+1ADD, a combining mark of Unicode 17.0, stays with its base.
-    test.is(TruncatedDisplay(origin: "a\u{1ADD}b", width: 1, ellipsis: "").string(), "a\u{1ADD}");
-    test.is(WrappedDisplay(origin: "a\u{1ADD}b", width: 1).string(), "a\u{1ADD}\nb");
-}
-
-test "widths follow the Unicode 17.0 of the clusters" {
-    // U+1ADD is a mark of no width, alone or after a base.
+test "a width counts clusters: wide ones are two columns, marks none" {
+    test.is(DisplayWidth("").columns(), 0);
+    test.is(DisplayWidth("plain text").columns(), 10);
+    test.is(DisplayWidth("Привет, Ωmega é").columns(), 15);
+    test.is(DisplayWidth("é界👩‍💻").columns(), 5);
+    // U+1ADD, a combining mark of Unicode 17.0, has no width, alone or after a base.
     test.is(DisplayWidth("\u{1ADD}").columns(), 0);
-    test.is(DisplayWidth("a\u{1ADD}").columns(), 1);
     test.is(DisplayWidth("a\u{1ADD}b").columns(), 2);
-    test.is(TruncatedDisplay(origin: "\u{1ADD}ab", width: 1, ellipsis: "").string(), "\u{1ADD}a");
     // U+1FACD ORCA, an emoji of Unicode 17.0, is wide, as is U+16FF2.
     test.is(DisplayWidth("\u{1FACD}").columns(), 2);
     test.is(DisplayWidth("\u{16FF2}").columns(), 2);
-    test.is(TruncatedDisplay(origin: "\u{1FACD}ab", width: 2, ellipsis: "").string(), "\u{1FACD}");
-    test.is(WrappedDisplay(origin: "a\u{1FACD}", width: 2).string(), "a\n\u{1FACD}");
 }
 
-test "a prefix keeps clusters while they fit; lines wrap at the width" {
-    let prefix is DisplayPrefix = DisplayPrefix(3).added("a", 1).added("本", 2).added("b", 1);
-    test.is(prefix.string(), "a本");
-    let lines is DisplayLines = DisplayLines(3).added("a", 1).added("本", 2).added("b", 1);
-    test.is(lines.string(), "a本\nb");
-    test.throws(InvalidDisplayWidth) {
-        let narrow = DisplayLines(1).added("本", 2);
+test "a control character is named by its place" {
+    let places is %string:int = ["a\tb": 1, "жé\u{1b}[1m": 2, "\n": 0, "界\u{2028}": 1];
+    for places.keys() -> text {
+        let found = try {
+            DisplayWidth(text).columns();
+        }
+        catch DisplayError.control(index) {
+            index;
+        };
+        test.is(found, places[text]);
+    }
+    let wrapped = try {
+        WrappedDisplay("ab\ncd\te", 2).lines().size();
+    }
+    catch DisplayError.control(index) {
+        index;
     };
+    test.is(wrapped, 5);
+}
+
+test "a text is cut with its ellipsis inside the width" {
+    test.is(TruncatedDisplay("a title", 7).string(), "a title");
+    test.is(TruncatedDisplay("a title", 5).string(), "a ti…");
+    test.is(TruncatedDisplay("日本語", 5).string(), "日本…");
+    test.is(TruncatedDisplay("日本語", 4).string(), "日…");
+    test.is(TruncatedDisplay(text: "a title", width: 5, ellipsis: "...").string(), "a ...");
+    test.is(TruncatedDisplay(text: "a title", width: 2, ellipsis: "...").string(), "a ");
+    test.is(TruncatedDisplay("a title", 0).string(), "");
+    test.is(TruncatedDisplay(text: "👩‍💻a", width: 2, ellipsis: "").string(), "👩‍💻");
+    test.is(TruncatedDisplay(text: "a\u{1ADD}b", width: 1, ellipsis: "").string(), "a\u{1ADD}");
+    test.is(TruncatedDisplay(text: "\u{1FACD}ab", width: 2, ellipsis: "").string(), "\u{1FACD}");
+    test.throws(InvalidArgument) {
+        TruncatedDisplay("a", -1);
+    };
+}
+
+test "lines are broken at spaces, and a long word keeps whole" {
+    test.is(WrappedDisplay("to be or not", 5).lines(), ["to be", "or", "not"]);
+    test.is(WrappedDisplay("to be or not", 12).lines(), ["to be or not"]);
+    test.is(
+        WrappedDisplay("see https://okkama.dev now", 6).lines(),
+        ["see", "https://okkama.dev", "now"]
+    );
+    test.is(WrappedDisplay("one\n\ntwo three", 5).string(), "one\n\ntwo\nthree");
+    test.is(WrappedDisplay("  a  b   cccc d", 6).lines(), ["  a  b", "cccc d"]);
+    test.is(WrappedDisplay("ab cd   ", 5).lines(), ["ab cd"]);
+    test.is(WrappedDisplay("日本 語", 4).lines(), ["日本", "語"]);
+    test.is(WrappedDisplay("", 4).lines(), [""]);
+    test.throws(InvalidArgument) {
+        WrappedDisplay("a", 0);
+    };
+}
+
+test "without words a line is broken where it is full, between clusters" {
+    let cut is %string:int = ["a\u{1ADD}b": 1, "a\u{1FACD}": 2, "a本b": 3];
+    let lines is @string = cut.keys()
+        .map() -> text { WrappedDisplay(text: text, width: cut[text], words: false).string(); };
+    test.is(lines, ["a\u{1ADD}\nb", "a本\nb", "a\n\u{1FACD}"]);
+    test.is(
+        WrappedDisplay(text: "ab cd\nef", width: 2, words: false).lines(),
+        ["ab", " c", "d", "ef"]
+    );
+    // A cluster wider than the width stands alone.
+    test.is(WrappedDisplay(text: "a本b", width: 1, words: false).lines(), ["a", "本", "b"]);
 }

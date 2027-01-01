@@ -9,8 +9,9 @@ pub(crate) fn handles(native: Native) -> bool {
         native,
         NumberTextIntParse
             | NumberTextIntParseValid
-            // Every log line's (#1180), written in runtime-core and called here directly.
-            | UnicodeCharacterDisplayInvalidIndex
+            | UnicodeCharacterDisplayColumns
+            | UnicodeCharacterDisplayStart
+            | UnicodeCharacterDisplayPieces
             | TimeZoneRfc3339Text
             | HtmlHtmlEscaped
     )
@@ -29,9 +30,21 @@ impl Heap {
     pub(crate) fn native_text(&mut self, native: Native, args: &[Slot]) -> Result<Outcome, Error> {
         use Native::*;
         match native {
-            UnicodeCharacterDisplayInvalidIndex => {
-                let index = okkama_runtime_core::native::display_invalid_index(self.text(args[0])?);
-                Ok(Outcome::Value(Slot::small(index)))
+            UnicodeCharacterDisplayColumns => {
+                let columns = okkama_runtime_core::native::display_columns(self.text(args[0])?);
+                Ok(Outcome::Value(Slot::small(columns)))
+            }
+            UnicodeCharacterDisplayStart => {
+                let columns = self.int64(args[1])?.unwrap_or(i64::MAX);
+                let start = okkama_runtime_core::native::display_start(self.text(args[0])?, columns).to_owned();
+                self.allocate_text(start).map(Outcome::Value)
+            }
+            UnicodeCharacterDisplayPieces => {
+                let columns = self.int64(args[1])?.unwrap_or(i64::MAX);
+                let pieces = okkama_runtime_core::native::display_pieces(self.text(args[0])?, columns);
+                let pieces: Vec<String> = pieces.into_iter().map(str::to_owned).collect();
+                let pieces = pieces.into_iter().map(|piece| self.allocate_text(piece)).collect::<Result<Vec<_>, _>>()?;
+                self.allocate_array(pieces).map(Outcome::Value)
             }
             TimeZoneRfc3339Text => {
                 let rat = |slot: Slot| match self.core().payload::<crate::ops::Rational>(slot.bits) {

@@ -35,7 +35,7 @@ import "config" take Setting, SettingError, SettingSource, Settings;
 import "error" take InvalidArgument;
 import "runtime/utf" take utf8_encode;
 import "strings" take Number, Truth;
-import "terminal/width" take DisplayWidth;
+import "terminal/width" take DisplayWidth, WrappedDisplay;
 
 // Why there is no invocation.
 enum CliFailure is Error = (
@@ -1061,9 +1061,9 @@ hidden object CliUsage {
             "";
         }
         else {
-            "\n" + CliText(text: command::Spec::summary, width: width).lines().join("\n") + "\n";
+            "\n" + WrappedDisplay(command::Spec::summary, width).string() + "\n";
         };
-        CliText(text: self.line(), width: width).lines().join("\n    ") + "\n" + summary +
+        WrappedDisplay(self.line(), width).lines().join("\n    ") + "\n" + summary +
             self.section("Commands", commands, column) + self.section(
                 "Arguments",
                 operands,
@@ -1191,7 +1191,7 @@ hidden object CliRow {
         else {
             6;
         };
-        let lines = CliText(text: text, width: width - indent).lines();
+        let lines = WrappedDisplay(text, if width > indent: width - indent else: 1).lines();
         let gap = if beside && columns + 4 <= column {
             " ".repeat(column - columns - 2);
         }
@@ -1200,71 +1200,6 @@ hidden object CliRow {
         };
         "  " + left + gap + lines.join("\n" + " ".repeat(indent)) + "\n";
     }
-}
-
-// Text wrapped at spaces; its own line breaks stay, and a word wider than the width stands on a line of its own.
-hidden object CliText {
-    has text is string;
-    has width is int;
-
-    CliText(text is string, width is int) {
-        self.text = text;
-        self.width = width;
-    }
-
-    lines() is @string {
-        let nothing is @string = [];
-        text.split("\n").reduce(nothing) -> lines, line { lines + self.wrapped(line); };
-    }
-
-    hidden wrapped(line is string) is @string {
-        let words = line.split(" ").filter() -> word { word != ""; };
-        if words.size() == 0 {
-            return [""];
-        }
-        let start = CliLine(words[0], DisplayWidth(words[0]).columns());
-        words.drop(1)
-            .reduce(start) -> filled, word {
-                filled.added(word, DisplayWidth(word).columns(), width);
-            }
-            .lines();
-    }
-}
-
-hidden object CliLine {
-    has before is @string;
-    has filled is string;
-    has columns is int;
-
-    CliLine(word is string, columns is int) {
-        before = [];
-        filled = word;
-        self.columns = columns;
-    }
-
-    added(word is string, size is int, width is int) is ^CliLine {
-        let fits = columns + 1 + size <= width;
-        ^before = if fits {
-            before;
-        }
-        else {
-            before + [filled];
-        };
-        ^filled = if fits {
-            filled + " " + word;
-        }
-        else {
-            word;
-        };
-        ^columns = if fits {
-            columns + 1 + size;
-        }
-        else {
-            size;
-        };
-    }
-
-    lines() is @string { before + [filled]; }
 }
 
 // The shells a completion script is written for.

@@ -1,17 +1,18 @@
 // Deterministic composite iteration; see oracles.py for the independent checksum.
-// TerminalSize.new(columns is int, rows is int) is TerminalSize
+// WrappedDisplay.lines() is @string
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "terminal/capability" take TerminalSize;
+import "terminal/width" take WrappedDisplay;
 
 
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let contribution = TerminalSize(columns: i % 200, rows: 24)::Size::columns;
+        let text = "The quick brown fox jumps over the lazy dog " + i.string();
+        let contribution = WrappedDisplay(text, 20).lines().size();
         self.run(i + 1, n, acc + contribution % 7);
     }
 }

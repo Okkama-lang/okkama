@@ -71,7 +71,6 @@ logging/file/Rotating
 logging/filter/LogAllowing
 logging/queue/LogDelivering
 logging/queue/QueuedLogs
-logging/stream/TerminalLogs
 logging/syslog/SyslogLogs
 logging/write/LogWriting
 operators/Adding

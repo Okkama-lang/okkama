@@ -52,7 +52,7 @@ pub use signal::keep as keep_signals;
 /// Two text helpers of every log line that Sparrow's text provider calls
 /// directly (#1180): the bridge cost more than their work.
 pub use time::rfc3339_text;
-pub use unicode::display_invalid_index;
+pub use unicode::{display_columns, display_invalid_index, display_pieces, display_start};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -176,7 +176,7 @@ fn provider(native: Native) -> Option<Provider> {
 /// the natives Sparrow's host routes to `ORIGIN` (`sparrow-core/src/host/mod.rs`,
 /// `classify`). The rest are `None`.
 fn route(native: Native) -> Option<Provider> {
-    if matches!(native, Native::UnicodeCharacterDisplayInvalidIndex | Native::TimeZoneRfc3339Text) {
+    if matches!(native, Native::UnicodeCharacterDisplayColumns | Native::UnicodeCharacterDisplayStart | Native::UnicodeCharacterDisplayPieces | Native::TimeZoneRfc3339Text) {
         return None;
     }
     let name = native.name();

@@ -101,7 +101,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `strings` | 5 | 709 | #1842 | done 2027-01-01 |
 | `template` | 3 | 2509 | #1843 | done 2027-01-01 |
 | `template2` | 2 | 2649 | #1844 | done 2027-01-01 |
-| `terminal` | 8 | 2313 |  |  |
+| `terminal` | 8 | 2313 | #1846 | done 2027-01-01 |
 | `testing` | 12 | 4652 |  |  |
 | `text` | 1 | 197 |  |  |
 | `time` | 9 | 2756 |  |  |

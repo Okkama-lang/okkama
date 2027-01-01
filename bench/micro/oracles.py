@@ -25,6 +25,7 @@ import email.utils
 import configparser
 from collections import Counter
 import struct
+import textwrap
 
 
 def rem(a, b):
@@ -268,9 +269,9 @@ def contribution(name, i):
     if name == 'seeded-uniform': return (pcg_integer16(i)) % 7
     if name == 'regex-parts': return (1+len(str(i))) % 7
     if name == 'sizing-role': return (i % 16) % 7
-    if name == 'terminal-size': return (i % 200) % 7
-    if name == 'terminal-failure': return (len('invalid')+len('input '+str(i))) % 7
-    if name == 'terminal-color': return (len('38;5;'+str(i % 256))) % 7
+    if name == 'terminal-color': return (len('\x1b[1;38;5;'+str(i % 256)+'minput\x1b[0m')) % 7
+    if name == 'display-wrap': return len(textwrap.wrap('The quick brown fox jumps over the lazy dog '+str(i), 20)) % 7
+    if name == 'display-cut': return min(len('item '+str(i)), 7) % 7
     if name == 'display-width': return (4+len(str(i))) % 7
     if name == 'instant-shift': return (i*10**9) % 7
     if name == 'time-of-day': return (8+(1+len(f"{i%1000:03}".rstrip("0")) if i%1000 else 0)) % 7

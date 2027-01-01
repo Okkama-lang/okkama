@@ -1,8 +1,8 @@
 module runtime/application v1.0.0;
 
-// The native layer under terminal/mode, terminal/screen, terminal/session: the
-// calls those modules make into the host runtime. Programs use those modules
-// instead; these declarations may change with the runtime.
+// The native layer under terminal: the calls that module makes into the host
+// runtime. Programs use terminal instead; these declarations may change with
+// the runtime.
 
 // Only owned host terminal effects. CLI/config/ANSI policy lives in std objects.
 native object TerminalState;
@@ -13,26 +13,22 @@ native object TerminalModeState;
 // A subscription to a terminal's size changes.
 native object TerminalResizeState;
 
-// The terminal on standard input and output (0) or standard error (1).
-native async terminal_standard(output is int) is TerminalState;
+// The terminal of standard input with standard output (0) or standard error
+// (1), or the controlling terminal (2).
+native terminal_open(stream is int) is TerminalState;
 
-// The controlling terminal.
-native async terminal_controlling() is TerminalState;
+// What is known of a stream, as terminal_open counts them, without opening it:
+// whether its input and its output are terminals (1 or 0), its columns and rows.
+native terminal_facts(stream is int) is @int;
 
-// Whether input and output are terminals, their color depth and size.
-native terminal_metadata(state is TerminalState) is %string:int;
-
-// Writes bytes; how many went.
-native terminal_write(state is TerminalState, bytes is @byte) is int;
+// Writes all the bytes.
+native terminal_write(state is TerminalState, bytes is @byte) is bool;
 
 // At most limit bytes of input.
 native async terminal_read(state is TerminalState, limit is int) is @byte;
 
 // Writes bytes that restore the screen when the session ends.
 native terminal_cleanup(state is TerminalState, bytes is @byte) is bool;
-
-// Whether it was closed.
-native terminal_closed(state is TerminalState) is bool;
 
 // Restores the terminal and closes it.
 native terminal_close(state is TerminalState) is bool;
@@ -51,7 +47,7 @@ native terminal_mode_close(state is TerminalModeState) is bool;
 native terminal_mode_drop(state is TerminalModeState) is bool;
 
 // Starts listening for size changes.
-native async terminal_resize_open(state is TerminalState) is TerminalResizeState;
+native terminal_resize_open(state is TerminalState) is TerminalResizeState;
 
 // The next size: columns and rows.
 native async terminal_resize_next(state is TerminalResizeState) is @int;

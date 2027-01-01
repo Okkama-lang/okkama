@@ -5619,10 +5619,14 @@ summary:, options: [Option(name: "name", short: "n", value: "NAME", help:
 `template` заполняет текст: `TextTemplate("Hello, <%= name %>").string(["name": "Ada"])`;
 `HtmlTemplate` экранирует значения для HTML, остальное делают фильтры (`<%= q | url %>`).
 
-`terminal` решает, сколько цветов покажет терминал, по тому, что он сообщает,
-по `NO_COLOR`, `TERM`, `COLORTERM` и `ColorPolicy`. Ответ виден как
-`capabilities::Support::colors`. `StyledText(origin:, style:)` рисует текст
-для этой глубины, а `DisplayWidth(text).columns()` меряет ширину.
+`terminal` — терминал программы.
+`Terminal().writeln(StyledText("careful", TextStyle(Color.yellow, bold: true)))` пишет в тех цветах, которые терминал
+показывает: они следуют из вывода, `NO_COLOR`, `TERM`, `COLORTERM` и `ColorPolicy`. В файл и в конвейер идёт простой текст.
+`await terminal.line("Name: ")` спрашивает строку и отвечает none в конце ввода, `secret("Password: ")` не показывает
+набранное. `mode(TerminalMode.cbreak)` даёт клавиши по одной, `clear()` и `move(row: 1, column: 1)` рисуют, `size()` и
+`resizes()` сообщают размер, а `close()` возвращает терминал таким, каким он был. В `terminal/width`
+`DisplayWidth(text).columns()` меряет ширину текста, `TruncatedDisplay(text, 20)` обрезает его, а `WrappedDisplay(text, 72)`
+разбивает на строки между словами.
 
 `db` работает с SQLite и PostgreSQL через одни и те же роли. `await
 SqliteMemory().connection()` открывает базу. `await db.execution(sql,

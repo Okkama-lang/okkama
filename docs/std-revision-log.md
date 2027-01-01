@@ -8,6 +8,50 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `terminal`: #1846, #1845. Done 2027-01-01
+
+**What was wrong.** A session had to be opened, and its output and capabilities found, to write one red line; two objects opened it, three wrapped it and
+three roles existed for those. A colour was a role and four objects, and a style always named both colours. The end of the input was an empty line. Eight
+error enums. `cli` wrapped its help itself, because `WrappedDisplay` cut words. `move(1, 1)` went to the second row and column.
+
+**API.** The table is in the changelog. Three modules are left of eight: `terminal`, `terminal/style`, `terminal/width`.
+
+**Behaves differently.**
+- Writing to a standard stream goes through `Stdout` and `Stderr`, so it keeps its order with what the program writes itself, and it waits like `Stdout`
+  until a line ends, something is read, or `flush()`. Before, each write was a system call.
+- A line over the limit stays to be read, and the terminal stays open. A secret that fails or is cancelled still closes it.
+- A secret needs an input and an output that are terminals; before, only the controlling terminal would do. An LF is written after it.
+- Default colours are not written: `1;33` instead of `1;33;49`.
+- `WrappedDisplay` keeps several spaces inside a line, which `cli` joined.
+
+**Speed**, ns.
+
+| | Before | Now |
+|---|---|---|
+| width of 20 Latin letters | 4686 | 63 |
+| width of 20 Russian letters | 4710 | 78 |
+| width of 8 Japanese characters | 1821 | 270 |
+| width of a text with two emoji | 2669 | 399 |
+| cut 49 characters to 20 columns | 23397 | 250 |
+| wrap 294 characters at 72 columns | 150 µs | 7.5 µs |
+| a warning in yellow and bold, style included | 150 | 116 |
+| a true colour as one of 256, style included | 53 (the colour alone) | 163 |
+
+**How.** `display_columns`, `display_start` and `display_pieces` instead of an array of clusters and one of widths. Latin, Greek and Cyrillic characters
+are counted without clusters and tables (`plain` in `runtime-core/src/native/unicode.rs`); a test compares that with the long way for every
+character. `terminal_facts` asks about a stream without opening it. Opening is an ordinary call and not a future.
+
+**Tests.** `okkama-cli/tests/terminal_pty.rs` runs `terminal/talk.ok` and `terminal/cancel.ok` under a pseudo-terminal.
+
+**Decided.**
+- One object that takes hold of the terminal by itself, as `Process` is one: there is no step to open it.
+- Emphasis is six named arguments and no enum: `TextStyle(Color.red, bold: true)`.
+- `size()` has zeros for what nobody knows; the program chooses 80 itself.
+- The role `TerminalScreen` stays for tests of what draws. Reading and modes have no role.
+- `cursor` and `alternate_screen` take a `bool`: `close()` restores both.
+
+**For 0.12.8:** #1845 is a fix of `TerminalSession.move` there.
+
 ## `template2/generate`, `template2/html`: #1844. Done 2027-01-01
 
 The language was decided in #1622 and #1647 and is not touched.

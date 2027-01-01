@@ -1,0 +1,707 @@
+module terminal v2.0.0;
+
+// The terminal a program runs in: coloured text, questions, keys and the
+// screen.
+//
+//     let terminal = Terminal();
+//     defer terminal.close();
+//     terminal.writeln(StyledText("careful", TextStyle(Color.yellow, bold: true)));
+//     let name = await terminal.line("Name: ") else return 0;      // none at the end of the input
+//     let password = await terminal.secret("Password: ");
+//
+// Colours and styles are in `terminal/style`, the width of a text in
+// `terminal/width`. Terminal() writes to standard output and reads standard
+// input; it need not be a terminal, and then there are no colours and no screen.
+// Terminal(TerminalStream.controlling) is the terminal of the user even when the
+// streams are files or pipes.
+//
+// A screen of its own, redrawn when its size changes:
+//
+//     terminal.alternate_screen(true);
+//     for await … {
+//         terminal.clear();
+//         terminal.move(row: 1, column: 1);
+//         terminal.write("…");
+//         terminal.flush();
+//     }
+//
+// What is written to standard output waits as it does with Stdout: until a line
+// ends, something is read, or flush().
+//
+// Writing and asking about colours and size takes nothing from the program.
+// Reading, modes and the screen take hold of the terminal until close(), which
+// gives it back as it was: its mode, its cursor and its screen. Only one
+// Terminal holds a stream at a time, and Stdin is not read beside it. A Terminal
+// that nobody holds any more is closed.
+
+import "async/atomic" take Atomic;
+import "async/lock" take Lock;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "error" take InvalidArgument, InvalidState;
+import "io" take ByteInput;
+import "io/stdout" take Stderr, Stdout;
+import "io/stream" take AsyncReading, ByteSource, Closing, IoError, Writing, WritingText;
+import "os/environment" take Environment;
+import "runtime/application" as host;
+import "terminal/style" take ColorDepth, ColorPolicy, StyledText, TerminalColors;
+
+// What a Terminal reads and writes.
+enum TerminalStream = (
+    // Standard input and standard output.
+    standard_output,
+    // Standard input and standard error, for a program whose output is data.
+    standard_error,
+    // The terminal that the program was started from, whatever its streams are.
+    controlling
+);
+
+// How the terminal gives what is typed.
+enum TerminalMode = (
+    // By lines, shown as they are typed.
+    cooked,
+    // Each key at once, not shown. Ctrl-C still interrupts.
+    cbreak,
+    // Every byte at once, not shown and not interpreted; an LF that is written
+    // goes down and not to the left.
+    raw,
+    // By lines, not shown.
+    secret
+);
+
+// What to clear of the screen.
+enum ClearRegion = (screen, line, to_end, to_start);
+
+// What goes wrong with a terminal.
+enum TerminalError is Error = (
+    // It is not there, or something else than a terminal is.
+    unavailable(reason is string),
+    // The system refused something: its name for the failure, and why.
+    failed(code is string, reason is string),
+    // A line has more bytes than limit. It is still there to be read.
+    too_long(limit is int)
+);
+
+// Columns and rows; zeros when nothing knows them.
+object TerminalSize {
+    has columns, rows is int;
+
+    // A size of columns by rows.
+    TerminalSize(columns is int, rows is int) {
+        confirm columns >= 0 && rows >= 0
+            else throw InvalidArgument.because("a size is not negative");
+        self.columns = columns;
+        self.rows = rows;
+    }
+
+    // Both numbers.
+    shows Size {
+        columns is int { columns; }
+
+        rows is int { rows; }
+    }
+}
+
+// What can be drawn on. Terminal is one; a test may have another.
+role TerminalScreen {
+    // Clears region.
+    clear(region is ClearRegion) is void;
+    // Puts the cursor at row and column, counted from 1.
+    move(row is int, column is int) is void;
+    // Shows the cursor or hides it.
+    cursor(visible is bool) is void;
+    // Goes to a screen of its own, or back to the one with the lines before it.
+    alternate_screen(shown is bool) is void;
+}
+
+// A terminal.
+object Terminal does AsyncReading, Closing, TerminalScreen, Writing, WritingText {
+    has session is TerminalSession;
+    has policy is ColorPolicy;
+    has environment is Environment;
+    has depth is Atomic<Maybe<ColorDepth>>;
+    has input is ByteInput;
+    has turn is Lock;
+
+    // The terminal of stream. The variables of this process say what it shows,
+    // unless others are given.
+    Terminal(
+        stream is TerminalStream = TerminalStream.standard_output,
+        colors is ColorPolicy = ColorPolicy.automatic,
+        environment is Environment = Environment()
+    ) {
+        let opening = TerminalSession(stream);
+        session = opening;
+        policy = colors;
+        self.environment = environment;
+        depth = Atomic(Maybe<ColorDepth>.none);
+        input = ByteInput(TerminalBytes(opening));
+        turn = Lock();
+    }
+
+    // Whether what it reads is typed by somebody.
+    input_interactive() is bool { session.facts()[0] == 1; }
+
+    // Whether what it writes is shown to somebody.
+    output_interactive() is bool { session.facts()[1] == 1; }
+
+    // The colours it shows, by TerminalColors; always the same ones.
+    colors() is ColorDepth {
+        match depth.value() {
+            case Maybe.some(known) {
+                return known;
+            }
+            else {}
+        }
+        let found = TerminalColors(
+            interactive: self.output_interactive(),
+            policy: policy,
+            environment: environment
+        )
+            .depth();
+        depth.replace(Maybe.some(found));
+        found;
+    }
+
+    // Its size now. What the terminal does not tell is in COLUMNS and LINES, as
+    // for the output of a command that somebody will see.
+    size() is TerminalSize {
+        let facts = session.facts();
+        TerminalSize(
+            columns: if facts[2] > 0: facts[2] else: self.variable("COLUMNS"),
+            rows: if facts[3] > 0: facts[3] else: self.variable("LINES")
+        );
+    }
+
+    // Its size, and then each other size that it gets.
+    resizes() is TerminalResizes { TerminalResizes(session.resizes()); }
+
+    // Writes the texts one after another, in UTF-8.
+    write(values is ...string) is void {
+        let texts is @string = values...;
+        session.write(texts.join(""));
+    }
+
+    // Writes the text in the colours it shows.
+    write(value is StyledText) is void { session.write(value.rendered(self.colors())); }
+
+    // Writes the bytes as they are.
+    write(bytes is @byte) is void { session.write(bytes); }
+
+    // Writes the bytes of source.
+    write(source is ByteSource) is void { session.write(source.bytes()); }
+
+    // Writes the texts and an LF.
+    writeln(values is ...string) is void {
+        let texts is @string = values...;
+        session.write(texts.join("") + "\n");
+    }
+
+    // Writes the text in the colours it shows, and an LF.
+    writeln(value is StyledText) is void { session.write(value.rendered(self.colors()) + "\n"); }
+
+    // Shows what was written and still waits.
+    flush() is void { session.flush(); }
+
+    // The next line in UTF-8 without its LF or CRLF, after prompt is shown; none
+    // at the end of the input. One of more than limit bytes is
+    // TerminalError.too_long. Reads that are begun together go one after another.
+    async line(prompt is string = "", limit is int = 65536) is Maybe<string> {
+        let mine = await turn.guard();
+        defer mine.close();
+        await self.asked(prompt, limit);
+    }
+
+    // The next line as line() gives it, not shown while it is typed. It needs a
+    // terminal to read and to write; TerminalStream.controlling is one even when
+    // the streams are not. When it is cancelled or fails the terminal is closed,
+    // so that nothing else reads what was typed.
+    async secret(prompt is string = "", limit is int = 65536) is Maybe<string> {
+        let mine = await turn.guard();
+        defer mine.close();
+        confirm self.input_interactive() && self.output_interactive()
+            else throw TerminalError.unavailable("a secret is typed at a terminal");
+        let answered = Atomic(false);
+        defer self.close_unless(answered);
+        let hidden_typing = self.mode(TerminalMode.secret);
+        defer hidden_typing.close();
+        let answer = await self.asked(prompt, limit);
+        // The LF that ended the line was not shown either.
+        self.write("\n");
+        self.flush();
+        answered.replace(true);
+        answer;
+    }
+
+    // At most limit bytes as they are typed; [] at the end of the input.
+    async bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidArgument.because("a read asks for a byte or more");
+        let mine = await turn.guard();
+        defer mine.close();
+        let found = await input.ensure(1);
+        let ready = input.available();
+        input.take(if !found: 0 else: (if limit < ready: limit else: ready));
+    }
+
+    // Sets how it gives what is typed, until the lease is closed.
+    //
+    //     let keys = terminal.mode(TerminalMode.cbreak);
+    //     defer keys.close();
+    //     let key = await terminal.bytes(16);
+    mode(mode is TerminalMode) is TerminalModeLease {
+        TerminalModeLease(mode: mode, state: session.mode(mode));
+    }
+
+    // Clears region.
+    clear(region is ClearRegion = ClearRegion.screen) is void {
+        self.control(match region {
+            case ClearRegion.screen: "2J";
+            case ClearRegion.line: "2K";
+            case ClearRegion.to_end: "J";
+            case ClearRegion.to_start: "1J";
+        });
+    }
+
+    // Puts the cursor at row and column, counted from 1.
+    move(row is int, column is int) is void {
+        confirm row > 0 && column > 0
+            else throw InvalidArgument.because("rows and columns are counted from 1");
+        self.control(`{row};{column}H`);
+    }
+
+    // Shows the cursor or hides it. close() shows it again.
+    cursor(visible is bool) is void {
+        self.control(if visible: "?25h" else: "?25l");
+    }
+
+    // Goes to a screen of its own, or back to the one with the lines before it.
+    // close() goes back.
+    alternate_screen(shown is bool) is void {
+        self.control(if shown: "?1049h" else: "?1049l");
+    }
+
+    // Whether close() was called.
+    closed() is bool { session.closed(); }
+
+    // Gives the terminal back as it was, and ends its modes and resizes. Again
+    // does nothing.
+    close() is void { session.close(); }
+
+    destroy {
+        session.close();
+    }
+
+    hidden async asked(prompt is string, limit is int) is Maybe<string> {
+        confirm limit > 0 else throw InvalidArgument.because("a line has a byte or more");
+        self.write(prompt) if prompt != "";
+        let line = try {
+            await input.line([10.byte()], limit);
+        }
+        catch IoError.too_long(_limit) {
+            throw TerminalError.too_long(limit);
+        };
+        match line {
+            case Maybe.some(bytes) {
+                let size = bytes.size();
+                let ended = size > 0 && bytes[size - 1] == 13.byte();
+                Maybe.some(Utf8Decoded(if ended: bytes.slice(0, size - 1) else: bytes).string());
+            }
+            else { Maybe<string>.none; }
+        };
+    }
+
+    hidden close_unless(answered is Atomic<bool>) is void {
+        self.close() if !answered.value();
+    }
+
+    hidden control(code is string) is void {
+        confirm self.output_interactive()
+            else throw TerminalError.unavailable("the output is not a terminal");
+        session.restored();
+        session.write("\u{1b}[" + code);
+    }
+
+    hidden variable(name is string) is int {
+        let size = try {
+            environment.maybe(name).int() else 0;
+        }
+        catch _malformed is Error {
+            0;
+        };
+        if size > 0: size else: 0;
+    }
+}
+
+// How a terminal gives what is typed, until this is closed. Terminal.mode()
+// makes one. Those of one terminal are closed in the reverse order.
+object TerminalModeLease does Closing {
+    has mode is TerminalMode;
+    has state is host.TerminalModeState;
+
+    // Made by Terminal.mode().
+    TerminalModeLease(:mode, :state);
+
+    // The mode.
+    mode() is TerminalMode { mode; }
+
+    // Whether the mode before it is back.
+    closed() is bool { host.terminal_mode_closed(state); }
+
+    // Gives back the mode before it. Again does nothing.
+    close() is void {
+        try {
+            host.terminal_mode_close(state);
+        }
+        catch failure is NativeFailure {
+            throw TerminalFailure(failure).error();
+        }
+    }
+
+    destroy {
+        host.terminal_mode_drop(state);
+    }
+}
+
+// The sizes of a terminal. Terminal.resizes() makes one.
+//
+//     let sizes = terminal.resizes();
+//     loop {
+//         let size = await sizes.size();         // at once, and then after each change
+//         …
+//     }
+object TerminalResizes does Closing {
+    has state is host.TerminalResizeState;
+    has turn is Lock;
+
+    // Made by Terminal.resizes().
+    TerminalResizes(state is host.TerminalResizeState) {
+        self.state = state;
+        turn = Lock();
+    }
+
+    // The size when it was made, and then the next one once it changes.
+    async size() is TerminalSize {
+        let mine = await turn.guard();
+        defer mine.close();
+        let coming = host.terminal_resize_next(state);
+        defer coming.cancel();
+        let size = try {
+            await coming;
+        }
+        catch failure is NativeFailure {
+            throw TerminalFailure(failure).error();
+        };
+        TerminalSize(columns: size[0], rows: size[1]);
+    }
+
+    // Whether it or its terminal was closed.
+    closed() is bool { host.terminal_resize_closed(state); }
+
+    // Ends it, and a size() that waits. Again does nothing.
+    close() is void { host.terminal_resize_close(state); }
+
+    destroy {
+        host.terminal_resize_close(state);
+    }
+}
+
+// A stream, and its terminal once something takes hold of it.
+hidden object TerminalSession {
+    has stream is TerminalStream;
+    has held is Atomic<Maybe<host.TerminalState>>;
+    has ended is Atomic<bool>;
+
+    TerminalSession(stream is TerminalStream) {
+        self.stream = stream;
+        held = Atomic(Maybe<host.TerminalState>.none);
+        ended = Atomic(false);
+    }
+
+    // Whether the input and the output are terminals, the columns and the rows.
+    facts() is @int {
+        self.open();
+        try {
+            host.terminal_facts(self.number());
+        }
+        catch failure is NativeFailure {
+            throw TerminalFailure(failure).error();
+        };
+    }
+
+    state() is host.TerminalState {
+        self.open();
+        match held.value() {
+            case Maybe.some(state) {
+                return state;
+            }
+            else {}
+        }
+        let state = try {
+            host.terminal_open(self.number());
+        }
+        catch failure is NativeFailure {
+            throw TerminalFailure(failure).error();
+        };
+        held.replace(Maybe.some(state));
+        state;
+    }
+
+    write(text is string) is void {
+        self.open();
+        match stream {
+            case TerminalStream.standard_output { Stdout().write(text); }
+            case TerminalStream.standard_error { Stderr().write(text); }
+            case TerminalStream.controlling { self.write(Utf8Encoded(text).bytes()); }
+        }
+    }
+
+    write(bytes is @byte) is void {
+        self.open();
+        match stream {
+            case TerminalStream.standard_output { Stdout().write(bytes); }
+            case TerminalStream.standard_error { Stderr().write(bytes); }
+            case TerminalStream.controlling {
+                let state = self.state();
+                try {
+                    host.terminal_write(state, bytes);
+                }
+                catch failure is NativeFailure {
+                    throw TerminalFailure(failure).error();
+                }
+            }
+        }
+    }
+
+    flush() is void {
+        self.open();
+        Stdout().flush() if stream == TerminalStream.standard_output;
+    }
+
+    mode(mode is TerminalMode) is host.TerminalModeState {
+        let state = self.state();
+        try {
+            host.terminal_mode_open(state, match mode {
+                case TerminalMode.cooked: 0;
+                case TerminalMode.cbreak: 1;
+                case TerminalMode.raw: 2;
+                case TerminalMode.secret: 3;
+            });
+        }
+        catch failure is NativeFailure {
+            throw TerminalFailure(failure).error();
+        };
+    }
+
+    resizes() is host.TerminalResizeState {
+        let state = self.state();
+        try {
+            host.terminal_resize_open(state);
+        }
+        catch failure is NativeFailure {
+            throw TerminalFailure(failure).error();
+        };
+    }
+
+    // The cursor and the screen are given back at the end.
+    restored() is void {
+        host.terminal_cleanup(self.state(), Utf8Encoded("\u{1b}[?25h\u{1b}[?1049l").bytes());
+    }
+
+    closed() is bool { ended.value(); }
+
+    close() is void {
+        return if ended.value();
+        ended.replace(true);
+        match held.value() {
+            case Maybe.some(state) {
+                try {
+                    host.terminal_close(state);
+                }
+                catch failure is NativeFailure {
+                    throw TerminalFailure(failure).error();
+                }
+            }
+            else {}
+        }
+    }
+
+    hidden open() is void {
+        confirm !ended.value() else throw InvalidState.because("the terminal is closed");
+    }
+
+    hidden number() is int {
+        match stream {
+            case TerminalStream.standard_output: 0;
+            case TerminalStream.standard_error: 1;
+            case TerminalStream.controlling: 2;
+        }
+    }
+}
+
+// What is typed, as it comes.
+hidden object TerminalBytes does AsyncReading {
+    has session is TerminalSession;
+
+    TerminalBytes(session is TerminalSession) {
+        self.session = session;
+    }
+
+    async bytes(limit is int) is @byte {
+        let coming = host.terminal_read(session.state(), if limit < 65536: limit else: 65536);
+        defer coming.cancel();
+        try {
+            await coming;
+        }
+        catch failure is NativeFailure {
+            throw TerminalFailure(failure).error();
+        };
+    }
+}
+
+hidden object TerminalFailure {
+    has failure is NativeFailure;
+
+    TerminalFailure(failure is NativeFailure) {
+        self.failure = failure;
+    }
+
+    error() is Error {
+        match failure.code() {
+            case "already_closed": InvalidState.because("the terminal is closed");
+            case "not_found", "unsupported", "resource_exhausted": TerminalError.unavailable(
+                failure.message()
+            );
+            else { TerminalError.failed(failure.code(), failure.message()); }
+        };
+    }
+}
+
+// A screen that a test reads instead of a person.
+hidden object RecordedScreen does TerminalScreen {
+    has calls is Atomic<@string>;
+
+    RecordedScreen() {
+        calls = Atomic(@string());
+    }
+
+    clear(region is ClearRegion) is void {
+        self.record("clear " + if region == ClearRegion.line: "line" else: "more");
+    }
+
+    move(row is int, column is int) is void { self.record(`move {row} {column}`); }
+
+    cursor(visible is bool) is void { self.record("cursor " + visible.string()); }
+
+    alternate_screen(shown is bool) is void { self.record("alternate " + shown.string()); }
+
+    calls() is @string { calls.value(); }
+
+    hidden record(call is string) is void { calls.replace(calls.value() + [call]); }
+}
+
+test "a size is columns by rows, not negative" {
+    let size is TerminalSize = TerminalSize(columns: 80, rows: 24);
+    test.is(size::Size::columns, 80);
+    test.is(size::Size::rows, 24);
+    test.throws(InvalidArgument) {
+        TerminalSize(columns: -1, rows: 24);
+    };
+}
+
+test "the colours follow the policy and stay the same" {
+    let environment = Environment(values: ["TERM": "xterm-256color"]);
+    let always = Terminal(colors: ColorPolicy.always, environment: environment);
+    test.ok(always.colors() == ColorDepth.indexed);
+    test.ok(always.colors() == ColorDepth.indexed);
+    test.ok(Terminal(colors: ColorPolicy.never).colors() == ColorDepth.disabled);
+    let automatic = Terminal(stream: TerminalStream.standard_error, environment: environment);
+    test.is(automatic.colors() == ColorDepth.indexed, automatic.output_interactive());
+}
+
+test "a size that no terminal tells is in COLUMNS and LINES" {
+    let told = Terminal(environment: Environment(values: ["COLUMNS": "120", "LINES": "many"]));
+    if !told.output_interactive() {
+        test.is(told.size()::Size::columns, 120);
+        test.is(told.size()::Size::rows, 0);
+    }
+}
+
+async test "wrong arguments are refused before anything is read or written" {
+    let terminal = Terminal(TerminalStream.standard_error);
+    test.throws(InvalidArgument) {
+        await terminal.line(prompt: "> ", limit: 0);
+    };
+    test.throws(InvalidArgument) {
+        await terminal.bytes(0);
+    };
+    test.throws(InvalidArgument) {
+        terminal.move(row: 0, column: 1);
+    };
+}
+
+async test "without a terminal there is no screen, no mode and no secret" {
+    let terminal = Terminal();
+    if !terminal.output_interactive() {
+        test.throws(TerminalError) {
+            terminal.clear();
+        };
+        test.throws(TerminalError) {
+            let sizes is TerminalResizes = terminal.resizes();
+        };
+        test.throws(TerminalError) {
+            await terminal.secret("Password: ");
+        };
+        test.ok(!terminal.closed());
+    }
+    if !terminal.input_interactive() {
+        test.throws(TerminalError) {
+            let lease is TerminalModeLease = terminal.mode(TerminalMode.raw);
+        };
+    }
+}
+
+async test "a closed terminal refuses everything, and closes again" {
+    let terminal = Terminal(TerminalStream.standard_error);
+    terminal.write("");
+    terminal.flush();
+    terminal.close();
+    terminal.close();
+    test.ok(terminal.closed());
+    test.throws(InvalidState) {
+        terminal.write("lost");
+    };
+    test.throws(InvalidState) {
+        terminal.size();
+    };
+    test.throws(InvalidState) {
+        await terminal.line();
+    };
+}
+
+test "one Terminal holds a stream at a time" {
+    let first = Terminal(TerminalStream.controlling);
+    let outcome = try {
+        first.write("");
+        let second = Terminal(TerminalStream.controlling);
+        test.throws(TerminalError) {
+            second.write("");
+        };
+        first.close();
+        second.write("");
+        second.close();
+        "held";
+    }
+    catch TerminalError.unavailable(_reason) {
+        "no terminal";
+    };
+    test.ok(outcome == "held" || !first.output_interactive());
+}
+
+test "what draws takes any screen" {
+    let recorded = RecordedScreen();
+    let screen is TerminalScreen = recorded;
+    screen.clear(ClearRegion.line);
+    screen.move(row: 2, column: 5);
+    screen.cursor(false);
+    screen.alternate_screen(true);
+    test.is(recorded.calls(), ["clear line", "move 2 5", "cursor false", "alternate true"]);
+}

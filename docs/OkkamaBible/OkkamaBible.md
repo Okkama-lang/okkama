@@ -21292,7 +21292,7 @@ program waits for the world:
 - **HTTP**: the client and the server, about fifty modules under `http/`;
 - **databases**: `db`, `db/sqlite`, `db/postgres` and `db/pool`. Rows come one at a time through `for await`;
 - **processes and terminals**: `os/process` and the capture of commands and
-  pipelines, `terminal/session`, `terminal/prompt`;
+  pipelines, `terminal`;
 - **the rest**: `fs/watch` (changes to files), `logging/queue` and
   `logging/syslog`, `mail` (SMTP), and `time/clock` for waiting on time.
 
@@ -25202,8 +25202,7 @@ module bible/tally_output v1.0.0;
 
 import "io/stdout" take Stdout;
 import "os/environment" take Environment;
-import "terminal/capability" take DetectedTerminalCapabilities, ColorPolicy, TerminalColorDepth;
-import "terminal/style" take TextStyle, StyledText, DefaultColor, TextAttribute;
+import "terminal/style" take ColorDepth, StyledText, TerminalColors, TextStyle;
 import "json" take Json, JsonField;
 
 // What the tool found, rendered for people or for programs.
@@ -25214,10 +25213,9 @@ object Report {
 
     Report(:lines, :words, :top);
 
-    text(depth is TerminalColorDepth) is @string {
-        let bold = TextStyle(foreground: DefaultColor(), background: DefaultColor(), attributes: [TextAttribute.bold]);
+    text(depth is ColorDepth) is @string {
         let header = lines.string() + " lines, " + words.string() + " words";
-        [StyledText(origin: header, style: bold).rendered(depth)] + top;
+        [StyledText(header, TextStyle(bold: true)).rendered(depth)] + top;
     }
 
     json() is string {
@@ -25228,29 +25226,20 @@ object Report {
 // Colours are decided once, from the facts a real run reads: whether the
 // output is a terminal, the environment (NO_COLOR, TERM) and a policy.
 object Display {
-    has depth is TerminalColorDepth;
+    has depth is ColorDepth;
 
     Display(terminal is bool, environment is Environment) {
-        let detected = DetectedTerminalCapabilities(
-            input: false,
-            output: terminal,
-            native_depth: TerminalColorDepth.basic,
-            columns: 80,
-            rows: 24,
-            environment: environment,
-            policy: ColorPolicy.automatic,
-        );
-        depth = detected.capabilities()::Support::colors;
+        depth = TerminalColors(interactive: terminal, environment: environment).depth();
     }
 
-    depth() is TerminalColorDepth { depth; }
+    depth() is ColorDepth { depth; }
 
     named() is string {
         match depth {
-            case TerminalColorDepth.disabled { "no colour"; }
-            case TerminalColorDepth.basic { "8 colours"; }
-            case TerminalColorDepth.indexed { "256 colours"; }
-            case TerminalColorDepth.true_color { "true colour"; }
+            case ColorDepth.disabled { "no colour"; }
+            case ColorDepth.basic { "8 colours"; }
+            case ColorDepth.indexed { "256 colours"; }
+            case ColorDepth.true_color { "true colour"; }
         };
     }
 }
@@ -25275,19 +25264,19 @@ Output:
 ```text
 no colour: 2 lines, 12 words
 no colour: 2 lines, 12 words
-8 colours: ESC[1;39;49m2 lines, 12 wordsESC[0m
+8 colours: ESC[1m2 lines, 12 wordsESC[0m
 {"lines":2,"words":12,"top":["the","on"]}
 ```
 
-- `DetectedTerminalCapabilities` decides the colour depth from whether the
+- `TerminalColors` decides the colour depth from whether the
   output is a terminal, the environment (`NO_COLOR`, `TERM`) and a policy
   (`automatic`, `never`, `always`). Under `automatic`, a pipe and
   `NO_COLOR=1` both give no colour. A terminal gives what it supports.
 - The report is rendered for a depth, so the same `Report` gives plain text,
   coloured text or JSON. The counting code never sees any of this.
-- The facts are passed in. In a real run they come from the terminal session
-  and `Environment()`. In the example they are fixed, which is why the
-  example can check what each case prints.
+- The facts are passed in. In a real run `Terminal().colors()` finds them out:
+  it asks the output and reads `Environment()`. In the example they are fixed,
+  which is why the example can check what each case prints.
 
 The JSON form is built with the `json` module's `Json` and `JsonField`, not by
 concatenating strings, so quoting and escaping are always right. A field
@@ -30170,7 +30159,7 @@ documented.
 | Module | What it is for |
 |---|---|
 | `runtime/account` | The native layer under os/account: the calls those modules make into the host runtime. |
-| `runtime/application` | The native layer under terminal/mode, terminal/screen, terminal/session: the calls those modules make into the host runtime. |
+| `runtime/application` | The native layer under terminal: the calls that module makes into the host runtime. |
 | `runtime/base32` | The native layer under encoding/base32: the calls those modules make into the host runtime. |
 | `runtime/base64` | The native layer under encoding/base64: the calls those modules make into the host runtime. |
 | `runtime/base85` | The native layer under encoding/base85: the calls those modules make into the host runtime. |
@@ -30250,14 +30239,8 @@ documented.
 
 | Module | What it is for |
 |---|---|
-| `terminal/capability` | What a terminal can do: whether input and output are interactive, how many colors it shows and its size. |
-| `terminal/error` | Terminal errors. |
-| `terminal/mode` | Terminal input modes, applied for a while and then restored. |
-| `terminal/prompt` | Asking for a line or a secret. |
-| `terminal/screen` | Moving the cursor, clearing and the alternate screen; following resizes. |
-| `terminal/session` | A terminal session: input, output, modes, screen and capabilities. |
-| `terminal/style` | Colors and text attributes, rendered for the terminal's color depth. |
-| `terminal/width` | How many columns text takes on a terminal, by grapheme cluster: wide East Asian characters and emoji take two, combining marks none. |
+| `terminal/style` | Coloured and emphasized text. |
+| `terminal/width` | How many columns a text takes on a terminal, and how to fit it into fewer. |
 
 ### `testing`
 
@@ -30385,6 +30368,7 @@ documented.
 | `statistics` | What a list of numbers has in the middle, how far it spreads, and how two lists go together. |
 | `strings` | Texts read as values, cut in two, and put together. |
 | `template` | Texts with places for values, read when the program runs: letters, pages and messages whose text is data. |
+| `terminal` | The terminal a program runs in: coloured text, questions, keys and the screen. |
 
 # Appendix D. Glossary
 

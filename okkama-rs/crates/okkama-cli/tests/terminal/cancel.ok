@@ -1,42 +1,40 @@
-module app v1.0.0;
+module app v2.0.0;
 
 // Run under a pseudo-terminal by pty_driver.py (#12). A terminal read that a
 // timeout and a cancelled task interrupt must give its late bytes back to the
-// session. A resize source first reports the geometry it opened with, then
+// terminal. A resize source first reports the geometry it opened with, then
 // waits for the next change and reports the new geometry.
-import "terminal/session" take OpenedControllingTerminal, TerminalInput;
-import "terminal/capability" take ColorPolicy;
+import "terminal" take Terminal, TerminalStream;
 import "async/timeout" take Within, TimedOut;
 import "time/duration" take Duration;
 import "time/clock" take SystemClock;
 
 object Reader {
-    has input is TerminalInput;
-    Reader(:input);
-    async line() is string { await input.line(64); }
+    has terminal is Terminal;
+    Reader(:terminal);
+    async line() is string { await terminal.line(limit: 64) else "the end"; }
 }
 
 async main() is int {
-    let session = await OpenedControllingTerminal(ColorPolicy.never).session();
-    defer session.close();
-    let out = session.output();
-    let resizes = await session.resizes();
+    let terminal = Terminal(TerminalStream.controlling);
+    defer terminal.close();
+    let resizes = terminal.resizes();
     let timed = try {
-        await Within(Reader(input: session.input()).line(), Duration(seconds: rat(1, 5)), SystemClock()).outcome();
+        await Within(Reader(terminal: terminal).line(), Duration(seconds: rat(1, 5)), SystemClock()).outcome();
         "read early";
     } catch TimedOut.elapsed { "timed out"; };
-    out.writeln(timed);
-    let task = spawn Reader(input: session.input()).line();
+    terminal.writeln(timed);
+    let task = spawn Reader(terminal: terminal).line();
     task.cancel();
     let cancelled = try { await task; "read early"; } catch e is Cancelled { "cancelled"; };
-    out.writeln(cancelled);
-    out.writeln("waiting for a line");
-    let line = await Reader(input: session.input()).line();
-    out.writeln("line: " + line);
+    terminal.writeln(cancelled);
+    terminal.writeln("waiting for a line");
+    let line = await Reader(terminal: terminal).line();
+    terminal.writeln("line: " + line);
     let initial = await resizes.size();
-    out.writeln("initial: " + initial::Size::columns.string() + "x" + initial::Size::rows.string());
-    out.writeln("waiting for a resize");
+    terminal.writeln("initial: " + initial::Size::columns.string() + "x" + initial::Size::rows.string());
+    terminal.writeln("waiting for a resize");
     let size = await resizes.size();
-    out.writeln("size: " + size::Size::columns.string() + "x" + size::Size::rows.string());
+    terminal.writeln("size: " + size::Size::columns.string() + "x" + size::Size::rows.string());
     0;
 }

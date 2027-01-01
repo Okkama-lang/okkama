@@ -5,7 +5,7 @@ module logging/stream v2.0.0;
 //     StderrLogs();                                     // text, without waiting for the reader
 //     StreamLogs(origin: Stdout(), json: true);         // JSON lines on standard output
 //     StreamLogs(LogFile("app.log"));                   // text in a file
-//     TerminalLogs(session.output());                   // colors by level
+//     TerminalLogs();                                   // standard error, in colors by level
 
 import "encoding/utf" take Utf8Decoded;
 import "error" take InvalidArgument, InvalidState;
@@ -17,9 +17,8 @@ import "logging/level" take LogLevel;
 import "logging/record" take LogRecord;
 import "logging/write" take LogWriting;
 import "runtime/stdio" take log_write, log_drain, log_dropped, log_buffer_limit;
-import "terminal/session" take TerminalOutput;
-import "terminal/style" take TextStyle, StyledText, TextAttribute, DefaultColor, NamedColor,
-    BasicColor;
+import "terminal" take Terminal, TerminalStream;
+import "terminal/style" take Color, ColorPolicy, StyledText, TextStyle;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 import "time/zone" take TimeZone, FixedZone;
@@ -98,23 +97,29 @@ object StreamLogs does LogWriting {
     enabled(name is string, level is LogLevel) is bool { true; }
 }
 
-// Records as lines on a terminal, styled by level.
+// Records as lines on a terminal, styled by level. An output that is no terminal
+// gets them plain, as StreamLogs writes them.
 object TerminalLogs does LogWriting {
-    has origin is TerminalOutput;
+    has terminal is Terminal;
     has styles is %LogLevel:TextStyle;
     has json is bool;
     has zone is TimeZone;
 
-    // Lines to origin as StreamLogs writes them. A level without a style is
-    // plain; unless styles are given debug is dim, a warning yellow, an error
-    // red, and a critical one red and bold.
+    // Lines on standard error unless another terminal is given. A level without
+    // a style is plain; unless styles are given debug is dim, a warning yellow,
+    // an error red, and a critical one red and bold.
     TerminalLogs(
-        origin is TerminalOutput,
-        styles is %LogLevel:TextStyle = LogStyles().styles(),
+        terminal is Terminal = Terminal(TerminalStream.standard_error),
+        styles is %LogLevel:TextStyle = [
+            LogLevel.debug: TextStyle(dim: true),
+            LogLevel.warning: TextStyle(Color.yellow),
+            LogLevel.error: TextStyle(Color.red),
+            LogLevel.critical: TextStyle(Color.red, bold: true)
+        ],
         json is bool = false,
         zone is TimeZone = FixedZone(name: "UTC", offset: Duration(seconds: 0.rat()))
     ) {
-        self.origin = origin;
+        self.terminal = terminal;
         self.styles = styles;
         self.json = json;
         self.zone = zone;
@@ -126,46 +131,12 @@ object TerminalLogs does LogWriting {
     // Writes record as a styled line.
     write(record is LogRecord) is void {
         let line = if json: record.json_line() else: record.text_line(zone);
-        let level = record::Entry::level;
-        if styles.has(level) {
-            origin.writeln(StyledText(origin: line, style: styles[level]));
-        }
-        else {
-            origin.writeln(line);
-        }
+        let style = styles[record::Entry::level] else TextStyle();
+        terminal.writeln(StyledText(line, style));
     }
 
     // true.
     enabled(name is string, level is LogLevel) is bool { true; }
-}
-
-hidden object LogStyles {
-    LogStyles();
-
-    styles() is %LogLevel:TextStyle {
-        [
-            LogLevel.debug: TextStyle(
-                foreground: DefaultColor(),
-                background: DefaultColor(),
-                attributes: [TextAttribute.dim]
-            ),
-            LogLevel.warning: TextStyle(
-                foreground: NamedColor(BasicColor.yellow),
-                background: DefaultColor(),
-                attributes: []
-            ),
-            LogLevel.error: TextStyle(
-                foreground: NamedColor(BasicColor.red),
-                background: DefaultColor(),
-                attributes: []
-            ),
-            LogLevel.critical: TextStyle(
-                foreground: NamedColor(BasicColor.red),
-                background: DefaultColor(),
-                attributes: [TextAttribute.bold]
-            )
-        ];
-    }
 }
 
 hidden object StreamLogRecords {
@@ -205,13 +176,6 @@ test "a stream gets one line per record, text or JSON" {
     test.ok(StreamLogs(text).enabled("app", LogLevel.debug));
 }
 
-test "every level but info has a style of its own" {
-    let styles = LogStyles().styles();
-    test.ok(!styles.has(LogLevel.info));
-    test.is(styles.size(), 4);
-    test.is(styles[LogLevel.critical].attributes().size(), 1);
-}
-
 // The CLI capture test compares the two halves of stderr byte for byte.
 async test "stderr text matches synchronous streams" {
     let records = StreamLogRecords().records();
@@ -247,6 +211,28 @@ async test "stderr JSON matches synchronous streams" {
         buffered.write(record);
     }
     await buffered.drain();
+}
+
+async test "a terminal gets the lines of a stream, in the styles of their levels" {
+    let records = StreamLogRecords().records();
+    let error = TerminalStream.standard_error;
+    let plain = TerminalLogs(Terminal(stream: error, colors: ColorPolicy.never));
+    let synchronous = StreamLogs(Stderr());
+    for records -> record {
+        synchronous.write(record);
+    }
+    for records -> record {
+        plain.write(record);
+    }
+    let styled = TerminalLogs(
+        terminal: Terminal(stream: error, colors: ColorPolicy.always),
+        styles: [LogLevel.debug: TextStyle(Color.cyan)],
+        json: true
+    );
+    styled.write(records[0]);
+    styled.write(records[1]);
+    await styled.drain();
+    test.ok(styled.enabled("app", LogLevel.debug));
 }
 
 async test "stderr ignores a record that is no line, a stream reports it" {

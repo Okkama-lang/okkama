@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## One `Terminal`, which opens itself (#1846, 2027-01-01)
+
+Writing, colours and size take nothing from the program; reading, modes and the screen take hold of the terminal until `close()`. A colour is the enum
+`Color`, a style is named arguments. A control character in a text to show is `DisplayError.control(index)`. Details in docs/std-revision-log.md.
+
 ## Generated templates are written without a sync (#1844, 2027-01-01)
 
 They are made again from their `.tok`, so `File.write` is enough. Nothing is written when one template of the project is wrong.

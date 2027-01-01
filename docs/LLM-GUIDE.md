@@ -306,7 +306,7 @@ implementation, `okkama_devtrace::env_switch` (#1095: `enabled`, `enabled_or`,
 crate reads its switches through it, never through a copy.
 `NO_COLOR` is the exception specified by no-color.org: automatic colour is off
 when it is present and non-empty (even `0` or `false`), in both `okkama man` and
-std `terminal/capability`; empty or absent does not disable colour.
+std `terminal/style`; empty or absent does not disable colour.
 
 Environment: `OKKAMA_STDLIB_DIR` (std root),
 `SPARROW_CORE_STATS=1` (= `--stats`: counts of natives, intrinsics, slow paths,

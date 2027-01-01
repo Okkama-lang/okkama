@@ -817,7 +817,7 @@ program waits for the world:
 - **HTTP**: the client and the server, about fifty modules under `http/`;
 - **databases**: `db`, `db/sqlite`, `db/postgres` and `db/pool`. Rows come one at a time through `for await`;
 - **processes and terminals**: `os/process` and the capture of commands and
-  pipelines, `terminal/session`, `terminal/prompt`;
+  pipelines, `terminal`;
 - **the rest**: `fs/watch` (changes to files), `logging/queue` and
   `logging/syslog`, `mail` (SMTP), and `time/clock` for waiting on time.
 

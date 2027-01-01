@@ -5,7 +5,7 @@
 //! databases.
 #![allow(unsafe_code)]
 
-use super::support::{array, byte_array, bytes, handle, int, int_map, int_value, items, map, new_handle, string, string_array, text};
+use super::support::{array, byte_array, bytes, handle, int, int_value, items, map, new_handle, string, string_array, text};
 use super::Error;
 use crate::failure::{Failure, Kind};
 use crate::sched;
@@ -84,7 +84,6 @@ struct Mode {
 struct Session {
     input: i32,
     output: i32,
-    controlling: bool,
     input_interactive: bool,
     output_interactive: bool,
     original: Option<libc::termios>,
@@ -184,7 +183,7 @@ fn opened(mut session: Session, keys: &[String], operation: &str) -> Result<Sess
             return Err(terminal_failure(
                 "resource_exhausted",
                 operation,
-                "Terminal descriptor already belongs to an open session",
+                "another Terminal of this program uses it",
             ));
         }
         for key in keys {
@@ -218,11 +217,10 @@ fn release_claims(claims: &[String]) {
     }
 }
 
-fn new_session(input: i32, output: i32, controlling: bool) -> Session {
+fn new_session(input: i32, output: i32) -> Session {
     Session {
         input,
         output,
-        controlling,
         input_interactive: false,
         output_interactive: false,
         original: None,
@@ -252,22 +250,24 @@ fn session(value: &Value, operation: &str) -> Result<SessionRef, Rc<Failure>> {
     Ok(state)
 }
 
-/// [столбцы, строки] вывода; не терминал — нули.
-fn size(session: &Session, operation: &str) -> Result<(i64, i64), Rc<Failure>> {
-    if !session.output_interactive {
+/// The columns and rows of the terminal on `output`; zeros when it is not one.
+fn window(output: i32, operation: &str) -> Result<(i64, i64), Rc<Failure>> {
+    if !tty(output) {
         return Ok((0, 0));
     }
-    let mut winsize = libc::winsize {
-        ws_row: 0,
-        ws_col: 0,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    // SAFETY: TIOCGWINSZ пишет struct winsize.
-    if unsafe { libc::ioctl(session.output, libc::TIOCGWINSZ, &mut winsize) } < 0 {
+    let mut winsize = libc::winsize { ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0 };
+    // SAFETY: TIOCGWINSZ writes a struct winsize.
+    if unsafe { libc::ioctl(output, libc::TIOCGWINSZ, &mut winsize) } < 0 {
         return Err(errno_failure(last_errno(), operation, "Cannot observe terminal geometry"));
     }
     Ok((i64::from(winsize.ws_col), i64::from(winsize.ws_row)))
+}
+
+/// What is known of `input` and `output` without a session: whether each is a terminal, and the output's columns and rows,
+/// zeros when it is not one.
+fn facts(input: i32, output: i32, operation: &str) -> Result<Value, Rc<Failure>> {
+    let (columns, rows) = window(output, operation)?;
+    Ok(array([i64::from(tty(input)), i64::from(tty(output)), columns, rows].map(int_value).into()))
 }
 
 /// The columns of the terminal on `fd` (`TIOCGWINSZ`); `None` when `fd` is
@@ -304,6 +304,8 @@ fn close(state: &SessionRef) -> Result<(), Rc<Failure>> {
         return Ok(());
     }
     state.borrow_mut().closed = true;
+    // What the program wrote goes before the restoration.
+    let _ = crate::stdout::flush();
     let resizes = state.borrow().resizes.clone();
     for source in resizes {
         close_resizes(&source);
@@ -355,6 +357,8 @@ fn terminal_read(value: &Value, limit: &crate::IntValue) -> Value {
         return resolved(Err(terminal_failure("invalid_input", &operation, "Terminal read limit must be 1..65536")));
     };
     let limit = limit as usize;
+    // A prompt shows before the wait, as with standard input.
+    let _ = crate::stdout::flush();
     if state.borrow().reading.is_some() {
         return resolved(Err(terminal_failure("resource_exhausted", &operation, "Terminal already has a pending read")));
     }
@@ -626,7 +630,7 @@ fn mode_open(value: &Value, mode: &crate::IntValue) -> Result<Value, Error> {
     let attempt = || -> Result<Value, Rc<Failure>> {
         let mut session = state.borrow_mut();
         if !session.input_interactive {
-            return Err(terminal_failure("unsupported", &operation, "Terminal modes require interactive input"));
+            return Err(terminal_failure("unsupported", &operation, "a mode needs an input that is a terminal"));
         }
         let Some(mode) = mode.to_i64().filter(|mode| (0..=3).contains(mode)) else {
             return Err(terminal_failure("invalid_input", &operation, "Unknown terminal mode"));
@@ -656,7 +660,7 @@ fn mode_close(state: &SessionRef, id: u32, dropping: bool, operation: &str) -> R
         return Ok(());
     }
     if !dropping && session.modes.last().is_some_and(|mode| mode.id != id) {
-        return Err(terminal_failure("invalid_input", operation, "Terminal mode leases must close in reverse order"));
+        return Err(terminal_failure("invalid_input", operation, "modes are given back in reverse order"));
     }
     for mode in session.modes.iter_mut().filter(|mode| mode.id == id) {
         mode.released = true;
@@ -829,7 +833,7 @@ fn deliver(source: &Rc<RefCell<Resizes>>) {
         return;
     };
     let outcome = match session {
-        Some(session) => size(&session.borrow(), &operation).map(|(columns, rows)| array(vec![int_value(columns), int_value(rows)])),
+        Some(session) => window(session.borrow().output, &operation).map(|(columns, rows)| array(vec![int_value(columns), int_value(rows)])),
         None => Ok(array(vec![int_value(0), int_value(0)])),
     };
     sched::settle(&promise, outcome);
@@ -862,6 +866,7 @@ fn resize_next(value: &Value) -> Result<Value, Error> {
     if source.borrow().closed {
         return Ok(resolved(Err(terminal_failure("already_closed", &operation, "Terminal resize source is closed"))));
     }
+    let _ = crate::stdout::flush();
     if source.borrow().pending.is_some() {
         return Ok(resolved(Err(terminal_failure(
             "resource_exhausted",
@@ -1042,76 +1047,58 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
     }
     let operation = native.symbol();
     match name {
-        "terminal_standard" => {
-            let attempt = || -> Result<Value, Rc<Failure>> {
-                let kind = int(&args[0]).ok().and_then(|kind| kind.to_i64()).filter(|kind| *kind == 0 || *kind == 1);
-                let Some(kind) = kind else {
-                    return Err(terminal_failure("invalid_input", operation, "Terminal output must be stdout (0) or stderr (1)"));
-                };
-                use std::io::Write;
+        "terminal_open" => {
+            use std::io::Write;
+            let attempt = || -> Result<SessionRef, Rc<Failure>> {
                 let _ = std::io::stdout().flush();
                 let _ = std::io::stderr().flush();
-                let input = dup(0, operation)?;
-                let output = match dup(if kind == 0 { 1 } else { 2 }, operation) {
-                    Ok(output) => output,
+                let (input, second, claims) = match int(&args[0]).ok().and_then(|stream| stream.to_i64()) {
+                    Some(stream @ (0 | 1)) => (dup(0, operation)?, stream as i32 + 1, vec!["fd:0".into(), format!("fd:{}", stream + 1)]),
+                    _ => {
+                        // SAFETY: open(2).
+                        let fd = unsafe { libc::open(c"/dev/tty".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
+                        if fd < 0 {
+                            return Err(terminal_failure("not_found", operation, "there is no controlling terminal"));
+                        }
+                        (fd, fd, vec!["tty".into()])
+                    }
+                };
+                match dup(second, operation) {
+                    Ok(output) => opened(new_session(input, output), &claims, operation),
                     Err(failure) => {
-                        // SAFETY: the copy made just above, owned by nobody else.
+                        // SAFETY: the descriptor made just above, owned by nobody else.
                         unsafe { libc::close(input) };
-                        return Err(failure);
+                        Err(failure)
                     }
-                };
-                let session = new_session(input, output, false);
-                Ok(new_handle(opened(session, &["fd:0".to_string(), format!("fd:{}", kind + 1)], operation)?))
-            };
-            Ok(resolved(attempt()))
-        }
-        "terminal_controlling" => {
-            let attempt = || -> Result<Value, Rc<Failure>> {
-                let path = CString::new("/dev/tty").expect("no NUL");
-                // SAFETY: open(2).
-                let fd = unsafe { libc::open(path.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
-                if fd < 0 {
-                    return Err(terminal_failure("not_found", operation, "No controlling terminal is available"));
                 }
-                let output = match dup(fd, operation) {
-                    Ok(output) => output,
-                    Err(failure) => {
-                        // SAFETY: the descriptor opened just above, owned by nobody else.
-                        unsafe { libc::close(fd) };
-                        return Err(failure);
-                    }
-                };
-                let session = new_session(fd, output, true);
-                Ok(new_handle(opened(session, &["tty".to_string()], operation)?))
             };
-            Ok(resolved(attempt()))
+            attempt().map(new_handle).map_err(as_error)
         }
-        "terminal_metadata" => {
-            let state = session(&args[0], operation).map_err(as_error)?;
-            let session = state.borrow();
-            let (columns, rows) = size(&session, operation).map_err(as_error)?;
-            Ok(int_map([
-                ("colors", i64::from(session.output_interactive)),
-                ("columns", columns),
-                ("controlling", i64::from(session.controlling)),
-                ("input", i64::from(session.input_interactive)),
-                ("output", i64::from(session.output_interactive)),
-                ("rows", rows),
-            ]))
-        }
+        "terminal_facts" => match int(&args[0])?.to_i64() {
+            Some(0) => facts(0, 1, operation).map_err(as_error),
+            Some(1) => facts(0, 2, operation).map_err(as_error),
+            _ => {
+                // SAFETY: open(2).
+                let fd = unsafe { libc::open(c"/dev/tty".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
+                let known = facts(fd, fd, operation).map_err(as_error);
+                if fd >= 0 {
+                    // SAFETY: the descriptor opened just above, owned by nobody else.
+                    unsafe { libc::close(fd) };
+                }
+                known
+            }
+        },
         "terminal_write" => {
             let state = session(&args[0], operation).map_err(as_error)?;
             let data = bytes(&args[1])?;
-            if data.len() > 65536 {
-                return Err(as_error(terminal_failure("invalid_input", operation, "Terminal write exceeds 64 KiB")));
-            }
-            if data.is_empty() {
-                return Ok(int_value(0));
-            }
             let output = state.borrow().output;
             // Buffered standard output goes first (#132).
             let _ = crate::stdout::flush();
-            Ok(int_value(write_fd(output, &data, operation).map_err(as_error)? as i64))
+            let mut written = 0;
+            while written < data.len() {
+                written += write_fd(output, &data[written..], operation).map_err(as_error)?;
+            }
+            Ok(Value::Bool(true))
         }
         "terminal_read" => Ok(terminal_read(&args[0], int(&args[1])?)),
         "terminal_cleanup" => {
@@ -1122,7 +1109,6 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
             state.borrow_mut().cleanup = bytes(&args[1])?.into_owned();
             Ok(Value::Bool(true))
         }
-        "terminal_closed" => Ok(Value::Bool(handle::<SessionRef>(&args[0])?.borrow().closed)),
         "terminal_close" => {
             close(handle::<SessionRef>(&args[0])?).map_err(as_error)?;
             Ok(Value::Bool(true))
@@ -1149,10 +1135,10 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
             let attempt = || -> Result<Value, Rc<Failure>> {
                 let state = session(&args[0], operation)?;
                 if !state.borrow().output_interactive {
-                    return Err(terminal_failure("unsupported", operation, "Resize notifications require interactive output"));
+                    return Err(terminal_failure("unsupported", operation, "resizes need an output that is a terminal"));
                 }
                 if !install() {
-                    return Err(terminal_failure("unsupported", operation, "Resize notifications cannot be installed"));
+                    return Err(terminal_failure("unsupported", operation, "resizes cannot be watched"));
                 }
                 let source = Rc::new(RefCell::new(Resizes {
                     session: Some(state.clone()),
@@ -1164,7 +1150,7 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
                 state.borrow_mut().resizes.push(source.clone());
                 Ok(new_handle(source))
             };
-            Ok(resolved(attempt()))
+            attempt().map_err(as_error)
         }
         "terminal_resize_next" => resize_next(&args[0]),
         "terminal_resize_closed" => Ok(Value::Bool(handle::<Rc<RefCell<Resizes>>>(&args[0])?.borrow().closed)),
@@ -1220,7 +1206,7 @@ mod tests {
     /// A session over its own copies of the terminal descriptor.
     fn pty_session(terminal: i32) -> SessionRef {
         let (input, output) = (dup(terminal, "test").expect("dup"), dup(terminal, "test").expect("dup"));
-        opened(new_session(input, output, false), &[format!("test:pty:{terminal}")], "test").expect("a session")
+        opened(new_session(input, output), &[format!("test:pty:{terminal}")], "test").expect("a session")
     }
 
     fn put(fd: i32, data: &[u8]) {

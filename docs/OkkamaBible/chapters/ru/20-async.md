@@ -839,7 +839,7 @@ Async-действия есть больше чем в сотне модулей
 - **HTTP**: клиент и сервер, около пятидесяти модулей в `http/`;
 - **базы данных**: `db`, `db/sqlite`, `db/postgres` и `db/pool`. Строки приходят по одной через `for await`;
 - **процессы и терминалы**: `os/process` и захват вывода команд и конвейеров,
-  `terminal/session`, `terminal/prompt`;
+  `terminal`;
 - **остальное**: `fs/watch` (изменения файлов), `logging/queue` и
   `logging/syslog`, `mail` (SMTP) и `time/clock` для ожидания времени.
 

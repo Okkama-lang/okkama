@@ -27,13 +27,14 @@ native character_is_numeric(origin is char) is bool;
 // Its numeric value.
 native character_numeric_value(origin is char) is float;
 
-// The extended grapheme clusters of origin (Unicode 17.0.0). Display widths
-// read the Unicode 17.0.0 properties of each cluster's characters: ambiguous
+// The columns origin takes on a terminal, or -1 - index for a control
+// character at index. Widths are of the extended grapheme clusters: ambiguous
 // characters are narrow, emoji presentation clusters and W/F characters wide.
-native display_clusters(origin is string) is @string;
+native display_columns(origin is string) is int;
 
-// The terminal width of each grapheme cluster of origin.
-native display_widths(origin is string) is @int;
+// The longest start of origin, in whole clusters, of at most columns columns.
+native display_start(origin is string, columns is int) is string;
 
-// The index of the first character without a width, or -1.
-native display_invalid_index(origin is string) is int;
+// origin in pieces of whole clusters, each of at most columns columns; a
+// cluster wider than that is a piece of its own.
+native display_pieces(origin is string, columns is int) is @string;

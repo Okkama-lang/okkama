@@ -133,6 +133,10 @@
    [
     "template",
     "Texts with places for values, read when the program runs: letters, pages and messages whose text is data."
+   ],
+   [
+    "terminal",
+    "The terminal a program runs in: coloured text, questions, keys and the screen."
    ]
   ],
   "archive": [
@@ -826,7 +830,7 @@
    ],
    [
     "runtime/application",
-    "The native layer under terminal/mode, terminal/screen, terminal/session: the calls those modules make into the host runtime."
+    "The native layer under terminal: the calls that module makes into the host runtime."
    ],
    [
     "runtime/base32",
@@ -1091,36 +1095,12 @@
   ],
   "terminal": [
    [
-    "terminal/capability",
-    "What a terminal can do: whether input and output are interactive, how many colors it shows and its size."
-   ],
-   [
-    "terminal/error",
-    "Terminal errors."
-   ],
-   [
-    "terminal/mode",
-    "Terminal input modes, applied for a while and then restored."
-   ],
-   [
-    "terminal/prompt",
-    "Asking for a line or a secret."
-   ],
-   [
-    "terminal/screen",
-    "Moving the cursor, clearing and the alternate screen; following resizes."
-   ],
-   [
-    "terminal/session",
-    "A terminal session: input, output, modes, screen and capabilities."
-   ],
-   [
     "terminal/style",
-    "Colors and text attributes, rendered for the terminal's color depth."
+    "Coloured and emphasized text."
    ],
    [
     "terminal/width",
-    "How many columns text takes on a terminal, by grapheme cluster: wide East Asian characters and emoji take two, combining marks none."
+    "How many columns a text takes on a terminal, and how to fit it into fewer."
    ]
   ],
   "testing": [

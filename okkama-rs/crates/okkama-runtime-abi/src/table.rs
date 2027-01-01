@@ -33,19 +33,15 @@ natives! {
     AccountAccountUserNamed = 66, "runtime/account@1::account_user_named/1", "(string) -> %string:string";
     AccountAccountGroupNamed = 67, "runtime/account@1::account_group_named/1", "(string) -> %string:string";
     AccountAccountGroupUsers = 68, "runtime/account@1::account_group_users/1", "(string) -> @string";
-    ApplicationTerminalStandard = 69, "runtime/application@1::terminal_standard/1", "async (int) -> runtime.application::TerminalState";
-    ApplicationTerminalControlling = 70, "runtime/application@1::terminal_controlling/0", "async () -> runtime.application::TerminalState";
-    ApplicationTerminalMetadata = 71, "runtime/application@1::terminal_metadata/1", "(runtime.application::TerminalState) -> %string:int";
-    ApplicationTerminalWrite = 72, "runtime/application@1::terminal_write/2", "(runtime.application::TerminalState, @byte) -> int";
+    ApplicationTerminalWrite = 72, "runtime/application@1::terminal_write/2", "(runtime.application::TerminalState, @byte) -> bool";
     ApplicationTerminalRead = 73, "runtime/application@1::terminal_read/2", "async (runtime.application::TerminalState, int) -> @byte";
     ApplicationTerminalCleanup = 74, "runtime/application@1::terminal_cleanup/2", "(runtime.application::TerminalState, @byte) -> bool";
-    ApplicationTerminalClosed = 75, "runtime/application@1::terminal_closed/1", "(runtime.application::TerminalState) -> bool";
     ApplicationTerminalClose = 76, "runtime/application@1::terminal_close/1", "(runtime.application::TerminalState) -> bool";
     ApplicationTerminalModeOpen = 77, "runtime/application@1::terminal_mode_open/2", "(runtime.application::TerminalState, int) -> runtime.application::TerminalModeState";
     ApplicationTerminalModeClosed = 78, "runtime/application@1::terminal_mode_closed/1", "(runtime.application::TerminalModeState) -> bool";
     ApplicationTerminalModeClose = 79, "runtime/application@1::terminal_mode_close/1", "(runtime.application::TerminalModeState) -> bool";
     ApplicationTerminalModeDrop = 80, "runtime/application@1::terminal_mode_drop/1", "(runtime.application::TerminalModeState) -> bool";
-    ApplicationTerminalResizeOpen = 81, "runtime/application@1::terminal_resize_open/1", "async (runtime.application::TerminalState) -> runtime.application::TerminalResizeState";
+    ApplicationTerminalResizeOpen = 81, "runtime/application@1::terminal_resize_open/1", "(runtime.application::TerminalState) -> runtime.application::TerminalResizeState";
     ApplicationTerminalResizeNext = 82, "runtime/application@1::terminal_resize_next/1", "async (runtime.application::TerminalResizeState) -> @int";
     ApplicationTerminalResizeClosed = 83, "runtime/application@1::terminal_resize_closed/1", "(runtime.application::TerminalResizeState) -> bool";
     ApplicationTerminalResizeClose = 84, "runtime/application@1::terminal_resize_close/1", "(runtime.application::TerminalResizeState) -> bool";
@@ -288,9 +284,6 @@ natives! {
     UnicodeCharacterCharacterCombiningClass = 502, "runtime/unicode_character@1::character_combining_class/1", "(char) -> int";
     UnicodeCharacterCharacterIsNumeric = 503, "runtime/unicode_character@1::character_is_numeric/1", "(char) -> bool";
     UnicodeCharacterCharacterNumericValue = 504, "runtime/unicode_character@1::character_numeric_value/1", "(char) -> float";
-    UnicodeCharacterDisplayClusters = 505, "runtime/unicode_character@1::display_clusters/1", "(string) -> @string";
-    UnicodeCharacterDisplayWidths = 506, "runtime/unicode_character@1::display_widths/1", "(string) -> @int";
-    UnicodeCharacterDisplayInvalidIndex = 507, "runtime/unicode_character@1::display_invalid_index/1", "(string) -> int";
     UnicodeNormalizationNormalizedText = 508, "runtime/unicode_normalization@1::normalized_text/2", "(string, string) -> string";
     UuidUuidNamed = 516, "runtime/uuid@1::uuid_named/3", "(@byte, @byte, int) -> @byte";
     X509SystemCertificates = 527, "runtime/x509@1::system_certificates/0", "() -> @@byte";
@@ -571,5 +564,10 @@ natives! {
     RegexRegexStateReplaced = 854, "runtime/regex@1::regex_state_replaced/5", "(runtime.regex::RegexState, string, string, bool, int) -> string";
     RegexRegexStateTemplate = 855, "runtime/regex@1::regex_state_template/2", "(runtime.regex::RegexState, string) -> int";
     StatisticsStatisticsPairedX = 856, "runtime/statistics@1::statistics_paired/2", "(@float, @float) -> @float";
+    ApplicationTerminalOpen = 857, "runtime/application@1::terminal_open/1", "(int) -> runtime.application::TerminalState";
+    ApplicationTerminalFacts = 858, "runtime/application@1::terminal_facts/1", "(int) -> @int";
+    UnicodeCharacterDisplayColumns = 859, "runtime/unicode_character@1::display_columns/1", "(string) -> int";
+    UnicodeCharacterDisplayStart = 860, "runtime/unicode_character@1::display_start/2", "(string, int) -> string";
+    UnicodeCharacterDisplayPieces = 861, "runtime/unicode_character@1::display_pieces/2", "(string, int) -> @string";
 }
-// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 85, 86, 87, 88, 89, 90, 91, 92, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 144, 145, 147, 149, 150, 151, 152, 153, 161, 163, 164, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 289, 291, 296, 297, 301, 321, 322, 327, 343, 345, 347, 348, 349, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 386, 387, 388, 405, 407, 408, 409, 410, 412, 413, 414, 415, 416, 432, 433, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 652, 653, 654, 655, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668, 669, 670, 671, 727, 729
+// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 69, 70, 71, 75, 85, 86, 87, 88, 89, 90, 91, 92, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 144, 145, 147, 149, 150, 151, 152, 153, 161, 163, 164, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 289, 291, 296, 297, 301, 321, 322, 327, 343, 345, 347, 348, 349, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 386, 387, 388, 405, 407, 408, 409, 410, 412, 413, 414, 415, 416, 432, 433, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 505, 506, 507, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 652, 653, 654, 655, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668, 669, 670, 671, 727, 729

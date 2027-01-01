@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-264 of 323 non-runtime module files have an explicitly declared measured action.
+262 of 318 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -274,14 +274,9 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `template/internal/syntax` | — |
 | `template2/generate` | — |
 | `template2/html` | — |
-| `terminal/capability` | terminal-size |
-| `terminal/error` | terminal-failure |
-| `terminal/mode` | — |
-| `terminal/prompt` | — |
-| `terminal/screen` | — |
-| `terminal/session` | — |
+| `terminal` | — |
 | `terminal/style` | terminal-color |
-| `terminal/width` | display-width |
+| `terminal/width` | display-width, display-wrap, display-cut |
 | `testing/check` | — |
 | `testing/context` | — |
 | `testing/double` | — |

@@ -5414,10 +5414,14 @@ a `SettingError` that names the key and the source. `config/ini` reads and write
 `template` fills text: `TextTemplate("Hello, <%= name %>").string(["name": "Ada"])`;
 `HtmlTemplate` escapes values for HTML, and filters (`<%= q | url %>`) do the rest.
 
-`terminal` decides how many colors a terminal shows, from what it reports,
-`NO_COLOR`, `TERM`, `COLORTERM` and a `ColorPolicy`. It shows the answer as
-`capabilities::Support::colors`. `StyledText(origin:, style:)` renders for
-that depth, and `DisplayWidth(text).columns()` measures text.
+`terminal` is the terminal of the program.
+`Terminal().writeln(StyledText("careful", TextStyle(Color.yellow, bold: true)))` writes in the colors it shows, which
+follow from the output, `NO_COLOR`, `TERM`, `COLORTERM` and a `ColorPolicy`, and writes plain text to a file or a pipe.
+`await terminal.line("Name: ")` asks for a line and answers none at the end of the input, `secret("Password: ")` does not
+show what is typed. `mode(TerminalMode.cbreak)` gives keys one at a time, `clear()` and `move(row: 1, column: 1)` draw,
+`size()` and `resizes()` tell the size, and `close()` gives the terminal back as it was. In `terminal/width`,
+`DisplayWidth(text).columns()` measures a text, `TruncatedDisplay(text, 20)` cuts it and `WrappedDisplay(text, 72)` breaks
+it into lines between words.
 
 `db` talks to SQLite and PostgreSQL through one set of roles. `await
 SqliteMemory().connection()` opens a database. `await db.execution(sql,

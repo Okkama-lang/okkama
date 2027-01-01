@@ -264,9 +264,9 @@ mod tests {
         let total: usize = counts.values().sum();
         assert_eq!(total, Native::ALL.len());
         // A change to the table changes these counts: review its classification with it.
-        let expected = [((AbiKind::Sync, Transport::Data), 215), ((AbiKind::Sync, Transport::Handle), 302),
+        let expected = [((AbiKind::Sync, Transport::Data), 216), ((AbiKind::Sync, Transport::Handle), 302),
             ((AbiKind::Sync, Transport::Opaque), 6), ((AbiKind::Async, Transport::Data), 6),
-            ((AbiKind::Async, Transport::Handle), 41)];
+            ((AbiKind::Async, Transport::Handle), 38)];
         assert_eq!(counts, expected.into_iter().collect());
         let mut roles = std::collections::BTreeMap::new();
         let mut effects = std::collections::BTreeMap::new();
@@ -283,7 +283,7 @@ mod tests {
         // #1737: the one native of runtime/html takes and gives text.
         // #1720: the six natives of runtime/digest: 2 use its handle, 4 publish it.
         // #1670: the three prefork natives take and give plain data (one is async), all host.
-        let roles_expected = [(HandleRole::None, 221), (HandleRole::Uses, 217), (HandleRole::Publishes, 106),
+        let roles_expected = [(HandleRole::None, 222), (HandleRole::Uses, 215), (HandleRole::Publishes, 105),
             (HandleRole::Closes, 20)];
         assert_eq!(roles, roles_expected.into_iter().collect());
         // #1180: the four log natives are stdio (log_drain the one async stdio native); rfc3339_text and
@@ -291,13 +291,14 @@ mod tests {
         // #1133: 23 natives that compute without the host (net, postgres pages, the zone-local
         // date-times, the build's platform, architecture and byte order) moved from host to pure.
         // Part 1 of the net revision: network_interfaces reads the host and gives a text; ip_endpoint is pure.
+        // #1846: three ways to open a terminal and to ask of it are two, and need no future.
         // #1837: seven steps of a regex fewer, whole texts are one call. #1840: one native of pairs fewer.
-        let effects_expected = [(Effect::Pure, 318), (Effect::Stdio, 7), (Effect::Host, 239)];
+        let effects_expected = [(Effect::Pure, 318), (Effect::Stdio, 7), (Effect::Host, 237)];
         assert_eq!(effects, effects_expected.into_iter().collect());
     }
 
     /// #601 N1, audit item 1 of the slice: every asynchronous native of the table takes and publishes plain data
-    /// or native handles only, so its driver's creation packet is statically empty (ruling PR-N). The 49 natives,
+    /// or native handles only, so its driver's creation packet is statically empty (ruling PR-N). The 46 natives,
     /// by module, are the `native async` declarations of std `runtime/`.
     #[test]
     fn async_natives_carry_data_and_handles_only() {
@@ -314,7 +315,7 @@ mod tests {
             assert_ne!(contract.handle, HandleRole::Closes, "{}", contract.native.symbol());
             *modules.entry(contract.native.module()).or_insert(0) += 1;
         }
-        let expected = [("runtime/application", 5), ("runtime/database", 15), ("runtime/fs", 1),
+        let expected = [("runtime/application", 2), ("runtime/database", 15), ("runtime/fs", 1),
             ("runtime/fs_root", 1), ("runtime/network", 13), ("runtime/process", 5), ("runtime/signal", 1), ("runtime/stdio", 1),
             ("runtime/time", 1), ("runtime/tls_transport", 4)];
         assert_eq!(modules, expected.into_iter().collect());
@@ -343,8 +344,8 @@ mod tests {
         assert_eq!(classify(Native::StdinRead).unwrap().effect, Effect::Host);
         assert_eq!(admitted("runtime/debug@1::data_dump/1"), Err(Admission::Rejected(Rejection::Opaque)));
         // An async native is admitted to the async native ABI (#601 N1): a driver that publishes a handle.
-        let terminal = admitted("runtime/application@1::terminal_standard/1").unwrap();
-        assert_eq!((terminal.abi, terminal.transport, terminal.handle, terminal.effect),
+        let resolved = admitted("runtime/database@1::sqlite_connect/1").unwrap();
+        assert_eq!((resolved.abi, resolved.transport, resolved.handle, resolved.effect),
             (AbiKind::Async, Transport::Handle, HandleRole::Publishes, Effect::Host));
         let sleep = admitted("runtime/time@1::sleep_nanoseconds/1").unwrap();
         assert_eq!((sleep.abi, sleep.transport, sleep.handle), (AbiKind::Async, Transport::Data, HandleRole::None));

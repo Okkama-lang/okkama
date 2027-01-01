@@ -1,10 +1,16 @@
 # State (update at the end of every task)
 
+## #1846, #1845 — std `terminal` (2027-01-01)
+
+- `Terminal` (`std/terminal.ok`) instead of eight modules; `terminal/style` and `terminal/width` stay. It opens the native session when it first has to
+  (`TerminalSession`). Natives: `terminal_open`, `terminal_facts`, `display_columns`, `display_start`, `display_pieces`.
+- `cli` wraps with `WrappedDisplay`; `TerminalLogs` needs no session. `testing` is next in the revision.
+
 ## #1844 — std `template2` (2027-01-01)
 
 - The generator is rewritten: `PieceReading`, `HeadReading`, `PageWriting`, `ModuleText` (indent and source map), `TemplateRegistry`. The code scanner is
   `FilterCode` in `template/internal/syntax`, shared with `template`. The generated text is the same as before.
-- `terminal` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+- The API, numbers and decisions are in `docs/std-revision-log.md`.
 
 ## #1843 — std `template` (2027-01-01)
 

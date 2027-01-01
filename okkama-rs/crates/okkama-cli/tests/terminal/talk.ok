@@ -1,0 +1,50 @@
+module app v1.0.0;
+
+// Run under a pseudo-terminal by talk.py (#1846): coloured text, questions, a
+// secret, a key and a screen of its own, all on the standard streams.
+import "terminal" take ClearRegion, Terminal, TerminalError, TerminalMode;
+import "terminal/style" take Color, StyledText, TextStyle;
+
+async main() is int {
+    let terminal = Terminal();
+    defer terminal.close();
+    terminal.writeln(StyledText("careful", TextStyle(Color.yellow, bold: true)));
+    terminal.writeln(`typed {terminal.input_interactive()}, shown {terminal.output_interactive()}`);
+    let size = terminal.size();
+    terminal.writeln(`size {size::Size::columns} by {size::Size::rows}`);
+    let name = await terminal.line("Name: ") else "nobody";
+    let password = await terminal.secret("Password: ") else "";
+    terminal.writeln(`hello {name}, your password has {password.length()} letters`);
+    let long = try {
+        await terminal.line(prompt: "Long: ", limit: 3);
+        "short";
+    }
+    catch TerminalError.too_long(limit) {
+        `over {limit}`;
+    };
+    terminal.writeln(long + ", then " + (await terminal.line() else "nothing"));
+    let other = try {
+        Terminal().clear();
+        "two";
+    }
+    catch TerminalError.unavailable(reason) {
+        reason;
+    };
+    terminal.writeln(other);
+    let keys = terminal.mode(TerminalMode.cbreak);
+    terminal.write("Key: ");
+    let key = await terminal.bytes(1);
+    let rest = await terminal.bytes(16);
+    keys.close();
+    terminal.writeln(`key {key[0].int()} and {rest.size()} more`);
+    terminal.alternate_screen(true);
+    terminal.cursor(false);
+    terminal.clear();
+    terminal.move(row: 1, column: 1);
+    terminal.write("drawn");
+    terminal.clear(ClearRegion.to_end);
+    terminal.flush();
+    let end = await terminal.line("End: ") else "the end";
+    terminal.write(end);
+    0;
+}

@@ -61,6 +61,43 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`terminal` is one object, colours need no session, and the width of a text is counted 60 times faster (#1846).** `Terminal()` writes, asks,
+  reads keys and draws. What it writes to a file or a pipe has no colours. `DisplayWidth` of 20 letters takes 0.07 µs instead of 4.7, and wrapping 300
+  characters 7.5 µs instead of 150.
+
+  ```okkama
+  let terminal = Terminal();
+  defer terminal.close();
+  terminal.writeln(StyledText("careful", TextStyle(Color.yellow, bold: true)));
+  let name = await terminal.line("Name: ") else return 0;
+  let password = await terminal.secret("Password: ");
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `"terminal/session"`, `/screen`, `/mode`, `/prompt`, `/error`, `/capability` | `"terminal"`; colours are in `"terminal/style"` |
+  | `await OpenedStandardTerminal(output: TerminalOutputKind.standard_error, policy: p).session()` | `Terminal(TerminalStream.standard_error, colors: p)`; it takes hold of the terminal when it first has to |
+  | `await OpenedControllingTerminal(policy).session()` | `Terminal(TerminalStream.controlling)` |
+  | `session.output().writeln(…)`, `session.input().bytes(n)` | `terminal.writeln(…)`, `terminal.bytes(n)` |
+  | `await session.input().line(limit)`, `""` at the end of the input | `await terminal.line(prompt, limit)`, a `Maybe<string>` that is none there |
+  | `await PromptedLine(origin:, prompt:, limit:).string()`, `PromptedSecret(…)` | `await terminal.line("Name: ")`, `await terminal.secret("Password: ")` |
+  | `session.capabilities()::Support::colors`, `.size()`, `::input_interactive`, `::output_interactive` | `terminal.colors()`, `size()`, `input_interactive()`, `output_interactive()` |
+  | `session.apply(TerminalMode.raw)`, `AppliedTerminalMode(…).lease()` | `terminal.mode(TerminalMode.raw)` |
+  | `session.display_cursor(v)`, `use_alternate_screen(v)`, `TerminalScreen(session)` | `terminal.cursor(v)`, `alternate_screen(v)`, the role `TerminalScreen` |
+  | `TerminalResizes(session)`, `await session.resizes()` | `terminal.resizes()` |
+  | `move(row: 1, column: 1)` went to the second row and column (#1845) | the first ones; 0 is `InvalidArgument` |
+  | `DetectedTerminalCapabilities(…).capabilities()::Support::colors` | `TerminalColors(interactive:, policy:, environment:).depth()` |
+  | `TerminalColorDepth` | `ColorDepth` |
+  | `NamedColor(BasicColor.red)`, `IndexedColor(9)`, `RgbColor(red:, green:, blue:)` of bytes, `DefaultColor()` | `Color.red`, `Color.indexed(9)`, `Color.rgb(255, 0, 0)`, `Color.default` |
+  | `TextStyle(foreground:, background:, attributes: [TextAttribute.bold])` | `TextStyle(Color.red, bold: true)`; every part has a default |
+  | `StyledText(origin:, style:)` | `StyledText(text, style)` |
+  | `TerminalUnavailable`, `TerminalFailure.detailed(code, message)`, `TerminalInputLimit` | `TerminalError.unavailable(reason)`, `failed(code, reason)`, `too_long(limit)` |
+  | `TerminalClosed`; `InvalidTerminalSize`, `InvalidTerminalStyle`, `InvalidDisplayWidth` | `InvalidState`; `InvalidArgument` |
+  | `InvalidDisplayText.detailed(index, reason)` | `DisplayError.control(index)` |
+  | `TruncatedDisplay(origin:, width:, ellipsis:)` failed when the ellipsis was wider | `TruncatedDisplay(text, width)`, `…` unless told otherwise; then without an ellipsis |
+  | `WrappedDisplay(origin:, width:).string()` cut words | `WrappedDisplay(text, width)` breaks lines between words; `words: false` cuts anywhere; `lines()` |
+  | `TerminalLogs(session.output())` | `TerminalLogs()`, standard error |
+
 - **`template2` compiles templates many times faster, and a template may include itself (#1844).** A page of 40 KB is compiled in 49 ms
   instead of 562, a hundred pages with one layout in 65 ms instead of 975; the language server does this after every edit. What it generates
   is the same. A string may be the last argument of a wrapper, `<%= W(1, "x") begin %>`, a call in `% layout` has the right places in the

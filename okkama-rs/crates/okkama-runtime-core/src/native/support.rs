@@ -80,13 +80,6 @@ pub fn map(entries: impl IntoIterator<Item = (String, Value)>) -> Value {
         .expect("string keys")
 }
 
-#[cfg(feature = "host")]
-pub fn int_map<'a>(entries: impl IntoIterator<Item = (&'a str, i64)>) -> Value {
-    map(entries
-        .into_iter()
-        .map(|(key, value)| (key.to_string(), int_value(value))))
-}
-
 pub fn string_map(entries: impl IntoIterator<Item = (String, String)>) -> Value {
     map(entries.into_iter().map(|(key, value)| (key, text(value))))
 }

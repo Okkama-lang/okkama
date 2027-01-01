@@ -97,10 +97,10 @@ mod tests {
         lowered(&format!("{ZONE}native timezone_version() is string;")).expect("the table's signature");
         lowered(&format!("{BUFFER}native buffer_state_size(state is BufferState) is int;")).expect("a handle by its name");
         lowered("module runtime/application v1.0.0;\nnative object TerminalState;\n\
-            native async terminal_standard(output is int) is TerminalState;").expect("an async native");
+            native async terminal_read(state is TerminalState, limit is int) is @byte;").expect("an async native");
         refused("module runtime/application v1.0.0;\nnative object TerminalState;\n\
-            native terminal_standard(output is int) is TerminalState;", "native terminal_standard",
-            "which is async (int) -> runtime.application::TerminalState");
+            native terminal_read(state is TerminalState, limit is int) is @byte;", "native terminal_read",
+            "which is async (runtime.application::TerminalState, int) -> @byte");
         let version = "Native \"timezone_version\" does not match runtime/time_zone@1::timezone_version/0 of the runtime, \
             which is () -> string";
         refused(&format!("{ZONE}native timezone_version() is int;"), "native timezone_version", version);

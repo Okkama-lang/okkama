@@ -58,11 +58,11 @@ fn a_malformed_shift_is_a_load_error_with_the_prefix() {
 }
 
 #[test]
-fn std_terminal_capability_inline_tests() {
+fn std_terminal_style_inline_tests() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let output = tree::okkama()
         .args(["run", "-t"])
-        .arg(root.join("std/terminal/capability.ok"))
+        .arg(root.join("std/terminal/style.ok"))
         .output().unwrap();
     assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
 }

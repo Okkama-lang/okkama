@@ -1951,32 +1951,6 @@
       "size:Sizing.size"
     ]
   },
-  "terminal-size": {
-    "path": "std/terminal-size.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "terminal/capability"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "terminal/capability:TerminalSize.new"
-    ]
-  },
-  "terminal-failure": {
-    "path": "std/terminal-failure.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "terminal/error"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "terminal/error:TerminalFailure.detailed"
-    ]
-  },
   "terminal-color": {
     "path": "std/terminal-color.ok",
     "unit": "iteration",
@@ -1987,8 +1961,10 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "terminal/style:IndexedColor.new",
-      "terminal/style:IndexedColor.code"
+      "terminal/style:TextStyle.new",
+      "terminal/style:TextStyle.codes",
+      "terminal/style:StyledText.new",
+      "terminal/style:StyledText.rendered"
     ]
   },
   "display-width": {
@@ -2003,6 +1979,34 @@
     "actions": [
       "terminal/width:DisplayWidth.new",
       "terminal/width:DisplayWidth.columns"
+    ]
+  },
+  "display-wrap": {
+    "path": "std/display-wrap.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "terminal/width"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "terminal/width:WrappedDisplay.new",
+      "terminal/width:WrappedDisplay.lines"
+    ]
+  },
+  "display-cut": {
+    "path": "std/display-cut.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "terminal/width"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "terminal/width:TruncatedDisplay.new",
+      "terminal/width:TruncatedDisplay.string"
     ]
   },
   "instant-shift": {

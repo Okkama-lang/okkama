@@ -25335,195 +25335,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.TERMINAL.CAPABILITY",
+   "contract": "STD.TERMINAL",
    "discrepancies": [],
    "family": "Standard library: terminal",
    "scope": "stdlib",
    "spec_refs": [
-    "std/terminal/capability.ok"
+    "std/terminal.ok"
    ],
    "status": "mandatory",
-   "title": "std terminal/capability public contract (ColorPolicy, DetectedTerminalCapabilities, InvalidTerminalSize, TerminalCapabilities, TerminalColorDepth, TerminalSize)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TERMINAL.ERROR",
-   "discrepancies": [],
-   "family": "Standard library: terminal",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/terminal/error.ok"
-   ],
-   "status": "mandatory",
-   "title": "std terminal/error public contract (TerminalClosed, TerminalFailure, TerminalInputLimit, TerminalProblem, TerminalUnavailable)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TERMINAL.MODE",
-   "discrepancies": [],
-   "family": "Standard library: terminal",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/terminal/mode.ok"
-   ],
-   "status": "mandatory",
-   "title": "std terminal/mode public contract (AppliedTerminalMode, TerminalMode, TerminalModeApplying, TerminalModeLease)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TERMINAL.PROMPT",
-   "discrepancies": [],
-   "family": "Standard library: terminal",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/terminal/prompt.ok"
-   ],
-   "status": "mandatory",
-   "title": "std terminal/prompt public contract (PromptedLine, PromptedSecret)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TERMINAL.SCREEN",
-   "discrepancies": [],
-   "family": "Standard library: terminal",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/terminal/screen.ok"
-   ],
-   "status": "mandatory",
-   "title": "std terminal/screen public contract (ClearRegion, TerminalResizeOpening, TerminalResizeReader, TerminalResizeReading, TerminalResizes, TerminalScreen, TerminalScreenApplying)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TERMINAL.SESSION",
-   "discrepancies": [],
-   "family": "Standard library: terminal",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/terminal/session.ok"
-   ],
-   "status": "mandatory",
-   "title": "std terminal/session public contract (OpenedControllingTerminal, OpenedStandardTerminal, TerminalInput, TerminalObservation, TerminalOutput, TerminalOutputKind, TerminalSession)"
+   "title": "std terminal public contract (ClearRegion, Terminal, TerminalError, TerminalMode, TerminalModeLease, TerminalResizes, TerminalScreen, TerminalSize, TerminalStream)"
   },
   {
    "aspects": {
@@ -25559,7 +25379,7 @@
     "std/terminal/style.ok"
    ],
    "status": "mandatory",
-   "title": "std terminal/style public contract (BasicColor, DefaultColor, IndexedColor, InvalidTerminalStyle, NamedColor, RgbColor, StyledText, TerminalColor, TextAttribute, TextStyle)"
+   "title": "std terminal/style public contract (Color, ColorDepth, ColorPolicy, StyledText, TerminalColors, TextStyle)"
   },
   {
    "aspects": {
@@ -25595,7 +25415,7 @@
     "std/terminal/width.ok"
    ],
    "status": "mandatory",
-   "title": "std terminal/width public contract (DisplayLines, DisplayPrefix, DisplayWidth, InvalidDisplayText, InvalidDisplayWidth, TruncatedDisplay, WrappedDisplay)"
+   "title": "std terminal/width public contract (DisplayError, DisplayWidth, TruncatedDisplay, WrappedDisplay)"
   },
   {
    "aspects": {
@@ -32176,24 +31996,9 @@
    "STD.TEMPLATE2.GENERATE [normal]",
    "STD.TEMPLATE2.GENERATE [boundary]",
    "STD.TEMPLATE2.GENERATE [invalid]",
-   "STD.TERMINAL.CAPABILITY [normal]",
-   "STD.TERMINAL.CAPABILITY [boundary]",
-   "STD.TERMINAL.CAPABILITY [invalid]",
-   "STD.TERMINAL.ERROR [normal]",
-   "STD.TERMINAL.ERROR [boundary]",
-   "STD.TERMINAL.ERROR [invalid]",
-   "STD.TERMINAL.MODE [normal]",
-   "STD.TERMINAL.MODE [boundary]",
-   "STD.TERMINAL.MODE [invalid]",
-   "STD.TERMINAL.PROMPT [normal]",
-   "STD.TERMINAL.PROMPT [boundary]",
-   "STD.TERMINAL.PROMPT [invalid]",
-   "STD.TERMINAL.SCREEN [normal]",
-   "STD.TERMINAL.SCREEN [boundary]",
-   "STD.TERMINAL.SCREEN [invalid]",
-   "STD.TERMINAL.SESSION [normal]",
-   "STD.TERMINAL.SESSION [boundary]",
-   "STD.TERMINAL.SESSION [invalid]",
+   "STD.TERMINAL [normal]",
+   "STD.TERMINAL [boundary]",
+   "STD.TERMINAL [invalid]",
    "STD.TERMINAL.STYLE [normal]",
    "STD.TERMINAL.STYLE [boundary]",
    "STD.TERMINAL.STYLE [invalid]",
@@ -32515,12 +32320,7 @@
    "STD.PLIST.INTERNAL.TREE",
    "STD.SIZE",
    "STD.TEMPLATE2.GENERATE",
-   "STD.TERMINAL.CAPABILITY",
-   "STD.TERMINAL.ERROR",
-   "STD.TERMINAL.MODE",
-   "STD.TERMINAL.PROMPT",
-   "STD.TERMINAL.SCREEN",
-   "STD.TERMINAL.SESSION",
+   "STD.TERMINAL",
    "STD.TERMINAL.STYLE",
    "STD.TERMINAL.WIDTH",
    "STD.TESTING.CHECK",
@@ -32562,5 +32362,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "e9a435a56a5317c62b318b1785859285d63889f5997288537a4ddad730af0d05"
+ "suite_tree_sha256": "5ecb884bab77522ebe8e2b7ebca2104fc70acbad38366e9df71aa98fe965bb58"
 }

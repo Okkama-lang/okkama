@@ -310,15 +310,15 @@ The decision belongs at the edge, made once, from facts the program is given:
 
 {{example:23-output}}
 
-- `DetectedTerminalCapabilities` decides the colour depth from whether the
+- `TerminalColors` decides the colour depth from whether the
   output is a terminal, the environment (`NO_COLOR`, `TERM`) and a policy
   (`automatic`, `never`, `always`). Under `automatic`, a pipe and
   `NO_COLOR=1` both give no colour. A terminal gives what it supports.
 - The report is rendered for a depth, so the same `Report` gives plain text,
   coloured text or JSON. The counting code never sees any of this.
-- The facts are passed in. In a real run they come from the terminal session
-  and `Environment()`. In the example they are fixed, which is why the
-  example can check what each case prints.
+- The facts are passed in. In a real run `Terminal().colors()` finds them out:
+  it asks the output and reads `Environment()`. In the example they are fixed,
+  which is why the example can check what each case prints.
 
 The JSON form is built with the `json` module's `Json` and `JsonField`, not by
 concatenating strings, so quoting and escaping are always right. A field
