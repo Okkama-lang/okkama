@@ -1,0 +1,98 @@
+module xml/internal/prefixes v1.0.0;
+
+// The namespace prefixes that stand in values: `xs:string` in xsi:type, `p:item` in an XPath. No name keeps them, so an element that is read
+// keeps them itself and is written with their declarations (#1931).
+
+import "xml/name" take XmlNCName, InvalidXml;
+
+// What the prefixes in the values of one element mean there.
+object XmlValuePrefixes {
+    has scope is %string:string;
+    has values is @string;
+    has plain is bool;
+
+    // scope says what each prefix means at the element, "" for the default namespace; values are those of its attributes and its texts;
+    // plain is whether one of them is a name without a prefix, which the default namespace completes.
+    XmlValuePrefixes(scope is %string:string, values is @string, plain is bool) {
+        self.scope = scope;
+        self.values = values;
+        self.plain = plain;
+    }
+
+    // The prefixes of scope that stand before a colon in the values, with their namespaces, and "" for a default namespace that is needed.
+    meanings() is %string:string {
+        let empty is %string:string = [:];
+        let default = scope[""] else "";
+        let nothing = if plain && default != "" {
+            ["": default];
+        }
+        else {
+            empty;
+        };
+        let telling is @string = values.filter() -> value {
+            value.contains(":");
+        };
+        if telling.size() == 0 {
+            return nothing;
+        }
+        scope.keys().reduce(nothing) -> kept, prefix {
+            let used = prefix != ""
+                && prefix != "xml"
+                && telling.reduce(false) -> found, value {
+                    found || self.stands(prefix, value);
+                };
+            if used {
+                kept + [prefix: scope[prefix] else ""];
+            }
+            else {
+                kept;
+            }
+        };
+    }
+
+    // Whether prefix is a whole word before a colon somewhere in value.
+    hidden stands(prefix is string, value is string) is bool {
+        let parts = value.split(prefix + ":");
+        for (0..parts.size() - 1) -> index {
+            let before = parts[index];
+            if before == "" || !self.goes_on(before.slice(before.length() - 1, before.length())) {
+                return true;
+            }
+        }
+        false;
+    }
+
+    // Whether a name can go on after character.
+    hidden goes_on(character is string) is bool {
+        try {
+            XmlNCName("a" + character);
+            true;
+        }
+        catch InvalidXml.located(_offset, _reason) {
+            false;
+        }
+    }
+}
+
+test "a prefix counts where it is a word before a colon" {
+    let used = (value is string) is string {
+        let scope = ["": "urn:d", "xml": "urn:xml", "p": "urn:p", "xp": "urn:xp", "q": "urn:q"];
+        XmlValuePrefixes(scope: scope, values: ["plain", value], plain: false)
+            .meanings().keys().join(" ");
+    };
+    test.is(used("p:item"), "p");
+    test.is(used("//xp:a[@q:b = 'p']"), "q xp");
+    test.is(used("xp:a p:b"), "p xp");
+    test.is(used("p q xp"), "");
+    test.is(used("http://example.com 12:30 xml:lang"), "");
+    test.is(used("top:item é.p:x"), "");
+}
+
+test "a name without a prefix needs the default namespace" {
+    let scope = ["": "urn:d", "p": "urn:p"];
+    test.is(XmlValuePrefixes(scope: scope, values: ["T"], plain: true).meanings(), ["": "urn:d"]);
+    test.is(
+        XmlValuePrefixes(scope: ["": ""], values: ["T"], plain: true).meanings().size(),
+        0
+    );
+}

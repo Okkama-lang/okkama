@@ -10,6 +10,7 @@ module xml/node v1.0.0;
 import "xml/name" take XmlName, XmlNCName, InvalidXml;
 import "xml/write" take EscapedXml, XmlCharacters;
 import "collections/sequence" take Sequencing;
+import "xml/internal/prefixes" take XmlValuePrefixes;
 
 // A node of an XML tree.
 role XmlNode {
@@ -193,12 +194,15 @@ object XmlElement does XmlNode {
     has name is XmlName;
     has attributes is @XmlAttribute;
     has children is @XmlNode;
+    // The prefixes that only values use, with their namespaces; "" for a default namespace that only a value names.
+    has kept is %string:string;
 
     // An element with children and no attributes.
     XmlElement(name is XmlName, children is Sequencing<XmlNode>) {
         self.name = name;
         self.attributes = [];
         self.children = XmlChildren(source: children).values();
+        kept = [:];
     }
 
     // An element with attributes and children.
@@ -210,6 +214,20 @@ object XmlElement does XmlNode {
         self.name = name;
         self.attributes = XmlAttributes(element: name, source: attributes).values();
         self.children = XmlChildren(source: children).values();
+        kept = [:];
+    }
+
+    // An element as ParsedXml reads it, with the prefixes that stand in its values (#1931).
+    XmlElement(
+        name is XmlName,
+        attributes is Sequencing<XmlAttribute>,
+        children is Sequencing<XmlNode>,
+        prefixes is XmlValuePrefixes
+    ) {
+        self.name = name;
+        self.attributes = XmlAttributes(element: name, source: attributes).values();
+        self.children = XmlChildren(source: children).values();
+        kept = prefixes.meanings();
     }
 
     // Its name.
@@ -229,15 +247,13 @@ object XmlElement does XmlNode {
 
     // The element as XML text.
     xml() is string {
-        once let text = XmlElementContent(name: name, attributes: attributes, children: children)
-            .xml();
+        once let text = XmlElementContent(:name, :attributes, :children, :kept).xml();
         text;
     }
 
     // How deep it goes.
     depth() is int {
-        once let levels = XmlElementContent(name: name, attributes: attributes, children: children)
-            .depth();
+        once let levels = XmlElementContent(:name, :attributes, :children, :kept).depth();
         levels;
     }
 
@@ -370,8 +386,9 @@ hidden object XmlElementContent {
     has name is XmlName;
     has attributes is @XmlAttribute;
     has children is @XmlNode;
+    has kept is %string:string;
 
-    XmlElementContent(:name, :attributes, :children);
+    XmlElementContent(:name, :attributes, :children, :kept);
 
     depth() is int {
         let maximum = children.reduce(0) -> value, child {
@@ -395,7 +412,7 @@ hidden object XmlElementContent {
                 name.namespace();
             }
             else {
-                "";
+                kept[""] else "";
             },
             attribute: true
         ).string() + "\"" +
@@ -426,6 +443,22 @@ hidden object XmlElementContent {
                 ).string() + "\"";
             }
         };
+        let meant is @string = kept.keys().map() -> prefix {
+            let named = prefix == ""
+                || prefix == name.prefix()
+                || attributes.reduce(false) -> seen, attribute {
+                    seen || attribute.name().prefix() == prefix;
+                };
+            if named {
+                "";
+            }
+            else {
+                " xmlns:" + prefix + "=\"" + EscapedXml(
+                    origin: kept[prefix] else "",
+                    attribute: true
+                ).string() + "\"";
+            }
+        };
         let pairs is @string = attributes.map() -> attribute {
             " " + attribute.xml();
         };
@@ -438,7 +471,7 @@ hidden object XmlElementContent {
         let content_length = parts.reduce(0) -> length, text {
             length + text.length();
         };
-        let declarations_length = declarations.reduce(0) -> length, text {
+        let declarations_length = (declarations + meant).reduce(0) -> length, text {
             length + text.length();
         };
         let attributes_length = pairs.reduce(0) -> length, text {
@@ -448,7 +481,8 @@ hidden object XmlElementContent {
             name.lexical().length() * 2 + 5;
         confirm total <= 33554432
             else throw InvalidXml.located(0, "XML element exceeds 32 Mi scalars");
-        let opening = "<" + name.lexical() + namespace + declarations.join("") + pairs.join("");
+        let opening = "<" + name.lexical() + namespace + declarations.join("") + meant.join("") +
+            pairs.join("");
         if children.size() == 0 {
             opening + "/>";
         }

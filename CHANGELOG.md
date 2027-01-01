@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- XML that `ParsedXml` read keeps the declaration of a prefix that stands only in a value: `xmlns:xs` of `xsi:type="xs:string"` was left
+  out when the element was written, so the value meant nothing to the next reader (#1931).
+
 ## [0.12.8] — 2027-01-01
 
 A fix release of the stable line. A program that compiled with 0.12.7 compiles with 0.12.8. One kind of program needs a change: one

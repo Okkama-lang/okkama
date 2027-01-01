@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## 0.12.9 (in work): an XML prefix used only in a value (2027-01-01; #1931)
+
+- `XmlParseFrame.element` (`std/xml/parse.ok`) hands the scope and the values of an element to `XmlValuePrefixes`
+  (`std/xml/internal/prefixes.ok`); `XmlElement` keeps the result in `kept`, and `XmlElementContent.xml` writes it. An element whose
+  document declares no prefix takes the old path. develop has another implementation, in `std/xml.ok`, with the same rule.
+
 ## 0.12.8: fix release (2027-01-01; #1832, #1839, #1841, #1845, #1848, #1855, #1856, #1882, #1883)
 
 Branch `release/0128` from main; the defects were found by the std revision in develop.

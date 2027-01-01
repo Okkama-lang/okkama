@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## An XML element keeps the prefixes that its own values use (#1931; 0.12.9)
+
+Names carry their namespace, values do not, so a prefix in a value is found by its word before a colon among the prefixes in scope.
+Keeping every declaration was the other way: then elements that say the same would differ by what their document happened to declare,
+and an element taken out of it would carry all of that. A word that is no declared prefix means nothing, and a declaration kept for a
+value that only looks like a name does no harm.
+
 ## A patch follows the documentation, and does not change a type (#1845, #1881; 0.12.8)
 
 - `TerminalSession.move` counts from 1, as it always said; 0 stays the first row and column.

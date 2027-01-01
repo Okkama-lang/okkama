@@ -15,8 +15,9 @@ module xml/parse v1.0.0;
 // comments, instructions) unless told otherwise. Namespaces are resolved:
 // names carry their namespace, and xmlns attributes become the names'
 // bindings rather than attributes, so what the tree writes reads back the
-// same. A document that is not well formed is InvalidXml at its character
-// offset.
+// same. The prefix of a value, as in `xsi:type="xs:string"`, keeps its
+// declaration too. A document that is not well formed is InvalidXml at its
+// character offset.
 
 import "xml/name" take XmlName, InvalidXml;
 import "xml/node" take XmlNode, XmlElement, XmlText, XmlComment, XmlProcessingInstruction,
@@ -24,6 +25,7 @@ import "xml/node" take XmlNode, XmlElement, XmlText, XmlComment, XmlProcessingIn
 import "collections/list" take List, EmptyList;
 import "async/atomic" take Atomic;
 import "xml/internal/events" take XmlTokens, XmlEvent;
+import "xml/internal/prefixes" take XmlValuePrefixes;
 
 // XML text read into a tree when document() is asked.
 object ParsedXml {
@@ -177,10 +179,29 @@ hidden object XmlParseFrame {
     }
 
     element() is XmlElement {
+        let resolved = XmlNamespaces(scope, offset).name(name, true);
+        // Nothing is declared but `xml` and the default namespace.
+        if scope.size() == 2 {
+            return XmlElement(name: resolved, attributes: attributes, children: children);
+        }
+        let marks is @string = attributes.map() -> attribute {
+            attribute.value();
+        };
+        let texts is @string = children.map() -> node {
+            node.characters();
+        };
+        // `xsi:type="Price"` names a type of the default namespace.
+        let plain = attributes.reduce(false) -> found, attribute {
+            found
+                || (attribute.name().local_name() == "type"
+                && attribute.name().namespace() == "http://www.w3.org/2001/XMLSchema-instance"
+                && !attribute.value().contains(":"));
+        };
         XmlElement(
-            name: XmlNamespaces(scope, offset).name(name, true),
+            name: resolved,
             attributes: attributes,
-            children: children
+            children: children,
+            prefixes: XmlValuePrefixes(scope: scope, values: marks + texts, plain: plain)
         );
     }
 
@@ -293,6 +314,34 @@ test "namespaces resolve and what the tree writes reads back" {
     // the root reads back as the same name and the same text.
     test.is(again.root().name().lexical(), atom.root().name().lexical());
     test.is(again.root().xml(), atom.root().xml());
+}
+
+test "a prefix that stands only in a value keeps its declaration (#1931)" {
+    let xsi = " xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"";
+    let xs = " xmlns:xs=\"http://www.w3.org/2001/XMLSchema\"";
+    let root = (text is string) is XmlElement {
+        ParsedXml(text).document().root();
+    };
+    let item = "<item xmlns=\"\"" + xsi + xs + " xsi:type=\"xs:string\">abc</item>";
+    test.is(root(item).xml(), item);
+    // Declared further out, used further in: by an attribute, by a text, and nowhere.
+    let inner = root(
+        "<r xmlns:p=\"urn:p\" xmlns:q=\"urn:q\"><a ref=\"p:x\">1</a><b>//q:y</b><c>12:30</c></r>"
+    );
+    test.is(inner.children("a")[0].xml(), "<a xmlns=\"\" xmlns:p=\"urn:p\" ref=\"p:x\">1</a>");
+    test.is(inner.children("b")[0].xml(), "<b xmlns=\"\" xmlns:q=\"urn:q\">//q:y</b>");
+    test.is(inner.children("c")[0].xml(), "<c xmlns=\"\">12:30</c>");
+    test.is(root(inner.xml()).xml(), inner.xml());
+    // The nearest declaration counts, and a prefix that a name has too is declared once.
+    let near = root("<r xmlns:p=\"urn:1\"><a xmlns:p=\"urn:2\">p:x</a><p:b p:c=\"p:x\"/></r>");
+    test.is(near.children("a")[0].xml(), "<a xmlns=\"\" xmlns:p=\"urn:2\">p:x</a>");
+    test.is(near.children("p:b")[0].xml(), "<p:b xmlns=\"\" xmlns:p=\"urn:1\" p:c=\"p:x\"/>");
+    // A type without a prefix is one of the default namespace.
+    let typed = "<p:a xmlns=\"urn:d\" xmlns:p=\"urn:p\"" + xsi + " xsi:type=\"Price\"/>";
+    test.is(root(typed).xml(), typed);
+    // A namespace is written escaped.
+    let odd = "<a xmlns=\"\" xmlns:p=\"urn:?a&amp;b\">p:x</a>";
+    test.is(root(odd).xml(), odd);
 }
 
 test "documents that are not well formed are refused at their offset" {
