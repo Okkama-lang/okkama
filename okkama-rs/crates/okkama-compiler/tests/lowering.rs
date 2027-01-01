@@ -273,16 +273,32 @@ fn every_operator_maps_to_one_instruction_family() {
     }
 }
 
-/// #1686: `(a / b).int()` and `int(a / b)` are one integer operation; a quotient with a name stays a `rat`.
+/// #1686: `(a / b).int()` and `int(a / b)` are one integer operation, and so is a quotient with a name that is only
+/// truncated, however often (#1909). Read in any other way it stays a `rat`, and its whole part is taken of it.
 #[test]
 fn whole_division_makes_no_rational() {
-    for whole in ["(a / b).int();", "int(a / b);", "(byte(200) / byte(7)).int();"] {
-        let text = main_listing(&format!("let a = \"666666\".length(); let b = \"333\".length(); {whole}"));
+    let listing = |body: &str| main_listing(&format!("let a = \"666666\".length(); let b = \"333\".length(); {body}"));
+    for whole in [
+        "(a / b).int();",
+        "int(a / b);",
+        "(byte(200) / byte(7)).int();",
+        "let q = a / b; q.int();",
+        "let q = a / b; if a > 3 { q.int() + 1; } else { q.int(); }",
+        "let q = a / b; (0..a).reduce(0) -> sum, n { sum + q.int() * n; };",
+    ] {
+        let text = listing(whole);
         assert_eq!(text.matches("= int.div ").count(), 1, "{whole}\n{text}");
-        assert!(!text.contains("rat.new"), "{whole}\n{text}");
+        assert!(!text.contains("rat."), "{whole}\n{text}");
     }
-    let named = main_listing("let a = \"666666\".length(); let b = \"333\".length(); let q = a / b; q.int();");
-    assert!(named.contains("rat.new") && !named.contains("int.div"), "{named}");
+    for read in [
+        "let q = a / b; if q > b / a { q.int(); } else { 0; }",
+        "let q = a / b; let p = if a > 3 { q; } else { a / 2; }; p.int() + q.int();",
+        "let q = a / b; q.int() + q.string().length();",
+        "let q = a / b; q.int() + (q * q).int();",
+    ] {
+        let text = listing(read);
+        assert!(text.contains("rat.new") && !text.contains("int.div"), "{read}\n{text}");
+    }
 }
 
 #[test]

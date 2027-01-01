@@ -1,0 +1,67 @@
+module t v1.0.0;
+
+// A quotient with a name that is only asked for its whole part (#1909): the
+// answer is that of the rational.
+
+import "tap" take Tap;
+
+object Halves {
+    has n is int;
+
+    Halves(n is int) {
+        self.n = n;
+    }
+
+    // Never asked, and still a division.
+    unasked(by is int) is int {
+        let quotient = n / by;
+        0;
+    }
+
+    whole(by is int) is int {
+        let quotient = n / by;
+        quotient.int();
+    }
+
+    often(by is int) is int {
+        let quotient = n / by;
+        if quotient.int() > 3 {
+            quotient.int() * 2;
+        }
+        else {
+            quotient.int() - 1;
+        }
+    }
+
+    // The rational itself is read too.
+    both(by is int) is string {
+        let quotient = n / by;
+        quotient.int().string() + " " + quotient.string();
+    }
+}
+
+main() is int {
+    let t = Tap(9);
+    let values = [7, -7, 0, 100000000000000000000, -100000000000000000001, 9223372036854775807];
+    for [2, -2, 3, 9223372036854775807, -100000000000000000000] -> by {
+        t = t.ok(
+            values.all() -> n {
+                let rational = n / by;
+                // The rational less its fraction, which has its sign.
+                Halves(n).whole(by).rat() == rational - rational % 1.rat() && Halves(n).whole(by) == (n / by).int();
+            },
+            "truncated toward zero by " + by.string()
+        );
+    }
+    t = t.ok(Halves(9).often(2) == 8 && Halves(5).often(2) == 1, "asked three times");
+    t = t.is(Halves(7).both(2), "3 7/2", "read as a rational too");
+    t = t.is(Halves(1).unasked(1).string(), "0", "never asked");
+    t = t.ok(
+        (1..=10).reduce(0) -> sum, n {
+            let share = 100 / n;
+            sum + share.int();
+        } == 291,
+        "in a loop"
+    );
+    t.done();
+}

@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1909, #1919 — a named quotient is a whole division (2027-01-01)
+
+- `okkama-compiler/src/ir/quotients.rs`, in the pass `fold` after inlining and the scalar pass: a `rat.new` read by nothing but `cvt` to int becomes
+  `int.div` in its place. Test: `whole_division_makes_no_rational`, `t/op/whole-quotient.ok`.
+
 ## #1852, #1899, #1900, #1902 — a map grows in place from any start (2027-01-01)
 
 - `mbuilder.from` (`ops.rs` `MapBuilderFrom`): a builder with the entries of a given map, shared where it is large. `linear_accumulator` in

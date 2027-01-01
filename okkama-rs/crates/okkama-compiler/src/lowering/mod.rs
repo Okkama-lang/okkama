@@ -644,8 +644,9 @@ fn lower_analyzed(
         let _span = okkama_devtrace::span!("lower", "pass scalars");
         ir::scalars::replace_scalars(&mut module);
     }
-    // Constant arithmetic is computed once, exactly, at build time.
+    // Constant arithmetic is computed once, exactly, at build time; a quotient only truncated is a whole division.
     if passes.on("fold") {
+        ir::quotients::whole_quotients(&mut module);
         ir::fold::fold_constants(&mut module);
     }
     // Константы циклов вычисляются один раз, в ближайшем внешнем доминаторе

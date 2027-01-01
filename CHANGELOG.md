@@ -2467,6 +2467,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- A quotient with a name that is only asked for its whole part, `let share = total / n; share.int()`, is one whole division as
+  `(total / n).int()` is, and takes 1 ns instead of 52 (#1909). A zero divisor fails where the division is written, as before.
 - A `reduce` that grows a map takes the same time a step wherever the map comes from: from a field, a parameter, an `Atomic`, as from `[:]`.
   Every step after the first copied a path of the map, though nobody else could see it. With 4000 numbers a step takes 70 ns instead of
   470 (#1852). The map it starts from stays as it is.

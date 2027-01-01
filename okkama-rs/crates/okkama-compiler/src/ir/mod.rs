@@ -22,6 +22,7 @@ pub mod scalars;
 pub mod statics;
 pub mod linearity;
 pub mod print;
+pub mod quotients;
 pub mod recursion;
 pub mod verify;
 

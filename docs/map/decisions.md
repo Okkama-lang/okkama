@@ -636,8 +636,8 @@ drains what it waits for.
 
 ## Whole division is `(a / b).int()`, and the compiler makes it one operation (#1686, 2026-12-25)
 
-- No new operator: the spelling says what it does. The rule looks at the expression itself; a quotient with a name stays a
-  `rat`, so std writes the division and `.int()` together.
+- No new operator: the spelling says what it does. Since #1909 a quotient with a name that is only asked for its whole part is the same one
+  operation (`ir/quotients.rs`); anything else that reads it keeps the `rat`.
 - A zero divisor is the `Division by zero` of `rat.new`, at the division.
 
 ## A calendar unit is one object that is found by date and walks its parts (#1685, 2026-12-25)
