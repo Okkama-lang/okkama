@@ -3294,17 +3294,18 @@ module bible/random v1.0.0;
 // its sequence exactly, so a program that draws numbers can be tested; a
 // secure source has no seed at all.
 import "io/stdout" take Stdout;
-import "random/source" take Randomizing, PcgRandom, SecureRandom;
+import "random" take Randomizing, PcgRandom, SecureRandom;
 
 // Rolls two dice with whatever source it is given.
 object Table {
     has dice is Randomizing;
+
     Table(:dice);
 
     // How often each sum from 2 to 12 comes up in `rolls` throws.
     counts(rolls is int) is @int {
         (1..=rolls).reduce([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) -> seen, roll {
-            let sum = dice.integer(1, 7) + dice.integer(1, 7);
+            let sum = dice.int(1, 7) + dice.int(1, 7);
             seen.replaced(sum - 2, seen[sum - 2] + 1);
         };
     }
@@ -3319,7 +3320,9 @@ main() is int {
     out.writeln("same seed: " + (first == again).string());
     out.writeln("seed 7:    " + other.map() -> n { n.string(); }.join(" "));
     out.writeln("sevens expected: " + (3600 / 6).string());
-    out.writeln("secure token: " + SecureRandom().bytes(16).size().string() + " bytes, never the same twice");
+    out.writeln(
+        "secure token: " + SecureRandom().bytes(16).size().string() + " bytes, never the same twice"
+    );
     0;
 }
 ```
@@ -3342,7 +3345,7 @@ secure token: 16 bytes, never the same twice
   опубликованного контракта библиотеки: генератор — PCG-XSH-RR 64/32
   [[O'Neill 2014](#ref-oneill2014)], его константы и порядок расхода выходов записаны, так что
   записанный тест сохраняет свои числа между версиями.
-- **Диапазоны полуоткрыты и без смещения.** `integer(1, 7)` даёт от 1 до 6.
+- **Диапазоны полуоткрыты и без смещения.** `int(1, 7)` даёт от 1 до 6.
   Остаток от деления 32-битного выхода на 6 чуть предпочитал бы малые
   значения, поэтому источник тянет заново, пока выборка не попадёт в точное
   кратное диапазону (выборка с отклонением). Счёты выше держатся около
@@ -3375,7 +3378,10 @@ secure token: 16 bytes, never the same twice
 конструктора у каждого объекта, который тянет числа. Взамен — тест, который
 повторяется, и граница безопасности, видимая в типах: функция, принимающая
 `Randomizing`, говорит, что тянет числа, и для токенов годится только
-`SecureRandom`.
+`SecureRandom`. Распределения библиотеки, `Choices(colors)` или
+`Shuffles(deck, random)`, принимают источник последним, а без него берут
+`SecureRandom()`: забытый аргумент делает программу медленнее, но не
+предсказуемой.
 
 ## 5.14 Ограничения
 
@@ -24125,7 +24131,7 @@ module bible/ids v1.0.0;
 // and a file name is mapped to one by a table the program chooses.
 import "uuid/value" take UuidText;
 import "uuid/generation" take Uuid5, Uuid4s;
-import "random/source" take SecureRandom;
+import "random" take SecureRandom;
 import "mime/media_type" take MediaType;
 import "mime/types" take MediaTypes;
 import "io/stdout" take Stdout;
@@ -24138,9 +24144,13 @@ main() is int {
     out.writeln("stable: " + Uuid5(namespace: dns, name: "example.com").string());
     out.writeln("drawn: version " + Uuid4s(random: SecureRandom()).sample().version().string());
     let page = MediaType("text/html; charset=UTF-8");
-    out.writeln(page::Type::type + " / " + page::Type::subtype + ", charset " + (page.parameter("charset") else "none"));
+    out.writeln(page::Type::type + " / " + page::Type::subtype + ", charset " +
+        (page.parameter("charset") else "none"));
     let types = MediaTypes();
-    out.writeln("report.pdf is " + (types.type("report.pdf") else MediaType("application/octet-stream")).string());
+    out.writeln(
+        "report.pdf is " + (types.type("report.pdf") else MediaType("application/octet-stream"))
+            .string()
+    );
     0;
 }
 ```
@@ -30449,13 +30459,6 @@ is a role`, раздел 4.7).
 |---|---|
 | `parallel/map` | Work on many items at once, in processes, so that it uses all the processors. |
 
-### `random`
-
-| Модуль | Для чего |
-|---|---|
-| `random/distribution` | Stateful distribution views over an injected Randomizing capability. |
-| `random/source` | Stateful random sources with one compact capability. |
-
 ### `regex`
 
 | Модуль | Для чего |
@@ -30522,8 +30525,8 @@ is a role`, раздел 4.7).
 | `runtime/process` | The native layer under cli/arguments, logging/logger, os/command, os/process and web/app: the calls those modules make into the host runtime. |
 | `runtime/public_suffix` | The native layer under net/public_suffix: the calls those modules make into the host runtime. |
 | `runtime/quoted_printable` | The native layer under encoding/quoted_printable: the calls those modules make into the host runtime. |
-| `runtime/random` | The native layer under random/source: the calls those modules make into the host runtime. |
-| `runtime/random_distribution` | The native layer under random/distribution: the calls those modules make into the host runtime. |
+| `runtime/random` | The native layer under random: the calls that module makes into the host runtime. |
+| `runtime/random_distribution` | The native layer under random: the calls that module makes into the host runtime. |
 | `runtime/regex` | The native layer under regex/escape, regex/match, regex/pattern, regex/replace: the calls those modules make into the host runtime. |
 | `runtime/secret` | The native layer under crypto: the calls those modules make into the host runtime. |
 | `runtime/signal` | The native layer under os/signal and web/app: the calls those modules make into the host runtime. |
@@ -30698,6 +30701,7 @@ is a role`, раздел 4.7).
 | `logging` | Application logging: a Logger (logging/logger) makes a LogRecord (logging/record) and hands it to a destination, a LogWriting. |
 | `operators` | Operator roles (#215). |
 | `plist` | Property lists, the settings files of Apple's systems, as XML or binary. |
+| `random` | Random numbers and bytes, and what is drawn with them. |
 | `representation` | A recursive, synchronous description independent of its consumer. |
 | `size` | A role for things that know how many elements they hold. |
 | `statistics` | Descriptive statistics over finite builtin floats. |

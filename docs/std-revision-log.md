@@ -8,6 +8,39 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `random`: #1836. Done 2027-01-01
+
+**What was wrong.** Two modules that are used together. The source was the first argument and required, elsewhere in std it is the last and has a
+default. Samples were taken out of a linked list, so a shuffle was quadratic; a weighted choice walked the weights and made an object for each.
+Five error enums for wrong arguments.
+
+**API.** One module. The table is in the changelog.
+
+**Behaves differently.**
+- Samples and shuffles come in another order for the same seed: Fisher and Yates from the front instead of removals. All other numbers of a seed
+  are the same; 33 000 values of eleven distributions were compared.
+- A sample of some values is the beginning of the shuffle of the same seed, however it is drawn.
+
+**Speed.** PCG, ns; 1000 values.
+
+| | Before | Now | Python `random` |
+|---|---|---|---|
+| `int(0, 1000)` | 87 | 85 | 117 |
+| `float()` | 66 | 63 | 25 |
+| `int(0, 1000)` of the system's source | 114 | 110 | 1067 |
+| normal, gamma, beta, von Mises | 333, 483, 977, 626 | 330, 466, 935, 595 | 182, 481, 957, 459 |
+| `Choices` | 89 | 87 | 105 |
+| `WeightedChoices` | 6157 | 318 | 17716 |
+| `Samples` of 10 | 81400 | 4850 | 1467 |
+| `Shuffles` | 3980000 | 262000 | 89700 |
+
+**Decided.**
+- The default source is the system's, never a seeded one: what is forgotten is then only slow, not guessable.
+- `SystemEntropy` of `crypto` stays beside `SecureRandom`: ciphers ask for bytes only, and a test gives them `Entropy.fake()`.
+- `sample()` stays the one action of a distribution; `uuid` has distributions too.
+
+**Left.** A step of a shuffle is two calls of the runtime for the array and one for the number, three times Python's time.
+
 ## `plist`: #1834. Done 2027-01-01
 
 **What was wrong.** Three modules, nine value objects, two roles and a protocol of printing for what is one tree; twelve error enums. None of it

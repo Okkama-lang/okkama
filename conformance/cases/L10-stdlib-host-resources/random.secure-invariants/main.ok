@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "random/source" take SecureRandom;
+import "random" take SecureRandom;
 
 main() is int {
     let out = Stdout();
@@ -9,8 +9,18 @@ main() is int {
     let a = r.bytes(16);
     let b = r.bytes(16);
     out.writeln(a.size().string());
-    out.writeln(if a == b { "repeated"; } else { "distinct"; });
-    let n = r.integer(10, 20);
-    out.writeln(if n >= 10 && n < 20 { "in range"; } else { "out of range"; });
+    out.writeln(if a == b {
+        "repeated";
+    }
+    else {
+        "distinct";
+    });
+    let n = r.int(10, 20);
+    out.writeln(if n >= 10 && n < 20 {
+        "in range";
+    }
+    else {
+        "out of range";
+    });
     0;
 }

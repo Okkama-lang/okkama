@@ -107,6 +107,10 @@
     "Property lists, the settings files of Apple's systems, as XML or binary."
    ],
    [
+    "random",
+    "Random numbers and bytes, and what is drawn with them."
+   ],
+   [
     "representation",
     "A recursive, synchronous description independent of its consumer."
    ],
@@ -807,16 +811,6 @@
     "Work on many items at once, in processes, so that it uses all the processors."
    ]
   ],
-  "random": [
-   [
-    "random/distribution",
-    "Stateful distribution views over an injected Randomizing capability."
-   ],
-   [
-    "random/source",
-    "Stateful random sources with one compact capability."
-   ]
-  ],
   "regex": [
    [
     "regex/escape",
@@ -1032,11 +1026,11 @@
    ],
    [
     "runtime/random",
-    "The native layer under random/source: the calls those modules make into the host runtime."
+    "The native layer under random: the calls that module makes into the host runtime."
    ],
    [
     "runtime/random_distribution",
-    "The native layer under random/distribution: the calls those modules make into the host runtime."
+    "The native layer under random: the calls that module makes into the host runtime."
    ],
    [
     "runtime/regex",

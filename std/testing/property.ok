@@ -11,7 +11,7 @@ module testing/property v1.0.0;
 
 import "testing/check" take Checking, AsyncChecking, CheckContext;
 import "testing/generation" take Generation, Generated, InvalidGeneration, IntegerGeneration;
-import "random/source" take PcgRandom;
+import "random" take PcgRandom;
 
 // What reproduces a failing case.
 object PropertyReproduction {

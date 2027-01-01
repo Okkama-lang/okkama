@@ -12,7 +12,7 @@ import "http/internal/websocket_session" take WebSocketSession;
 import "http/websocket" take WebSocketLimits, WebSocketMessage;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "json" take Json, JsonField;
-import "random/source" take PcgRandom;
+import "random" take PcgRandom;
 import "time/clock" take Instant, MonotonicInstant, Timing;
 import "time/duration" take Duration;
 

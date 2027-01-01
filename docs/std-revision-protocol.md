@@ -93,7 +93,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `os` | 12 | 4613 | #1829 (part 1: commands, processes, signals), #1830 (part 2: environment, accounts, platform, storage), #1831 (part 3: helpers) | done 2027-01-01 |
 | `parallel` | 1 | 362 | #1833 | done 2027-01-01 |
 | `plist` | 3 | 3131 | #1834 | done 2027-01-01 |
-| `random` | 2 | 1043 |  |  |
+| `random` | 2 | 1043 | #1836 | done 2027-01-01 |
 | `regex` | 7 | 2289 |  |  |
 | `representation` | 3 | 1541 |  |  |
 | `size` | 1 | 15 |  |  |

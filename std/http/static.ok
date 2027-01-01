@@ -33,7 +33,7 @@ import "collections/sequence" take Sequencing;
 import "compare" take Order;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
-import "random/source" take Randomizing, SecureRandom;
+import "random" take Randomizing, SecureRandom;
 import "time/clock" take Timing, SystemClock, Instant;
 import "testing/time" take ManualClock;
 import "time/duration" take Duration;

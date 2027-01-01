@@ -7,7 +7,7 @@ module testing/generation v1.0.0;
 //
 // A generated value knows smaller values to try when a property fails.
 
-import "random/source" take Randomizing, PcgRandom;
+import "random" take Randomizing, PcgRandom;
 import "collections/sequence" take Sequencing;
 import "collections/iteration" take Cursor, IterationEnded;
 import "collections/ordering" take SortedBy;
@@ -153,7 +153,7 @@ object BooleanGeneration does Generation<bool> {
     // A boolean.
     sample(random is Randomizing, size is int) is Generated<bool> {
         GenerationSize(size);
-        GeneratedBoolean(random.integer(0, 2) == 1);
+        GeneratedBoolean(random.int(0, 2) == 1);
     }
 }
 
@@ -186,7 +186,7 @@ hidden object GeneratedBoolean does Generated<bool> {
     }
 }
 
-// Integer bounds are half-open, just like Randomizing.integer(). Size bounds
+// Integer bounds are half-open, just like Randomizing.int(). Size bounds
 // distance from the nearest admissible zero. Exact rat arithmetic avoids int
 // overflow while calculating windows and midpoint reductions at int64 limits.
 object IntegerGeneration does Generation<int> {
@@ -229,7 +229,7 @@ object IntegerGeneration does Generation<int> {
         else {
             upper.int();
         };
-        GeneratedInteger(origin: random.integer(start, stop), target: target);
+        GeneratedInteger(origin: random.int(start, stop), target: target);
     }
 }
 
@@ -363,7 +363,7 @@ object ElementGeneration<T> does Generation<T> {
     // One of them.
     sample(random is Randomizing, size is int) is Generated<T> {
         GenerationSize(size);
-        GeneratedChoice(origin: origin, position: random.integer(0, origin.size()));
+        GeneratedChoice(origin: origin, position: random.int(0, origin.size()));
     }
 }
 
@@ -477,7 +477,7 @@ object SequenceGeneration<T> does Generation<Sequencing<T>> {
         else {
             maximum - minimum;
         };
-        let count = random.integer(minimum, minimum + growth + 1);
+        let count = random.int(minimum, minimum + growth + 1);
         let items is @Generated<T> = (0..count).map() -> index { origin.sample(random, size); };
         let generated is GeneratedSequence<T> = GeneratedSequence(origin: items, minimum: minimum);
         generated;

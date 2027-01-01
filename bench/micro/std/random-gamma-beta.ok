@@ -2,8 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "random/source" take Randomizing;
-import "random/distribution" take GammaDistribution, BetaDistribution;
+import "random" take Randomizing, GammaDistribution, BetaDistribution;
 
 // A controlled Randomizing capability: uniforms are 1/8, integer choices depend on i.
 object FixedRandom does Randomizing {
@@ -11,7 +10,7 @@ object FixedRandom does Randomizing {
 
     FixedRandom(:index);
 
-    integer(start is int, stop is int) is int {
+    int(start is int, stop is int) is int {
         start + index % (stop - start);
     }
 
@@ -35,8 +34,8 @@ object Bench {
         }
         let v = i % 23 + 1;
         let random = FixedRandom(index: v);
-        let a = GammaDistribution(random, 2.0, v.float()).sample();
-        let b = BetaDistribution(random, 2.0, 3.0).sample();
+        let a = GammaDistribution(2.0, v.float(), random).sample();
+        let b = BetaDistribution(2.0, 3.0, random).sample();
         let result = (a * 1000.0).int() + (b * 1000.0).int();
         self.run(i + 1, n, acc + result);
     }

@@ -3249,17 +3249,18 @@ module bible/random v1.0.0;
 // its sequence exactly, so a program that draws numbers can be tested; a
 // secure source has no seed at all.
 import "io/stdout" take Stdout;
-import "random/source" take Randomizing, PcgRandom, SecureRandom;
+import "random" take Randomizing, PcgRandom, SecureRandom;
 
 // Rolls two dice with whatever source it is given.
 object Table {
     has dice is Randomizing;
+
     Table(:dice);
 
     // How often each sum from 2 to 12 comes up in `rolls` throws.
     counts(rolls is int) is @int {
         (1..=rolls).reduce([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) -> seen, roll {
-            let sum = dice.integer(1, 7) + dice.integer(1, 7);
+            let sum = dice.int(1, 7) + dice.int(1, 7);
             seen.replaced(sum - 2, seen[sum - 2] + 1);
         };
     }
@@ -3274,7 +3275,9 @@ main() is int {
     out.writeln("same seed: " + (first == again).string());
     out.writeln("seed 7:    " + other.map() -> n { n.string(); }.join(" "));
     out.writeln("sevens expected: " + (3600 / 6).string());
-    out.writeln("secure token: " + SecureRandom().bytes(16).size().string() + " bytes, never the same twice");
+    out.writeln(
+        "secure token: " + SecureRandom().bytes(16).size().string() + " bytes, never the same twice"
+    );
     0;
 }
 ```
@@ -3299,7 +3302,7 @@ secure token: 16 bytes, never the same twice
   [[O'Neill 2014](#ref-oneill2014)], with its constants and the order in which it consumes
   outputs written down, so a recorded test keeps its numbers across
   versions.
-- **Ranges are half-open and unbiased.** `integer(1, 7)` gives 1 to 6.
+- **Ranges are half-open and unbiased.** `int(1, 7)` gives 1 to 6.
   Reducing a 32-bit output modulo 6 would favour the small values slightly,
   so the source draws again until a sample falls in an exact multiple of the
   range (rejection sampling). The counts above sit around the expected 600
@@ -3331,7 +3334,9 @@ variable with a mutable stream. The cost is one more constructor argument
 for every object that draws numbers. What it buys is a test that repeats,
 and a security boundary that is visible in the types: a function that takes
 a `Randomizing` says that it draws, and only `SecureRandom` is safe for
-tokens.
+tokens. The distributions of the library, `Choices(colors)` or
+`Shuffles(deck, random)`, take the source last and use `SecureRandom()` when
+it is left out: what is forgotten makes a program slower, never guessable.
 
 ## 5.14 Limits
 
@@ -23886,7 +23891,7 @@ module bible/ids v1.0.0;
 // and a file name is mapped to one by a table the program chooses.
 import "uuid/value" take UuidText;
 import "uuid/generation" take Uuid5, Uuid4s;
-import "random/source" take SecureRandom;
+import "random" take SecureRandom;
 import "mime/media_type" take MediaType;
 import "mime/types" take MediaTypes;
 import "io/stdout" take Stdout;
@@ -23899,9 +23904,13 @@ main() is int {
     out.writeln("stable: " + Uuid5(namespace: dns, name: "example.com").string());
     out.writeln("drawn: version " + Uuid4s(random: SecureRandom()).sample().version().string());
     let page = MediaType("text/html; charset=UTF-8");
-    out.writeln(page::Type::type + " / " + page::Type::subtype + ", charset " + (page.parameter("charset") else "none"));
+    out.writeln(page::Type::type + " / " + page::Type::subtype + ", charset " +
+        (page.parameter("charset") else "none"));
     let types = MediaTypes();
-    out.writeln("report.pdf is " + (types.type("report.pdf") else MediaType("application/octet-stream")).string());
+    out.writeln(
+        "report.pdf is " + (types.type("report.pdf") else MediaType("application/octet-stream"))
+            .string()
+    );
     0;
 }
 ```
@@ -30170,13 +30179,6 @@ documented.
 |---|---|
 | `parallel/map` | Work on many items at once, in processes, so that it uses all the processors. |
 
-### `random`
-
-| Module | What it is for |
-|---|---|
-| `random/distribution` | Stateful distribution views over an injected Randomizing capability. |
-| `random/source` | Stateful random sources with one compact capability. |
-
 ### `regex`
 
 | Module | What it is for |
@@ -30243,8 +30245,8 @@ documented.
 | `runtime/process` | The native layer under cli/arguments, logging/logger, os/command, os/process and web/app: the calls those modules make into the host runtime. |
 | `runtime/public_suffix` | The native layer under net/public_suffix: the calls those modules make into the host runtime. |
 | `runtime/quoted_printable` | The native layer under encoding/quoted_printable: the calls those modules make into the host runtime. |
-| `runtime/random` | The native layer under random/source: the calls those modules make into the host runtime. |
-| `runtime/random_distribution` | The native layer under random/distribution: the calls those modules make into the host runtime. |
+| `runtime/random` | The native layer under random: the calls that module makes into the host runtime. |
+| `runtime/random_distribution` | The native layer under random: the calls that module makes into the host runtime. |
 | `runtime/regex` | The native layer under regex/escape, regex/match, regex/pattern, regex/replace: the calls those modules make into the host runtime. |
 | `runtime/secret` | The native layer under crypto: the calls those modules make into the host runtime. |
 | `runtime/signal` | The native layer under os/signal and web/app: the calls those modules make into the host runtime. |
@@ -30419,6 +30421,7 @@ documented.
 | `logging` | Application logging: a Logger (logging/logger) makes a LogRecord (logging/record) and hands it to a destination, a LogWriting. |
 | `operators` | Operator roles (#215). |
 | `plist` | Property lists, the settings files of Apple's systems, as XML or binary. |
+| `random` | Random numbers and bytes, and what is drawn with them. |
 | `representation` | A recursive, synchronous description independent of its consumer. |
 | `size` | A role for things that know how many elements they hold. |
 | `statistics` | Descriptive statistics over finite builtin floats. |

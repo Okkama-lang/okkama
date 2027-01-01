@@ -5636,12 +5636,13 @@ and `Before(…)` bound one by time and throw `TimedOut`;
 lifetime. Channels, events, locks, semaphores, barriers and cancellation are
 the other `async/*` modules.
 
-`random` has one capability, `Randomizing`: `SecureRandom()` reads the
-operating system's entropy, and `PcgRandom(seed)` is reproducible, with its
-PCG32 sequence part of the contract. Distributions take the source by name and
-answer `sample()`: `UniformIntegers(random:, start:, stop:)`,
-`NormalDistribution`, `Choices`, `Samples`, `PermutationSamples`, …
-Integer ranges are half-open.
+`random` has two sources of one role, `Randomizing`: `SecureRandom()` is the
+operating system's, and `PcgRandom(seed)` is reproducible, with its PCG32
+sequence part of the contract. `int(1, 7)`, `float()` and `bytes(16)` draw.
+What draws more takes the source last, uses `SecureRandom()` unless told, and
+answers `sample()`: `Choices(colors)`, `WeightedChoices(values, weights)`,
+`Samples(names, 3)`, `Shuffles(deck, random)`, `UniformInts(1, 7)`,
+`NormalDistribution(0.0, 1.0)`, … Ranges are half-open.
 
 `regex` is what stands behind the regexes of the language (Section 6.1), for
 patterns that are data, a part of a text and replacements that are computed:

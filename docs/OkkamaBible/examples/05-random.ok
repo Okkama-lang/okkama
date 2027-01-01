@@ -4,17 +4,18 @@ module bible/random v1.0.0;
 // its sequence exactly, so a program that draws numbers can be tested; a
 // secure source has no seed at all.
 import "io/stdout" take Stdout;
-import "random/source" take Randomizing, PcgRandom, SecureRandom;
+import "random" take Randomizing, PcgRandom, SecureRandom;
 
 // Rolls two dice with whatever source it is given.
 object Table {
     has dice is Randomizing;
+
     Table(:dice);
 
     // How often each sum from 2 to 12 comes up in `rolls` throws.
     counts(rolls is int) is @int {
         (1..=rolls).reduce([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) -> seen, roll {
-            let sum = dice.integer(1, 7) + dice.integer(1, 7);
+            let sum = dice.int(1, 7) + dice.int(1, 7);
             seen.replaced(sum - 2, seen[sum - 2] + 1);
         };
     }
@@ -29,6 +30,8 @@ main() is int {
     out.writeln("same seed: " + (first == again).string());
     out.writeln("seed 7:    " + other.map() -> n { n.string(); }.join(" "));
     out.writeln("sevens expected: " + (3600 / 6).string());
-    out.writeln("secure token: " + SecureRandom().bytes(16).size().string() + " bytes, never the same twice");
+    out.writeln(
+        "secure token: " + SecureRandom().bytes(16).size().string() + " bytes, never the same twice"
+    );
     0;
 }

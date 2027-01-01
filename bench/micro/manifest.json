@@ -1778,12 +1778,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "random/source"
+      "random"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "random/source:PcgRandom.new",
-      "random/source:PcgRandom.bytes"
+      "random:PcgRandom.new",
+      "random:PcgRandom.bytes"
     ]
   },
   "seeded-uniform": {
@@ -1792,14 +1792,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "random/distribution",
-      "random/source"
+      "random"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "random/distribution:UniformIntegers.new",
-      "random/distribution:UniformIntegers.sample",
-      "random/source:PcgRandom.new"
+      "random:UniformInts.new",
+      "random:UniformInts.sample",
+      "random:PcgRandom.new"
     ]
   },
   "regex-capture": {
@@ -9288,17 +9287,17 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "random/distribution"
+      "random"
     ],
     "actions": [
-      "random/distribution:UniformFloats.new",
-      "random/distribution:UniformFloats.sample",
-      "random/distribution:NormalDistribution.new",
-      "random/distribution:NormalDistribution.sample",
-      "random/distribution:ExponentialDistribution.new",
-      "random/distribution:ExponentialDistribution.sample",
-      "random/distribution:LogNormalDistribution.new",
-      "random/distribution:LogNormalDistribution.sample"
+      "random:UniformFloats.new",
+      "random:UniformFloats.sample",
+      "random:NormalDistribution.new",
+      "random:NormalDistribution.sample",
+      "random:ExponentialDistribution.new",
+      "random:ExponentialDistribution.sample",
+      "random:LogNormalDistribution.new",
+      "random:LogNormalDistribution.sample"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -9308,13 +9307,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "random/distribution"
+      "random"
     ],
     "actions": [
-      "random/distribution:GammaDistribution.new",
-      "random/distribution:GammaDistribution.sample",
-      "random/distribution:BetaDistribution.new",
-      "random/distribution:BetaDistribution.sample"
+      "random:GammaDistribution.new",
+      "random:GammaDistribution.sample",
+      "random:BetaDistribution.new",
+      "random:BetaDistribution.sample"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -9324,15 +9323,15 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "random/distribution"
+      "random"
     ],
     "actions": [
-      "random/distribution:ParetoDistribution.new",
-      "random/distribution:ParetoDistribution.sample",
-      "random/distribution:WeibullDistribution.new",
-      "random/distribution:WeibullDistribution.sample",
-      "random/distribution:VonMisesDistribution.new",
-      "random/distribution:VonMisesDistribution.sample"
+      "random:ParetoDistribution.new",
+      "random:ParetoDistribution.sample",
+      "random:WeibullDistribution.new",
+      "random:WeibullDistribution.sample",
+      "random:VonMisesDistribution.new",
+      "random:VonMisesDistribution.sample"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -9342,13 +9341,13 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "random/distribution"
+      "random"
     ],
     "actions": [
-      "random/distribution:Choices.new",
-      "random/distribution:Choices.sample",
-      "random/distribution:WeightedChoices.new",
-      "random/distribution:WeightedChoices.sample"
+      "random:Choices.new",
+      "random:Choices.sample",
+      "random:WeightedChoices.new",
+      "random:WeightedChoices.sample"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -9358,27 +9357,12 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "random/distribution"
+      "random"
     ],
     "actions": [
-      "random/distribution:Samples.new",
-      "random/distribution:Samples.sample",
-      "random/distribution:PermutationSamples.sample"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "random-list-removal": {
-    "path": "std/random-list-removal.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "collections/list",
-      "random/distribution"
-    ],
-    "actions": [
-      "random/distribution:ListRemoval.item",
-      "random/distribution:ListRemoval.remainder"
+      "random:Samples.new",
+      "random:Samples.sample",
+      "random:Shuffles.sample"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -9388,10 +9372,10 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "random/source"
+      "random"
     ],
     "actions": [
-      "random/source:PcgRandom.integer"
+      "random:PcgRandom.int"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

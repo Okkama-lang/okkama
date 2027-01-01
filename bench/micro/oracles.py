@@ -592,7 +592,7 @@ def contribution(name, i):
 
 
 def pcg_words(seed):
-    """PCG-XSH-RR 64/32, from the published random/source contract."""
+    """PCG-XSH-RR 64/32, from the published contract of random."""
     mask = (1 << 64) - 1
     increment = 1442695040888963407
     state = (increment + seed) & mask
@@ -607,6 +607,18 @@ def pcg_words(seed):
 
 def pcg_first_word(seed):
     return next(pcg_words(seed))
+
+
+def random_samples_work(i, v, x):
+    """Two samples and a shuffle of three by Fisher and Yates, where a draw is start + v % (stop - start)."""
+    def mixed(count):
+        now = [v, v + 1, v + 2]
+        for place in range(count):
+            other = place + v % (3 - place)
+            now[place], now[other] = now[other], now[place]
+        return now[:count]
+    a, b = mixed(2), mixed(3)
+    return a[0] + 10 * a[1] + b[0] + 10 * b[1] + 100 * b[2]
 
 
 def pcg_integer16(seed):
@@ -2355,8 +2367,7 @@ TAIL244_ORACLES = {
     'random-gamma-beta': lambda i, v, x: int(v*(5/3)*(1+math.sqrt(-math.log(0.875))/math.sqrt(15))**3*1000)+int(1000/(1+((8/3)*(1+math.sqrt(-math.log(0.875))/math.sqrt(24))**3)/((5/3)*(1+math.sqrt(-math.log(0.875))/math.sqrt(15))**3))),
     'random-tail-distributions': lambda i, v, x: int(v/math.sqrt(0.875)*1000)+int(v*math.sqrt(-math.log(0.875))*1000)+int(((v/10-math.acos((1/(0.25+math.sqrt(1.0625))+math.cos(math.pi/8))/(1+math.cos(math.pi/8)/(0.25+math.sqrt(1.0625)))))%(2*math.pi))*1000),
     'random-choices-work': lambda i, v, x: v+v%3+10*(v+1),
-    'random-samples-work': lambda i, v, x: (v+[2,1,0][v%3])*2+20*(v+[k for k in [2,1,0] if k!=[2,1,0][v%3]][v%2])+100*(v+[k for k in [2,1,0] if k!=[2,1,0][v%3]][1-v%2]),
-    'random-list-removal': lambda i, v, x: 3*v+3,
+    'random-samples-work': random_samples_work,
     'random-pcg-integer': lambda i, v, x: pcg_integer16(v),
     'message-head': lambda i, v, x: len("Received: from a.example.test\r\n by b.example.test\r\nSubject: Lunch\r\nBcc: x\r\nTo: ")+len(x)+4+len("Received: from a.example.test by b.example.test\r\nTo: \r\nsubject: \r\n")+2*len(x)+len("from a.example.test by b.example.test")+4,
     'message-header-work': lambda i, v, x: len(x)+4+sum(("X-Count: "+x+"\r\nx-count: next\r\n").encode()),

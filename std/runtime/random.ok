@@ -1,7 +1,7 @@
 module runtime/random v1.0.0;
 
-// The native layer under random/source: the calls those modules make into the
-// host runtime. Programs use those modules instead; these declarations may
+// The native layer under random: the calls that module makes into the
+// host runtime. Programs use that module instead; these declarations may
 // change with the runtime.
 //
 // Portable PCG32 state and fixed-width sample interpretation.

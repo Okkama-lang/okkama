@@ -385,7 +385,7 @@ a file.
   [@oneill2014], with its constants and the order in which it consumes
   outputs written down, so a recorded test keeps its numbers across
   versions.
-- **Ranges are half-open and unbiased.** `integer(1, 7)` gives 1 to 6.
+- **Ranges are half-open and unbiased.** `int(1, 7)` gives 1 to 6.
   Reducing a 32-bit output modulo 6 would favour the small values slightly,
   so the source draws again until a sample falls in an exact multiple of the
   range (rejection sampling). The counts above sit around the expected 600
@@ -417,7 +417,9 @@ variable with a mutable stream. The cost is one more constructor argument
 for every object that draws numbers. What it buys is a test that repeats,
 and a security boundary that is visible in the types: a function that takes
 a `Randomizing` says that it draws, and only `SecureRandom` is safe for
-tokens.
+tokens. The distributions of the library, `Choices(colors)` or
+`Shuffles(deck, random)`, take the source last and use `SecureRandom()` when
+it is left out: what is forgotten makes a program slower, never guessable.
 
 ## 5.14 Limits
 

@@ -1,5 +1,5 @@
 rolls: 2 3 6 6 1
 pick: blue
-deck: A K 10 J 9 Q
+deck: 9 A J 10 Q K
 again: 2 3 6 6 1
 token bytes: 16

@@ -80,16 +80,6 @@ operators/Multiplying
 operators/Negating
 operators/Remaindering
 operators/Subtracting
-random/distribution/Choices
-random/distribution/Distribution
-random/distribution/ExponentialDistribution
-random/distribution/ListRemoval
-random/distribution/LogNormalDistribution
-random/distribution/ParetoDistribution
-random/distribution/PermutationSamples
-random/distribution/UniformFloats
-random/distribution/UniformIntegers
-random/distribution/WeibullDistribution
 size/Sizing
 testing/check/AsyncChecking
 testing/check/AsyncEventually

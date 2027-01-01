@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "testing/generation" take IntegerGeneration;
-import "random/source" take Randomizing;
+import "random" take Randomizing;
 
 object Bench {
     Bench();
@@ -19,7 +19,7 @@ object Bench {
 object FirstRandom does Randomizing {
     FirstRandom();
 
-    integer(start is int, stop is int) is int {
+    int(start is int, stop is int) is int {
         start;
     }
 

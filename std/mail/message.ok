@@ -42,7 +42,7 @@ import "mime/error" take MimeError;
 import "mime/part" take Attachment, MimeEntity, MimeLimits, MimePart, Multipart, ParsedMime;
 import "mime/word" take DecodedWords, EncodedWord;
 import "operators" take Adding, Subtracting;
-import "random/source" take PcgRandom, Randomizing, SecureRandom;
+import "random" take PcgRandom, Randomizing, SecureRandom;
 import "testing/time" take ManualClock;
 import "time/clock" take Instant, SystemClock, Timing;
 import "time/duration" take Duration;

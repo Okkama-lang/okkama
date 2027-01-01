@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## What draws takes its source last, and the default is the system's (#1836, 2027-01-01)
+
+`Choices(colors)`, `NormalDistribution(0.0, 1.0, random)`. The numbers of a seed are a contract; the order of samples and shuffles changed once,
+with the algorithm. Part of the std revision: details in docs/std-revision-log.md.
+
 ## A property list is one value, like `Json` and `Cbor` (#1834, 2027-01-01)
 
 `Plist` has the reads of `Json` plus `bytes`, `date` and `uid`; no null, no conversion between integers and floats. It writes `xml()` as Apple's

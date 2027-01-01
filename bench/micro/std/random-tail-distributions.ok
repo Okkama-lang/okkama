@@ -2,8 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "random/source" take Randomizing;
-import "random/distribution" take VonMisesDistribution, ParetoDistribution, WeibullDistribution;
+import "random" take Randomizing, VonMisesDistribution, ParetoDistribution, WeibullDistribution;
 
 // A controlled Randomizing capability: uniforms are 1/8, integer choices depend on i.
 object FixedRandom does Randomizing {
@@ -11,7 +10,7 @@ object FixedRandom does Randomizing {
 
     FixedRandom(:index);
 
-    integer(start is int, stop is int) is int {
+    int(start is int, stop is int) is int {
         start + index % (stop - start);
     }
 
@@ -35,9 +34,9 @@ object Bench {
         }
         let v = i % 23 + 1;
         let random = FixedRandom(index: v);
-        let a = ParetoDistribution(random, 2.0, v.float()).sample();
-        let b = WeibullDistribution(random, 2.0, v.float()).sample();
-        let c = VonMisesDistribution(random, v.float() / 10.0, 2.0).sample();
+        let a = ParetoDistribution(2.0, v.float(), random).sample();
+        let b = WeibullDistribution(2.0, v.float(), random).sample();
+        let c = VonMisesDistribution(v.float() / 10.0, 2.0, random).sample();
         let result = (a * 1000.0).int() + (b * 1000.0).int() + (c * 1000.0).int();
         self.run(i + 1, n, acc + result);
     }

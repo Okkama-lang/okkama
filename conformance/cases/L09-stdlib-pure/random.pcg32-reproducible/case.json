@@ -6,7 +6,7 @@
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.RANDOM.SOURCE",
+      "contract": "STD.RANDOM",
       "aspects": [
         "normal",
         "boundary",
@@ -33,7 +33,7 @@
     }
   },
   "spec_refs": [
-    "std/random/source.ok",
+    "std/random.ok",
     "PCG paper (O'Neill 2014), pcg32 reference"
   ],
   "budget": {
@@ -41,7 +41,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "random/source makes the pcg32 sequence public: zero-state advance, add seed mod 2^64, advance; XSH-RR outputs emitted little-endian. Seed 42 gives outputs 3270867926, 1795671209 (independent Python implementation of the reference algorithm). Ranges are non-empty half-open."
+    "expected_basis": "random makes the pcg32 sequence public: zero-state advance, add seed mod 2^64, advance; XSH-RR outputs emitted little-endian. Seed 42 gives outputs 3270867926, 1795671209 (independent Python implementation of the reference algorithm). Ranges are non-empty half-open."
   },
   "status": "mandatory"
 }

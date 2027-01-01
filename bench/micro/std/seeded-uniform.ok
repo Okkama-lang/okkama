@@ -4,15 +4,14 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "random/source" take PcgRandom;
-import "random/distribution" take UniformIntegers;
+import "random" take PcgRandom, UniformInts;
 
 
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let contribution = UniformIntegers(PcgRandom(seed: i), 0, 65536).sample();
+        let contribution = UniformInts(0, 65536, PcgRandom(seed: i)).sample();
         self.run(i + 1, n, acc + contribution % 7);
     }
 }

@@ -12,7 +12,7 @@ import "http" take HttpVersion, Request;
 import "net/endpoint" take IpEndpoint;
 import "async/cancellation" take Cancellation;
 import "http/static" take StaticFiles, StaticPolicy;
-import "random/source" take PcgRandom;
+import "random" take PcgRandom;
 import "web/routing" take Files, RouteChain;
 
 object FixedClock does Timing {

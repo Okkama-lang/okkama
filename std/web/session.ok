@@ -14,7 +14,7 @@ import "crypto" take SecretBytes, ConstantTimeEqual;
 import "crypto/hmac" take Hmac;
 import "encoding/base64" take Base64Encoded, Base64Alphabet;
 import "encoding/utf" take Utf8Encoded;
-import "random/source" take Randomizing, SecureRandom;
+import "random" take Randomizing, SecureRandom;
 import "time/clock" take Timing, SystemClock, Instant;
 import "time/duration" take Duration;
 import "async/atomic" take Atomic;

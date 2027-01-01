@@ -2,8 +2,7 @@ module uuid/generation v1.0.0;
 
 import "compare" take Comparing, Order;
 import "uuid/value" take Uuid, UuidBytes, UuidText, UuidVariant;
-import "random/source" take SecureRandom;
-import "random/distribution" take Distribution;
+import "random" take SecureRandom, Distribution;
 import "encoding/utf" take Utf8Encoded;
 import "error" take InvalidArgument;
 import "runtime/uuid" take uuid_named;

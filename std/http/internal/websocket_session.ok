@@ -21,7 +21,7 @@ import "http/websocket" take WebSocketConnection, WebSocketError, WebSocketLimit
 import "io" take ByteBuffer;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing;
 import "json" take Json, JsonField;
-import "random/source" take PcgRandom, Randomizing, SecureRandom;
+import "random" take PcgRandom, Randomizing, SecureRandom;
 import "time/clock" take SystemClock, Timing;
 import "time/duration" take Duration;
 

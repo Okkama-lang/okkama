@@ -1,0 +1,753 @@
+module random v1.0.0;
+
+import "cell" take Cell;
+import "error" take InvalidArgument;
+import "math/constants" take PI, TAU;
+import "runtime/random" take PcgState, pcg_state, pcg_integer, pcg_float, pcg_bytes;
+import "runtime/random_distribution" take distribution_uniform, distribution_log, distribution_exp,
+    distribution_sqrt, distribution_cos, distribution_acos, distribution_power, distribution_angle;
+import "runtime/system" take secure_random, secure_integer, secure_float;
+
+// Random numbers and bytes, and what is drawn with them.
+//
+// ```okkama
+// let random = PcgRandom(2026);
+// let roll = random.int(1, 7);                              // a die
+// let color = Choices(["red", "green", "blue"], random).sample();
+// let deck = Shuffles(["A", "K", "Q", "J"], random).sample();
+// let token = SecureRandom().bytes(16);
+// ```
+//
+// There are two sources. SecureRandom() is the generator of the operating system, for keys, tokens and anything nobody
+// may guess. PcgRandom(seed) gives the same numbers for the same seed, for tests and simulations; it is not for secrets.
+// What draws takes a Randomizing last and uses SecureRandom() unless told, so a test gives it a seed.
+//
+// A distribution gives one value for each sample(). Ranges go from start up to, not including, stop.
+//
+// The numbers of a seed never change. PcgRandom is pcg32 (PCG-XSH-RR 64/32) with the multiplier 6364136223846793005 and
+// the increment 1442695040888963407: the state starts at zero, advances, takes the seed modulo 2^64 and advances again.
+// An int takes two 32-bit outputs, the high one first, for each 64 bits that stop - start - 1 needs, again until the
+// number is one of a whole count of ranges; a float takes two outputs and uses 53 bits of them; bytes are the outputs
+// in little-endian order, and what is left of the last is dropped. Normal values are Box and Muller's, gamma ones
+// Marsaglia and Tsang's, angles Best and Fisher's, a shuffle is Fisher and Yates's from the front.
+
+// Where random numbers come from: SecureRandom, or PcgRandom for the same ones each time.
+role Randomizing {
+    // An integer from start up to, not including, stop.
+    int(start is int, stop is int) is int;
+    // A float from 0.0 up to, not including, 1.0.
+    float() is float;
+    // size random bytes, at most 16 MiB.
+    bytes(size is int) is @byte;
+}
+
+// Random numbers that are the same for the same seed. Copies of it draw from one stream.
+object PcgRandom does Randomizing {
+    has state is PcgState;
+
+    // The numbers of seed.
+    PcgRandom(seed is int) {
+        state = pcg_state(seed);
+    }
+
+    // An integer from start up to, not including, stop, of any size.
+    int(start is int, stop is int) is int {
+        confirm start < stop else throw InvalidArgument.because("a random range is not empty");
+        pcg_integer(state, start, stop);
+    }
+
+    // A float from 0.0 up to, not including, 1.0.
+    float() is float { pcg_float(state); }
+
+    // size random bytes, at most 16 MiB.
+    bytes(size is int) is @byte {
+        confirm size >= 0 && size <= 16777216
+            else throw InvalidArgument.because("random bytes are drawn 0 to 16777216 at a time");
+        pcg_bytes(state, size);
+    }
+}
+
+// The cryptographic generator of the operating system. One that does not answer is RandomError.unavailable.
+object SecureRandom does Randomizing {
+    // The system's generator.
+    SecureRandom();
+
+    // An integer from start up to, not including, stop, of any size.
+    int(start is int, stop is int) is int {
+        confirm start < stop else throw InvalidArgument.because("a random range is not empty");
+        try {
+            secure_integer(start, stop);
+        }
+        catch failure is NativeFailure {
+            throw RandomError.unavailable;
+        }
+    }
+
+    // A float from 0.0 up to, not including, 1.0.
+    float() is float {
+        try {
+            secure_float();
+        }
+        catch failure is NativeFailure {
+            throw RandomError.unavailable;
+        }
+    }
+
+    // size random bytes, at most 16 MiB.
+    bytes(size is int) is @byte {
+        confirm size >= 0 && size <= 16777216
+            else throw InvalidArgument.because("random bytes are drawn 0 to 16777216 at a time");
+        try {
+            secure_random(size);
+        }
+        catch failure is NativeFailure {
+            throw RandomError.unavailable;
+        }
+    }
+}
+
+// The generator of the operating system did not answer.
+enum RandomError is Error = (unavailable);
+
+// What gives one value after another.
+role Distribution<T> {
+    // The next value.
+    sample() is T;
+}
+
+// One of the values, each as likely as the others: Choices(["red", "green"]).
+object Choices<T> does Distribution<T> {
+    has values is @T;
+    has random is Randomizing;
+
+    // Of values, at least one.
+    Choices(values is @T, random is Randomizing = SecureRandom()) {
+        confirm values.size() > 0
+            else throw InvalidArgument.because("there is nothing to choose from");
+        self.values = values;
+        self.random = random;
+    }
+
+    // The next one.
+    sample() is T { values[random.int(0, values.size())]; }
+}
+
+// One of the values, as likely as its weight: WeightedChoices(["often", "seldom"], [9.0, 1.0]).
+object WeightedChoices<T> does Distribution<T> {
+    has values is @T;
+    has weights is @float;
+    has random is Randomizing;
+
+    // As many weights as values, none below zero and not all zero. Only their proportions matter.
+    WeightedChoices(values is @T, weights is @float, random is Randomizing = SecureRandom()) {
+        confirm values.size() == weights.size()
+            else throw InvalidArgument.because("each value has one weight");
+        confirm weights.all() -> weight { weight >= 0.0; }
+            else throw InvalidArgument.because("a weight is not below zero");
+        confirm weights.any() -> weight { weight > 0.0; }
+            else throw InvalidArgument.because("a weight above zero is needed");
+        self.values = values;
+        self.weights = weights;
+        self.random = random;
+    }
+
+    // The next one.
+    sample() is T {
+        let sums = self.sums();
+        let target = distribution_uniform(0.0, sums[sums.size() - 1], random.float());
+        values[self.above(sums, target, 0, sums.size() - 1)];
+    }
+
+    // The sum of the weights up to each value, once. They are divided by the largest, so that no sum is infinite.
+    hidden sums() is @float {
+        once let largest = weights.reduce(0.0) -> kept, weight {
+            if weight > kept: weight else: kept;
+        };
+        once let found = weights.reduce(@float()) -> sums, weight {
+            sums + [(if sums.size() > 0: sums[sums.size() - 1] else: 0.0) + weight / largest];
+        };
+        found;
+    }
+
+    // The first place from low to high whose sum is above target; high when there is none.
+    hidden above(sums is @float, target is float, low is int, high is int) is int {
+        if low >= high {
+            return high;
+        }
+        let middle = (low + high) >> 1;
+        if sums[middle] > target {
+            return self.above(sums, target, low, middle);
+        }
+        self.above(sums, target, middle + 1, high);
+    }
+}
+
+// Some of the values in a random order, none of them twice: Samples(names, 3).
+object Samples<T> does Distribution<@T> {
+    has values is @T;
+    has count is int;
+    has random is Randomizing;
+
+    // count of values, at most all.
+    Samples(values is @T, count is int, random is Randomizing = SecureRandom()) {
+        confirm count >= 0 && count <= values.size()
+            else throw InvalidArgument.because("a sample has from none to all of the values");
+        self.values = values;
+        self.count = count;
+        self.random = random;
+    }
+
+    // The next ones.
+    sample() is @T {
+        // Each place takes the value of a random place from there on, which gets its value in turn.
+        if count * 256 > values.size() {
+            let mixed = (0..count).reduce(values) -> now, place {
+                let other = random.int(place, values.size());
+                let here = now[place];
+                let there = now[other];
+                now.replaced(place, there).replaced(other, here);
+            };
+            return mixed.slice(0, count);
+        }
+        // For a few of many only the places that changed are kept.
+        let unmoved is %int:int = [:];
+        let moved = Cell(unmoved);
+        (0..count).map() -> place {
+            let other = random.int(place, values.size());
+            let now = moved.value();
+            moved.replace(now + [other: now[place] else place]);
+            values[now[other] else other];
+        };
+    }
+}
+
+// The values in a random order: Shuffles(deck).
+object Shuffles<T> does Distribution<@T> {
+    has values is @T;
+    has random is Randomizing;
+
+    // Of values.
+    Shuffles(values is @T, random is Randomizing = SecureRandom()) {
+        self.values = values;
+        self.random = random;
+    }
+
+    // All of them in the next order.
+    sample() is @T { Samples(values, values.size(), random).sample(); }
+}
+
+// Integers from start up to, not including, stop, each as likely as the others: UniformInts(1, 7) is a die.
+object UniformInts does Distribution<int> {
+    has start, stop is int;
+    has random is Randomizing;
+
+    // Of this range.
+    UniformInts(start is int, stop is int, random is Randomizing = SecureRandom()) {
+        confirm start < stop else throw InvalidArgument.because("a random range is not empty");
+        self.start = start;
+        self.stop = stop;
+        self.random = random;
+    }
+
+    // The next one.
+    sample() is int { random.int(start, stop); }
+}
+
+// Floats spread evenly from start up to, not including, stop.
+object UniformFloats does Distribution<float> {
+    has start, stop is float;
+    has random is Randomizing;
+
+    // Of this range.
+    UniformFloats(start is float, stop is float, random is Randomizing = SecureRandom()) {
+        confirm start < stop else throw InvalidArgument.because("a random range is not empty");
+        self.start = start;
+        self.stop = stop;
+        self.random = random;
+    }
+
+    // The next one.
+    sample() is float { distribution_uniform(start, stop, random.float()); }
+}
+
+// The normal (Gaussian) distribution.
+object NormalDistribution does Distribution<float> {
+    has mean, deviation is float;
+    has random is Randomizing;
+
+    // Around mean with a standard deviation of zero or more; with zero nothing is drawn.
+    NormalDistribution(
+        mean is float,
+        deviation is float,
+        random is Randomizing = SecureRandom()
+    ) {
+        confirm deviation >= 0.0
+            else throw InvalidArgument.because("the deviation is not below zero");
+        self.mean = mean;
+        self.deviation = deviation;
+        self.random = random;
+    }
+
+    // The next value.
+    sample() is float {
+        if deviation == 0.0 {
+            return mean;
+        }
+        mean + deviation * StandardNormal(random).sample();
+    }
+}
+
+// Values whose logarithm is normal.
+object LogNormalDistribution does Distribution<float> {
+    has mean, deviation is float;
+    has random is Randomizing;
+
+    // The mean and the deviation of the logarithm.
+    LogNormalDistribution(
+        mean is float,
+        deviation is float,
+        random is Randomizing = SecureRandom()
+    ) {
+        confirm deviation >= 0.0
+            else throw InvalidArgument.because("the deviation is not below zero");
+        self.mean = mean;
+        self.deviation = deviation;
+        self.random = random;
+    }
+
+    // The next value.
+    sample() is float {
+        if deviation == 0.0 {
+            return distribution_exp(mean);
+        }
+        distribution_exp(mean + deviation * StandardNormal(random).sample());
+    }
+}
+
+// The time to the next of events that happen at a rate.
+object ExponentialDistribution does Distribution<float> {
+    has rate is float;
+    has random is Randomizing;
+
+    // The rate, above zero, is one over the mean.
+    ExponentialDistribution(rate is float, random is Randomizing = SecureRandom()) {
+        confirm rate > 0.0 else throw InvalidArgument.because("the rate is above zero");
+        self.rate = rate;
+        self.random = random;
+    }
+
+    // The next value.
+    sample() is float { -distribution_log(1.0 - random.float()) / rate; }
+}
+
+// The gamma distribution.
+object GammaDistribution does Distribution<float> {
+    has shape, scale is float;
+    has random is Randomizing;
+
+    // Both above zero; the mean is shape times scale.
+    GammaDistribution(shape is float, scale is float, random is Randomizing = SecureRandom()) {
+        confirm shape > 0.0 && scale > 0.0
+            else throw InvalidArgument.because("the shape and the scale are above zero");
+        self.shape = shape;
+        self.scale = scale;
+        self.random = random;
+    }
+
+    // The next value.
+    sample() is float { scale * UnitGamma(shape, random).sample(); }
+}
+
+// The beta distribution: values from 0 to 1.
+object BetaDistribution does Distribution<float> {
+    has alpha, beta is float;
+    has random is Randomizing;
+
+    // Both above zero; the mean is alpha / (alpha + beta).
+    BetaDistribution(alpha is float, beta is float, random is Randomizing = SecureRandom()) {
+        confirm alpha > 0.0 && beta > 0.0
+            else throw InvalidArgument.because("alpha and beta are above zero");
+        self.alpha = alpha;
+        self.beta = beta;
+        self.random = random;
+    }
+
+    // The next value.
+    sample() is float {
+        loop {
+            let left = UnitGamma(alpha, random).sample();
+            let right = UnitGamma(beta, random).sample();
+            // The larger one divides, so that the quotient is never too large.
+            if left > right {
+                return 1.0 / (1.0 + right / left);
+            }
+            if right > 0.0 {
+                return left / right / (1.0 + left / right);
+            }
+        }
+    }
+}
+
+// The von Mises distribution: angles from 0 up to a whole turn, in radians.
+object VonMisesDistribution does Distribution<float> {
+    has mean, concentration is float;
+    has random is Randomizing;
+
+    // Around the angle mean; a concentration of zero is a whole circle, and a large one stays near the mean.
+    VonMisesDistribution(
+        mean is float,
+        concentration is float,
+        random is Randomizing = SecureRandom()
+    ) {
+        confirm concentration >= 0.0
+            else throw InvalidArgument.because("the concentration is not below zero");
+        self.mean = mean;
+        self.concentration = concentration;
+        self.random = random;
+    }
+
+    // The next angle.
+    sample() is float {
+        if concentration <= 0.000001 {
+            return distribution_angle(mean + TAU * random.float());
+        }
+        let scaling = 0.5 / concentration;
+        let ratio = scaling + distribution_sqrt(1.0 + scaling * scaling);
+        loop {
+            let cosine = distribution_cos(PI * random.float());
+            let delta = cosine / (ratio + cosine);
+            let uniform = random.float();
+            if uniform < 1.0 - delta * delta
+                || uniform <= (1.0 - delta) * distribution_exp(delta) {
+                let projected = (1.0 / ratio + cosine) / (1.0 + 1.0 / ratio * cosine);
+                let bounded = if projected > 1.0: 1.0 else: if projected < -1.0: -1.0 else: projected;
+                let angle = distribution_acos(bounded);
+                return distribution_angle(if random.float() > 0.5: mean + angle else: mean - angle);
+            }
+        }
+    }
+}
+
+// The Pareto distribution: few values are large, and very large.
+object ParetoDistribution does Distribution<float> {
+    has shape, scale is float;
+    has random is Randomizing;
+
+    // Both above zero; scale is the smallest value.
+    ParetoDistribution(shape is float, scale is float, random is Randomizing = SecureRandom()) {
+        confirm shape > 0.0 && scale > 0.0
+            else throw InvalidArgument.because("the shape and the scale are above zero");
+        self.shape = shape;
+        self.scale = scale;
+        self.random = random;
+    }
+
+    // The next value.
+    sample() is float { scale / distribution_power(1.0 - random.float(), 1.0 / shape); }
+}
+
+// The Weibull distribution: the time to a failure.
+object WeibullDistribution does Distribution<float> {
+    has shape, scale is float;
+    has random is Randomizing;
+
+    // Both above zero; a shape of 1 is the exponential distribution.
+    WeibullDistribution(shape is float, scale is float, random is Randomizing = SecureRandom()) {
+        confirm shape > 0.0 && scale > 0.0
+            else throw InvalidArgument.because("the shape and the scale are above zero");
+        self.shape = shape;
+        self.scale = scale;
+        self.random = random;
+    }
+
+    // The next value.
+    sample() is float {
+        scale * distribution_power(-distribution_log(1.0 - random.float()), 1.0 / shape);
+    }
+}
+
+// A normal value of mean 0 and deviation 1, by Box and Muller.
+hidden object StandardNormal {
+    has random is Randomizing;
+
+    StandardNormal(random is Randomizing) {
+        self.random = random;
+    }
+
+    sample() is float {
+        let radius = distribution_sqrt(-2.0 * distribution_log(1.0 - random.float()));
+        radius * distribution_cos(TAU * random.float());
+    }
+}
+
+// A gamma value of scale 1, by Marsaglia and Tsang.
+hidden object UnitGamma {
+    has shape is float;
+    has random is Randomizing;
+
+    UnitGamma(shape is float, random is Randomizing) {
+        self.shape = shape;
+        self.random = random;
+    }
+
+    sample() is float {
+        if shape < 1.0 {
+            let larger = UnitGamma(shape + 1.0, random).sample();
+            return larger * distribution_power(random.float(), 1.0 / shape);
+        }
+        let adjusted = shape - 0.3333333333333333;
+        let factor = 1.0 / distribution_sqrt(9.0 * adjusted);
+        loop {
+            let normal = StandardNormal(random).sample();
+            let base = 1.0 + factor * normal;
+            if base > 0.0 {
+                let cube = base * base * base;
+                let uniform = random.float();
+                let square = normal * normal;
+                if uniform == 0.0
+                    || uniform < 1.0 - 0.0331 * square * square
+                    || distribution_log(uniform) <
+                    0.5 * square + adjusted * (1.0 - cube + distribution_log(cube)) {
+                    return adjusted * cube;
+                }
+            }
+        }
+    }
+}
+
+test "a seeded source repeats the published PCG32 sequence" {
+    // The first two pcg32 outputs for seed 42, little-endian; checked
+    // against an independent implementation of the stated algorithm.
+    test.is(
+        PcgRandom(42).bytes(8),
+        [byte(214), byte(123), byte(245), byte(194), byte(169), byte(196), byte(7), byte(107)]
+    );
+    let random = PcgRandom(42);
+    test.is(random.int(0, 100), 5);
+    test.is(random.int(0, 100), 15);
+    test.is(random.int(-5, 5), 3);
+    test.is(random.float(), 0.7960081833279878);
+    // Copies share one stream: a draw through either advances both.
+    let shared = PcgRandom(9);
+    let copy = shared;
+    let first = shared.int(0, 1000000);
+    let second = copy.int(0, 1000000);
+    let fresh = PcgRandom(9);
+    test.is(fresh.int(0, 1000000), first);
+    test.is(fresh.int(0, 1000000), second);
+    test.is(PcgRandom(7).bytes(3), PcgRandom(7).bytes(3));
+    test.is(PcgRandom(7).bytes(0).size(), 0);
+}
+
+test "ranges are half-open and never empty" {
+    let random is Randomizing = PcgRandom(1);
+    for (0..200) -> index {
+        let roll = random.int(1, 7);
+        test.ok(roll >= 1 && roll < 7);
+        let fraction = random.float();
+        test.ok(fraction >= 0.0 && fraction < 1.0);
+    }
+    test.is(random.int(3, 4), 3);
+    test.throws(InvalidArgument) {
+        random.int(4, 4);
+    };
+    test.throws(InvalidArgument) {
+        random.bytes(-1);
+    };
+    test.throws(InvalidArgument) {
+        SecureRandom().bytes(16777217);
+    };
+}
+
+test "ranges wider than one 64-bit sample take whole words" {
+    // #507: such ranges used to loop forever.
+    let wide = 1180591620717411303424;
+    let spans = [18446744073709551615, 18446744073709551616, 18446744073709551617, wide];
+    let random is Randomizing = PcgRandom(3);
+    for spans -> span {
+        let value = random.int(-span, span);
+        test.ok(value >= -span && value < span);
+    }
+    // A range up to 2^64 takes one pair of outputs, as it always did.
+    test.is(PcgRandom(11).int(0, 18446744073709551616), 2065675223944926949);
+    test.is(PcgRandom(11).int(0, 18446744073709551615), 2065675223944926949);
+    // A wider one takes two pairs per sample here, the first most significant.
+    let seeded = PcgRandom(11);
+    test.is(seeded.int(0, wide), 693650027885558685440);
+    test.is(seeded.int(0, 100), 67);
+}
+
+test "secure source answers within the same contract" {
+    let secure is Randomizing = SecureRandom();
+    test.is(secure.bytes(24).size(), 24);
+    for (0..50) -> index {
+        let roll = secure.int(-3, 3);
+        test.ok(roll >= -3 && roll < 3);
+        let fraction = secure.float();
+        test.ok(fraction >= 0.0 && fraction < 1.0);
+    }
+    test.is(SecureRandom().bytes(5).size(), 5);
+    // Ranges at and past one 64-bit sample (#507).
+    let wide = 1180591620717411303424;
+    let spans = [18446744073709551615, 18446744073709551616, 18446744073709551617, wide];
+    for spans -> span {
+        let value = secure.int(-span, span);
+        test.ok(value >= -span && value < span);
+    }
+    let picks is @int = (0..64).map() -> index { secure.int(0, wide); };
+    // 64 draws over 2^70 values: at least one lands above 2^64.
+    test.ok(picks.reduce(false) -> found, pick { found || pick >= 18446744073709551616; });
+}
+
+test "a shuffle has every value, a sample has each at most once" {
+    let random = PcgRandom(7);
+    let values is @int = (0..100).map() -> index { index * 3; };
+    let unseen is %int:bool = [:];
+    let all = Shuffles(values, random)
+        .sample()
+        .reduce(unseen) -> known, value { known + [value: true]; };
+    test.is(all.keys(), values);
+    test.ok(Shuffles(values, random).sample() != Shuffles(values, random).sample());
+    for [0, 1, 5, 99, 100] -> count {
+        let some = Samples(values, count, random).sample();
+        test.is(some.reduce(unseen) -> known, value { known + [value: true]; }.size(), count);
+        test.ok(some.all() -> value { all.has(value); });
+    }
+    // A few of many are drawn in another way and are the same ones.
+    let many is @int = (0..3000).map() -> index { index; };
+    for 0..12 -> count {
+        let some = Samples(many, count, PcgRandom(count)).sample();
+        test.is(some, Shuffles(many, PcgRandom(count)).sample().slice(0, count));
+    }
+    let small is @int = (0..3).map() -> index { index; };
+    test.is(
+        Samples(small, 2, PcgRandom(3)).sample(),
+        Shuffles(small, PcgRandom(3)).sample().slice(0, 2)
+    );
+    let nothing is @int = [];
+    test.is(Shuffles(nothing).sample(), nothing);
+    test.throws(InvalidArgument) {
+        Samples([1, 2], 3);
+    };
+    test.throws(InvalidArgument) {
+        Samples([1, 2], -1);
+    };
+}
+
+test "every order of three comes up as often as the others" {
+    let shuffles = Shuffles(["a", "b", "c"], PcgRandom(11));
+    let none_yet is %string:int = [:];
+    let counts = (0..6000).reduce(none_yet) -> known, draw {
+        let order = shuffles.sample().join("");
+        known + [order: (known[order] else 0) + 1];
+    };
+    test.is(counts.size(), 6);
+    test.ok(counts.values().all() -> count { count > 880 && count < 1120; });
+}
+
+test "choices follow their weights" {
+    let random = PcgRandom(7);
+    let weighted = WeightedChoices(
+        ["never", "seldom", "often", "not at all"],
+        [0.0, 1.0, 9.0, 0.0],
+        random
+    );
+    let drawn is @string = (0..5000).map() -> draw { weighted.sample(); };
+    let often = drawn.filter() -> name { name == "often"; }.size();
+    let seldom = drawn.filter() -> name { name == "seldom"; }.size();
+    test.is(often + seldom, 5000);
+    test.ok(seldom > 420 && seldom < 580);
+    // Weights whose sum is no float.
+    test.ok(WeightedChoices([1, 2], [1e308, 1e308], random).sample() > 0);
+    test.is(Choices(["one"]).sample(), "one");
+    test.is(WeightedChoices([5], [0.1]).sample(), 5);
+    let nothing is @int = [];
+    test.throws(InvalidArgument) {
+        Choices(nothing);
+    };
+    for [@float(), [1.0], [1.0, -1.0], [0.0, 0.0]] -> weights {
+        test.throws(InvalidArgument) {
+            WeightedChoices([1, 2], weights);
+        };
+    }
+}
+
+test "distributions have their means and their ranges" {
+    let random = PcgRandom(42);
+    let die is Distribution<int> = UniformInts(1, 7, random);
+    let rolls = (0..6000).map() -> roll { die.sample(); };
+    test.ok((1..7).all() -> side {
+        let count = rolls.filter() -> roll { roll == side; }.size();
+        count > 880 && count < 1120;
+    });
+    let near is %string:bool = [
+        "uniform": RandomMean(UniformFloats(2.0, 4.0, random)).near(3.0),
+        "normal": RandomMean(NormalDistribution(10.0, 2.0, random)).near(10.0),
+        "log-normal": RandomMean(LogNormalDistribution(0.0, 0.5, random)).near(1.1331),
+        "exponential": RandomMean(ExponentialDistribution(0.5, random)).near(2.0),
+        "gamma": RandomMean(GammaDistribution(0.5, 2.0, random)).near(1.0),
+        "larger gamma": RandomMean(GammaDistribution(3.0, 2.0, random)).near(6.0),
+        "beta": RandomMean(BetaDistribution(2.0, 5.0, random)).near(0.2857),
+        "angles": RandomMean(VonMisesDistribution(3.0, 4.0, random)).near(3.0),
+        "circle": RandomMean(VonMisesDistribution(3.0, 0.0, random)).near(3.1416),
+        "pareto": RandomMean(ParetoDistribution(5.0, 4.0, random)).near(5.0),
+        "weibull": RandomMean(WeibullDistribution(1.0, 2.0, random)).near(2.0)
+    ];
+    for near.keys() -> name {
+        test.is(name + " " + (near[name] else false).string(), name + " true");
+    }
+    test.is(NormalDistribution(1.5, 0.0, random).sample(), 1.5);
+    test.is(LogNormalDistribution(0.0, 0.0, random).sample(), 1.0);
+    let beta = BetaDistribution(0.01, 0.01, random);
+    test.ok((0..300).all() -> draw {
+        let value = beta.sample();
+        value >= 0.0 && value <= 1.0;
+    });
+}
+
+test "a distribution refuses what it has no values for" {
+    test.throws(InvalidArgument) {
+        UniformInts(1, 1);
+    };
+    test.throws(InvalidArgument) {
+        UniformFloats(1.0, 1.0);
+    };
+    test.throws(InvalidArgument) {
+        NormalDistribution(0.0, -1.0);
+    };
+    test.throws(InvalidArgument) {
+        LogNormalDistribution(0.0, -1.0);
+    };
+    test.throws(InvalidArgument) {
+        ExponentialDistribution(0.0);
+    };
+    test.throws(InvalidArgument) {
+        GammaDistribution(0.0, 1.0);
+    };
+    test.throws(InvalidArgument) {
+        BetaDistribution(1.0, 0.0);
+    };
+    test.throws(InvalidArgument) {
+        VonMisesDistribution(0.0, -1.0);
+    };
+    test.throws(InvalidArgument) {
+        ParetoDistribution(1.0, 0.0);
+    };
+    test.throws(InvalidArgument) {
+        WeibullDistribution(0.0, 1.0);
+    };
+}
+
+// Whether the mean of 20000 values is within a thirtieth of what it should be.
+hidden object RandomMean {
+    has origin is Distribution<float>;
+
+    RandomMean(origin is Distribution<float>) {
+        self.origin = origin;
+    }
+
+    near(mean is float) is bool {
+        let found = (0..20000).reduce(0.0) -> sum, draw { sum + origin.sample(); } / 20000.0;
+        found > mean * 0.967 && found < mean * 1.033;
+    }
+}

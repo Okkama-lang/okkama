@@ -2,9 +2,8 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "random/source" take Randomizing;
-import "random/distribution" take UniformFloats, NormalDistribution, ExponentialDistribution,
-    LogNormalDistribution;
+import "random" take Randomizing, UniformFloats, NormalDistribution,
+    ExponentialDistribution, LogNormalDistribution;
 
 // A controlled Randomizing capability: uniforms are 1/8, integer choices depend on i.
 object FixedRandom does Randomizing {
@@ -12,7 +11,7 @@ object FixedRandom does Randomizing {
 
     FixedRandom(:index);
 
-    integer(start is int, stop is int) is int {
+    int(start is int, stop is int) is int {
         start + index % (stop - start);
     }
 
@@ -36,10 +35,10 @@ object Bench {
         }
         let v = i % 23 + 1;
         let random = FixedRandom(index: v);
-        let a = UniformFloats(random, v.float(), v.float() + 8.0).sample();
-        let b = NormalDistribution(random, v.float(), 2.0).sample();
-        let c = ExponentialDistribution(random, 2.0).sample();
-        let d = LogNormalDistribution(random, v.float() / 10.0, 0.5).sample();
+        let a = UniformFloats(v.float(), v.float() + 8.0, random).sample();
+        let b = NormalDistribution(v.float(), 2.0, random).sample();
+        let c = ExponentialDistribution(2.0, random).sample();
+        let d = LogNormalDistribution(v.float() / 10.0, 0.5, random).sample();
         let result = (a * 1000.0).int() + (b * 1000.0).int() + (c * 1000.0).int() + (d * 1000.0).int();
         self.run(i + 1, n, acc + result);
     }

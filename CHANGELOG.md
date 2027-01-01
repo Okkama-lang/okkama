@@ -61,6 +61,26 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`random` is one module, and a shuffle is no longer quadratic (#1836).** What draws takes the source last and uses `SecureRandom()` unless
+  told. A shuffle of 1000 values takes 0.26 ms instead of 4 ms. The numbers of a seed are the same as before, except the order of samples and
+  shuffles.
+
+  | Before | Now |
+  |---|---|
+  | `"random/source"`, `"random/distribution"` | `"random"` |
+  | `random.integer(1, 7)` | `random.int(1, 7)` |
+  | `Choices(random: random, values: colors)` | `Choices(colors, random)`, `Choices(colors)` |
+  | `WeightedChoices(random:, values:, weights:)` | `WeightedChoices(values, weights, random)` |
+  | `Samples(random:, values:, count: 3)` | `Samples(values, 3, random)` |
+  | `PermutationSamples(random:, values:)` | `Shuffles(values, random)` |
+  | `UniformIntegers(random:, start: 1, stop: 7)` | `UniformInts(1, 7, random)` |
+  | `NormalDistribution(random:, mean:, deviation:)`, and the other distributions | `NormalDistribution(mean, deviation, random)` |
+  | `SecureBytes(16).bytes()` | `SecureRandom().bytes(16)` |
+  | values and weights of any `Sequencing` | arrays |
+  | `InvalidRandomRange`, `InvalidRandomSize`, `InvalidDistribution`, `UnequalSizes` | `InvalidArgument` |
+  | `UnavailableRandom` | `RandomError` |
+  | `ListRemoval` | gone: a part of the old `Samples` |
+
 - **`plist` is one module with one value, `Plist`, used as `Json` is (#1834).** It writes XML as Apple's tools do, and reads and writes
   faster than Python: 600 dictionaries are read from the binary form in 0.8 ms instead of 32 and written as XML in 2 ms instead of 20.
 

@@ -464,7 +464,7 @@ fn a_test_run_refuses_arguments_after_its_files() {
 }
 
 const REPORTED: &str = "module app v1.0.0;\n\
-    import \"random/source\" take PcgRandom;\n\
+    import \"random\" take PcgRandom;\n\
     import \"io/stdout\" take Stdout;\n\
     test \"first\" { test.ok(true); }\n\
     test \"second <&>\" { Stdout().writeln(\"printed by second\"); test.is(\"a\\\"b\", \"c\"); }\n\

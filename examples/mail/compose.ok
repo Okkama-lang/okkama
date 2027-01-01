@@ -3,7 +3,7 @@ module examples/mail/compose v1.0.0;
 import "mail/message" take MailMessage, ParsedMail;
 import "mail/mailbox" take Maildir;
 import "fs" take TemporaryDirectory;
-import "random/source" take PcgRandom;
+import "random" take PcgRandom;
 import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
 import "io/stdout" take Stdout;
@@ -18,13 +18,9 @@ import "io/stdout" take Stdout;
 object FixedClock does Timing {
     FixedClock();
 
-    instant() is Instant {
-        Instant(Duration(seconds: 1700000000.rat()));
-    }
+    instant() is Instant { Instant(Duration(seconds: 1700000000.rat())); }
 
-    monotonic_instant() is MonotonicInstant {
-        MonotonicInstant(Duration(seconds: 0.rat()));
-    }
+    monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 0.rat())); }
 
     async wait(duration is Duration) is void {}
 }

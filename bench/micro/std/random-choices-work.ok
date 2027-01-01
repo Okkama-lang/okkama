@@ -2,8 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "random/source" take Randomizing;
-import "random/distribution" take Choices, WeightedChoices;
+import "random" take Randomizing, Choices, WeightedChoices;
 
 // A controlled Randomizing capability: uniforms are 1/8, integer choices depend on i.
 object FixedRandom does Randomizing {
@@ -11,7 +10,7 @@ object FixedRandom does Randomizing {
 
     FixedRandom(:index);
 
-    integer(start is int, stop is int) is int {
+    int(start is int, stop is int) is int {
         start + index % (stop - start);
     }
 
@@ -36,8 +35,8 @@ object Bench {
         let v = i % 23 + 1;
         let random = FixedRandom(index: v);
         let values = [v, v + 1, v + 2];
-        let a = Choices(random, values).sample();
-        let b = WeightedChoices(random, values, [0.0, 1.0, 3.0]).sample();
+        let a = Choices(values, random).sample();
+        let b = WeightedChoices(values, [0.0, 1.0, 3.0], random).sample();
         let result = a + 10 * b;
         self.run(i + 1, n, acc + result);
     }

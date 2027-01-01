@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-273 of 336 non-runtime module files have an explicitly declared measured action.
+272 of 335 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -33,7 +33,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `collections/frequencies` | frequencies-count, collections-frequencies |
 | `collections/heap` | heap-top, collections-heap-deque |
 | `collections/iteration` | regex-parts |
-| `collections/list` | heap-top, random-list-removal |
+| `collections/list` | heap-top |
 | `collections/ordering` | sorted, collections-sorted, collections-ordering-search |
 | `collections/repetition` | repeated, collections-views-reversed |
 | `collections/sequence` | — |
@@ -263,8 +263,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `parallel/map` | parallel-map |
 | `plist` | plist-parse, plist-write, plist-reads, plist-maybe, plist-binary, plist-changes |
 | `plist/internal/tree` | — |
-| `random/distribution` | seeded-uniform, random-continuous-work, random-gamma-beta, random-tail-distributions, random-choices-work, random-samples-work, random-list-removal |
-| `random/source` | pcg-bytes, seeded-uniform, random-pcg-integer |
+| `random` | pcg-bytes, seeded-uniform, random-continuous-work, random-gamma-beta, random-tail-distributions, random-choices-work, random-samples-work, random-pcg-integer |
 | `regex/escape` | regex-escape |
 | `regex/match` | regex-capture, regex-observation, regex-match-groups |
 | `regex/pattern` | regex-replace, regex-pattern-queries, regex-observation, regex-first-text |

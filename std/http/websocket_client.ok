@@ -39,7 +39,7 @@ import "io/stream" take AsyncReading, AsyncWriting, Closing;
 import "net/dns" take Resolving, SystemResolution;
 import "net/tcp" take TcpConnecting, TcpListening;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsIdentity, TlsServerPolicy, TlsVersion;
-import "random/source" take SecureRandom;
+import "random" take SecureRandom;
 import "time/clock" take SystemClock, Timing;
 import "time/duration" take Duration;
 import "url/value" take ParsedUrl, UrlHostKind, UrlParts;

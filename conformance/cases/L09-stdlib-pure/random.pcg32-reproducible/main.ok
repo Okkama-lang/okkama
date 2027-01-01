@@ -1,12 +1,27 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "random/source" take PcgRandom, InvalidRandomRange;
+import "error" take InvalidArgument;
+import "random" take PcgRandom;
 
 main() is int {
     let c = Checks();
-    c = c.same_ints("seed 42 first eight bytes", PcgRandom(seed: 42).bytes(8).map() -> b { b.int(); }, [214, 123, 245, 194, 169, 196, 7, 107]);
+    c = c.same_ints(
+        "seed 42 first eight bytes",
+        PcgRandom(seed: 42).bytes(8).map() -> b { b.int(); },
+        [214, 123, 245, 194, 169, 196, 7, 107]
+    );
     c = c.same_int("byte count", PcgRandom(seed: 7).bytes(5).size(), 5);
-    c = c.same_text("empty range", try { let probe = PcgRandom(seed: 1).integer(5, 5); "no error"; } catch e is InvalidRandomRange { "InvalidRandomRange"; }, "InvalidRandomRange");
+    c = c.same_text(
+        "empty range",
+        try {
+            let probe = PcgRandom(seed: 1).int(5, 5);
+            "no error";
+        }
+        catch e is InvalidArgument {
+            "InvalidArgument";
+        },
+        "InvalidArgument"
+    );
     c.done();
 }

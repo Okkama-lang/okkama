@@ -6,7 +6,7 @@
   "level": "L10",
   "contracts": [
     {
-      "contract": "STD.RANDOM.SOURCE",
+      "contract": "STD.RANDOM",
       "aspects": [
         "interaction"
       ]
@@ -31,14 +31,14 @@
     }
   },
   "spec_refs": [
-    "std/random/source.ok"
+    "std/random.ok"
   ],
   "budget": {
     "timeout_s": 30
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "random/source: SecureRandom reads fresh OS entropy for every operation; ranges are half-open. Two equal 128-bit draws have probability 2^-128."
+    "expected_basis": "random: SecureRandom reads fresh OS entropy for every operation; ranges are half-open. Two equal 128-bit draws have probability 2^-128."
   },
   "status": "mandatory"
 }

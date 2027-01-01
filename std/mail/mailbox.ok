@@ -26,7 +26,7 @@ import "io/stream" take ByteSource;
 import "mail/error" take MailError;
 import "mail/flags" take MailFlag, MailFlags;
 import "mail/message" take MailMessage, ParsedMail;
-import "random/source" take PcgRandom, Randomizing, SecureRandom;
+import "random" take PcgRandom, Randomizing, SecureRandom;
 import "time/clock" take Instant, SystemClock;
 import "time/duration" take Duration;
 

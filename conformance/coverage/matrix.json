@@ -22726,42 +22726,6 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.RANDOM.DISTRIBUTION",
-   "discrepancies": [],
-   "family": "Standard library: random",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/random/distribution.ok"
-   ],
-   "status": "mandatory",
-   "title": "std random/distribution public contract (BetaDistribution, Choices, Distribution, ExponentialDistribution, GammaDistribution, InvalidDistribution, ListRemoval, LogNormalDistribution, NormalDistribution, ParetoDistribution, PermutationSamples, Samples, UniformFloats, UniformIntegers, VonMisesDistribution, WeibullDistribution, WeightedChoices)"
-  },
-  {
-   "aspects": {
-    "boundary": {
      "cases": [
       "L09.random.pcg32-reproducible"
      ],
@@ -22798,15 +22762,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.RANDOM.SOURCE",
+   "contract": "STD.RANDOM",
    "discrepancies": [],
    "family": "Standard library: random",
    "scope": "stdlib",
    "spec_refs": [
-    "std/random/source.ok"
+    "std/random.ok"
    ],
    "status": "mandatory",
-   "title": "std random/source public contract (InvalidRandomRange, InvalidRandomSize, PcgRandom, Randomizing, SecureBytes, SecureRandom, UnavailableRandom)"
+   "title": "std random public contract (BetaDistribution, Choices, Distribution, ExponentialDistribution, GammaDistribution, LogNormalDistribution, NormalDistribution, ParetoDistribution, PcgRandom, RandomError, Randomizing, Samples, SecureRandom, Shuffles, UniformFloats, UniformInts, VonMisesDistribution, WeibullDistribution, WeightedChoices)"
   },
   {
    "aspects": {
@@ -32663,9 +32627,6 @@
    "STD.PLIST.INTERNAL.TREE [normal]",
    "STD.PLIST.INTERNAL.TREE [boundary]",
    "STD.PLIST.INTERNAL.TREE [invalid]",
-   "STD.RANDOM.DISTRIBUTION [normal]",
-   "STD.RANDOM.DISTRIBUTION [boundary]",
-   "STD.RANDOM.DISTRIBUTION [invalid]",
    "STD.REGEX.ESCAPE [normal]",
    "STD.REGEX.ESCAPE [boundary]",
    "STD.REGEX.ESCAPE [invalid]",
@@ -33030,7 +32991,6 @@
    "STD.PARALLEL.MAP",
    "STD.PLIST",
    "STD.PLIST.INTERNAL.TREE",
-   "STD.RANDOM.DISTRIBUTION",
    "STD.REGEX.ESCAPE",
    "STD.REGEX.MATCH",
    "STD.REGEX.RANGE",
@@ -33085,5 +33045,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "6637f4276afac43491368bbdcee39da105d7c51c48b966d6ca595add3d420858"
+ "suite_tree_sha256": "aeb858af957aa8b969dd7d77aa913054446d2c58d475ce3dd856d0861c1c6d41"
 }

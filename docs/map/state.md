@@ -1,10 +1,15 @@
 # State (update at the end of every task)
 
+## #1836 — std `random` (2027-01-01)
+
+- One module. The source is the last argument with the default `SecureRandom()`; `Shuffles` and `Samples` are Fisher and Yates in place.
+- `regex` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+
 ## #1834 — std `plist` (2027-01-01)
 
 - One module: `Plist`, `PlistMember`, `PlistUid`, `ParsedPlist`, `PlistError`; the tree is in `std/plist/internal/tree.ok`. `xml/internal/events`
   serves only `xml` now.
-- `random` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+- The API, numbers and decisions are in `docs/std-revision-log.md`.
 
 ## #1833 — std `parallel` (2027-01-01)
 

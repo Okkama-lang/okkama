@@ -2,7 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "random/source" take PcgRandom;
+import "random" take PcgRandom;
 
 object Bench {
     Bench();
@@ -12,7 +12,7 @@ object Bench {
             return acc;
         }
         let v = i % 23 + 1;
-        let result = PcgRandom(seed: v).integer(0, 65536);
+        let result = PcgRandom(seed: v).int(0, 65536);
         self.run(i + 1, n, acc + result);
     }
 }

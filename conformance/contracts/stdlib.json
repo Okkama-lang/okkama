@@ -421,6 +421,22 @@
       }
     },
     {
+      "id": "STD.RANDOM",
+      "title": "std random public contract (BetaDistribution, Choices, Distribution, ExponentialDistribution, GammaDistribution, LogNormalDistribution, NormalDistribution, ParetoDistribution, PcgRandom, RandomError, Randomizing, Samples, SecureRandom, Shuffles, UniformFloats, UniformInts, VonMisesDistribution, WeibullDistribution, WeightedChoices)",
+      "family": "Standard library: random",
+      "spec_refs": [
+        "std/random.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.REPRESENTATION",
       "title": "std representation public contract (Field, FieldReceiver, Fields, InvalidRepresentation, ItemReceiver, Items, Null, Receiver, Record, Representation, Rows, Scalar, Sequence)",
       "family": "Standard library: representation",
@@ -4170,38 +4186,6 @@
       "family": "Standard library: plist",
       "spec_refs": [
         "std/plist/internal/tree.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.RANDOM.DISTRIBUTION",
-      "title": "std random/distribution public contract (BetaDistribution, Choices, Distribution, ExponentialDistribution, GammaDistribution, InvalidDistribution, ListRemoval, LogNormalDistribution, NormalDistribution, ParetoDistribution, PermutationSamples, Samples, UniformFloats, UniformIntegers, VonMisesDistribution, WeibullDistribution, WeightedChoices)",
-      "family": "Standard library: random",
-      "spec_refs": [
-        "std/random/distribution.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.RANDOM.SOURCE",
-      "title": "std random/source public contract (InvalidRandomRange, InvalidRandomSize, PcgRandom, Randomizing, SecureBytes, SecureRandom, UnavailableRandom)",
-      "family": "Standard library: random",
-      "spec_refs": [
-        "std/random/source.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
