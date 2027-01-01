@@ -1,7 +1,7 @@
 {
   "schema": "ocs-fixture/2",
   "kind": "service",
-  "description": "A closed loopback port (no listener) for refused-connection cases.",
+  "description": "A closed loopback port (no listener) that no other case is given, for refused-connection cases.",
   "command": ["{python}", "-I", "{fixture_dir}/server.py"],
   "ready_regex": "^READY (.*)$",
   "ready_timeout_s": 20,
