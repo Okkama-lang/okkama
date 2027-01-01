@@ -23,7 +23,7 @@ import "strings" take Number, Truth, StringsError;
 // Something that gives settings: a default, a file, the environment, a command line, a service.
 role SettingSource {
     // Its settings, no key twice.
-    entries() is @Setting;
+    items() is @Setting;
 }
 
 // One setting: Setting("server.port", 8080). By itself it is a source too, which is how a default is given.
@@ -85,7 +85,7 @@ object Setting does SettingSource {
     }
 
     // Itself.
-    entries() is @Setting { [self]; }
+    items() is @Setting { [self]; }
 }
 
 // Settings read by their dotted names, whatever source gave them.
@@ -153,10 +153,10 @@ object Settings does SettingSource {
     source(key is string) is string { self.setting(key)::Entry::source; }
 
     // Every key, in the order in which the sources first give them.
-    keys() is @string { self.entries().map() -> setting { setting::Entry::key; }; }
+    names() is @string { self.items().map() -> setting { setting::Entry::key; }; }
 
-    // The settings that won, in the order of keys().
-    entries() is @Setting {
+    // The settings that won, in the order of names().
+    items() is @Setting {
         let all = merge.settings();
         let places = merge.places();
         if places.size() == all.size() {
@@ -189,7 +189,7 @@ object Settings does SettingSource {
 
     hidden below(key is string) is @Setting {
         let start = key + ".";
-        self.entries().filter() -> setting { setting::Entry::key.starts_with(start); };
+        self.items().filter() -> setting { setting::Entry::key.starts_with(start); };
     }
 
     hidden full(key is string) is string {
@@ -337,7 +337,7 @@ hidden object SettingMerge {
     }
 
     hidden parts() is @@Setting {
-        once let found = sources.map() -> source { source.entries(); };
+        once let found = sources.map() -> source { source.items(); };
         found;
     }
 
@@ -420,14 +420,14 @@ test "a later source wins key by key, and a value knows its source" {
     test.is(settings.source("server.port"), "app.toml");
     test.is(settings.source("server.debug"), "--debug");
     test.is(
-        settings.keys(),
+        settings.names(),
         ["server.host", "server.port", "server.ratio", "server.debug", "cors.origins"]
     );
-    test.is(settings.entries()[1]::Entry::values, ["9090"]);
+    test.is(settings.items()[1]::Entry::values, ["9090"]);
     test.is(settings.has("server.port"), true);
     test.is(settings.has("server"), true);
     test.is(settings.has("serve"), false);
-    test.is(Settings().keys().size(), 0);
+    test.is(Settings().names().size(), 0);
 }
 
 test "a setting that may be absent has a fallback where it is read" {
@@ -453,7 +453,7 @@ test "a group of settings is read by the rest of the names" {
         Setting("database", "no")
     );
     let main = settings.get("db").get("main");
-    test.is(settings.get("db").keys(), ["main.host", "main.port", "name"]);
+    test.is(settings.get("db").names(), ["main.host", "main.port", "name"]);
     test.is(main.text("host"), "one");
     test.is(main.source("host"), "default");
     match settings.maybe("db").get() {
@@ -483,7 +483,7 @@ test "a group of settings is read by the rest of the names" {
 hidden object TwiceGiven does SettingSource {
     TwiceGiven();
 
-    entries() is @Setting {
+    items() is @Setting {
         [Setting("b", 1, "twice"), Setting("a", 1, "twice"), Setting("b", 2, "twice")];
     }
 }

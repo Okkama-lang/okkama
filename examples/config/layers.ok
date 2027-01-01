@@ -29,7 +29,7 @@ main() is int {
         ),
         command.invocation(["--workers", "8"]).settings(),
     );
-    for settings.keys() -> key {
+    for settings.names() -> key {
         out.writeln(key, " = ", settings.text(key), "  (", settings.source(key), ")");
     }
     let server = settings.get("server");
@@ -38,7 +38,7 @@ main() is int {
 
     // A broken file names itself, the line and the column.
     try {
-        Settings(IniSettings("[server\nhost = x\n", "app.ini")).keys();
+        Settings(IniSettings("[server\nhost = x\n", "app.ini")).names();
     }
     catch SettingError.invalid(source, line, column, message) {
         out.writeln(source, ":", line, ":", column, ": ", message);

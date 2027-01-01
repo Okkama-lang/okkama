@@ -15,8 +15,8 @@ object Bench {
         let x = v.string();
         let a = JsonSettings("{\"n\":" + x + "}", "a.json");
         let b = TomlSettings("n = " + x + "\n", "b.toml");
-        let result = a.entries().first()::Entry::values.first().length() +
-            b.entries().first()::Entry::values.first().length();
+        let result = a.items().first()::Entry::values.first().length() +
+            b.items().first()::Entry::values.first().length();
         self.run(i + 1, n, acc + result);
     }
 }

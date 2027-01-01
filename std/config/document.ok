@@ -36,7 +36,7 @@ object TomlSettings does SettingSource {
     }
 
     // The settings, in the order of the document.
-    entries() is @Setting {
+    items() is @Setting {
         let document = self.document();
         confirm document.kind() == TomlKind.table_value
             else throw SettingError.unsupported("", "the document is not a table", name);
@@ -85,7 +85,7 @@ object JsonSettings does SettingSource {
     }
 
     // The settings, in the order of the document.
-    entries() is @Setting {
+    items() is @Setting {
         let document = self.document();
         confirm document.kind() == JsonKind.object_value
             else throw SettingError.unsupported("", "the document is not an object", name);
@@ -130,7 +130,7 @@ object IniSettings does SettingSource {
     }
 
     // The settings, in the order of the document.
-    entries() is @Setting {
+    items() is @Setting {
         let nothing is @Setting = [];
         self.document().sections().reduce(nothing) -> all, section {
             let start = if section::Section::name == "" {
@@ -139,7 +139,7 @@ object IniSettings does SettingSource {
             else {
                 section::Section::name + ".";
             };
-            all + section.entries()
+            all + section.items()
                 .map() -> entry {
                     Setting(
                         key: start + entry::Entry::name,
@@ -289,7 +289,7 @@ test "a TOML document becomes settings" {
     test.is(settings.maybe("cors.empty").text() else "none given", "none given");
     test.is(settings.source("name"), "app.toml");
     test.is(
-        TomlSettings(ParsedToml(text).root(), "app.toml").entries() == settings.entries(),
+        TomlSettings(ParsedToml(text).root(), "app.toml").items() == settings.items(),
         true
     );
 }
@@ -298,13 +298,13 @@ test "a JSON document becomes settings, and null is none" {
     let text = "{\"db\": {\"host\": \"h\", \"port\": 5432, \"user\": null}, \"server.port\": 80," +
         " \"tags\": [\"a\", 1, true], \"on\": true, \"none\": {}}";
     let settings = Settings(Setting("db.user", "ada"), JsonSettings(text, "app.json"));
-    test.is(settings.keys(), ["db.user", "db.host", "db.port", "server.port", "tags", "on"]);
+    test.is(settings.names(), ["db.user", "db.host", "db.port", "server.port", "tags", "on"]);
     test.is(settings.text("db.user"), "ada");
     test.is(settings.int("db.port"), 5432);
     test.is(settings.get("server").int("port"), 80);
     test.is(settings.list("tags"), ["a", "1", "true"]);
     test.is(settings.boolean("on"), true);
-    test.is(JsonSettings(ParsedJson("{\"a\": 1}").root(), "x").entries()[0]::Entry::key, "a");
+    test.is(JsonSettings(ParsedJson("{\"a\": 1}").root(), "x").items()[0]::Entry::key, "a");
 }
 
 test "an INI document becomes settings" {
@@ -312,13 +312,13 @@ test "an INI document becomes settings" {
     let settings = Settings(IniSettings(text, "app.ini"));
     test.is(settings.boolean("debug"), true);
     test.is(settings.text("server.tls.cert"), "a.pem");
-    test.is(IniSettings(ParsedIni(text).root(), "app.ini").entries().size(), 2);
+    test.is(IniSettings(ParsedIni(text).root(), "app.ini").items().size(), 2);
 }
 
 test "a document that cannot be read names itself and the place" {
     let failure = (source is SettingSource) is SettingError {
         test.throws(SettingError) {
-            Settings(source).keys();
+            Settings(source).names();
         };
     };
     match failure(TomlSettings("a = 1\nb = \n", "app.toml")) {

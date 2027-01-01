@@ -20,7 +20,7 @@ object Bench {
         );
         let below = settings.get("s").int("n") + (settings.maybe("absent").int() else v);
         let result = settings.source("s.n").length() + below +
-            (settings.maybe("s.b").text() else "").length() + settings.keys().size();
+            (settings.maybe("s.b").text() else "").length() + settings.names().size();
         self.run(i + 1, n, acc + result);
     }
 }

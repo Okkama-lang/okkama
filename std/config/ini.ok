@@ -93,7 +93,7 @@ object IniSection {
     }
 
     // Its entries, in order.
-    entries() is @IniEntry { origin; }
+    items() is @IniEntry { origin; }
 
     // The names of its entries, in order.
     names() is @string { origin.map() -> entry { entry::Entry::name; }; }
@@ -235,7 +235,7 @@ object IniDocument {
         // Entries without a header can only stand first.
         let texts is @string = (0..origin.size()).map() -> at {
             let section = origin[at];
-            if at > 0 && section::Section::name == "" && section.entries().size() > 0 {
+            if at > 0 && section::Section::name == "" && section.items().size() > 0 {
                 "[\"\"]\n" + section.string();
             }
             else {
@@ -880,8 +880,8 @@ test "a document is read by section and name, in the form asked for" {
     test.is(server.maybe("user").text() else "nobody", "nobody");
     test.is(server.has("host"), true);
     test.is(ini.has("client"), false);
-    test.is(ini.get("empty").entries().size(), 0);
-    test.is(ini.sections()[1].entries()[0]::Entry::value, "localhost");
+    test.is(ini.get("empty").items().size(), 0);
+    test.is(ini.sections()[1].items()[0]::Entry::value, "localhost");
     test.is(ParsedIni("").root().sections().size(), 0);
 }
 

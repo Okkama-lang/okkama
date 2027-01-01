@@ -20,7 +20,7 @@ object Outcome {
     }
     shown(document is IniDocument) is string {
         document.sections().map() -> section {
-            "[" + section::Section::name + "]" + section.entries().map() -> entry { entry::Entry::name + "=" + entry::Entry::value; }.join("|");
+            "[" + section::Section::name + "]" + section.items().map() -> entry { entry::Entry::name + "=" + entry::Entry::value; }.join("|");
         }.join(";");
     }
     text(hex is string) is string { Utf8Decoded(HexDecoded(hex).bytes()).string(); }

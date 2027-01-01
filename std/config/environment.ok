@@ -33,7 +33,7 @@ object EnvironmentSettings does SettingSource {
     }
 
     // The settings of the variables that are set.
-    entries() is @Setting {
+    items() is @Setting {
         if prefix == "" {
             self.settings(names);
         }
@@ -79,7 +79,7 @@ test "variables become settings under the keys given for them" {
     test.is(settings.source("server.port"), "$APP_PORT");
     test.is(settings.text("server.host"), "localhost");
     test.is(settings.text("name"), "");
-    test.is(settings.keys(), ["name", "server.host", "server.port"]);
+    test.is(settings.names(), ["name", "server.host", "server.port"]);
 }
 
 test "a prefix takes every variable that starts with it" {
@@ -96,7 +96,7 @@ test "a prefix takes every variable that starts with it" {
             )
         )
     );
-    test.is(settings.keys(), ["log_level", "server.port"]);
+    test.is(settings.names(), ["log_level", "server.port"]);
     test.is(settings.get("server").int("port"), 8080);
     test.is(settings.source("log_level"), "$APP_LOG_LEVEL");
 }

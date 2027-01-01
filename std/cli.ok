@@ -897,7 +897,7 @@ hidden object CliSettings does SettingSource {
         self.readings = readings;
     }
 
-    entries() is @Setting {
+    items() is @Setting {
         let keys = command.options().map() -> option { option.key(); } + command.flags()
             .map() -> flag { flag.key(); } + command.operands().map() -> operand { operand.key(); };
         for 0..keys.size() -> at {
@@ -1614,14 +1614,14 @@ test "what was given becomes settings under the keys of the declarations" {
     test.is(settings.list("tag"), ["a", "b"]);
     test.is(settings.list("files"), ["x", "y"]);
     test.is(settings.source("files"), "FILE");
-    test.is(run.invocation([]).settings().keys().size(), 0);
+    test.is(run.invocation([]).settings().names().size(), 0);
     let twice = CliCommand(
         name: "x",
         options: [Option(name: "a", key: "k"), Option(name: "b", key: "k")]
     );
     test.is(
         test.throws(SettingError) {
-            twice.invocation([]).settings().keys();
+            twice.invocation([]).settings().names();
         },
         SettingError.duplicate("k", "command line")
     );
