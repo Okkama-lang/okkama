@@ -274,6 +274,10 @@ enum StatisticsError is Error = (
 test "a sample answers its centre and spread" {
     let sample = Sample([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]);
     test.is(sample.mean(), 5.0);
+    // Equal values have their value as the mean (#1839).
+    for [0.1, 1.0, 1e300] -> value {
+        test.is(Sample(values: (0..49).map() -> index { value; }).mean(), value);
+    }
     test.is(sample.median(), 4.5);
     test.is(sample.median_low(), 4.0);
     test.is(sample.median_high(), 5.0);

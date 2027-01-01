@@ -2,7 +2,7 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 48 files, 32565 lines
+## front — 48 files, 32588 lines
 
 - `okkama-compiler/src/analysis/flow.rs` 1179 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 123 — Семантический анализ: всё, что можно проверить до исполнения.
@@ -28,7 +28,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/analysis/check/regex.rs` 495 — Regex literals (#1546): `text =~ m/…/`, `text !~ m/…/`, `text =~ s/…/…/` and `qr/…/`.
 - `okkama-compiler/src/analysis/check/selection.rs` 180 — Checked array selections and receiver-relative `#` (#1599).
 - `okkama-compiler/src/analysis/check/stmt.rs` 880 — Операторы: `let`, связывание полей и rebind, `return`, `confirm`,
-- `okkama-compiler/src/analysis/check/variants.rs` 1680 — Nominal variant construction, pattern bindings, and optional fallback.
+- `okkama-compiler/src/analysis/check/variants.rs` 1703 — Nominal variant construction, pattern bindings, and optional fallback.
 - `okkama-compiler/src/analysis/check/regex/habits.rs` 152 — Regex habits of other languages (#1546): `text.split(qr/,/)`, `text == qr/…/`, `regex.test(text)`, a match whe
 - `okkama-compiler/src/syntax/format.rs` 2089 — Форматтер исходников Okkama (`okkama fmt`, форматирование в редакторе).
 - `okkama-compiler/src/syntax/limits.rs` 389 — Бюджет синтаксического дерева (H-03): глубина и число узлов.

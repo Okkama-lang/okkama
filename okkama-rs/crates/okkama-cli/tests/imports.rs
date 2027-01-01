@@ -155,3 +155,32 @@ fn a_taken_constant_cannot_be_a_pattern_binding_and_a_namespaced_one_leaves_the_
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "5\n");
 }
+
+/// #1856: a case of the value's own enum whose name the file did not take is refused for that, with the import to add as
+/// the file already writes the module. Another enum of the same name keeps the message about types.
+#[test]
+fn a_pattern_of_an_enum_that_is_not_imported_says_so() {
+    let dir = WorkDir::new();
+    let root = dir.files(&[
+        (
+            "shapes.ok",
+            "module shapes;\nenum Shape = (empty, round(radius is int));\n\
+             object Shapes {\n    Shapes();\n    shape() is Shape { Shape.round(3); }\n    maybe() is Maybe<Shape> { Maybe.some(Shape.round(3)); }\n}\n",
+        ),
+        ("other.ok", "module other;\nenum Shape = (empty, round(radius is int));\n"),
+    ]);
+    let report = |imports: &str, body: &str| {
+        std::fs::write(root.join("main.ok"), format!("module app;\nimport \"./shapes\" take Shapes;\n{imports}main() is int {{ {body} }}\n")).unwrap();
+        let output = check(root);
+        assert_eq!(output.status.code(), Some(1), "{body}");
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    let hint = "Enum Shape is not imported: add `import \"./shapes\" take Shape;`";
+    let top = "match Shapes().shape() { case Shape.round(r) { r; } else { 0; } }";
+    let said = report("", top);
+    assert!(said.contains(hint) && !said.contains("cannot match") && !said.contains("Undefined"), "{said}");
+    let said = report("", "match Shapes().maybe() { case Maybe.some(Shape.round(r)) { r; } else { 0; } }");
+    assert!(said.contains(hint) && !said.contains("cannot match"), "{said}");
+    let said = report("import \"./other\" take Shape;\n", top);
+    assert!(said.contains("Pattern Shape.round(r) cannot match a value of type Shape") && !said.contains("not imported"), "{said}");
+}

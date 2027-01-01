@@ -472,6 +472,13 @@ native parser on 2026-12-25; the 1.5× rule of #13 stands for the other formats.
 - `Coded { codec, phase }` answers `invalid_state` after `finish` or a failure, for every format; std only translates it.
 - `Stage::Between` (gzip) and `between` (zstd) wait for a next stream; bytes too few to tell are held and go to the
   remainder at the end.
+
+## A patch follows the documentation, and does not change a type (#1845, #1881; 0.12.8)
+
+- `TerminalSession.move` counts from 1, as it always said; 0 stays the first row and column.
+- A missing field of a form stays a 500 in 0.12. `form()` answers a plain `QueryParameters`, and telling the client's mistake from the
+  service's needs another type: that is 0.13 (#1858).
+
 ## What a peer sends is read, what we send is strict (#1774, #1817, #1818, #1822; 0.12.7)
 
 - A 1xx, 204 or 304 response ends with its head whatever its fields say, and the writer still refuses to send a framing field

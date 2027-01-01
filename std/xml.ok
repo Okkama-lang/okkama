@@ -1267,7 +1267,9 @@ hidden object XmlReader {
         // A byte order mark is allowed and means nothing.
         let start = if self.word(0, @byte(239, 187, 191)): 3 else: 0;
         position.replace(start);
-        if self.word(start, @byte(60, 63, 120, 109, 108)) && self.space(self.code(start + 5)) {
+        // `<?xml-stylesheet` is an instruction; `<?xml?>` is a declaration, a wrong one.
+        let after = self.code(start + 5);
+        if self.word(start, @byte(60, 63, 120, 109, 108)) && (self.space(after) || after == 63) {
             let end = self.find(@byte(63, 62), start, "the declaration does not end", start) + 2;
             let good = bytes_text(
                 origin,
@@ -2232,6 +2234,8 @@ test "a text that is no XML is refused at its place" {
         "<a><?></a>",
         "3 1:4 the instruction does not end",
         "<?xml version='1'?><a/>",
+        "0 1:1 a wrong declaration",
+        "<?xml?><a/>",
         "0 1:1 a wrong declaration",
         "<!DOCTYPE><a/>",
         "0 1:1 a wrong DOCTYPE",

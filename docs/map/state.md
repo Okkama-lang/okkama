@@ -238,6 +238,19 @@ for checks, performance measurements and the known locale test on the older bran
 `okkama-cli/tests/agents.rs`: what the short views say, and the contrasts compiled and run. When #1676 lands, look again at the
 sentences about `blade test` in `workflow.md` 6-7, in `design.md` section 9 and in `layout.md` section 7. Experiments with models
 are the owner's.
+
+## 0.12.8: fix release (2027-01-01; #1832, #1839, #1841, #1845, #1848, #1855, #1856, #1882, #1883)
+
+Branch `release/0128` from main; the defects were found by the std revision in develop.
+
+- std: `os/port.ok` (#1832), `strings/parse.ok` (#1841), `terminal/session.ok` (#1845), `url/value.ok` (#1855), `web/around.ok` (#1882),
+  `xml/parse.ok` and `xml/internal/events.ok` (#1883). In develop these modules are rewritten (#1831, #1840, #1844, #1854, #1858, #1880)
+  and have the fixes: a merge keeps develop's files.
+- #1839: `okkama-runtime-core/src/native/math.rs` `mean`; #1848: `native/misc.rs` `words`. Develop has them in
+  `host/native_statistics.rs` and `native/layout.rs`.
+- #1856: `analysis/check/variants.rs` `unimported_enum`; test `a_pattern_of_an_enum_that_is_not_imported_says_so`. Only here: a merge
+  takes it.
+
 ## 0.12.7: fix release (2027-01-01; #1774, #1779, #1782, #1786–#1788, #1814, #1817, #1818, #1822, #1823)
 
 Branch `release/0127` from main; the defects were found by the std revision in develop.
