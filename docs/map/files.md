@@ -137,14 +137,14 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-sparrow/src/typing.rs` 1378 — Instruction operand and result types for bytecode lowered from OIR-2
 - `okkama-sparrow/src/verify.rs` 822 — Проверка программы до исполнения: ссылки таблиц, регистры, переходы и
 
-## ownership-runtime — 4 files, 5889 lines
+## ownership-runtime — 4 files, 5890 lines
 
-- `sparrow-core/src/failures.rs` 3504 — Failures, resource regions and the text of a failure that reaches the top.
+- `sparrow-core/src/failures.rs` 3505 — Failures, resource regions and the text of a failure that reaches the top.
 - `sparrow-core/src/lent.rs` 593 — Lent values (#1252, design by Fable; owner's decision D3 keeps Bible §20.9): every owner a child task borrows
 - `sparrow-core/src/packets.rs` 348 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
 - `sparrow-core/src/tasks.rs` 1444 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 101 files, 51264 lines
+## sparrow — 101 files, 51303 lines
 
 - `sparrow-core/src/budget.rs` 483 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 873 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
@@ -152,7 +152,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/code_memory.rs` 253 — Memory for machine code: one reserved region per kind, filled in order.
 - `sparrow-core/src/contracts.rs` 578 — Load-time contracts of intrinsics: what the core assumes about the SPB
 - `sparrow-core/src/csv.rs` 425 — CSV (RFC 4180, #1714): a parser for whole texts and for streams, and the writer. `runtime/csv`'s natives
-- `sparrow-core/src/discarding.rs` 303 — `DiscardingFutureGroup` (#1291, owner's decision B, design by Fable): a group that lets go of a child when it
+- `sparrow-core/src/discarding.rs` 341 — `DiscardingFutureGroup` (#1291, owner's decision B, design by Fable): a group that lets go of a child when it
 - `sparrow-core/src/drivers.rs` 1428 — Drivers: the bodies of async natives and intrinsics (see `tasks`).
 - `sparrow-core/src/dump.rs` 479 — The text of a value for people (`runtime/debug`, #1717): one walk over the core's own words and their program
 - `sparrow-core/src/ext.rs` 369 — Trusted extension loading, descriptor validation and signature binding.
@@ -171,7 +171,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/primitives.rs` 484 — State of the async primitives (Atomic, Event and Cancellation, Lock and
 - `sparrow-core/src/program.rs` 408 — Static facts about a loaded SPB program: the machine representation of every
 - `sparrow-core/src/reach.rs` 276 — The functions a run of an SPB program can reach (#1135): what the playground warns about is what a run can cal
-- `sparrow-core/src/runtime.rs` 1771 — Runtime state shared with machine code, runtime helpers called from it, and
+- `sparrow-core/src/runtime.rs` 1772 — Runtime state shared with machine code, runtime helpers called from it, and
 - `sparrow-core/src/scalar.rs` 45 — Scalar text forms shared with the previous engine (byte-identical output).
 - `sparrow-core/src/spin.rs` 169 — The short spin of a thread that waits for another one's answer: the scheduler for a native reply (`io.rs`,
 - `sparrow-core/src/stack_shift.rs` 58 — `SPARROW_CORE_STACK_SHIFT` (#1549): run the program that many bytes deeper in the VM thread's stack.

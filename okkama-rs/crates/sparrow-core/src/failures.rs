@@ -2801,6 +2801,7 @@ impl Runtime {
     /// end gave up and when it began (`tasks::End`); the frames it gave up are never resumed (`of_the_end`).
     pub(crate) fn close_root_awaiting(&mut self, ctx: *mut Ctx, mut primary: Option<Word>, end: &mut crate::tasks::End)
         -> (Option<Word>, bool) {
+        self.prune_root();
         let Some(root) = self.resources.root.take() else { return (primary, false) };
         okkama_devtrace::count!("runtime", "root entries at shutdown", self.region_len(root));
         {

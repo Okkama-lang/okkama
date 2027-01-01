@@ -21214,10 +21214,12 @@ The second rule has a price. What a running child borrows is kept until the
 program ends, not until the child finishes, because two children can borrow
 the same value. A server that starts one detached child per request and lets
 each borrow a large value keeps all of them alive. Wait for the children
-(`await group.wait()`, a `FutureScope`) when that matters. The standard
-library's HTTP server and client look after their own work: a server's
-connection, an HTTP/2 stream and a client's connections are let go when they
-end, with what they held, instead of waiting for the end of the program.
+(`await group.wait()`, a `FutureScope`) when that matters. A child that
+borrows no value with a `destroy` leaves nothing behind once it has finished.
+The standard library's HTTP server and client look after their own work: a
+server's connection, an HTTP/2 stream and a client's connections are let go
+when they end, with what they held, instead of waiting for the end of the
+program.
 Closing a client, or letting it leave its scope, ends its connections; their
 work stops on the scheduler's next turns.
 

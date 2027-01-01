@@ -289,6 +289,57 @@ impl Runtime {
         self.count(|_| LET_GO_STAT.to_string());
     }
 
+    /// #1939: the root keeps a detached Future for what its close still has to do: report its failure, destroy what its
+    /// outcome or its inputs hold. One that ended with nothing of that leaves the root's list, and the collector frees
+    /// it when no one else reaches it; its owner stays the root, so a Future somebody still holds is awaited as before.
+    /// Without this a server that starts a task per request keeps every one of them, with all its registers reach. What
+    /// the task borrowed stays with the root (Bible 20.9).
+    ///
+    /// Runs on every collection (as `prune_spawned`) and before the root closes, so that what the close does not depend
+    /// on when the collector ran. Linear in the root's entries, which the collection traces anyway.
+    pub(crate) fn prune_root(&mut self) {
+        let Some(root) = self.resources.root else { return };
+        let length = self.region_len(root);
+        let mut kept = Vec::with_capacity(length);
+        for index in 0..length {
+            let entry = self.region_get(root, index);
+            if !self.ended_with_nothing_to_close(entry) {
+                kept.push(entry);
+            }
+        }
+        if kept.len() == length {
+            return;
+        }
+        okkama_devtrace::count!("runtime", "ended Future let go from the root (#1939)", length - kept.len());
+        self.region_clear(root);
+        // The list only gets shorter: what needed an overflow has one, so nothing is allocated here.
+        for entry in kept {
+            self.region_push(root, entry);
+        }
+    }
+
+    /// Is `entry` a Future that ended, whose failure (if any) needs no report, with an empty cache and no inputs left,
+    /// that holds no pin, is not pinned, and that no group lists?
+    fn ended_with_nothing_to_close(&self, entry: Word) -> bool {
+        if heap::kind(self.heap.header_of(entry)) != heap::FRAME {
+            return false;
+        }
+        let ended = match tasks::get(entry, tasks::STATE) {
+            tasks::DONE | tasks::CONSUMED => true,
+            tasks::FAILURE_STATE => !self.undelivered(entry),
+            _ => false,
+        };
+        ended
+            && tasks::get(entry, tasks::FLAGS) & (DISCARDING_MEMBER | LINGERING) == 0
+            && [tasks::Held::Owned, tasks::Held::Inputs].into_iter().all(|held| {
+                let region = self.held(entry, held);
+                region == UNBOUND || self.region_len(region) == 0
+            })
+            && !self.resources.lent_holders.contains_key(&entry)
+            && !self.resources.pins.contains_key(&entry)
+            && self.resources.identities.get(&entry).is_none_or(|identity| identity.groups.is_empty())
+    }
+
     /// May closing `frame` meet an async destroy (its cache, its inputs, the Futures they hold)? Conservative: a
     /// packet, a group or a channel among them counts.
     fn holds_async_destroy(&self, frame: Word, depth: usize) -> bool {

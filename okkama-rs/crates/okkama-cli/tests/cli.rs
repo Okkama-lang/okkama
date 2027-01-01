@@ -3316,27 +3316,84 @@ fn runtime_counters_with(args: &[&str], name: &str, env: &[(&str, &str)]) -> Str
 }
 
 /// #1271: a Future started in a group whose owner has closed outlives it and goes to the root, which keeps it until
-/// the program ends; devtrace counts it by function and the root's entries at shutdown. `Slow` has a destroy: a
-/// program without resources tracks no ownership.
+/// the program ends, because its result has a destroy (#1939: one with nothing to close is let go); devtrace counts it
+/// by function and the root's entries at shutdown.
 #[test]
 fn devtrace_counts_futures_left_to_the_root() {
     let source = TempFile::new(
         "root-detach.ok",
         b"module app v1.0.0;\nimport \"async/atomic\" take Atomic;\nimport \"async/scope\" take FutureGroup;\n\
         import \"time\" take Duration, Millisecond, SystemClock;\n\
-        object Slow {\n    Slow();\n    async later() is int { await SystemClock().wait(Duration(Millisecond)); 1; }\n\
+        object Slow {\n    Slow();\n    async later() is Slow { await SystemClock().wait(Duration(Millisecond)); Slow(); }\n\
             destroy { }\n}\n\
-        object Starter {\n    has groups is Atomic<@FutureGroup<int>>;\n\
-            Starter() { let group is FutureGroup<int> = FutureGroup(); groups = Atomic([group]); }\n\
-            group() is FutureGroup<int> { groups.value()[0]; }\n}\n\
+        object Starter {\n    has groups is Atomic<@FutureGroup<Slow>>;\n\
+            Starter() { let group is FutureGroup<Slow> = FutureGroup(); groups = Atomic([group]); }\n\
+            group() is FutureGroup<Slow> { groups.value()[0]; }\n}\n\
         async main() is int { let starter = Starter(); let pending = Slow().later(); starter.group().start(pending); \
-        (await pending) - 1; }\n",
+        await SystemClock().wait(Duration(20 * Millisecond)); 0; }\n",
     );
     let summary = runtime_counters(&["run", source.path()], "detach");
     let count = |name: &str| summary.lines().find(|line| line.trim_start().starts_with(name))
         .and_then(|line| line.split_whitespace().last()).and_then(|n| n.parse::<u64>().ok());
     assert_eq!(count("future detached to the root: Slow.later"), Some(1), "{summary}");
     assert_eq!(count("root entries at shutdown"), Some(1), "{summary}");
+}
+
+/// #1939: a spawned task that outlives the scope that started it is let go when it has ended, if its end has nothing to
+/// close or report. The root kept each one until the program ended, so a server that starts a task per request grew
+/// without a limit. `Lamp` has a destroy: a program without resources tracks no ownership. The task borrows one end of
+/// the scope's channel; the scope closes first, because it takes the last item before the sender goes on.
+#[test]
+fn a_finished_task_that_outlived_its_scope_is_let_go() {
+    let source = TempFile::new(
+        "root-prune.ok",
+        b"module app v1.0.0;\nimport \"async/channel\" take Channel, Sending;\n\
+        object Lamp {\n    Lamp();\n    destroy { }\n}\n\
+        object Filling {\n    Filling();\n\
+            async run(output is Sending<int>) is int { for 1..=3 -> n { await output.send(n); } output.close(); 0; }\n}\n\
+        object Round {\n    Round();\n    async one() is int {\n        let lamp = Lamp();\n\
+                let channel is Channel<int> = Channel(capacity: 1);\n        let sending = channel.sending();\n\
+                spawn Filling().run(sending);\n        let items = channel.receiving();\n\
+                (await items.item()) + (await items.item()) + (await items.item()) - 6;\n    }\n}\n\
+        async main() is int { for 1..=4000 -> n { await Round().one(); } 0; }\n",
+    );
+    let output = okkama().args(["run", source.path()]).env("SPARROW_CORE_STATS", "1").output().unwrap();
+    assert!(output.status.success(), "{}{}", stdout(&output), stderr(&output));
+    let stats = stderr(&output);
+    let count = |name: &str| stats.lines().find(|line| line.trim_end().ends_with(name))
+        .and_then(|line| line.split_whitespace().next()).and_then(|n| n.parse::<u64>().ok());
+    assert!(count(" collections").is_some_and(|n| n > 0), "nothing was collected: {stats}");
+    assert!(count("live after the last collection frame, count").is_some_and(|n| n < 100), "{stats}");
+}
+
+/// #1939: the root lets an ended Future go, it does not close it: one that something still holds gives its outcome,
+/// whether or not the collector ran in between.
+#[test]
+fn a_finished_task_the_root_let_go_is_still_awaited() {
+    let source = TempFile::new(
+        "root-prune-held.ok",
+        b"module app v1.0.0;\nimport \"async/atomic\" take Atomic;\nimport \"async/event\" take Event;\n\
+        object Lamp {\n    Lamp();\n    destroy { }\n}\n\
+        object Job {\n    Job();\n    async run(gate is Event, n is int) is string { await gate.wait(); \"job \" + n.string(); }\n}\n\
+        object Desk {\n    has jobs is Atomic<@Future<string>>;\n\
+            Desk() { let empty is @Future<string> = []; jobs = Atomic(empty); }\n\
+            open(gate is Event, n is int) is void { let lamp = Lamp(); let job = spawn Job().run(gate, n); \
+        jobs.replace(jobs.value() + [job]); }\n\
+            async all() is string { let found = Atomic(\"\"); \
+        for jobs.value() -> job { found.replace(found.value() + (await job) + \";\"); } found.value(); }\n}\n\
+        async main() is int {\n    let desk = Desk();\n    let gate = Event();\n    desk.open(gate, 1);\n    desk.open(gate, 2);\n\
+            gate.set();\n    let first = await desk.all();\n    let second = await desk.all();\n\
+            confirm first == \"job 1;job 2;\" && second == first else panic first + second;\n    0;\n}\n",
+    );
+    for stress in [false, true] {
+        let mut command = okkama();
+        command.args(["run", source.path()]);
+        if stress {
+            command.env("SPARROW_CORE_GC_STRESS", "1");
+        }
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{stress}: {}{}", stdout(&output), stderr(&output));
+    }
 }
 
 /// #1291: devtrace counts the members a DiscardingFutureGroup lets go and the values a closing scope hands it for a

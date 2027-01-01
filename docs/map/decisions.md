@@ -1,5 +1,12 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## The root keeps a finished task only for what its close still does (#1939, 2027-01-01)
+
+A task that outlived its scope belongs to the root (#817). Once it has ended, the root has two things left to do with it: report a failure
+nobody took and destroy what its result holds. Without either it leaves the root's list, and the collector decides. It is not closed: a
+Future in an `Atomic` can still be awaited. This is done at a collection, not when the task ends: the end of a task is a hot path, and
+only the collector can tell that nobody holds it.
+
 ## The runtime's objects are std's files, not std's names (#1935, 2027-01-01)
 
 A project may have a module with the path of a std module, and then the module's own code runs, always. A loader that finds no std file of
