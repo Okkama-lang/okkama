@@ -1,5 +1,39 @@
 # Debugger Implementation Roadmap
 
+## Accepted plan (the owner, 2027-01-01)
+
+The research is accepted with the amendments below; where a later section of these five documents differs, this section holds. The code starts only when
+the owner says so, and not before the freeze of 0.14.0 (2027-01-31).
+
+**Order.** A debugger that stops on a line and shows variables comes first, then the editor, then the rest of P0:
+
+1. Stop on a line and see variables: #1862, #1863, #1864, #1865, #1866, #1868. Lines before expressions, plain values and fields before the rest.
+2. In the editor: #1870, #1871. Neither waits for #1867 or #1869.
+3. Ready for a release: #1867, #1869, #1872.
+4. After P0: #1873, #1874, #1875.
+5. Backlog, no work planned: #1876, #1877, #1878, #1879.
+
+**Amendments.**
+
+- *Registers (#1863, #1864).* `codegen/sparrow/registers.rs` gives one register to values that never live at the same time. It is no pass of
+  `OKKAMA_IR_PASSES`, so `none` leaves it on, and a variable is gone after its last use. The debug profile turns it off: each value has a register of
+  its own, and a variable can be shown from its definition to the end of its scope. A resource that was destroyed is still marked as such.
+- *Metadata (#1864).* P0 launches from source and keeps the metadata in memory, as `okkama run` does with the places of a failure. The companion file,
+  its digests, its validation and its fuzzing wait for the debugging of a built `.spb`, which is not in P0.
+- *Errors (#1869).* A handler that releases resources and a handler of a `catch` look the same in SPB, so a catch table cannot tell at the
+  `throw` whether the error will be caught. P0 has the filter "every `throw`", which stops with live variables, and for an uncaught error a stop
+  at the end with the trace and without variables. To stop at the `throw` of an uncaught error the compiler has to mark the cleanup handlers; that is later work.
+- *Closures of collection actions (#1866).* The body of a `map`, `filter` or `reduce` may be lowered into a loop of the calling function. A breakpoint
+  in it works; it has no frame of its own.
+- *Code that is not in the build (#1866).* `run` and `build` leave out what the program does not reach (#1933). A breakpoint there is reported as unverified, with that reason.
+- *Tests and projects (#1870, #1871).* F5 also starts the tests of a file and a Blade project with its packages.
+
+**Answers to the questions of [Architecture](architecture.md) §8.** Two specialized interpreter paths and a debug profile. Source launch only. All tasks of
+one runtime stop together. Private fields are shown; a computed projection is not run and shows "not evaluated". Input comes from a file or is
+empty; no interactive input in P0. A normal run may lose at most 1%.
+
+## The roadmap as researched
+
 Planning, not implementation authorization. Parent [#1859](https://github.com/Okkama-lang/okkama/issues/1859); architecture/research acceptance [#1860](https://github.com/Okkama-lang/okkama/issues/1860). Read [Research](research.md), [Architecture](architecture.md), [Semantics](semantics.md), [Test Strategy](test-strategy.md). Planning milestone: [Okkama Debugger #56](https://github.com/Okkama-lang/okkama/milestone/56), created on owner request; no release date or target release implied. P0–P3 indicate product phases, not existing security/severity labels. All tasks are proposals blocked (directly or transitively) by research acceptance; neither implementation nor a release has been approved.
 
 Complexity S = bounded local change; M = one component with integration; L = cross-component and safety-critical; XL = design/prototype uncertainty, split only after research. Estimates are relative, not calendar commitments.
@@ -14,9 +48,9 @@ Complexity S = bounded local change; M = one component with integration; L = cro
 | D04 P0 [#1865](https://github.com/Okkama-lang/okkama/issues/1865) | Sparrow independent debug session and safe points | D02 | L / aliasing, GC, dispatch cost | VM thread command/event API; separate selected interpreter path, accurate PC, stop/resume epochs, terminate/reentry, no raw pointers; normal dispatch no extra test. |
 | D05 P0 [#1866](https://github.com/Okkama-lang/okkama/issues/1866) | Breakpoints and source stepping | D03, D04 | L / duplicates and recursion | Set/replace/remove while running, pause, continue, in/over/out, dynamic occurrence, relocation and verified response; correct recursion, same line operations, generated points. |
 | D06 P0 [#1867](https://github.com/Okkama-lang/okkama/issues/1867) | Basic scheduler and native boundary safety | D04 | L / deadlock, external effects | One-runtime all-stop, safe wake while idle, pending native pause, cancel/disconnect, cold futures and physical task IDs; no false claims about workers. |
-| D07 P0 [#1868](https://github.com/Okkama-lang/okkama/issues/1868) | Stack and read-only value inspection | D03, D04, D06 | L / stale/destroyed values, ownership | Named scopes, params/captures, frame/current PC, typed stored state, roles/generics/ADT, paged persistent collections, Views computed marker; invalid epoch and memory bound; zero user-code execution. |
+| D07 P0 [#1868](https://github.com/Okkama-lang/okkama/issues/1868) | Stack and read-only value inspection | D03, D04 | L / stale/destroyed values, ownership | Named scopes, params/captures, frame/current PC, typed stored state, roles/generics/ADT, paged persistent collections, Views computed marker; invalid epoch and memory bound; zero user-code execution. |
 | D08 P0 [#1869](https://github.com/Okkama-lang/okkama/issues/1869) | Uncaught error stop and diagnostics | D04, D06, D07 | L / unwind, async catch | Exactly one classified terminal exception, safe pre-unwind where provable or labelled terminal snapshot; cause/secondary, no false stop on handled errors, correct cleanup/exit. |
-| D09 P0 [#1870](https://github.com/Okkama-lang/okkama/issues/1870) | CLI debug host and DAP launch/control adapter | D05, D07, D08 | L / lifecycle, mixed stdout, malformed input | Rust stdio framing and minimum requests/capabilities, launch options, event ordering, cancellation, output separation, disconnect/process failure; headless tests. |
+| D09 P0 [#1870](https://github.com/Okkama-lang/okkama/issues/1870) | CLI debug host and DAP launch/control adapter | D05, D07 | L / lifecycle, mixed stdout, malformed input | Rust stdio framing and minimum requests/capabilities, launch options, event ordering, cancellation, output separation, disconnect/process failure; headless tests. |
 | D10 P0 [#1871](https://github.com/Okkama-lang/okkama/issues/1871) | VS Code F5 and package / workspace hosts | D09 | M / version/paths | Contributes debugger, uses workspace toolchain/std/imports, actual local F5 + remote workspace smoke; no server listener; supported stdin policy, real installed VSIX/package, docs. |
 | D11 P0 [#1872](https://github.com/Okkama-lang/okkama/issues/1872) | P0 release acceptance and performance gate | D01, D05, D06, D07, D08, D09, D10 | L / native variability | CI/semantic/ownership/GC/corpus/DAP/VS Code, native A/B and normal dispatch audit; explicit owner approval of results, no marketing before evidence. |
 | D12 P1 [#1873](https://github.com/Okkama-lang/okkama/issues/1873) | Restricted evaluate/watch/debug console | D11 | L / effect or ownership leakage | Typed read-only evaluation, budgets, denial of arbitrary calls/native/mutation, no target effects; explicit error cases and test oracle. |
@@ -27,7 +61,7 @@ Complexity S = bounded local change; M = one component with integration; L = cro
 | D17 P2 [#1878](https://github.com/Okkama-lang/okkama/issues/1878) | Optimized/JIT source debugging research | D02, D03, D11 | XL / rematerialization, roots | Analyze machine PC maps, inline chains, spills, deopt/OSR, safe breakpoint installation and future optimization constraints; bounded prototype proposal, no requirement to implement every mode. |
 | D18 P3 [#1879](https://github.com/Okkama-lang/okkama/issues/1879) | Recording, snapshots, reverse stepping research | D11, D15 | XL / irreversible effects | Inventory nondeterministic/external effects; record/replay model and quantified history costs, immutable sharing only when valid; stop boundaries, no duplicate external effects; separate go/no-go. |
 
-Critical path D02→D03 and D04→D05/D06→D07→D08→D09→D10→D11. D01 can proceed in parallel after owner accepts research. D03 and D04 may proceed separately once interfaces are reviewed; they converge on source stepping and inspection. D12–D18 intentionally do not gate P0. D17 should use stable provenance from D02/03; full JIT support not a dependency on DAP launch. P2 attach to pure interpreter first if approved; optimized attach separate after D17 evidence. D18 is a research ticket, not commitment to time travel.
+Critical path D02→D03 and D04→D05 and D07→D09→D10, then D06→D08→D11. D01 can proceed in parallel after owner accepts research. D03 and D04 may proceed separately once interfaces are reviewed; they converge on source stepping and inspection. D12–D18 intentionally do not gate P0. D17 should use stable provenance from D02/03; full JIT support not a dependency on DAP launch. P2 attach to pure interpreter first if approved; optimized attach separate after D17 evidence. D18 is a research ticket, not commitment to time travel.
 
 ## Pre-optimization prerequisites
 

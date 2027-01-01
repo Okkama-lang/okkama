@@ -1,5 +1,9 @@
 # State (update at the end of every task)
 
+## #1860 — the debugger: researched, no code yet (2027-01-01)
+
+- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. First tickets: #1862, #1863, #1865.
+
 ## #1934 — a program does not load what only tests import (2027-01-01)
 
 - `Parser::leave_to_tests` (`syntax/parser/mod.rs`): a production parse keeps the token ranges of the test bodies it skips and marks an import

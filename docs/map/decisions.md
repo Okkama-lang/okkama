@@ -1,5 +1,12 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## The plan of the debugger (#1859, #1860, the owner, 2027-01-01)
+
+- The accepted plan stands at the top of `docs/debugger/roadmap.md`: lines and variables, then VS Code, then async, errors and the gate. The code starts on the
+  owner's word, not before the freeze of 0.14.0.
+- A debug build turns off the passes and the sharing of registers, and runs on the interpreter without tiers. A normal run has no check for the debugger.
+- P0 keeps the metadata in memory. Attach, several processes, JIT and recording are in the Backlog.
+
 ## `run` and `build` leave out the imports of tests (#1934, 2027-01-01)
 
 - Left out is an import whose names occur in `test` bodies and nowhere else. One that occurs nowhere is loaded, so a wrong one is an error as before.

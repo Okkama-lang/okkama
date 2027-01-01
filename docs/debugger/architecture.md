@@ -1,6 +1,6 @@
 # Debugger Architecture
 
-**Proposal, awaiting owner review.** Audited develop: b74645a8f83cc199dc38d8e2e492f0e2f19f6b46. See [research](research.md), [semantics](semantics.md), [roadmap](roadmap.md), [tests](test-strategy.md). Parent #1859, research #1860. Component and API names below are candidates, not existing Rust interfaces.
+**Accepted by the owner on 2027-01-01 with the amendments of the [roadmap](roadmap.md).** Audited develop: b74645a8f83cc199dc38d8e2e492f0e2f19f6b46. See [research](research.md), [semantics](semantics.md), [roadmap](roadmap.md), [tests](test-strategy.md). Parent #1859, research #1860. Component and API names below are candidates, not existing Rust interfaces.
 
 ## 1. Recommended structure
 
@@ -127,6 +127,8 @@ JIT: common source and binding identity survive into final bytecode, then machin
 Remote/attach: explicit opt-in private endpoint, authentication/authorization, source mapping, same-user transport and lifecycle isolation plus test with disconnected client, no default public listener; attach to arbitrary already-running JIT is a separate design, not assumed possible. P3 recording: define replay boundary before discussing persistent snapshots; record scheduler choices/time/random/native input and model irreversible side effects without repeating external I/O. Immutability helps share immutable value graphs but not resources, live refs, frames or scheduler.
 
 ## 8. Decisions for owner
+
+Answered on 2027-01-01, see the accepted plan in the [roadmap](roadmap.md).
 
 1. Two specialized interpreter paths with common instruction semantics + typed debug compiler profile, or another zero-cost strategy?
 2. Optional dedicated digest-bound debug sidecar vs extension of .map, and launch source-only vs explicit prebuilt debug artifacts in MVP?

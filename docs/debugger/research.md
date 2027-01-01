@@ -1,6 +1,6 @@
 # Debugger Research
 
-Status: research / proposal, not implementation approval. 2027-01-01.
+Status: research. Accepted by the owner on 2027-01-01 with the amendments of the [roadmap](roadmap.md). Not an approval to start the code.
 Parent [#1859](https://github.com/Okkama-lang/okkama/issues/1859), research [#1860](https://github.com/Okkama-lang/okkama/issues/1860).
 Audited Okkama develop **b74645a8f83cc199dc38d8e2e492f0e2f19f6b46**, not stable 0.12.7. All repository evidence below links to that immutable revision. This is a source audit; neither a debugger prototype nor benchmarks were executed. No existing project, generated instructions or compiler installation was modified.
 
