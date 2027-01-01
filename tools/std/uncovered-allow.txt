@@ -82,9 +82,6 @@ operators/Subtracting
 size/Sizing
 time/Timing
 time/zone/TimeZone
-xml/internal/events/XmlEvents
-xml/internal/events/XmlTokens
-xml/name/XmlNCName
 # --- db: roles and objects that inline tests reach through fakes, helpers or another object, and
 # the PostgreSQL session, which needs a server.
 db/Column

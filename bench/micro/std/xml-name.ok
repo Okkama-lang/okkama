@@ -1,18 +1,19 @@
-// Deterministic composite iteration; see oracles.py for the independent checksum.
-// XmlName.new(local is string) is XmlName | XmlName.new(namespace is string, local is string, prefix is string) is XmlName
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
+import "xml" take XmlName;
 
-import "xml/name" take XmlName;
-
-
+// Deterministic composite iteration; see oracles.py for the independent checksum.
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
-        let contribution = XmlName(namespace: "urn:test", local: "item" + i.string(), prefix: "t").lexical().length();
-        self.run(i + 1, n, acc + contribution % 7);
+        if i == n {
+            return acc;
+        }
+        let name = XmlName(namespace: "urn:test", local: "item" + i.string(), prefix: "t");
+        self.run(i + 1, n, acc + (name.string().length() + name.expanded().length() +
+            XmlName("x").local().length()) % 7);
     }
 }
 

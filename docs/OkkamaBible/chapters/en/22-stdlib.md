@@ -647,15 +647,26 @@ json object does, `server + TomlMember("port", 9090)` and `server - "port"`, and
 
 {{example:22-xml}}
 
-An element answers by name in the same way: `attribute("version")`,
-`children("item")` for the elements with that name, `text("title")` for the
-text of the first such child, with the entities already decoded (`&amp;`
-reads as `&`). Writing goes the other way, from values: an element is a name,
-its attributes and its children, and `xml()` is its text with the escaping
-done. Every element's `xml()` stands on its own, so it declares its
-namespace even when it has none: that is the `xmlns=""` in the output, and a
-fragment cut out of a larger document keeps its meaning. Limits on depth and
-on the number of parse events are constructor arguments, as for json.
+An element answers by name in the same way: `text("title")` for the text of
+the first element with that name, with the entities already decoded (`&amp;`
+reads as `&`), `int`, `float`, `number` and `boolean` for a value of that kind,
+`list("item")` for all the elements with the name. An attribute is asked for
+with an `@` before its name, `text("@version")`. What may be absent is asked
+through `maybe`: `item.maybe("price").number()` is a `Maybe`. Everything that
+does not fit is an `XmlError`; `XmlError.malformed` has the offset, the line
+and the column.
+
+Writing goes the other way, from values: an element is a name and its parts,
+or a name and a value, and `string()` is its text with the escaping done.
+`pretty()` puts an element on a line. An element changes by part, as a json
+object does by member: `note + XmlElement("count", 3)`, `note - "sum"`.
+
+A name in a namespace is asked for as the document writes it, `text("dc:title")`,
+or by the namespace itself, `text("{http://purl.org/dc/elements/1.1/}title")`,
+and then the prefix in the document does not matter. An element cut out of a
+larger document declares the namespaces that it uses, so it keeps its meaning.
+Limits on depth, on size and on the number of items are constructor arguments,
+as for json.
 
 ### Pages: `html`
 

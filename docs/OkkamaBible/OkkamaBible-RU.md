@@ -24034,22 +24034,20 @@ port = 9090
 module bible/xml v1.0.0;
 
 // Reading a feed by element and attribute name, then writing a document
-// from nodes: the tree is a value, and xml() is its text.
-import "xml/parse" take ParsedXml;
-import "xml/node" take XmlDocument, XmlElement, XmlText, XmlAttribute;
-import "xml/name" take XmlName;
+// from parts: the tree is a value, and string() is its text.
+import "xml" take ParsedXml, XmlAttribute, XmlDocument, XmlElement;
 import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
     let feed = ParsedXml("<feed version=\"2\"><item><title>Tea &amp; milk</title></item>" +
-        "<item><title>Bread</title></item></feed>").document().root();
-    out.writeln("version " + feed.attribute("version"));
-    for feed.children("item") -> item {
+        "<item><title>Bread</title></item></feed>").root();
+    out.writeln("version " + feed.text("@version"));
+    for feed.list("item") -> item {
         out.writeln("- " + item.text("title"));
     }
-    let note = XmlElement(XmlName("note"), [XmlAttribute(XmlName("lang"), "en")], [XmlText("1 < 2")]);
-    out.writeln(XmlDocument(note).xml());
+    let note = XmlElement("note", XmlAttribute("lang", "en"), XmlElement("sum", "1 < 2"));
+    out.writeln(XmlDocument(note + XmlElement("count", 3)).string());
     0;
 }
 ```
@@ -24060,18 +24058,28 @@ main() is int {
 version 2
 - Tea & milk
 - Bread
-<?xml version="1.0" encoding="UTF-8"?><note xmlns="" lang="en">1 &lt; 2</note>
+<?xml version="1.0" encoding="UTF-8"?><note lang="en"><sum>1 &lt; 2</sum><count>3</count></note>
 ```
 
-Элемент так же отвечает по имени: `attribute("version")`, `children("item")`
-для элементов с этим именем, `text("title")` для текста первого такого
-потомка, где сущности уже раскрыты (`&amp;` читается как `&`). Запись идёт в
-обратную сторону, от значений: элемент — это имя, его атрибуты и потомки, а
-`xml()` — его текст с уже сделанным экранированием. `xml()` каждого элемента
-самодостаточен, поэтому элемент объявляет своё пространство имён, даже когда
-его нет: отсюда `xmlns=""` в выводе, и фрагмент, вырезанный из большего
-документа, сохраняет смысл. Пределы глубины и числа событий разбора — это
-аргументы конструктора, как у json.
+Элемент так же отвечает по имени: `text("title")` — текст первого элемента с
+этим именем, где сущности уже раскрыты (`&amp;` читается как `&`), `int`,
+`float`, `number` и `boolean` — значение своего вида, `list("item")` — все
+элементы с этим именем. Атрибут спрашивают с `@` перед именем:
+`text("@version")`. То, чего может не быть, спрашивают через `maybe`:
+`item.maybe("price").number()` — это `Maybe`. Всё, что не подходит, — это
+`XmlError`; у `XmlError.malformed` есть смещение, строка и столбец.
+
+Запись идёт в обратную сторону, от значений: элемент — это имя и его части
+или имя и значение, а `string()` — его текст с уже сделанным экранированием.
+`pretty()` пишет по элементу на строке. Элемент меняется по частям, как объект
+json по ключам: `note + XmlElement("count", 3)`, `note - "sum"`.
+
+Имя из пространства имён спрашивают так, как оно записано в документе,
+`text("dc:title")`, или по самому пространству,
+`text("{http://purl.org/dc/elements/1.1/}title")`, и тогда префикс в документе
+не важен. Элемент, вырезанный из большего документа, объявляет пространства
+имён, которые использует, поэтому его смысл сохраняется. Пределы глубины,
+размера и числа элементов — это аргументы конструктора, как у json.
 
 ### Страницы: `html`
 
@@ -30560,15 +30568,6 @@ is a role`, раздел 4.7).
 | `web/session` | Sessions: values that the server keeps for a visitor, found by a signed cookie. |
 | `web/testing` | Calls a route table the way HttpClient calls a server, without a network (#85). |
 
-### `xml`
-
-| Модуль | Для чего |
-|---|---|
-| `xml/name` | XML names with namespaces. |
-| `xml/node` | XML trees: elements, text, comments and processing instructions. |
-| `xml/parse` | XML text read into a tree (#144): |
-| `xml/write` | Text escaped for XML. |
-
 ### верхний уровень
 
 | Модуль | Для чего |
@@ -30615,6 +30614,7 @@ is a role`, раздел 4.7).
 | `url` | URLs: read, taken apart, put together and changed (RFC 3986), their queries, and percent-encoding. |
 | `uuid` | UUIDs of RFC 9562: names of 128 bits that anybody can make without asking whether they are taken. |
 | `web` | An HTTP application: a table of routes, whose endpoints are actions that take a request and answer a reply. |
+| `xml` | XML 1.0 with namespaces. |
 
 # Приложение D. Глоссарий
 

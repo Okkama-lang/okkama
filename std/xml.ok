@@ -1,0 +1,2294 @@
+module xml v2.0.0;
+
+import "async/atomic" take Atomic;
+import "cell" take Cell;
+import "encoding/utf" take Utf8Encoded;
+import "error" take InvalidArgument;
+import "io" take ByteBuffer;
+import "math/decimal" take Decimal, DecimalError;
+import "operators" take Adding, Subtracting;
+import "runtime/bytes" take bytes_find, bytes_text;
+import "runtime/html" take html_escaped;
+import "runtime/number_text" take int_parse;
+import "strings" take Number, StringsError;
+
+// XML 1.0 with namespaces.
+//
+// ```okkama,run
+// import "io/stdout" take Stdout;
+// let feed = ParsedXml("<feed version='2'><item id='7'><title>Tea &amp; milk</title></item></feed>").root();
+// for feed.list("item") -> item {
+//     Stdout().writeln(item.int("@id"), " ", item.text("title"), " ", item.maybe("price").int() else 0);
+// }
+// let order = XmlElement("order", XmlAttribute("id", 7), XmlElement("total", 12), XmlElement("note", "1 < 2"));
+// Stdout().writeln((order + XmlElement("paid", true)).pretty());
+// ```
+// ```output
+// 7 Tea & milk 0
+// <order id="7">
+//   <total>12</total>
+//   <note>1 &lt; 2</note>
+//   <paid>true</paid>
+// </order>
+// ```
+//
+// An XmlElement is a value: it is read from a text or built in code, two that say the same are equal, and `+` and `-` give another one.
+// Its readers take the name of a child element, or that of an attribute after `@`, as XPath writes it. A name is found as it is written in
+// the document, `title` or `dc:title`, or by its namespace, whatever the prefix: `{http://purl.org/dc/elements/1.1/}title`.
+//
+// The reader checks that a document is well formed and does not validate it. It knows no DTD: one inside the document is refused and one
+// outside is never fetched, so the only entities are the five of XML and the numbers of characters. Reading is bounded: 64 MiB, 1048576
+// elements, attributes and texts, and 256 levels unless told otherwise.
+
+// Why a document was not read or written, or a value is not what was asked for. Offsets count bytes from 0, lines and columns characters
+// from 1. element is the name of the element that was asked, name that of the child or of the attribute after `@`, "" for the element
+// itself.
+//
+// - `malformed`: The text is no XML.
+// - `too_large`: The text has more bytes than the limit.
+// - `too_many_items`: It has more elements, attributes and texts than the limit.
+// - `too_deep`: Its elements stand one in another deeper than the limit.
+// - `missing`: The element has no such child or attribute.
+// - `wrong_value`: The text there is not what was asked for: `expected` says what was.
+// - `duplicate_attribute`: An element was given two attributes with this name.
+// - `unrepresentable`: XML has no way to write this name or this text.
+enum XmlError is Error = (
+    malformed(offset is int, line is int, column is int, reason is string),
+    too_large(size is int, limit is int),
+    too_many_items(offset is int, limit is int),
+    too_deep(offset is int, limit is int),
+    missing(element is string, name is string),
+    wrong_value(element is string, name is string, expected is string, value is string),
+    duplicate_attribute(name is string),
+    unrepresentable(reason is string)
+);
+
+// What stands inside an element.
+enum XmlNode = (
+    // Another element.
+    element(element is XmlElement),
+    // A text; a CDATA section is one too.
+    text(text is string),
+    // A comment, without its `<!--` and `-->`.
+    comment(text is string),
+    // An instruction to a program, `<?target data?>`.
+    instruction(target is string, data is string)
+);
+
+// What an element is made of: an attribute, or something inside it.
+enum XmlPiece = (
+    // An attribute of the element.
+    attribute(attribute is XmlAttribute),
+    // Something between its tags.
+    node(node is XmlNode)
+);
+
+// A part of an element: XmlAttribute, XmlElement, XmlText, XmlComment, XmlInstruction.
+role XmlPart {
+    // The part as the element keeps it.
+    piece() is XmlPiece;
+}
+
+// The name of an element or of an attribute.
+//
+// ```okkama
+// let plain = XmlName("title");
+// let atom = XmlName("{http://www.w3.org/2005/Atom}title");                                       // the prefix is found when it is written
+// let chosen = XmlName(namespace: "http://www.w3.org/2005/Atom", local: "title", prefix: "a");    // a:title
+// ```
+object XmlName {
+    has namespace, local, prefix, written, expanded is string;
+
+    // `local`, `{namespace}local`, or `xml:lang` and the like, whose prefix always means the same. XmlError.unrepresentable for what is no
+    // name.
+    XmlName(text is string) {
+        if text != "xmlns" && XmlWord(text).good() {
+            namespace = "";
+            local = text;
+            prefix = "";
+            written = text;
+            expanded = text;
+        }
+        else {
+            let parts = XmlNameParts(text);
+            namespace = parts::Parts::namespace;
+            local = parts::Parts::local;
+            prefix = parts::Parts::prefix;
+            written = parts::Parts::written;
+            expanded = parts::Parts::expanded;
+        }
+    }
+
+    // A name in a namespace, written with that prefix; "" is none.
+    XmlName(namespace is string, local is string, prefix is string = "") {
+        let parts = XmlNameParts(:namespace, :local, :prefix);
+        self.namespace = namespace;
+        self.local = local;
+        self.prefix = prefix;
+        written = parts::Parts::written;
+        expanded = parts::Parts::expanded;
+    }
+
+    // The namespace, "" for none.
+    namespace() is string { namespace; }
+
+    // The name without its prefix.
+    local() is string { local; }
+
+    // The prefix it is written with, "" for none.
+    prefix() is string { prefix; }
+
+    // The name with its namespace, `{http://www.w3.org/2005/Atom}title`, or `title` without one.
+    expanded() is string { expanded; }
+
+    // The name as it is written: `a:title`, or `title` without a prefix.
+    string() is string { written; }
+}
+
+hidden const XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace";
+
+hidden const XMLNS_NAMESPACE = "http://www.w3.org/2000/xmlns/";
+
+hidden object XmlNameParts {
+    has namespace, local, prefix, written, expanded is string;
+
+    shows Parts {
+        namespace is string { namespace; }
+
+        local is string { local; }
+
+        prefix is string { prefix; }
+
+        written is string { written; }
+
+        expanded is string { expanded; }
+    }
+
+    XmlNameParts(text is string) {
+        let close = if text.starts_with("{"): text.find("}") else -1 else: -1;
+        let space = if close > 0: text.slice(
+            1,
+            close
+        ) else: (if text.starts_with("xml:"): XML_NAMESPACE else: "");
+        let rest = if close > 0: text.slice(close + 1, text.length()) else: (if text.starts_with(
+            "xml:"
+        ): text.slice(4, text.length()) else: text);
+        let before = if space == XML_NAMESPACE: "xml" else: "";
+        XmlNameCheck(namespace: space, local: rest, prefix: before);
+        namespace = space;
+        local = rest;
+        prefix = before;
+        written = if before == "": rest else: before + ":" + rest;
+        expanded = if space == "": rest else: "{" + space + "}" + rest;
+    }
+
+    XmlNameParts(namespace is string, local is string, prefix is string) {
+        XmlNameCheck(:namespace, :local, :prefix);
+        self.namespace = namespace;
+        self.local = local;
+        self.prefix = prefix;
+        written = if prefix == "": local else: prefix + ":" + local;
+        expanded = if namespace == "": local else: "{" + namespace + "}" + local;
+    }
+}
+
+hidden object XmlNameCheck {
+    XmlNameCheck(namespace is string, local is string, prefix is string) {
+        confirm XmlWord(local).good()
+            else throw XmlError.unrepresentable("`" + local + "` is no name");
+        confirm prefix == "" || XmlWord(prefix).good()
+            else throw XmlError.unrepresentable("`" + prefix + "` is no prefix");
+        confirm prefix == "" || namespace != ""
+            else throw XmlError.unrepresentable("the prefix " + prefix + " has no namespace");
+        confirm prefix != "xmlns"
+            && namespace != XMLNS_NAMESPACE
+            && (prefix != "" || local != "xmlns")
+            else throw XmlError.unrepresentable("xmlns declares namespaces and is no name");
+        confirm (prefix == "xml") == (namespace == XML_NAMESPACE)
+            else throw XmlError.unrepresentable("the prefix xml belongs to " + XML_NAMESPACE);
+        XmlCharacters(namespace);
+    }
+}
+
+// A name without a colon, as Namespaces in XML has it.
+hidden object XmlWord {
+    has origin is string;
+
+    XmlWord(origin is string) {
+        self.origin = origin;
+    }
+
+    good() is bool {
+        origin =~ m/^[A-Z_a-z\x{C0}-\x{D6}\x{D8}-\x{F6}\x{F8}-\x{2FF}\x{370}-\x{37D}\x{37F}-\x{1FFF}\x{200C}-\x{200D}\x{2070}-\x{218F}\x{2C00}-\x{2FEF}\x{3001}-\x{D7FF}\x{F900}-\x{FDCF}\x{FDF0}-\x{FFFD}\x{10000}-\x{EFFFF}][\-.0-9\x{B7}\x{300}-\x{36F}\x{203F}-\x{2040}A-Z_a-z\x{C0}-\x{D6}\x{D8}-\x{F6}\x{F8}-\x{2FF}\x{370}-\x{37D}\x{37F}-\x{1FFF}\x{200C}-\x{200D}\x{2070}-\x{218F}\x{2C00}-\x{2FEF}\x{3001}-\x{D7FF}\x{F900}-\x{FDCF}\x{FDF0}-\x{FFFD}\x{10000}-\x{EFFFF}]*$/;
+    }
+}
+
+// Text of characters that XML allows.
+hidden object XmlCharacters {
+    XmlCharacters(origin is string) {
+        let bad = origin =~ m/[^\t\n\r\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/;
+        confirm !bad
+            else throw XmlError.unrepresentable("XML does not allow a character of this text");
+    }
+}
+
+// An attribute of an element.
+//
+// ```okkama
+// XmlAttribute("id", 7);
+// XmlAttribute("xml:lang", "en");
+// ```
+object XmlAttribute does XmlPart {
+    has name is XmlName;
+    has value is string;
+
+    // name="value". The name is one that XmlName(text) takes.
+    XmlAttribute(name is string, value is string) {
+        XmlCharacters(value);
+        self.name = XmlName(name);
+        self.value = value;
+    }
+
+    // An integer.
+    XmlAttribute(name is string, value is int) {
+        self.name = XmlName(name);
+        self.value = value.string();
+    }
+
+    // A float.
+    XmlAttribute(name is string, value is float) {
+        self.name = XmlName(name);
+        self.value = value.string();
+    }
+
+    // `true` or `false`.
+    XmlAttribute(name is string, value is bool) {
+        self.name = XmlName(name);
+        self.value = value.string();
+    }
+
+    // An attribute whose name has a prefix of its own.
+    XmlAttribute(name is XmlName, value is string) {
+        XmlCharacters(value);
+        self.name = name;
+        self.value = value;
+    }
+
+    // Its name.
+    name() is XmlName { name; }
+
+    // Its value.
+    value() is string { value; }
+
+    // The attribute as a part of an element.
+    piece() is XmlPiece { XmlPiece.attribute(self); }
+}
+
+// A text inside an element, beside others: XmlElement("p", XmlText("a "), XmlElement("b", "bold"), XmlText(" word")).
+object XmlText does XmlPart {
+    has origin is string;
+
+    // The text, as it is meant: `<` and `&` are escaped when it is written. XmlError.unrepresentable for a control character.
+    XmlText(text is string) {
+        XmlCharacters(text);
+        origin = text;
+    }
+
+    // The text as a part of an element.
+    piece() is XmlPiece { XmlPiece.node(XmlNode.text(origin)); }
+}
+
+// A comment.
+object XmlComment does XmlPart {
+    has origin is string;
+
+    // The comment, in which `--` cannot stand.
+    XmlComment(text is string) {
+        XmlCharacters(text);
+        confirm !text.contains("--") && !text.ends_with("-")
+            else throw XmlError.unrepresentable("-- cannot stand in a comment");
+        origin = text;
+    }
+
+    // The comment as a part of an element.
+    piece() is XmlPiece { XmlPiece.node(XmlNode.comment(origin)); }
+}
+
+// An instruction to the program that reads the document: `<?target data?>`.
+object XmlInstruction does XmlPart {
+    has target, data is string;
+
+    // target with its data, in which `?>` cannot stand.
+    XmlInstruction(target is string, data is string = "") {
+        XmlCharacters(data);
+        confirm XmlWord(target).good() && target.lower() != "xml" && !data.contains("?>")
+            else throw XmlError.unrepresentable(
+                "no instruction is <?" + target + " " + data + "?>"
+            );
+        self.target = target;
+        self.data = data;
+    }
+
+    // The instruction as a part of an element.
+    piece() is XmlPiece { XmlPiece.node(XmlNode.instruction(target, data)); }
+}
+
+// An element: its name, its attributes and what stands inside.
+//
+// ```okkama
+// XmlElement("title", "Tea");                                            // <title>Tea</title>
+// XmlElement("item", XmlAttribute("id", 7), XmlElement("price", 12));    // <item id="7"><price>12</price></item>
+// let rows = [1, 2].map() -> number { XmlElement("row", number); };
+// XmlElement("list", rows);                                              // the elements of an array
+// XmlElement("br");                                                      // <br/>
+// ```
+object XmlElement does XmlPart, Adding<XmlElement, XmlElement>, Adding<XmlAttribute, XmlElement>,
+    Adding<XmlText, XmlElement>, Adding<XmlComment, XmlElement>, Adding<XmlInstruction, XmlElement>,
+    Subtracting<string, XmlElement> {
+    has name is XmlName;
+    has attributes is @XmlAttribute;
+    has nodes is @XmlNode;
+
+    // An element with a text. The name is one that XmlName(text) takes.
+    XmlElement(name is string, text is string) {
+        XmlCharacters(text);
+        self.name = XmlName(name);
+        attributes = [];
+        nodes = XmlOnlyText(text).nodes();
+    }
+
+    // An element with an integer.
+    XmlElement(name is string, value is int) {
+        self.name = XmlName(name);
+        attributes = [];
+        nodes = XmlOnlyText(value.string()).nodes();
+    }
+
+    // An element with a float.
+    XmlElement(name is string, value is float) {
+        self.name = XmlName(name);
+        attributes = [];
+        nodes = XmlOnlyText(value.string()).nodes();
+    }
+
+    // An element with `true` or `false`.
+    XmlElement(name is string, value is bool) {
+        self.name = XmlName(name);
+        attributes = [];
+        nodes = XmlOnlyText(value.string()).nodes();
+    }
+
+    // An element with these elements inside, as an array: XmlElement("list", rows).
+    XmlElement(name is string, items is @XmlElement) {
+        self.name = XmlName(name);
+        attributes = [];
+        nodes = items.map() -> item { XmlNode.element(item); };
+    }
+
+    // An element of these parts. XmlError.duplicate_attribute when two attributes have one name.
+    XmlElement(name is string, parts is ...XmlPart) {
+        let given = XmlGiven(XmlName(name), parts...);
+        self.name = given::Parts::name;
+        attributes = given::Parts::attributes;
+        nodes = given::Parts::nodes;
+    }
+
+    // An element of these parts whose name has a prefix of its own.
+    XmlElement(name is XmlName, parts is ...XmlPart) {
+        let given = XmlGiven(name, parts...);
+        self.name = name;
+        attributes = given::Parts::attributes;
+        nodes = given::Parts::nodes;
+    }
+
+    // An element made anew of what attributes() and nodes() gave.
+    XmlElement(name is XmlName, attributes is @XmlAttribute, nodes is @XmlNode) {
+        self.name = name;
+        self.attributes = if attributes.size() == 0
+            || (attributes.size() == 1 && name.prefix() == ""): attributes else: XmlOwn(
+                name,
+                attributes
+            )
+            .attributes();
+        self.nodes = nodes;
+    }
+
+    // Its name.
+    name() is XmlName { name; }
+
+    // Its attributes, in the order in which they are written.
+    attributes() is @XmlAttribute { attributes; }
+
+    // All that stands inside, in order, white space between elements too.
+    nodes() is @XmlNode { nodes; }
+
+    // The elements inside, in order.
+    items() is @XmlElement {
+        let nothing is @XmlElement = [];
+        nodes.reduce(nothing) -> kept, node {
+            match node {
+                case XmlNode.element(element): kept + [element];
+                else { kept; }
+            }
+        };
+    }
+
+    // The elements inside that have the name, in order; an empty array when there are none.
+    list(name is string) is @XmlElement {
+        let nothing is @XmlElement = [];
+        let by_namespace = name.starts_with("{");
+        nodes.reduce(nothing) -> kept, node {
+            match node {
+                case XmlNode.element(element) {
+                    if element.named(name, by_namespace): kept + [element] else: kept;
+                }
+                else { kept; }
+            }
+        };
+    }
+
+    // Whether name is that of this element; by_namespace says that it begins with `{`.
+    named(name is string, by_namespace is bool = false) is bool {
+        if by_namespace: self.name.expanded() == name else: self.name.string() == name;
+    }
+
+    // Whether there is such an element inside, or such an attribute: has("title"), has("@id").
+    has(name is string) is bool {
+        if name.starts_with("@") {
+            return self.attribute(name) != Maybe<string>.none;
+        }
+        match self.child(name) {
+            case Maybe.some(_): true;
+            case Maybe.none: false;
+        }
+    }
+
+    // The first element inside that has the name; XmlError.missing when there is none.
+    get(name is string) is XmlElement {
+        match self.child(name) {
+            case Maybe.some(element): element;
+            case Maybe.none { throw XmlError.missing(self.name.string(), name); }
+        }
+    }
+
+    // A reader of a child or of an attribute that may be absent: item.maybe("price").int() else 0.
+    maybe(name is string) is XmlMaybeReader {
+        if name.starts_with("@") {
+            return XmlMaybeReader(
+                element: self.name.string(),
+                :name,
+                child: Maybe<XmlElement>.none,
+                value: self.attribute(name)
+            );
+        }
+        let child = self.child(name);
+        XmlMaybeReader(
+            element: self.name.string(),
+            :name,
+            :child,
+            value: match child {
+                case Maybe.some(found): Maybe.some(found.text());
+                case Maybe.none: Maybe<string>.none;
+            }
+        );
+    }
+
+    // All the text inside, that of the elements in it too, without the marks: "a bold word" of `<p>a <b>bold</b> word</p>`.
+    text() is string {
+        if nodes.size() == 1 {
+            match nodes[0] {
+                case XmlNode.text(text) {
+                    return text;
+                }
+                else {}
+            }
+        }
+        let parts is @string = nodes.map() -> node {
+            match node {
+                case XmlNode.text(text): text;
+                case XmlNode.element(element): element.text();
+                else { ""; }
+            }
+        };
+        parts.join("");
+    }
+
+    // Its text as an integer, white space around it aside. XmlError.wrong_value when it is none.
+    int() is int { XmlValue(name.string(), "", self.text()).int(); }
+
+    // Its text as a float.
+    float() is float { XmlValue(name.string(), "", self.text()).float(); }
+
+    // Its text as an exact decimal number.
+    number() is Decimal { XmlValue(name.string(), "", self.text()).number(); }
+
+    // Whether its text is `true` or `1`; `false` and `0` are not. Any other text is XmlError.wrong_value.
+    boolean() is bool { XmlValue(name.string(), "", self.text()).boolean(); }
+
+    // The text of the first element inside that has the name, or of the attribute after `@`. XmlError.missing when there is none.
+    text(name is string) is string {
+        if name.starts_with("@") {
+            return self.attribute(name) else throw XmlError.missing(self.name.string(), name);
+        }
+        self.get(name).text();
+    }
+
+    // The same as an integer.
+    int(name is string) is int { XmlValue(self.name.string(), name, self.text(name)).int(); }
+
+    // The same as a float.
+    float(name is string) is float { XmlValue(self.name.string(), name, self.text(name)).float(); }
+
+    // The same as an exact decimal number.
+    number(name is string) is Decimal {
+        XmlValue(self.name.string(), name, self.text(name)).number();
+    }
+
+    // The same as true or false.
+    boolean(name is string) is bool {
+        XmlValue(self.name.string(), name, self.text(name)).boolean();
+    }
+
+    // This element with another as the last inside it.
+    plus(other is XmlElement) is XmlElement { self.holding(XmlNode.element(other)); }
+
+    // This element with a text at the end.
+    plus(other is XmlText) is XmlElement { self.grown(other.piece()); }
+
+    // This element with a comment at the end.
+    plus(other is XmlComment) is XmlElement { self.grown(other.piece()); }
+
+    // This element with an instruction at the end.
+    plus(other is XmlInstruction) is XmlElement { self.grown(other.piece()); }
+
+    // This element with the attribute, which takes the place of the one that had its name.
+    plus(other is XmlAttribute) is XmlElement {
+        let wanted = other.name().expanded();
+        let place = (0..attributes.size()).reduce(-1) -> found, index {
+            if attributes[index].name().expanded() == wanted: index else: found;
+        };
+        XmlElement(
+            :name,
+            attributes: if place < 0: attributes + [other] else: attributes.replaced(place, other),
+            :nodes
+        );
+    }
+
+    // This element without the elements inside that have the name, or without the attribute after `@`; the same when there is none.
+    minus(name is string) is XmlElement {
+        if name.starts_with("@") {
+            let wanted = name.slice(1, name.length());
+            let by_namespace = wanted.starts_with("{");
+            return XmlElement(
+                name: self.name,
+                attributes: attributes.filter() -> attribute {
+                    (if by_namespace: attribute.name()
+                        .expanded() else: attribute.name().string()) != wanted;
+                },
+                :nodes
+            );
+        }
+        let by_namespace = name.starts_with("{");
+        XmlElement(name: self.name, :attributes, nodes: nodes.filter() -> node {
+            match node {
+                case XmlNode.element(element): !element.named(name, by_namespace);
+                else { true; }
+            }
+        });
+    }
+
+    // The element as a part of another.
+    piece() is XmlPiece { XmlPiece.node(XmlNode.element(self)); }
+
+    // The element as XML, with the namespaces that it needs and without white space of its own.
+    string() is string { XmlWriter(self, -1).text(); }
+
+    // The element as XML, one element on a line and no final line break. Where a text stands beside elements nothing is added.
+    pretty(indentation is int = 2) is string {
+        confirm indentation >= 0
+            else throw InvalidArgument.because("an indentation is zero or more spaces");
+        XmlWriter(self, indentation).text();
+    }
+
+    hidden grown(piece is XmlPiece) is XmlElement {
+        match piece {
+            case XmlPiece.node(node): self.holding(node);
+            case XmlPiece.attribute(attribute): self + attribute;
+        }
+    }
+
+    hidden holding(node is XmlNode) is XmlElement {
+        XmlElement(:name, :attributes, nodes: nodes + [node]);
+    }
+
+    hidden child(name is string) is Maybe<XmlElement> {
+        let by_namespace = name.starts_with("{");
+        for nodes -> node {
+            match node {
+                case XmlNode.element(element) {
+                    if element.named(name, by_namespace) {
+                        return Maybe.some(element);
+                    }
+                }
+                else {}
+            }
+        }
+        Maybe<XmlElement>.none;
+    }
+
+    // The value of the attribute that name has after its `@`.
+    hidden attribute(name is string) is Maybe<string> {
+        let wanted = name.slice(1, name.length());
+        let by_namespace = wanted.starts_with("{");
+        for attributes -> attribute {
+            let own = attribute.name();
+            if (if by_namespace: own.expanded() else: own.string()) == wanted {
+                return Maybe.some(attribute.value());
+            }
+        }
+        Maybe<string>.none;
+    }
+}
+
+// The nodes of an element that holds a text only.
+hidden object XmlOnlyText {
+    has text is string;
+
+    XmlOnlyText(text is string) {
+        self.text = text;
+    }
+
+    nodes() is @XmlNode {
+        let nothing is @XmlNode = [];
+        if text == "": nothing else: [XmlNode.text(text)];
+    }
+}
+
+// The parts of the element called name, sorted.
+hidden object XmlGiven {
+    has name is XmlName;
+    has attributes is @XmlAttribute;
+    has nodes is @XmlNode;
+
+    shows Parts {
+        name is XmlName { name; }
+
+        attributes is @XmlAttribute { attributes; }
+
+        nodes is @XmlNode { nodes; }
+    }
+
+    XmlGiven(name is XmlName, parts is ...XmlPart) {
+        let all is @XmlPart = parts...;
+        let no_attributes is @XmlAttribute = [];
+        let no_nodes is @XmlNode = [];
+        let marks = Cell(no_attributes);
+        let inside = Cell(no_nodes);
+        for all -> part {
+            match part.piece() {
+                case XmlPiece.attribute(attribute) { marks.replace(marks.value() + [attribute]); }
+                case XmlPiece.node(node) { inside.replace(inside.value() + [node]); }
+            }
+        }
+        let given = marks.value();
+        self.name = name;
+        attributes = if given.size() == 0
+            || (given.size() == 1 && name.prefix() == ""): given else: XmlOwn(name, given)
+            .attributes();
+        nodes = inside.value();
+    }
+}
+
+// Attributes that can stand together in the element called name: no two are one, and no prefix means two things.
+hidden object XmlOwn {
+    has given is @XmlAttribute;
+
+    XmlOwn(name is XmlName, attributes is @XmlAttribute) {
+        let names is @string = attributes.map() -> attribute { attribute.name().expanded(); };
+        let twice = XmlRepeated(names).index();
+        confirm twice < 0
+            else throw XmlError.duplicate_attribute(attributes[twice].name().string());
+        let first is %string:string = [name.prefix(): name.namespace()];
+        let meanings = Cell(first);
+        for attributes -> attribute {
+            let prefix = attribute.name().prefix();
+            if prefix != "" {
+                let meant = attribute.name().namespace();
+                let known = meanings.value()[prefix] else "";
+                confirm known == "" || known == meant
+                    else throw XmlError.unrepresentable(
+                        "the prefix " + prefix + " has two namespaces in one element"
+                    );
+                meanings.replace(meanings.value() + [prefix: meant]);
+            }
+        }
+        given = attributes;
+    }
+
+    attributes() is @XmlAttribute { given; }
+}
+
+// Where a name stands that an earlier one is equal to.
+hidden object XmlRepeated {
+    has names is @string;
+
+    XmlRepeated(names is @string) {
+        self.names = names;
+    }
+
+    index() is int {
+        return -1 if names.size() < 2;
+        if names.size() > 8 {
+            let nothing is %string:int = [:];
+            let places = (0..names.size())
+                .reduce(nothing) -> known, at { known + [names[at]: at]; };
+            return -1 if places.size() == names.size();
+        }
+        for 1..names.size() -> at {
+            for 0..at -> before {
+                if names[before] == names[at] {
+                    return at;
+                }
+            }
+        }
+        -1;
+    }
+}
+
+// A text read as something else.
+hidden object XmlValue {
+    has element, name, origin is string;
+
+    XmlValue(element is string, name is string, origin is string) {
+        self.element = element;
+        self.name = name;
+        self.origin = origin;
+    }
+
+    int() is int {
+        try {
+            Number(origin.trim()).int();
+        }
+        catch failure is StringsError {
+            throw self.wrong("an integer");
+        }
+    }
+
+    float() is float {
+        try {
+            Number(origin.trim()).float();
+        }
+        catch failure is StringsError {
+            throw self.wrong("a number");
+        }
+    }
+
+    number() is Decimal {
+        try {
+            Decimal(origin.trim());
+        }
+        catch failure is DecimalError {
+            throw self.wrong("a number");
+        }
+    }
+
+    boolean() is bool {
+        match origin.trim() {
+            case "true", "1": true;
+            case "false", "0": false;
+            else { throw self.wrong("true or false"); }
+        }
+    }
+
+    hidden wrong(expected is string) is XmlError {
+        XmlError.wrong_value(element, name, expected, origin);
+    }
+}
+
+// The reading of a child or of an attribute that may be absent. None when there is none; a value that is there has to fit.
+object XmlMaybeReader {
+    has element, name is string;
+    has child is Maybe<XmlElement>;
+    has value is Maybe<string>;
+
+    // For maybe(name) of an element.
+    XmlMaybeReader(:element, :name, :child, :value);
+
+    // Whether it is there.
+    present() is bool { value != Maybe<string>.none; }
+
+    // The child element; an attribute is none.
+    get() is Maybe<XmlElement> { child; }
+
+    // Its text.
+    text() is Maybe<string> { value; }
+
+    // Its text as an integer.
+    int() is Maybe<int> {
+        match value {
+            case Maybe.some(text): Maybe.some(XmlValue(element, name, text).int());
+            case Maybe.none: Maybe<int>.none;
+        }
+    }
+
+    // Its text as a float.
+    float() is Maybe<float> {
+        match value {
+            case Maybe.some(text): Maybe.some(XmlValue(element, name, text).float());
+            case Maybe.none: Maybe<float>.none;
+        }
+    }
+
+    // Its text as an exact decimal number.
+    number() is Maybe<Decimal> {
+        match value {
+            case Maybe.some(text): Maybe.some(XmlValue(element, name, text).number());
+            case Maybe.none: Maybe<Decimal>.none;
+        }
+    }
+
+    // Its text as true or false.
+    boolean() is Maybe<bool> {
+        match value {
+            case Maybe.some(text): Maybe.some(XmlValue(element, name, text).boolean());
+            case Maybe.none: Maybe<bool>.none;
+        }
+    }
+}
+
+// A whole document: the declaration, then the element.
+//
+// ```okkama
+// XmlDocument(XmlElement("feed")).string();    // <?xml version="1.0" encoding="UTF-8"?><feed/>
+// ```
+object XmlDocument {
+    has root is XmlElement;
+
+    // The document whose only element is root.
+    XmlDocument(root is XmlElement) {
+        self.root = root;
+    }
+
+    // Its element.
+    root() is XmlElement { root; }
+
+    // The document as XML in UTF-8.
+    string() is string { "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + root.string(); }
+
+    // The document with one element on a line and no final line break.
+    pretty(indentation is int = 2) is string {
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + root.pretty(indentation);
+    }
+}
+
+// One element written with all that is in it. A prefix is declared once, in the outermost element; where it means something else further in,
+// it is declared there again.
+hidden object XmlWriter {
+    has root is XmlElement;
+    has indentation is int;
+    has pieces is ByteBuffer;
+    has made is Atomic<%string:string>;
+
+    XmlWriter(root is XmlElement, indentation is int) {
+        self.root = root;
+        self.indentation = indentation;
+        pieces = ByteBuffer();
+        let nothing is %string:string = [:];
+        made = Atomic(nothing);
+    }
+
+    text() is string {
+        let nothing is %string:string = [:];
+        let used = Cell(nothing);
+        let bare = Cell(@string());
+        self.gather(root, used, bare);
+        for bare.value() -> namespace {
+            if !made.value().has(namespace) {
+                let prefix = self.fresh(used.value());
+                made.replace(made.value() + [namespace: prefix]);
+                used.replace(used.value() + [prefix: namespace]);
+            }
+        }
+        self.element(root, nothing, used.value(), 0);
+        let bytes = pieces.content();
+        bytes_text(bytes, 0, bytes.size());
+    }
+
+    // The prefixes of the tree with what each means first, and the namespaces of attributes that have no prefix.
+    hidden gather(
+        element is XmlElement,
+        used is Cell<%string:string>,
+        bare is Cell<@string>
+    ) is void {
+        self.noted(element.name(), used);
+        for element.attributes() -> attribute {
+            let name = attribute.name();
+            if name.prefix() != "" {
+                self.noted(name, used);
+            }
+            else if name.namespace() != "" {
+                bare.replace(bare.value() + [name.namespace()]);
+            }
+        }
+        for element.nodes() -> node {
+            match node {
+                case XmlNode.element(inner) { self.gather(inner, used, bare); }
+                else {}
+            }
+        }
+    }
+
+    hidden noted(name is XmlName, used is Cell<%string:string>) is void {
+        let prefix = name.prefix();
+        if prefix != "" && prefix != "xml" && !used.value().has(prefix) {
+            used.replace(used.value() + [prefix: name.namespace()]);
+        }
+    }
+
+    hidden fresh(taken is %string:string) is string {
+        for 1..(taken.size() + 2) -> number {
+            let prefix = "ns" + number.string();
+            if !taken.has(prefix) {
+                return prefix;
+            }
+        }
+        panic "one of them is free";
+    }
+
+    // element at a depth. scope says what each prefix means around it, and only those that mean something; declared has the prefixes to
+    // declare here, used in this tag or not.
+    hidden element(
+        element is XmlElement,
+        scope is %string:string,
+        declared is %string:string,
+        depth is int
+    ) is void {
+        let name = element.name();
+        let written = name.string();
+        let attributes = element.attributes();
+        let plain = scope.size() == 0 && declared.size() == 0 && name.namespace() == "";
+        let here = if plain: scope else: (if declared.size() == 0: self.meaning(
+            scope,
+            name,
+            attributes
+        ) else: declared + [name.prefix(): name.namespace()]);
+        let opening = if attributes.size() == 0 && plain: "<" + written else: "<" + written +
+            (if plain: "" else: self.declarations(scope, here)) + self.attributes(attributes);
+        let nodes = element.nodes();
+        if nodes.size() == 0 {
+            pieces <- (opening + "/>");
+            return;
+        }
+        if nodes.size() == 1 {
+            match nodes[0] {
+                case XmlNode.text(text) {
+                    pieces <- (opening + ">" + self.escaped(text) + "</" + written + ">");
+                    return;
+                }
+                else {}
+            }
+        }
+        pieces <- (opening + ">");
+        let nothing is %string:string = [:];
+        let apart = indentation >= 0 && self.apart(nodes);
+        let line = if apart: "\n" + " ".repeat(indentation * (depth + 1)) else: "";
+        for nodes -> node {
+            next if apart && self.blank(node);
+            if apart {
+                pieces <- line;
+            }
+            match node {
+                case XmlNode.element(inner) { self.element(inner, here, nothing, depth + 1); }
+                case XmlNode.text(text) { pieces <- self.escaped(text); }
+                case XmlNode.comment(text) { pieces <- ("<!--" + text + "-->"); }
+                case XmlNode.instruction(target, data) {
+                    pieces <- ("<?" + target + (if data == "": "" else: " " + data) + "?>");
+                }
+            }
+        }
+        pieces <- ((if apart: "\n" + " ".repeat(indentation * depth) else: "") + "</" + written +
+            ">");
+    }
+
+    // What the prefixes mean inside a tag.
+    hidden meaning(
+        scope is %string:string,
+        name is XmlName,
+        attributes is @XmlAttribute
+    ) is %string:string {
+        let now = Cell(scope);
+        if (scope[name.prefix()] else "") != name.namespace() && name.prefix() != "xml" {
+            now.replace(scope + [name.prefix(): name.namespace()]);
+        }
+        for attributes -> attribute {
+            let own = attribute.name();
+            let prefix = self.prefix(own);
+            if prefix != "" && prefix != "xml" && (now.value()[prefix] else "") != own.namespace() {
+                now.replace(now.value() + [prefix: own.namespace()]);
+            }
+        }
+        now.value();
+    }
+
+    hidden declarations(scope is %string:string, here is %string:string) is string {
+        return "" if scope == here;
+        let texts is @string = here.keys().map() -> prefix {
+            let namespace = here[prefix] else "";
+            if (scope[prefix] else "") == namespace || prefix == "xml": "" else: " xmlns" +
+                (if prefix == "": "" else: ":" + prefix) + "=\"" + self.quoted(namespace) + "\"";
+        };
+        texts.join("");
+    }
+
+    // The prefix that an attribute is written with: its own, or the one made for its namespace.
+    hidden prefix(name is XmlName) is string {
+        if name.prefix() != ""
+            || name.namespace() == "": name.prefix() else: made.value()[name.namespace()] else "";
+    }
+
+    hidden attributes(given is @XmlAttribute) is string {
+        let texts is @string = given.map() -> attribute {
+            let name = attribute.name();
+            let prefix = self.prefix(name);
+            " " + (if prefix == "": name.local() else: prefix + ":" + name.local()) + "=\"" +
+                self.quoted(attribute.value()) + "\"";
+        };
+        texts.join("");
+    }
+
+    // Whether each node can stand on a line of its own: there is no text among them but white space, and there is something else.
+    hidden apart(nodes is @XmlNode) is bool {
+        let solid = Cell(false);
+        for nodes -> node {
+            match node {
+                case XmlNode.text(_) {
+                    if !self.blank(node) {
+                        return false;
+                    }
+                }
+                else { solid.replace(true); }
+            }
+        }
+        solid.value();
+    }
+
+    hidden blank(node is XmlNode) is bool {
+        match node {
+            case XmlNode.text(text): text.trim() == "";
+            else { false; }
+        }
+    }
+
+    hidden escaped(value is string) is string {
+        let marked = html_escaped(value, false);
+        let text = if marked == "": value else: marked;
+        if text.contains("\r"): text.replace("\r", "&#13;") else: text;
+    }
+
+    hidden quoted(value is string) is string {
+        let marked = html_escaped(value, true);
+        let text = if marked == "": value else: marked;
+        if text =~ m/[\t\n\r]/ {
+            return text.replace("\t", "&#9;").replace("\n", "&#10;").replace("\r", "&#13;");
+        }
+        text;
+    }
+}
+
+// A document read from its text.
+//
+// ```okkama
+// let feed = ParsedXml("<feed/>").root();
+// let small = ParsedXml("<feed/>", maximum_depth: 8, maximum_items: 1000, maximum_size: 65536).root();
+// ```
+object ParsedXml {
+    has origin is string;
+    has maximum_depth, maximum_items, maximum_size is int;
+
+    // Reads origin within these limits.
+    ParsedXml(
+        origin is string,
+        maximum_depth is int = 256,
+        maximum_items is int = 1048576,
+        maximum_size is int = 67108864
+    ) {
+        confirm maximum_depth > 0 && maximum_items > 0 && maximum_size > 0
+            else throw InvalidArgument.because("the limits of an XML document are positive");
+        self.origin = origin;
+        self.maximum_depth = maximum_depth;
+        self.maximum_items = maximum_items;
+        self.maximum_size = maximum_size;
+    }
+
+    // Its element. Comments and instructions outside it are left out.
+    root() is XmlElement {
+        let bytes = Utf8Encoded(origin).bytes();
+        confirm bytes.size() <= maximum_size
+            else throw XmlError.too_large(bytes.size(), maximum_size);
+        // Every line end is one line feed for a reader of XML (2.11).
+        let plain = if origin.contains("\r"): origin.replace("\r\n", "\n")
+            .replace("\r", "\n") else: origin;
+        let read = if plain == origin: bytes else: Utf8Encoded(plain).bytes();
+        let reader = XmlReader(origin: read, :maximum_depth, :maximum_items);
+        try {
+            reader.document(plain);
+        }
+        catch XmlStop.at(offset, reason) {
+            let before = bytes_text(read, 0, offset).split("\n");
+            throw XmlError.malformed(
+                self.given(offset, bytes),
+                before.size(),
+                before[before.size() - 1].length() + 1,
+                reason
+            );
+        }
+        catch XmlError.too_deep(offset, limit) {
+            throw XmlError.too_deep(self.given(offset, bytes), limit);
+        }
+        catch XmlError.too_many_items(offset, limit) {
+            throw XmlError.too_many_items(self.given(offset, bytes), limit);
+        }
+    }
+
+    // The place in the given text of one in the text whose line ends are line feeds: a CR before an LF is not in the second.
+    hidden given(offset is int, bytes is @byte) is int {
+        let left = Cell(offset);
+        for 0..bytes.size() -> at {
+            let dropped = bytes[at].int() == 13
+                && at + 1 < bytes.size()
+                && bytes[at + 1].int() == 10;
+            if !dropped {
+                if left.value() == 0 {
+                    return at;
+                }
+                left.replace(left.value() - 1);
+            }
+        }
+        bytes.size();
+    }
+}
+
+// What is wrong, at an offset of the text that is read.
+hidden enum XmlStop is Error = (at(offset is int, reason is string));
+
+// What the prefixes mean at a place of the document, and the names that were resolved there: a document says the same few over and over.
+hidden object XmlScope {
+    has meanings is %string:string;
+    has elements, attributes is Atomic<%string:XmlName>;
+
+    XmlScope(meanings is %string:string) {
+        self.meanings = meanings;
+        let nothing is %string:XmlName = [:];
+        elements = Atomic(nothing);
+        attributes = Atomic(nothing);
+    }
+
+    meanings() is %string:string { meanings; }
+
+    // The name of an element as it is written. An element without a prefix is in the default namespace.
+    element(written is string) is XmlName {
+        return elements.value()[written] else self.learned(written, true);
+    }
+
+    // The name of an attribute as it is written. One without a prefix is in no namespace.
+    attribute(written is string) is XmlName {
+        return attributes.value()[written] else self.learned(written, false);
+    }
+
+    hidden learned(written is string, element is bool) is XmlName {
+        let parts = written.split(":");
+        confirm parts.size() <= 2
+            else throw XmlError.unrepresentable("a name with two colons, `" + written + "`");
+        let prefix = if parts.size() == 2: parts[0] else: "";
+        let namespace = if prefix == "" && !element: "" else: meanings[prefix] else "";
+        confirm prefix == "" || namespace != ""
+            else throw XmlError.unrepresentable("the prefix " + prefix + " is not declared");
+        confirm prefix != "" || parts.size() == 1
+            else throw XmlError.unrepresentable("`" + written + "` is no name");
+        let name = if namespace == "": XmlName(written) else: XmlName(
+            :namespace,
+            local: parts[parts.size() - 1],
+            :prefix
+        );
+        if element {
+            elements.replace(elements.value() + [written: name]);
+        }
+        else {
+            attributes.replace(attributes.value() + [written: name]);
+        }
+        name;
+    }
+}
+
+// An attribute as a tag has it: its name as it is written, its value read, and where it stands.
+hidden object XmlGivenAttribute {
+    has name, value is string;
+    has place is int;
+
+    XmlGivenAttribute(name is string, value is string, place is int) {
+        self.name = name;
+        self.value = value;
+        self.place = place;
+    }
+
+    shows Given {
+        name is string { name; }
+
+        value is string { value; }
+
+        place is int { place; }
+    }
+
+    // Whether it declares a namespace.
+    declares() is bool { name == "xmlns" || name.starts_with("xmlns:"); }
+
+    // Whether it has to do with namespaces.
+    special() is bool { name == "xmlns" || name.contains(":"); }
+}
+
+// One reading of a document, over its bytes.
+hidden object XmlReader {
+    has origin is @byte;
+    has size, maximum_depth, maximum_items is int;
+    has position, items is Atomic<int>;
+
+    XmlReader(origin is @byte, maximum_depth is int, maximum_items is int) {
+        self.origin = origin;
+        size = origin.size();
+        self.maximum_depth = maximum_depth;
+        self.maximum_items = maximum_items;
+        position = Atomic(0);
+        items = Atomic(0);
+    }
+
+    // The element of the document, which text says too.
+    document(text is string) is XmlElement {
+        self.allowed(text);
+        // A byte order mark is allowed and means nothing.
+        let start = if self.word(0, @byte(239, 187, 191)): 3 else: 0;
+        position.replace(start);
+        if self.word(start, @byte(60, 63, 120, 109, 108)) && self.space(self.code(start + 5)) {
+            let end = self.find(@byte(63, 62), start, "the declaration does not end", start) + 2;
+            let good = bytes_text(
+                origin,
+                start,
+                end
+            ) =~ m/^<\?xml\s+version\s*=\s*(?:\x{22}1\.[0-9]+\x{22}|\x{27}1\.[0-9]+\x{27})(?:\s+encoding\s*=\s*(?:\x{22}[A-Za-z][A-Za-z0-9._\-]*\x{22}|\x{27}[A-Za-z][A-Za-z0-9._\-]*\x{27}))?(?:\s+standalone\s*=\s*(?:\x{22}(?:yes|no)\x{22}|\x{27}(?:yes|no)\x{27}))?\s*\?>$/;
+            confirm good else throw XmlStop.at(start, "a wrong declaration");
+            position.replace(end);
+        }
+        self.outside(true);
+        confirm self.code(position.value()) == 60 && self.code(position.value() + 1) != 33
+            else throw XmlStop.at(
+                position.value(),
+                if position.value() == size: "no element" else: "a text outside the element"
+            );
+        let nothing is %string:string = ["": "", "xml": XML_NAMESPACE];
+        let root = self.element(XmlScope(nothing), 1);
+        self.outside(false);
+        let end = position.value();
+        confirm end == size
+            else throw XmlStop.at(
+                end,
+                if self.code(end) == 60: "a second element" else: "a text outside the element"
+            );
+        root;
+    }
+
+    // All characters are those of XML: no control but a tab and line ends, no U+FFFE and U+FFFF.
+    hidden allowed(text is string) is void {
+        if text =~ m/[\x{0}-\x{8}\x{B}-\x{1F}\x{FFFE}\x{FFFF}]/ {
+            for 0..size -> at {
+                let code = origin[at].int();
+                confirm code >= 32 || code == 10 || code == 9
+                    else throw XmlStop.at(at, "a control character");
+                confirm code != 239 || origin[at + 1].int() != 191 || origin[at + 2].int() < 190
+                    else throw XmlStop.at(at, "a character that is none");
+            }
+        }
+    }
+
+    hidden code(at is int) is int {
+        if at < size: origin[at].int() else: -1;
+    }
+
+    hidden word(at is int, word is @byte) is bool {
+        at + word.size() <= size && origin.slice(at, at + word.size()) == word;
+    }
+
+    hidden space(code is int) is bool { code == 32 || code == 10 || code == 9; }
+
+    // Where pattern next stands from `from`; without one the reason is given at `at`.
+    hidden find(pattern is @byte, from is int, reason is string, at is int) is int {
+        let found = bytes_find(origin, pattern, from);
+        confirm found >= 0 else throw XmlStop.at(at, reason);
+        found;
+    }
+
+    // Past white space from `from`.
+    hidden solid(from is int) is int {
+        for from..size -> at {
+            if !self.space(origin[at].int()) {
+                return at;
+            }
+        }
+        size;
+    }
+
+    // Where code next stands from `from`, or the end.
+    hidden until(from is int, code is int) is int {
+        for from..size -> at {
+            if origin[at].int() == code {
+                return at;
+            }
+        }
+        size;
+    }
+
+    // Where the name at `from` ends. Whether it is one its XmlName says.
+    hidden name_end(from is int) is int {
+        for from..size -> at {
+            let code = origin[at].int();
+            if code <= 32
+                || code == 62
+                || code == 47
+                || code == 61
+                || code == 60
+                || code == 34
+                || code == 39 {
+                return at;
+            }
+        }
+        size;
+    }
+
+    hidden count(at is int) is void {
+        let known = items.value();
+        confirm known < maximum_items else throw XmlError.too_many_items(at, maximum_items);
+        items.replace(known + 1);
+    }
+
+    // ---- outside the element ----
+
+    // Past white space, comments, instructions and, before the element, a DOCTYPE.
+    hidden outside(before is bool) is void {
+        let typed = Cell(!before);
+        loop {
+            let at = self.solid(position.value());
+            position.replace(at);
+            last if self.code(at) != 60;
+            let second = self.code(at + 1);
+            if second == 63 {
+                self.instruction(at);
+            }
+            else if second == 33 && self.code(at + 2) == 45 {
+                self.comment(at);
+            }
+            else if second == 33 && self.word(at, @byte(60, 33, 68, 79, 67, 84, 89, 80, 69)) {
+                confirm !typed.value()
+                    else throw XmlStop.at(
+                        at,
+                        if before: "a second DOCTYPE" else: "a DOCTYPE after the element"
+                    );
+                typed.replace(true);
+                self.doctype(at);
+            }
+            else {
+                last;
+            }
+        }
+    }
+
+    hidden doctype(start is int) is void {
+        let quote = Cell(-1);
+        for start..size -> at {
+            let code = origin[at].int();
+            if quote.value() >= 0 {
+                if code == quote.value() {
+                    quote.replace(-1);
+                }
+            }
+            else if code == 34 || code == 39 {
+                quote.replace(code);
+            }
+            else if code == 91 {
+                throw XmlStop.at(at, "a DTD inside the document");
+            }
+            else if code == 62 {
+                let good = bytes_text(
+                    origin,
+                    start,
+                    at + 1
+                ) =~ m/^<!DOCTYPE\s+[A-Za-z_\x{80}-\x{10FFFF}][A-Za-z0-9_.\-\x{80}-\x{10FFFF}]*(?::[A-Za-z_\x{80}-\x{10FFFF}][A-Za-z0-9_.\-\x{80}-\x{10FFFF}]*)?(?:\s+SYSTEM\s+(?:\x{22}[^\x{22}]*\x{22}|\x{27}[^\x{27}]*\x{27})|\s+PUBLIC\s+(?:\x{22}[^\x{22}]*\x{22}|\x{27}[^\x{27}]*\x{27})\s+(?:\x{22}[^\x{22}]*\x{22}|\x{27}[^\x{27}]*\x{27}))?\s*>$/;
+                confirm good else throw XmlStop.at(start, "a wrong DOCTYPE");
+                position.replace(at + 1);
+                return;
+            }
+        }
+        throw XmlStop.at(start, "the DOCTYPE does not end");
+    }
+
+    // The instruction at start, and past it.
+    hidden instruction(start is int) is XmlNode {
+        let end = self.find(@byte(63, 62), start + 2, "the instruction does not end", start);
+        let inside = bytes_text(origin, start + 2, end);
+        let blank = inside.length() - inside.trim_start().length();
+        let gap = self.name_end(start + 2);
+        let target = bytes_text(origin, start + 2, if gap < end: gap else: end);
+        confirm blank == 0 && XmlWord(target).good()
+            else throw XmlStop.at(start, "an instruction without a name");
+        confirm target.lower() != "xml"
+            else throw XmlStop.at(start, "a declaration that is not at the start");
+        confirm gap >= end || self.space(self.code(gap))
+            else throw XmlStop.at(gap, "expected a space after the name");
+        position.replace(end + 2);
+        let from = self.solid(gap);
+        XmlNode.instruction(target, if from < end: bytes_text(origin, from, end) else: "");
+    }
+
+    // The comment at start, and past it.
+    hidden comment(start is int) is XmlNode {
+        confirm self.code(start + 2) == 45 && self.code(start + 3) == 45
+            else throw XmlStop.at(start, "expected <!--");
+        let end = self.find(@byte(45, 45), start + 4, "the comment does not end", start);
+        confirm self.code(end + 2) == 62 else throw XmlStop.at(end, "-- inside a comment");
+        position.replace(end + 3);
+        XmlNode.comment(bytes_text(origin, start + 4, end));
+    }
+
+    // ---- the element ----
+
+    // A name that scope resolves; a wrong one is at `at`.
+    hidden resolved(scope is XmlScope, written is string, element is bool, at is int) is XmlName {
+        try {
+            if element: scope.element(written) else: scope.attribute(written);
+        }
+        catch XmlError.unrepresentable(reason) {
+            throw XmlStop.at(at, reason);
+        }
+    }
+
+    // The element at the position, which is that of its `<`, and past it.
+    hidden element(outer is XmlScope, depth is int) is XmlElement {
+        let start = position.value();
+        confirm depth <= maximum_depth else throw XmlError.too_deep(start, maximum_depth);
+        self.count(start);
+        let end = self.name_end(start + 1);
+        confirm end > start + 1 else throw XmlStop.at(start, "expected a name after <");
+        let written = bytes_text(origin, start + 1, end);
+        position.replace(end);
+        let nothing is @XmlAttribute = [];
+        if self.code(end) == 62 {
+            position.replace(end + 1);
+            let name = self.resolved(outer, written, true, start + 1);
+            let nodes = self.content(outer, start, end - start - 1, depth);
+            return XmlElement(:name, attributes: nothing, :nodes);
+        }
+        let given = self.given();
+        let special = self.special(given);
+        let scope = if special: self.opened(outer, given) else: outer;
+        let name = self.resolved(scope, written, true, start + 1);
+        let attributes = if given.size() == 0: nothing else: self.attributes(scope, given, special);
+        let close = position.value();
+        if self.code(close) == 47 {
+            confirm self.code(close + 1) == 62 else throw XmlStop.at(close, "expected />");
+            position.replace(close + 2);
+            let empty is @XmlNode = [];
+            return XmlElement(:name, :attributes, nodes: empty);
+        }
+        confirm self.code(close) == 62
+            else throw XmlStop.at(start, "the tag <" + written + " does not end");
+        position.replace(close + 1);
+        let nodes = self.content(scope, start, end - start - 1, depth);
+        XmlElement(:name, :attributes, :nodes);
+    }
+
+    // The attributes of a tag as they are written.
+    hidden given() is @XmlGivenAttribute {
+        let nothing is @XmlGivenAttribute = [];
+        let found = Cell(nothing);
+        loop {
+            let before = position.value();
+            let at = self.solid(before);
+            let code = self.code(at);
+            if code == 62 || code == 47 || code < 0 {
+                position.replace(at);
+                return found.value();
+            }
+            confirm at > before else throw XmlStop.at(at, "expected a space before an attribute");
+            let end = self.name_end(at);
+            confirm end > at else throw XmlStop.at(at, "expected the name of an attribute");
+            self.count(at);
+            let name = bytes_text(origin, at, end);
+            let equals = self.solid(end);
+            confirm self.code(equals) == 61
+                else throw XmlStop.at(equals, "expected = after " + name);
+            let from = self.solid(equals + 1);
+            let quote = self.code(from);
+            confirm quote == 34 || quote == 39
+                else throw XmlStop.at(from, "expected a value in quotes");
+            let close = self.until(from + 1, quote);
+            confirm close < size
+                else throw XmlStop.at(from, "the value of " + name + " does not end");
+            found.replace(
+                found.value() + [XmlGivenAttribute(name, self.value(from + 1, close, true), at)]
+            );
+            position.replace(close + 1);
+        }
+    }
+
+    // Whether one of them has to do with namespaces.
+    hidden special(given is @XmlGivenAttribute) is bool {
+        for given -> one {
+            if one.special() {
+                return true;
+            }
+        }
+        false;
+    }
+
+    // The scope inside a tag: the outer one, or one with the namespaces that the tag declares.
+    hidden opened(outer is XmlScope, given is @XmlGivenAttribute) is XmlScope {
+        let meanings = Cell(outer.meanings());
+        for given -> one {
+            next if !one.declares();
+            let name = one::Given::name;
+            let namespace = one::Given::value;
+            let prefix = if name == "xmlns": "" else: name.slice(6, name.length());
+            confirm name == "xmlns"
+                || (XmlWord(prefix).good() && namespace != "" && prefix != "xmlns")
+                else throw XmlStop.at(one::Given::place, "a wrong declaration of a prefix");
+            confirm (prefix == "xml") == (namespace == XML_NAMESPACE)
+                && namespace != XMLNS_NAMESPACE
+                else throw XmlStop.at(one::Given::place, "a reserved namespace");
+            meanings.replace(meanings.value() + [prefix: namespace]);
+        }
+        if given.find() -> one {
+            one.declares();
+        } == Maybe<XmlGivenAttribute>.none: outer else: XmlScope(meanings.value());
+    }
+
+    // The attributes of a tag with their names resolved; those that declare namespaces are none.
+    hidden attributes(
+        scope is XmlScope,
+        given is @XmlGivenAttribute,
+        special is bool
+    ) is @XmlAttribute {
+        if given.size() > 1 {
+            let twice = XmlRepeated(given.map() -> one { one::Given::name; }).index();
+            confirm twice < 0
+                else throw XmlStop.at(
+                    given[twice]::Given::place,
+                    "a second attribute " + given[twice]::Given::name
+                );
+        }
+        let own = if special: given.filter() -> one { !one.declares(); } else: given;
+        let found is @XmlAttribute = own.map() -> one {
+            XmlAttribute(
+                self.resolved(scope, one::Given::name, false, one::Given::place),
+                one::Given::value
+            );
+        };
+        if special && found.size() > 1 {
+            let twice = XmlRepeated(found.map() -> attribute { attribute.name().expanded(); })
+                .index();
+            confirm twice < 0
+                else throw XmlStop.at(
+                    own[twice]::Given::place,
+                    "a second attribute " + found[twice].name().expanded()
+                );
+        }
+        found;
+    }
+
+    // What stands between the tags of the element that begins at start, and past its end tag.
+    hidden content(scope is XmlScope, start is int, width is int, depth is int) is @XmlNode {
+        let none_yet is @XmlNode = [];
+        let nodes = Cell(none_yet);
+        // A text that CDATA sections go on with.
+        let pending = Cell("");
+        loop {
+            let at = position.value();
+            let code = self.code(at);
+            if code != 60 {
+                confirm code >= 0
+                    else throw XmlStop.at(
+                        start,
+                        "<" + bytes_text(origin, start + 1, start + 1 + width) + "> is not closed"
+                    );
+                let text = self.text(at);
+                if pending.value() == "" {
+                    pending.replace(text);
+                }
+                else {
+                    pending.replace(pending.value() + text);
+                }
+                next;
+            }
+            let second = self.code(at + 1);
+            if second == 33 && self.word(at + 2, @byte(91, 67, 68, 65, 84, 65, 91)) {
+                let end = self.find(@byte(93, 93, 62), at, "the CDATA section does not end", at);
+                pending.replace(pending.value() + bytes_text(origin, at + 9, end));
+                position.replace(end + 3);
+                next;
+            }
+            if pending.value() != "" {
+                self.count(at);
+                nodes.replace(nodes.value() + [XmlNode.text(pending.value())]);
+                pending.replace("");
+            }
+            if second == 47 {
+                self.closed(at, start, width);
+                return nodes.value();
+            }
+            if second == 33 {
+                self.count(at);
+                nodes.replace(nodes.value() + [self.comment(at)]);
+            }
+            else if second == 63 {
+                self.count(at);
+                nodes.replace(nodes.value() + [self.instruction(at)]);
+            }
+            else {
+                nodes.replace(nodes.value() + [XmlNode.element(self.element(scope, depth + 1))]);
+            }
+        }
+    }
+
+    // Past the end tag at `at`, which has to be that of the element at start.
+    hidden closed(at is int, start is int, width is int) is void {
+        let end = at + 2 + width;
+        if !self.same(at + 2, start + 1, width) || self.name_end(end) != end {
+            throw XmlStop.at(
+                at,
+                "</" + bytes_text(origin, at + 2, self.name_end(at + 2)) + "> closes <" +
+                    bytes_text(origin, start + 1, start + 1 + width) + ">"
+            );
+        }
+        let after = if self.code(end) == 62: end else: self.solid(end);
+        confirm self.code(after) == 62 else throw XmlStop.at(at, "the end tag does not end");
+        position.replace(after + 1);
+    }
+
+    hidden same(one is int, other is int, width is int) is bool {
+        return false if one + width > size;
+        for 0..width -> index {
+            if origin[one + index] != origin[other + index] {
+                return false;
+            }
+        }
+        true;
+    }
+
+    // The text between tags that begins at start, and past it.
+    hidden text(start is int) is string {
+        for start..size -> at {
+            let code = origin[at].int();
+            if code == 60 {
+                position.replace(at);
+                return bytes_text(origin, start, at);
+            }
+            if code == 38 || code == 62 {
+                let end = self.until(at, 60);
+                position.replace(end);
+                return self.value(start, end, false);
+            }
+        }
+        position.replace(size);
+        bytes_text(origin, start, size);
+    }
+
+    // The text from `from` to `to` with its references read: the value of an attribute, or a text between tags.
+    hidden value(from is int, to is int, attribute is bool) is string {
+        let plain = Cell(true);
+        for from..to -> at {
+            let code = origin[at].int();
+            if code == 38
+                || (attribute && (code == 60 || code < 32))
+                || (!attribute && code == 62) {
+                plain.replace(false);
+                last;
+            }
+        }
+        let written = bytes_text(origin, from, to);
+        return written if plain.value();
+        if attribute {
+            let wrong = self.until(from, 60);
+            confirm wrong >= to else throw XmlStop.at(wrong, "< inside a value");
+        }
+        else {
+            let wrong = bytes_find(origin, @byte(93, 93, 62), from);
+            confirm wrong < 0 || wrong >= to else throw XmlStop.at(wrong, "]]> inside a text");
+        }
+        // White space in a value is a space, unless it comes from a reference (3.3.3).
+        let even = if attribute: written.replace("\n", " ").replace("\t", " ") else: written;
+        let pieces = even.split("&");
+        let read is @string = (0..pieces.size()).map() -> index {
+            let piece = pieces[index];
+            if index == 0: piece else: self.referred(piece, pieces, index, from);
+        };
+        read.join("");
+    }
+
+    // A piece that stood after an `&`: what its reference means, and the rest.
+    hidden referred(piece is string, pieces is @string, index is int, from is int) is string {
+        let close = piece.find(";") else -1;
+        let name = if close < 0: "" else: piece.slice(0, close);
+        let meant = match name {
+            case "lt": "<";
+            case "gt": ">";
+            case "amp": "&";
+            case "quot": "\"";
+            case "apos": "'";
+            else { self.character(name); }
+        };
+        if meant == "" {
+            let at = from + Utf8Encoded(pieces.take(index).join("&")).bytes().size();
+            throw XmlStop.at(
+                at,
+                if close < 0: "an & that is no reference" else: "an unknown reference &" + name +
+                    ";"
+            );
+        }
+        meant + piece.slice(close + 1, piece.length());
+    }
+
+    // The character of `#65` or `#x41`, "" for what is none.
+    hidden character(name is string) is string {
+        let code = if name =~ m/^#x[0-9A-Fa-f]{1,8}$/: int_parse(
+            name.slice(2, name.length()),
+            16
+        ) else: (if name =~ m/^#[0-9]{1,10}$/: int_parse(name.slice(1, name.length()), 10) else: 0);
+        let good = code == 9
+            || code == 10
+            || code == 13
+            || (code >= 32 && code <= 55295)
+            || (code >= 57344 && code <= 65533)
+            || (code >= 65536 && code <= 1114111);
+        if good: code.char().string() else: "";
+    }
+}
+
+hidden const ATOM = "http://www.w3.org/2005/Atom";
+
+// What the reader says of a text: the element written back, or the place and the reason.
+hidden object XmlRead {
+    has origin is string;
+    has maximum_depth, maximum_items is int;
+
+    XmlRead(origin is string, maximum_depth is int = 256, maximum_items is int = 1000) {
+        self.origin = origin;
+        self.maximum_depth = maximum_depth;
+        self.maximum_items = maximum_items;
+    }
+
+    string() is string {
+        try {
+            ParsedXml(origin, :maximum_depth, :maximum_items).root().string();
+        }
+        catch XmlError.malformed(offset, line, column, reason) {
+            offset.string() + " " + line.string() + ":" + column.string() + " " + reason;
+        }
+        catch XmlError.too_deep(offset, limit) {
+            offset.string() + " deeper than " + limit.string();
+        }
+        catch XmlError.too_many_items(offset, limit) {
+            offset.string() + " more than " + limit.string();
+        }
+    }
+}
+
+test "a document is read by the names of its elements and attributes" {
+    let feed = ParsedXml("<?xml version=\"1.0\"?>\n<rss version=\"2.0\"><channel>\n" +
+        "<item id=\" 7 \"><title>Tea &amp; cake</title><price>12.50</price><new>1</new></item>\n" +
+        "<item><title><![CDATA[<b>Чай</b>]]></title></item>" + "<!--end--></channel></rss>\n").root();
+    test.is(feed.name().string(), "rss");
+    test.is(feed.float("@version"), 2.0);
+    let items = feed.get("channel").list("item");
+    test.is(items.size(), 2);
+    test.is(feed.get("channel").items().size(), 2);
+    test.is(items[0].int("@id"), 7);
+    test.is(items[0].text("@id"), " 7 ");
+    test.is(items[0].text("title"), "Tea & cake");
+    test.is(items[0].number("price").string(), "12.5");
+    test.ok(items[0].boolean("new"));
+    test.is(items[0].get("price").float(), 12.5);
+    test.is(items[1].text("title"), "<b>Чай</b>");
+    test.ok(items[0].has("@id") && !items[1].has("@id"));
+    test.ok(items[0].has("price") && !items[1].has("price"));
+    test.is(items[1].list("price").size(), 0);
+    test.is(ParsedXml("<p>a <b>bold</b> <!--no-->word</p>").root().text(), "a bold word");
+}
+
+test "a part that may be absent is read by maybe" {
+    let item = ParsedXml("<item id=\"7\"><price>12</price><new>false</new><size>big</size></item>")
+        .root();
+    test.is(item.maybe("@id").int(), Maybe.some(7));
+    test.is(item.maybe("@lang").text() else "en", "en");
+    test.is(item.maybe("price").float(), Maybe.some(12.0));
+    test.is(item.maybe("price").number(), Maybe.some(Decimal(12)));
+    test.is(item.maybe("price").get(), Maybe.some(XmlElement("price", 12)));
+    test.is(item.maybe("@id").get(), Maybe<XmlElement>.none);
+    test.is(item.maybe("new").boolean(), Maybe.some(false));
+    test.is(item.maybe("old").boolean(), Maybe<bool>.none);
+    test.is(item.maybe("old").int(), Maybe<int>.none);
+    test.is(item.maybe("old").float(), Maybe<float>.none);
+    test.is(item.maybe("old").number(), Maybe<Decimal>.none);
+    let price is XmlMaybeReader = item.maybe("price");
+    test.ok(price.present() && !item.maybe("old").present());
+    test.throws(XmlError) {
+        item.maybe("size").int();
+    };
+}
+
+test "what an element lacks or does not fit is named" {
+    let said = (read is (XmlElement) is string) is string {
+        try {
+            read(ParsedXml("<item id=\"x\"><size>big</size></item>").root());
+        }
+        catch XmlError.missing(element, name) {
+            element + " lacks " + name;
+        }
+        catch XmlError.wrong_value(element, name, expected, value) {
+            element + " " + name + ": " + expected + ", not " + value;
+        }
+    };
+    test.is(
+        said((item is XmlElement) is string {
+            item.text("title");
+        }),
+        "item lacks title"
+    );
+    test.is(
+        said((item is XmlElement) is string {
+            item.get("title").text();
+        }),
+        "item lacks title"
+    );
+    test.is(
+        said((item is XmlElement) is string {
+            item.text("@lang");
+        }),
+        "item lacks @lang"
+    );
+    test.is(
+        said((item is XmlElement) is string {
+            item.int("@id").string();
+        }),
+        "item @id: an integer, not x"
+    );
+    test.is(
+        said((item is XmlElement) is string {
+            item.float("size").string();
+        }),
+        "item size: a number, not big"
+    );
+    test.is(
+        said((item is XmlElement) is string {
+            item.number("size").string();
+        }),
+        "item size: a number, not big"
+    );
+    test.is(
+        said((item is XmlElement) is string {
+            item.get("size").boolean().string();
+        }),
+        "size : true or false, not big"
+    );
+}
+
+test "an element is built of its parts and is a value" {
+    let order = XmlElement(
+        "order",
+        XmlAttribute("id", 7),
+        XmlAttribute("paid", true),
+        XmlAttribute("rate", 1.5),
+        XmlElement("note", "1 < 2"),
+        XmlText("x"),
+        XmlComment(" c "),
+        XmlInstruction("sort", "up"),
+        XmlInstruction("end"),
+        XmlElement("total", 12),
+        XmlElement("half", 0.5),
+        XmlElement("open", false),
+        XmlElement("empty")
+    );
+    let text = "<order id=\"7\" paid=\"true\" rate=\"1.5\"><note>1 &lt; 2</note>x<!-- c --><?sort up?><?end?>" +
+        "<total>12</total><half>0.5</half><open>false</open><empty/></order>";
+    test.is(order.string(), text);
+    test.ok(ParsedXml(text).root() == order);
+    test.ok(ParsedXml(text).root() != order - "empty");
+    test.is(order.nodes().size(), 9);
+    test.is(order.attributes()[0].value(), "7");
+    test.is(order.attributes()[0].name().string(), "id");
+    test.is(
+        XmlDocument(XmlElement("a")).string(),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><a/>"
+    );
+    test.is(XmlDocument(order).root().text("note"), "1 < 2");
+    let parts is @XmlPart = [XmlAttribute("id", 7), XmlText("x"), XmlElement("empty")];
+    test.is(XmlElement("order", parts...).string(), "<order id=\"7\">x<empty/></order>");
+    let rows = [1, 2].map() -> number { XmlElement("row", number); };
+    test.is(
+        (XmlElement("rows", rows) + XmlAttribute("size", 2)).string(),
+        "<rows size=\"2\"><row>1</row><row>2</row></rows>"
+    );
+}
+
+test "an element is changed by adding and removing parts" {
+    let item = XmlElement(
+        "item",
+        XmlAttribute("id", 7),
+        XmlElement("tag", "a"),
+        XmlElement("tag", "b")
+    );
+    test.is((item + XmlAttribute("id", 8)).text("@id"), "8");
+    test.is((item + XmlAttribute("id", 8)).attributes().size(), 1);
+    test.is(
+        (item + XmlAttribute("lang", "en") - "@id").string(),
+        "<item lang=\"en\"><tag>a</tag><tag>b</tag></item>"
+    );
+    test.is((item - "tag" + XmlText("x")).string(), "<item id=\"7\">x</item>");
+    test.ok(item - "none" - "@none" == item);
+    let louder = item.nodes().map() -> node {
+        match node {
+            case XmlNode.element(element): XmlNode.element(element + XmlText("!"));
+            else { node; }
+        }
+    };
+    test.is(
+        XmlElement(name: item.name(), attributes: item.attributes(), nodes: louder).string(),
+        "<item id=\"7\"><tag>a!</tag><tag>b!</tag></item>"
+    );
+}
+
+test "a name is found as it is written or by its namespace" {
+    let feed = ParsedXml("<feed xmlns=\"" + ATOM + "\" xmlns:m=\"urn:m\"><a:entry xmlns:a=\"" +
+        ATOM + "\" m:id=\"7\" id=\"8\">" + "<title>Hi</title></a:entry></feed>").root();
+    let atom = "{" + ATOM + "}";
+    test.is(feed.name().namespace(), ATOM);
+    test.is(feed.name().expanded(), atom + "feed");
+    test.ok(!feed.has("entry") && feed.has("a:entry") && feed.has(atom + "entry"));
+    let entry = feed.get(atom + "entry");
+    test.is(entry.name().local(), "entry");
+    test.is(entry.name().prefix(), "a");
+    test.is(entry.int("@m:id"), 7);
+    test.is(entry.int("@{urn:m}id"), 7);
+    test.is(entry.int("@id"), 8);
+    test.is(entry.text(atom + "title"), "Hi");
+    test.is((entry - "@{urn:m}id").attributes().size(), 1);
+    test.is((feed - (atom + "entry")).items().size(), 0);
+    test.is(feed.list(atom + "entry").size(), 1);
+}
+
+test "namespaces are declared once, and what is written reads back" {
+    let atom = "{" + ATOM + "}";
+    let feed = XmlElement(
+        atom + "feed",
+        XmlElement(atom + "title", "Hi"),
+        XmlElement("plain", XmlAttribute("{urn:m}id", 7), XmlAttribute("xml:lang", "en")),
+        XmlElement(
+            XmlName(namespace: "urn:d", local: "creator", prefix: "dc"),
+            XmlAttribute(XmlName(namespace: "urn:d", local: "role", prefix: "dc"), "a")
+        ),
+        XmlElement(XmlName(namespace: "urn:e", local: "other", prefix: "dc"), XmlElement("x"))
+    );
+    let text = "<feed xmlns=\"" + ATOM +
+        "\" xmlns:dc=\"urn:d\" xmlns:ns1=\"urn:m\"><title>Hi</title>" +
+        "<plain xmlns=\"\" ns1:id=\"7\" xml:lang=\"en\"/><dc:creator dc:role=\"a\"/>" +
+        "<dc:other xmlns:dc=\"urn:e\"><x xmlns=\"\"/></dc:other></feed>";
+    test.is(feed.string(), text);
+    test.is(XmlRead(text).string(), text);
+    test.ok(ParsedXml(text).root().get(atom + "title") == feed.get(atom + "title"));
+    test.is(
+        XmlRead("<a><p:b xmlns:p=\"u\"/><p:b xmlns:p=\"u\"/></a>").string(),
+        "<a xmlns:p=\"u\"><p:b/><p:b/></a>"
+    );
+    test.is(
+        XmlElement(
+            "a",
+            XmlAttribute(XmlName(namespace: "u", local: "x", prefix: "ns1"), "1"),
+            XmlAttribute("{v}x", 2)
+        )
+            .string(),
+        "<a xmlns:ns1=\"u\" xmlns:ns2=\"v\" ns1:x=\"1\" ns2:x=\"2\"/>"
+    );
+}
+
+test "pretty puts an element on a line, and leaves mixed text alone" {
+    let list = ParsedXml("<ul>\n<li>a</li> <li>b <b>c</b></li><!--d--><li/><e> </e></ul>").root();
+    test.is(
+        list.pretty(),
+        "<ul>\n  <li>a</li>\n  <li>b <b>c</b></li>\n  <!--d-->\n  <li/>\n  <e> </e>\n</ul>"
+    );
+    test.is(
+        XmlDocument(XmlElement("a", XmlElement("b", XmlElement("c")))).pretty(1),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<a>\n <b>\n  <c/>\n </b>\n</a>"
+    );
+    test.throws(InvalidArgument) {
+        list.pretty(-1);
+    };
+}
+
+test "what is written is escaped" {
+    test.is(
+        XmlElement("a", XmlAttribute("b", "x\ty\nz\r<\"'>&"), XmlText("a<b & c>\"d\"\r\n\t"))
+            .string(),
+        "<a b=\"x&#9;y&#10;z&#13;&lt;&quot;&#39;&gt;&amp;\">a&lt;b &amp; c&gt;\"d\"&#13;\n\t</a>"
+    );
+    let odd = XmlElement("a", XmlAttribute("b", "x\ty\nz\r<\"'>&"), XmlText("]]>\r\n\t"));
+    test.ok(ParsedXml(odd.string()).root() == odd);
+}
+
+test "what XML cannot hold is refused when it is made" {
+    for [
+        "",
+        "1st",
+        "a b",
+        "a:b",
+        "-x",
+        "xmlns",
+        "{}",
+        "{u}",
+        "{u}a:b",
+        "{u",
+        "a\n",
+        "xml:"
+    ] -> bad {
+        test.throws(XmlError) {
+            XmlName(bad);
+        };
+    }
+    test.is(XmlName("été").string(), "été");
+    test.is(XmlName("xml:lang").namespace(), "http://www.w3.org/XML/1998/namespace");
+    test.is(XmlName("{http://www.w3.org/XML/1998/namespace}lang").string(), "xml:lang");
+    for ["xmlns", "xml", "", "a b"] -> prefix {
+        test.throws(XmlError) {
+            XmlName(
+                namespace: if prefix == "": "http://www.w3.org/2000/xmlns/" else: "urn:x",
+                local: "x",
+                :prefix
+            );
+        };
+    }
+    test.throws(XmlError) {
+        XmlName(namespace: "", local: "x", prefix: "p");
+    };
+    test.throws(XmlError) {
+        XmlText("\u{1}");
+    };
+    test.throws(XmlError) {
+        XmlElement("a", "\u{FFFE}");
+    };
+    test.throws(XmlError) {
+        XmlAttribute("a", "\u{0}");
+    };
+    for ["a--b", "ends-"] -> bad {
+        test.throws(XmlError) {
+            XmlComment(bad);
+        };
+    }
+    test.throws(XmlError) {
+        XmlInstruction("XmL");
+    };
+    test.throws(XmlError) {
+        XmlInstruction("p", "a?>b");
+    };
+    test.is(
+        try {
+            XmlElement("e", XmlAttribute("a", 1), XmlAttribute("a", 2)).string();
+        }
+        catch XmlError.duplicate_attribute(name) {
+            name;
+        },
+        "a"
+    );
+    test.throws(XmlError) {
+        XmlElement(
+            XmlName(namespace: "u", local: "e", prefix: "p"),
+            XmlAttribute(XmlName(namespace: "v", local: "a", prefix: "p"), "1")
+        );
+    };
+    let many = (0..20).map() -> index { XmlAttribute("a" + (index % 19).string(), index); };
+    test.throws(XmlError) {
+        XmlElement(name: XmlName("e"), attributes: many, nodes: []);
+    };
+    test.is(
+        XmlElement(name: XmlName("e"), attributes: many.take(19), nodes: []).attributes().size(),
+        19
+    );
+}
+
+test "a text is read as XML says" {
+    let read = [
+        "<a b='x\ny\tz'/>",
+        "<a b=\"x y z\"/>",
+        "<a b = \"&#9;&#10;&#xd;\" />",
+        "<a b=\"&#9;&#10;&#13;\"/>",
+        "<a>1\r\n2\r3&#13;<![CDATA[4\r\n5\r]]></a>",
+        "<a>1\n2\n3&#13;4\n5\n</a>",
+        "<a>&lt;&gt;&amp;&quot;&apos;&#x41;&#66;&#x1F600;</a>",
+        "<a>&lt;&gt;&amp;\"'AB😀</a>",
+        "<a>x<!--c-->y<![CDATA[z]]>w</a>",
+        "<a>x<!--c-->yzw</a>",
+        "<a><!----><?x   data ?><?y?><?z ?></a>",
+        "<a><!----><?x data ?><?y?><?z?></a>",
+        "<!--top-->\n<?pi outside?><a/><!--end--><?pi?>\n",
+        "<a/>",
+        "<!DOCTYPE a SYSTEM 'x[y].dtd'><a/>",
+        "<a/>",
+        "<!DOCTYPE plist PUBLIC \"-//Apple\" \"x>.dtd\">\n<a\n>t</a\n>",
+        "<a>t</a>",
+        "\u{FEFF}<?xml version='1.0'?><a>чай 😀</a>",
+        "<a>чай 😀</a>",
+        "<a>a > b ]] ></a>",
+        "<a>a &gt; b ]] &gt;</a>",
+        "<a></a>",
+        "<a/>",
+        "<a><![CDATA[]]></a>",
+        "<a/>",
+        "<a xmlns:xml=\"http://www.w3.org/XML/1998/namespace\" xml:b='1'/>",
+        "<a xml:b=\"1\"/>"
+    ];
+    for 0..(read.size() / 2).int() -> index {
+        test.is(XmlRead(read[index * 2]).string(), read[index * 2 + 1]);
+    }
+}
+
+test "a text that is no XML is refused at its place" {
+    let refused = [
+        "<a><b></a>",
+        "6 1:7 </a> closes <b>",
+        "<a></ab>",
+        "3 1:4 </ab> closes <a>",
+        "<ab></a>",
+        "4 1:5 </a> closes <ab>",
+        "<a></a><b/>",
+        "7 1:8 a second element",
+        "<a x='1' x='2'/>",
+        "9 1:10 a second attribute x",
+        "<a xmlns:p='u' xmlns:q='u' p:x='1' q:x='2'/>",
+        "35 1:36 a second attribute {u}x",
+        "<a>&bogus;</a>",
+        "3 1:4 an unknown reference &bogus;",
+        "<a>é\n&lt;&bogus;</a>",
+        "10 2:5 an unknown reference &bogus;",
+        "<a>\r\n&bogus;</a>",
+        "5 2:1 an unknown reference &bogus;",
+        "<!DOCTYPE a [<!ENTITY e 'x'>]><a/>",
+        "12 1:13 a DTD inside the document",
+        "<a/><!DOCTYPE a>",
+        "4 1:5 a DOCTYPE after the element",
+        "<!DOCTYPE a><!DOCTYPE a><a/>",
+        "12 1:13 a second DOCTYPE",
+        "<!DOCTYPE a",
+        "0 1:1 the DOCTYPE does not end",
+        "x<a/>",
+        "0 1:1 a text outside the element",
+        "<a/> y",
+        "5 1:6 a text outside the element",
+        "<a>",
+        "0 1:1 <a> is not closed",
+        "<a",
+        "0 1:1 the tag <a does not end",
+        "",
+        "0 1:1 no element",
+        "</a>",
+        "0 1:1 expected a name after <",
+        "<a>&#0;</a>",
+        "3 1:4 an unknown reference &#0;",
+        "<a>&#xD800;</a>",
+        "3 1:4 an unknown reference &#xD800;",
+        "<a>&#4294967296;</a>",
+        "3 1:4 an unknown reference &#4294967296;",
+        "<a>&#X41;</a>",
+        "3 1:4 an unknown reference &#X41;",
+        "<a>&#+41;</a>",
+        "3 1:4 an unknown reference &#+41;",
+        "<a>&amp</a>",
+        "3 1:4 an & that is no reference",
+        "<a>x]]>y</a>",
+        "4 1:5 ]]> inside a text",
+        "<a>\u{1}</a>",
+        "3 1:4 a control character",
+        "<a><!--\u{1}--></a>",
+        "7 1:8 a control character",
+        "<a>\u{FFFE}</a>",
+        "3 1:4 a character that is none",
+        "<![CDATA[x]]><a/>",
+        "0 1:1 a text outside the element",
+        "<a><![CDATA[x</a>",
+        "3 1:4 the CDATA section does not end",
+        "<a><!-- a -- b --></a>",
+        "10 1:11 -- inside a comment",
+        "<a><!-- a ---></a>",
+        "10 1:11 -- inside a comment",
+        "<a><!-- x</a>",
+        "3 1:4 the comment does not end",
+        "<a><!x></a>",
+        "3 1:4 expected <!--",
+        "<a><!/--c--></a>",
+        "3 1:4 expected <!--",
+        "<a><?></a>",
+        "3 1:4 the instruction does not end",
+        "<?xml version='1'?><a/>",
+        "0 1:1 a wrong declaration",
+        "<!DOCTYPE><a/>",
+        "0 1:1 a wrong DOCTYPE",
+        "<a xmlns:='u'/>",
+        "3 1:4 a wrong declaration of a prefix",
+        "<a><?pi</a>",
+        "3 1:4 the instruction does not end",
+        "<a><? x?></a>",
+        "3 1:4 an instruction without a name",
+        " <?xml version='1.0'?><a/>",
+        "1 1:2 a declaration that is not at the start",
+        "<a b='1'c='2'/>",
+        "8 1:9 expected a space before an attribute",
+        "<a b/>",
+        "4 1:5 expected = after b",
+        "<a b=1/>",
+        "5 1:6 expected a value in quotes",
+        "<a b='1/>",
+        "5 1:6 the value of b does not end",
+        "<a b='<'/>",
+        "6 1:7 < inside a value",
+        "<a></a x>",
+        "3 1:4 the end tag does not end",
+        "<1/>",
+        "1 1:2 `1` is no name",
+        "<a 1='2'/>",
+        "3 1:4 `1` is no name",
+        "<p:a/>",
+        "1 1:2 the prefix p is not declared",
+        "<a p:b='1'/>",
+        "3 1:4 the prefix p is not declared",
+        "<a:b:c/>",
+        "1 1:2 a name with two colons, `a:b:c`",
+        "<a xmlns:p=''/>",
+        "3 1:4 a wrong declaration of a prefix",
+        "<a xmlns:xml='u'/>",
+        "3 1:4 a reserved namespace",
+        "<a / >",
+        "3 1:4 expected />"
+    ];
+    for 0..(refused.size() / 2).int() -> index {
+        test.is(XmlRead(refused[index * 2]).string(), refused[index * 2 + 1]);
+    }
+}
+
+test "a document is read within its limits" {
+    test.is(XmlRead("<a><a><a/></a></a>", maximum_depth: 2).string(), "6 deeper than 2");
+    test.is(XmlRead("<a><a/></a>", maximum_depth: 2).string(), "<a><a/></a>");
+    test.is(XmlRead("<a b='1'>x<c/></a>", maximum_items: 4).string(), "<a b=\"1\">x<c/></a>");
+    test.is(XmlRead("<a b='1'>x<c/></a>", maximum_items: 3).string(), "10 more than 3");
+    test.is(XmlRead("<a>\r\n<c/></a>", maximum_items: 2).string(), "5 more than 2");
+    test.throws(XmlError) {
+        ParsedXml("<abc/>", maximum_size: 5).root();
+    };
+    test.throws(InvalidArgument) {
+        ParsedXml("<a/>", maximum_depth: 0);
+    };
+    let deep = ParsedXml("<a>".repeat(256) + "</a>".repeat(256)).root();
+    test.is(deep.string().length(), 255 * 7 + 4);
+}

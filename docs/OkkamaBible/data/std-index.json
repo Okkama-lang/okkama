@@ -169,6 +169,10 @@
    [
     "web",
     "An HTTP application: a table of routes, whose endpoints are actions that take a request and answer a reply."
+   ],
+   [
+    "xml",
+    "XML 1.0 with namespaces."
    ]
   ],
   "archive": [
@@ -1191,24 +1195,6 @@
    [
     "web/testing",
     "Calls a route table the way HttpClient calls a server, without a network (#85)."
-   ]
-  ],
-  "xml": [
-   [
-    "xml/name",
-    "XML names with namespaces."
-   ],
-   [
-    "xml/node",
-    "XML trees: elements, text, comments and processing instructions."
-   ],
-   [
-    "xml/parse",
-    "XML text read into a tree (#144):"
-   ],
-   [
-    "xml/write",
-    "Text escaped for XML."
    ]
   ]
  }

@@ -1,20 +1,33 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
+import "xml" take XmlElement, XmlText, XmlComment, XmlInstruction, XmlAttribute, XmlPart;
 
-import "xml/name" take XmlName;
-import "xml/node" take XmlText, XmlComment, XmlProcessingInstruction, XmlAttribute;
-
-// Leaf nodes built and written: an attribute, a text, a processing instruction and a comment, with escaping.
+// Leaf nodes built and written: an attribute, a text, an instruction and a comment, with escaping.
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
-        let v = i % 9 + 1;
-        let x = v.string();
-        let total = XmlAttribute(name: XmlName("k"), value: "\"" + x).xml().length() + XmlText("a<b" + x).xml().length()
-            + XmlProcessingInstruction(target: "go", data: x).xml().length() + XmlComment(x).xml().length();
-        self.run(i + 1, n, acc + total % 7);
+        if i == n {
+            return acc;
+        }
+        let x = (i % 9 + 1).string();
+        let leaf = XmlElement(
+            "e",
+            XmlAttribute("k", "\"" + x),
+            XmlText("a<b" + x),
+            XmlInstruction(target: "go", data: x),
+            XmlComment(x)
+        );
+        // An element given as a role value is taken apart by its piece.
+        let parts is @XmlPart = [
+            XmlText("t" + x),
+            XmlComment(x),
+            XmlInstruction(target: "go", data: x),
+            leaf
+        ];
+        let again = XmlElement("f", parts...);
+        self.run(i + 1, n, acc + (leaf.string().length() + again.string().length()) % 7);
     }
 }
 

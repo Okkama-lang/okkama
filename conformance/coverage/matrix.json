@@ -26348,159 +26348,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.XML.INTERNAL.EVENTS",
+   "contract": "STD.XML",
    "discrepancies": [],
    "family": "Standard library: xml",
    "scope": "stdlib",
    "spec_refs": [
-    "std/xml/internal/events.ok"
+    "std/xml.ok"
    ],
    "status": "mandatory",
-   "title": "std xml/internal/events public contract (XmlEvent, XmlEvents, XmlTokens)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.XML.NAME",
-   "discrepancies": [],
-   "family": "Standard library: xml",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/xml/name.ok"
-   ],
-   "status": "mandatory",
-   "title": "std xml/name public contract (InvalidXml, XmlNCName, XmlName)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.XML.NODE",
-   "discrepancies": [],
-   "family": "Standard library: xml",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/xml/node.ok"
-   ],
-   "status": "mandatory",
-   "title": "std xml/node public contract (MissingXmlAttribute, MissingXmlElement, XmlAttribute, XmlComment, XmlDocument, XmlElement, XmlNode, XmlProcessingInstruction, XmlText)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.XML.PARSE",
-   "discrepancies": [],
-   "family": "Standard library: xml",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/xml/parse.ok"
-   ],
-   "status": "mandatory",
-   "title": "std xml/parse public contract (ParsedXml)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.XML.WRITE",
-   "discrepancies": [],
-   "family": "Standard library: xml",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/xml/write.ok"
-   ],
-   "status": "mandatory",
-   "title": "std xml/write public contract (EscapedXml, XmlCharacters)"
+   "title": "std xml public contract (ParsedXml, XmlAttribute, XmlComment, XmlDocument, XmlElement, XmlError, XmlInstruction, XmlMaybeReader, XmlName, XmlNode, XmlPart, XmlPiece, XmlText)"
   },
   {
    "aspects": {
@@ -31332,21 +31188,9 @@
    "STD.WEB.TESTING [normal]",
    "STD.WEB.TESTING [boundary]",
    "STD.WEB.TESTING [invalid]",
-   "STD.XML.INTERNAL.EVENTS [normal]",
-   "STD.XML.INTERNAL.EVENTS [boundary]",
-   "STD.XML.INTERNAL.EVENTS [invalid]",
-   "STD.XML.NAME [normal]",
-   "STD.XML.NAME [boundary]",
-   "STD.XML.NAME [invalid]",
-   "STD.XML.NODE [normal]",
-   "STD.XML.NODE [boundary]",
-   "STD.XML.NODE [invalid]",
-   "STD.XML.PARSE [normal]",
-   "STD.XML.PARSE [boundary]",
-   "STD.XML.PARSE [invalid]",
-   "STD.XML.WRITE [normal]",
-   "STD.XML.WRITE [boundary]",
-   "STD.XML.WRITE [invalid]"
+   "STD.XML [normal]",
+   "STD.XML [boundary]",
+   "STD.XML [invalid]"
   ],
   "orphan_mappings": [],
   "uncovered_contracts": [
@@ -31573,15 +31417,11 @@
    "STD.WEB.INTERNAL.REQUEST_LOG",
    "STD.WEB.SESSION",
    "STD.WEB.TESTING",
-   "STD.XML.INTERNAL.EVENTS",
-   "STD.XML.NAME",
-   "STD.XML.NODE",
-   "STD.XML.PARSE",
-   "STD.XML.WRITE"
+   "STD.XML"
   ],
   "unresolved": []
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "d2c023ebf9e6100e72f2b32ebb23afc5a184032add4939173a128c5d74ae98b0"
+ "suite_tree_sha256": "d854b9bb698b664d2c698286bbe112fdc595b1dcade9ea76d8c0fbb82ae7ea63"
 }

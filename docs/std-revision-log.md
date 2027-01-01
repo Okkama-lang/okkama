@@ -8,6 +8,48 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `xml`: #1880. Done 2027-01-01
+
+**What was wrong.** Three imports for a small document, literal arrays and wrapped names to build one, values that are texts only. `xmlns=""` in every
+element written. Names found only with the prefix that the writer of the document chose. No `maybe`, no `+`, no equality, no indented output. Three error
+enums with an offset and no line; an unbound prefix was reported at offset 0. A document of depth 65 to 256 was read but could not be written. The reader
+made a list of events and then a tree from it, and compiled the expression of a name for each name.
+
+**API.** The table is in the changelog. `xml`: `ParsedXml`, `XmlDocument`, `XmlElement`, `XmlAttribute`, `XmlText`, `XmlComment`, `XmlInstruction`, `XmlName`,
+`XmlMaybeReader`, the role `XmlPart` with `XmlPiece`, the enum `XmlNode`, `XmlError`. An attribute is asked for with `@` before its name, as XPath writes it.
+Not public any more: `EscapedXml`, `XmlCharacters`, `XmlNCName` (the constructors of `XmlText`, `XmlAttribute` and `XmlName` do their work) and `depth()`, which
+served the writer's limit.
+
+**Behaves differently.**
+- `text()` is all the text of an element, descendants too. It was the element's own text.
+- Namespaces are declared once, in the outermost element written; an attribute in a namespace without a prefix gets `ns1`, `ns2`, … instead of an error.
+- The writer has no limits of its own. The reader has three: depth 256, items 1048576, 64 MiB.
+- A wrong XML declaration, a wrong DOCTYPE and `xmlns:="u"` are refused. A DOCTYPE with declarations inside was refused before and is now.
+
+**Speed**, µs. Python is `xml.etree.ElementTree`, whose reader is written in C:
+
+| | Before | Now | Python |
+|---|---|---|---|
+| a small document read | 6.9 | 4.2 | 4.2 |
+| a feed of 5.7 KB read | 347 | 110 | 75 |
+| a document of 488 KB read | 63000 | 20600 | 9500 |
+| a small document built and written | 4.3 | 1.8 | 3.8 |
+| the feed written | – | 91 | 142 |
+
+The feed had no comparable figure before: an element kept its text after the first writing.
+
+**Checked.** 36000 random and damaged documents read by the module and by Python's expat: the same verdict and the same tree, and each accepted document reads
+back equal after `string()`. What differs on purpose: the name in `encoding="…"` is not applied, because the text is a string already.
+
+**Decided.**
+- The reader stays in Okkama (#13): one pass over the bytes makes the tree, regular expressions look at the declaration, the DOCTYPE and names.
+- One enum `XmlNode` and a role `XmlPart`: an attribute is a part that one gives, never a node that one finds.
+- `+` is declared once for each kind of part, since an operand is not converted to a role. An array of elements has a constructor of its own.
+- There is no DTD: one inside the document is refused, one outside is not fetched. So no entity grows and no file is read.
+
+**Left.** A prefix used only inside a value, as in `xsi:type="xs:string"`, loses its declaration when an element is written back. There is no reader by pieces
+for documents larger than memory, and none of bytes that obeys the declared encoding.
+
 ## `web`: #1858. Done 2027-01-01
 
 **What was wrong.** An endpoint imported from four modules. A mistake of the client in a form was a 500. Every read of a body wanted a limit. Values of a

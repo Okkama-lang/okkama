@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1880 — std `xml` (2027-01-01)
+
+- `xml` (`std/xml.ok`) instead of `xml/parse`, `xml/node`, `xml/name`, `xml/write`, `xml/internal/events`. One error, `XmlError`. No native of its own.
+- With it every module of `std/` has been through the revision; what each left for later is at the end of its entry in `docs/std-revision-log.md`.
+
 ## #1858 — std `web` (2027-01-01)
 
 - `web` (`std/web.ok`) instead of `web/request`, `web/reply`, `web/exception`, `web/routing`, `web/internal/reply`; `web/app`, `web/around`, `web/session`,

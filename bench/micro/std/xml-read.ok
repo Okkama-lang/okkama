@@ -1,0 +1,77 @@
+module bench/micro v1.0.0;
+
+import "../support/harness" take Measurement;
+import "math/decimal" take Decimal;
+import "xml" take ParsedXml, XmlElement, XmlError;
+
+// A small document read and asked by name, path and kind; a wrong one refused with its place.
+object Bench {
+    Bench();
+
+    run(i is int, n is int, acc is int) is int {
+        if i == n {
+            return acc;
+        }
+        let v = i % 9 + 1;
+        let x = v.string();
+        let root = ParsedXml(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><root xmlns:d=\"urn:d\"><item id=\"" + x +
+                "&lt;&amp;\">t" + x + "<!--c" + x + "--></item><n>" + x + "</n><d:f>" + x +
+                ".5</d:f><b>true</b><?pi d" + x + "?>tail</root>"
+        ).root();
+        let wrong = try {
+            ParsedXml("<a><b></a>").root().items().size();
+        }
+        catch XmlError.malformed(offset, _, column, _) {
+            offset + column;
+        };
+        let named = if root.has("item") && root.named("root") {
+            1;
+        }
+        else {
+            0;
+        };
+        let flag = if root.boolean("b") {
+            1;
+        }
+        else {
+            0;
+        };
+        let absent = root.maybe("none").int() else 3;
+        let total = root.items().size() + root.list("item").size() + root.nodes().size() + root.get(
+            "item"
+        )
+            .attributes()
+            .size() +
+            root.text("item").length() + root.get("item")
+            .text("@id")
+            .length() + root.int("n") + root.float("{urn:d}f").string().length() +
+            root.number("d:f")
+            .string()
+            .length() + root.text().length() + named + flag + absent + wrong +
+            (root.maybe("n").int() else 0) + (root.maybe("item").text() else "").length();
+        let values = (root.maybe("{urn:d}f").float() else 0.0).string().length() + (root.maybe(
+            "d:f"
+        )
+            .number() else Decimal("0"))
+            .string()
+            .length() + (if root.maybe("b").boolean() else false {
+            1;
+        }
+        else {
+            0;
+        });
+        self.run(i + 1, n, acc + (total + values) % 7);
+    }
+}
+
+main() is int {
+    let measure = Measurement();
+    let bench = Bench();
+    let n = measure.n();
+    let warm = bench.run(0, measure.warmup(), 0);
+    let before = measure.start();
+    let check = bench.run(0, n, 0);
+    measure.finish(before, check, warm);
+    0;
+}

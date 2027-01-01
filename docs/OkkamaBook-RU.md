@@ -5415,12 +5415,16 @@ value, expected)`. `Platform()`, `User()`, `Group("staff")` и
 записывает тот же текст, что и программы Apple, `binary()` — байты.
 То, что не подходит, — это `PlistError`.
 
-`xml` строит XML 1.0 и записывает его, но не разбирает.
-`XmlElement(name: XmlName(…), attributes: […], children: […])` принимает
-`XmlText`, `XmlComment`, `XmlProcessingInstruction` и другие элементы.
-`XmlName(namespace:, local:, prefix:)` связывает пространство имён. Узел
-отказывает плохим именам и символам при создании, а элемент записывает себя
-при первом `xml()`. `XmlDocument(root).xml()` добавляет объявление.
+`xml` читает и пишет XML 1.0. `ParsedXml(text).root()` — это `XmlElement`, и
+работают с ним по имени: `feed.text("title")`, `feed.list("item")`,
+`item.int("count")`, а с `@` спрашивают атрибут: `feed.text("@version")`.
+`maybe("price")` спрашивает то, чего может не быть.
+`XmlElement("note", XmlAttribute("lang", "en"), XmlText("1 < 2"))` строит
+элемент, `XmlElement("count", 3)` хранит значение, а `+` и `-` добавляют и
+убирают часть. `string()` записывает его, `pretty()` пишет по элементу на
+строке, `XmlDocument(root).string()` добавляет объявление. Пространство имён —
+часть имени: `dc:title` или `{http://purl.org/dc/elements/1.1/}title`. То, что
+не подходит, — это `XmlError`.
 
 `html` читает страницу так, как её делит на теги и текст браузер.
 `for ParsedHtml(page).tags("a") -> link { link.attribute("href") else ""; }`

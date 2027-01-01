@@ -10,6 +10,7 @@ import ipaddress
 import gzip
 import datetime
 import zlib
+from xml.etree import ElementTree
 import hashlib
 import json
 import gettext
@@ -234,7 +235,7 @@ def contribution(name, i):
     if name=='iso-date':return ord((datetime.date(2026,8,11)+datetime.timedelta(days=i%400)).isoformat()[9])%7
     if name=='regex-escape':return (len('price: $5.00 '+str(i))+4)%7
     if name=='unicode-category':return 1 if i%52<26 else 2
-    if name=='xml-escape':return len('a &lt; b &amp; c'+str(i))%7
+    if name=='xml-escape':return len('<a>a &lt; b &amp; c'+str(i)+'</a>')%7
     if name=='csv-round-trip':return len('name,note\r\nAda,"x, '+str(i)+'"\r\n')%7
     if name=='text-buffer':return len('<li>'+str(i)+'</li>!\n')%7
     if name=='formatted':return len(str(i)+' of 9 done')%7
@@ -282,7 +283,7 @@ def contribution(name, i):
     if name == 'fixed-zone': return ((i % 1440)*60*10**9) % 7
     if name == 'url-parts': return (len('https://example.com/a/'+str(i)+'?x=1')) % 7
     if name == 'uuid5-name': return (uuid.uuid5(uuid.NAMESPACE_DNS, 'item'+str(i)).bytes[0]) % 7
-    if name == 'xml-name': return (len('t:item'+str(i))) % 7
+    if name == 'xml-name': return (len('t:item'+str(i)) + len('{urn:test}item'+str(i)) + 1) % 7
     # #244, modules a-l: oracles follow the RFCs and Python's codecs, not VM output.
     if name=='qp-encode':
         b=i%256
@@ -1389,32 +1390,35 @@ def _json_changes(i):
     return names + read
 
 
-def _w244_xml_events(i):
-    """xml-events"""
+def _w244_xml_read(i):
+    """xml-read"""
     v = i % 9 + 1
     x = str(v)
-    doc = ('<?xml version="1.0" encoding="UTF-8"?><root xmlns=""><item xmlns="" id="' + x + '&lt;&amp;">t' + x
-           + '<!--c' + x + '--></item><?pi d' + x + '?>tail</root>')
-    # Events: root, item, text, comment, end item, pi, text, end root; kind 0 is a start tag.
-    return 8 + 0 + len('root') + len('t' + x) + doc.index('<item') + (1 if i % 2 == 0 else 0) + (0 if i % 3 == 0 else 2)
+    doc = ('<?xml version="1.0" encoding="UTF-8"?><root xmlns:d="urn:d"><item id="' + x + '&lt;&amp;">t' + x
+           + '<!--c' + x + '--></item><n>' + x + '</n><d:f>' + x + '.5</d:f><b>true</b><?pi d' + x + '?>tail</root>')
+    root = ElementTree.fromstring(doc)
+    wrong = '<a><b></a>'.index('</a>') * 2 + 1
+    # Nodes: four elements, the instruction and the text; then one attribute and the flags of has, named and boolean.
+    return (len(root) + len(root.findall('item')) + 6 + 1 + len('t' + x) + len(root.find('item').get('id')) + v + 3 + 3
+            + len(''.join(root.itertext())) + 1 + 1 + 3 + wrong + v + len('t' + x) + 3 + 3 + 1)
 
 
 def _w244_xml_node_build(i):
     """xml-node-build"""
-    v = i % 9 + 1
-    x = str(v)
-    return (len('k="' + html.escape('"' + x) + '"') + len(html.escape('a<b' + x, quote=False)) + len('<?go ' + x + '?>')
-            + len('<!--' + x + '-->'))
+    x = str(i % 9 + 1)
+    rest = '<?go ' + x + '?><!--' + x + '-->'
+    leaf = '<e k="&quot;' + x + '">a&lt;b' + x + rest + '</e>'
+    return len(leaf) + len('<f>t' + x + rest + leaf + '</f>')
 
 
 def _w244_xml_element(i):
     """xml-element"""
-    v = i % 9 + 1
-    x = str(v)
-    item = '<item xmlns="" id="' + x + '&lt;&amp;">t' + x + '<!--c' + x + '--></item>'
-    root = '<root xmlns="">' + item + '<?pi d' + x + '?>tail</root>'
-    doc = '<?xml version="1.0" encoding="UTF-8"?>' + root
-    return len(doc) + len(root) + len(item) + 2 + 3 + 1 + len('t' + x) + len('t' + x)
+    x = str(i % 9 + 1)
+    head = '<?xml version="1.0" encoding="UTF-8"?>'
+    item = '<item id="' + x + '&lt;&amp;">t' + x + '<!--c' + x + '--></item>'
+    root = '<root>' + item + '<?pi d' + x + '?>tail</root>'
+    lines = '<list size="2">\n  <n>' + x + '</n>\n  <b>true</b>\n</list>'
+    return len(head + root) + len(root) + len(item) + len(lines) + len(head + '\n' + lines)
 
 
 def _w244_uuid_named(i):
@@ -2178,7 +2182,7 @@ WORK244 = {
     'json-presence-reader': _w244_json_presence_reader,
     'json-streaming': _w244_json_streaming,
     'json-changes': _json_changes,
-    'xml-events': _w244_xml_events,
+    'xml-read': _w244_xml_read,
     'xml-node-build': _w244_xml_node_build,
     'xml-element': _w244_xml_element,
     'uuid-made': lambda i: 7 + 1645557742 % 100 + 4,

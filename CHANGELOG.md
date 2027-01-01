@@ -61,6 +61,45 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **An XML element is a value that is read by name, and the module is one, `xml` (#1880).** It takes the place of `xml/parse`, `xml/node`, `xml/name` and
+  `xml/write`, and is used as `json` and `toml` are: typed readers, `maybe`, `+` and `-`, one error with the line and the column.
+
+  ```okkama
+  import "xml" take ParsedXml, XmlAttribute, XmlElement;
+
+  let feed = ParsedXml(text).root();
+  for feed.list("item") -> item {
+      out.writeln(item.int("@id"), " ", item.text("title"), " ", item.maybe("price").number() else Decimal(0));
+  }
+  let order = XmlElement("order", XmlAttribute("id", 7), XmlElement("total", 12)) + XmlElement("note", "1 < 2");
+  out.writeln(order.pretty());
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `import "xml/parse"`, `"xml/node"`, `"xml/name"`, `"xml/write"` | `import "xml"` |
+  | `ParsedXml(text).document().root()` | `ParsedXml(text).root()` |
+  | `ParsedXml(text, depth, events)`, all limits or none | `ParsedXml(text, maximum_depth: 8)`; also `maximum_items`, `maximum_size` |
+  | `XmlElement(XmlName("note"), [XmlAttribute(XmlName("lang"), "en")], [XmlText("Tea")])` | `XmlElement("note", XmlAttribute("lang", "en"), XmlText("Tea"))` |
+  | `XmlElement(XmlName("title"), [XmlText("Tea")])` | `XmlElement("title", "Tea")`; an `int`, a `float` or a `bool` too |
+  | `element.children("item")` | `element.list("item")` |
+  | `element.children()`, an array of the role `XmlNode` | `element.nodes()`, an array of the enum `XmlNode`; `items()` for the elements alone |
+  | `element.attribute("id")` | `element.text("@id")`, `int("@id")`, … |
+  | – | `int`, `float`, `number`, `boolean`, `has`, `get`, `maybe(name)`, `named(name)` |
+  | – | `element + part`, `element - "title"`, `element - "@id"`, `==`, `pretty()` |
+  | `element.text()` is the text directly in the element | all the text in it, that of inner elements too |
+  | a name is found only as it is written | also by its namespace: `text("{http://purl.org/dc/elements/1.1/}title")` |
+  | `element.xml()`, `document.xml()` | `element.string()`, `document.string()` |
+  | `name.lexical()`, `name.local_name()` | `name.string()`, `name.local()`; `name.expanded()` |
+  | `XmlProcessingInstruction` | `XmlInstruction` |
+  | `EscapedXml(origin: text, attribute: false).string()` | written by `XmlText` and `XmlAttribute` in an element |
+  | `InvalidXml`, `MissingXmlAttribute`, `MissingXmlElement` | `XmlError` |
+
+  A namespace is declared once, in the outermost element that is written, and `xmlns=""` is gone where there is no namespace. What can be read can be
+  written: the writer's own limits of 64 levels and 8192 children are gone, and `depth()` with them. The reader now refuses a wrong XML declaration
+  and a wrong DOCTYPE, and names the place of an unbound prefix. A feed of 5.7 KB is read in 110 µs instead of 347, a
+  document of 488 KB in 21 ms instead of 63.
+
 - **A web service is one import, `web` (#1858).** The module takes the place of `web/request`, `web/reply`, `web/exception` and `web/routing`; `web/app`,
   `web/around`, `web/session` and `web/testing` stay. The values of a path, a query, a header, a cookie and a form read in the same way, a body has a
   limit of its own, and what a client did wrong in a form is no longer a 500.

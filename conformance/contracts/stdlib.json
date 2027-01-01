@@ -677,6 +677,22 @@
       }
     },
     {
+      "id": "STD.XML",
+      "title": "std xml public contract (ParsedXml, XmlAttribute, XmlComment, XmlDocument, XmlElement, XmlError, XmlInstruction, XmlMaybeReader, XmlName, XmlNode, XmlPart, XmlPiece, XmlText)",
+      "family": "Standard library: xml",
+      "spec_refs": [
+        "std/xml.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.ARCHIVE.TAR",
       "title": "std archive/tar public contract (ParsedTar, TarArchive, TarFormat, TarReading, TarWriting)",
       "family": "Standard library: archive",
@@ -5771,86 +5787,6 @@
       "family": "Standard library: web",
       "spec_refs": [
         "std/web/internal/request_log.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.XML.NAME",
-      "title": "std xml/name public contract (InvalidXml, XmlNCName, XmlName)",
-      "family": "Standard library: xml",
-      "spec_refs": [
-        "std/xml/name.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.XML.NODE",
-      "title": "std xml/node public contract (MissingXmlAttribute, MissingXmlElement, XmlAttribute, XmlComment, XmlDocument, XmlElement, XmlNode, XmlProcessingInstruction, XmlText)",
-      "family": "Standard library: xml",
-      "spec_refs": [
-        "std/xml/node.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.XML.PARSE",
-      "title": "std xml/parse public contract (ParsedXml)",
-      "family": "Standard library: xml",
-      "spec_refs": [
-        "std/xml/parse.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.XML.WRITE",
-      "title": "std xml/write public contract (EscapedXml, XmlCharacters)",
-      "family": "Standard library: xml",
-      "spec_refs": [
-        "std/xml/write.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.XML.INTERNAL.EVENTS",
-      "title": "std xml/internal/events public contract (XmlEvent, XmlEvents, XmlTokens)",
-      "family": "Standard library: xml",
-      "spec_refs": [
-        "std/xml/internal/events.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

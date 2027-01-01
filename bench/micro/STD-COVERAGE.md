@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-240 of 297 non-runtime module files have an explicitly declared measured action.
+236 of 293 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -298,8 +298,4 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `web/internal/request_log` | — |
 | `web/session` | web-session-text, web-session-memory, web-session-lifecycle |
 | `web/testing` | web-testing-get, web-testing-methods |
-| `xml/internal/events` | xml-events |
-| `xml/name` | xml-name, xml-events |
-| `xml/node` | xml-attribute, xml-node-build, xml-element |
-| `xml/parse` | xml-attribute |
-| `xml/write` | xml-escape, xml-events |
+| `xml` | xml-attribute, xml-escape, xml-name, xml-read, xml-node-build, xml-element |

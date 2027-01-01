@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## An XML element is a value read by name (#1880, 2027-01-01)
+
+- Readers take the name of a child, or `@` and that of an attribute; a name is as written (`dc:title`) or by namespace (`{uri}title`). `text()` covers descendants.
+- Namespaces are declared once, in the outermost element written. The reader is Okkama code (#13), knows no DTD, and is bounded by depth, items and size.
+
 ## `web` is one module, and a mistake in a form is a 422 (#1858, 2027-01-01)
 
 - Values of a path, query, header, cookies and form are `RequestValues`. What is wrong in a body is 422 (a form, JSON), elsewhere 400.

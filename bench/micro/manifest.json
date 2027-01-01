@@ -943,15 +943,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "xml/node",
-      "xml/parse"
+      "xml"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "xml/parse:ParsedXml.document",
-      "xml/parse:ParsedXml.new",
-      "xml/node:XmlDocument.root",
-      "xml/node:XmlElement.attribute"
+      "xml:ParsedXml.new",
+      "xml:ParsedXml.root",
+      "xml:XmlElement.text"
     ]
   },
   "toml-parse": {
@@ -1340,12 +1338,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "xml/write"
+      "xml"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "xml/write:EscapedXml.new",
-      "xml/write:EscapedXml.string"
+      "xml:XmlElement.new",
+      "xml:XmlElement.string"
     ]
   },
   "csv-round-trip": {
@@ -2142,12 +2140,14 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "xml/name"
+      "xml"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "xml/name:XmlName.new",
-      "xml/name:XmlName.lexical"
+      "xml:XmlName.expanded",
+      "xml:XmlName.local",
+      "xml:XmlName.new",
+      "xml:XmlName.string"
     ]
   },
   "qp-encode": {
@@ -7199,25 +7199,34 @@
       "json:JsonMaybeReader.float"
     ]
   },
-  "xml-events": {
-    "path": "std/xml-events.ok",
+  "xml-read": {
+    "path": "std/xml-read.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "xml/internal/events",
-      "xml/name",
-      "xml/write"
+      "xml"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "xml/internal/events:XmlEvents.event_offset",
-      "xml/internal/events:XmlEvents.kind",
-      "xml/internal/events:XmlEvents.name",
-      "xml/internal/events:XmlEvents.text",
-      "xml/internal/events:XmlTokens.events",
-      "xml/name:XmlNCName.new",
-      "xml/write:XmlCharacters.new"
+      "xml:ParsedXml.new",
+      "xml:ParsedXml.root",
+      "xml:XmlElement.boolean",
+      "xml:XmlElement.float",
+      "xml:XmlElement.get",
+      "xml:XmlElement.has",
+      "xml:XmlElement.int",
+      "xml:XmlElement.items",
+      "xml:XmlElement.list",
+      "xml:XmlElement.maybe",
+      "xml:XmlElement.named",
+      "xml:XmlElement.number",
+      "xml:XmlElement.text",
+      "xml:XmlMaybeReader.boolean",
+      "xml:XmlMaybeReader.float",
+      "xml:XmlMaybeReader.int",
+      "xml:XmlMaybeReader.number",
+      "xml:XmlMaybeReader.text"
     ]
   },
   "xml-node-build": {
@@ -7226,17 +7235,20 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "xml/node"
+      "xml"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "xml/node:XmlAttribute.new",
-      "xml/node:XmlAttribute.xml",
-      "xml/node:XmlComment.new",
-      "xml/node:XmlProcessingInstruction.new",
-      "xml/node:XmlProcessingInstruction.xml",
-      "xml/node:XmlText.new",
-      "xml/node:XmlText.xml"
+      "xml:XmlAttribute.new",
+      "xml:XmlComment.new",
+      "xml:XmlComment.piece",
+      "xml:XmlElement.new",
+      "xml:XmlElement.piece",
+      "xml:XmlElement.string",
+      "xml:XmlInstruction.new",
+      "xml:XmlInstruction.piece",
+      "xml:XmlText.new",
+      "xml:XmlText.piece"
     ]
   },
   "xml-element": {
@@ -7245,16 +7257,18 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "xml/node"
+      "xml"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "xml/node:XmlDocument.xml",
-      "xml/node:XmlElement.children",
-      "xml/node:XmlElement.depth",
-      "xml/node:XmlElement.new",
-      "xml/node:XmlElement.text",
-      "xml/node:XmlElement.xml"
+      "xml:XmlDocument.new",
+      "xml:XmlDocument.pretty",
+      "xml:XmlDocument.string",
+      "xml:XmlElement.minus",
+      "xml:XmlElement.new",
+      "xml:XmlElement.plus",
+      "xml:XmlElement.pretty",
+      "xml:XmlElement.string"
     ]
   },
   "uuid-named": {

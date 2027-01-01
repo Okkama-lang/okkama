@@ -5213,12 +5213,15 @@ has `bytes`, `date` and `uid`; it has no null, and an integer is not a float.
 `xml()` writes the text that Apple's tools write, `binary()` the bytes.
 What does not fit is a `PlistError`.
 
-`xml` builds XML 1.0 and writes it; it does not parse.
-`XmlElement(name: XmlName(…), attributes: […], children: […])` takes
-`XmlText`, `XmlComment`, `XmlProcessingInstruction` and other elements.
-`XmlName(namespace:, local:, prefix:)` binds a namespace. A node refuses bad
-names and characters when made, and an element writes itself on the first
-`xml()`. `XmlDocument(root).xml()` adds the declaration.
+`xml` reads and writes XML 1.0. `ParsedXml(text).root()` is an `XmlElement`,
+used by name: `feed.text("title")`, `feed.list("item")`, `item.int("count")`,
+and with an `@` for an attribute, `feed.text("@version")`. `maybe("price")`
+asks for what may be absent. `XmlElement("note", XmlAttribute("lang", "en"),
+XmlText("1 < 2"))` builds one, `XmlElement("count", 3)` holds a value, and
+`+` and `-` add and take away a part. `string()` writes it and `pretty()`
+writes an element on a line; `XmlDocument(root).string()` adds the
+declaration. A namespace is part of a name, `dc:title` or
+`{http://purl.org/dc/elements/1.1/}title`. What does not fit is an `XmlError`.
 
 `html` reads a page as a browser splits it into tags and text.
 `for ParsedHtml(page).tags("a") -> link { link.attribute("href") else ""; }`

@@ -1,26 +1,34 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
+import "xml" take XmlElement, XmlText, XmlComment, XmlInstruction, XmlAttribute, XmlDocument;
 
-import "xml/name" take XmlName;
-import "xml/node" take XmlNode, XmlElement, XmlText, XmlComment, XmlProcessingInstruction, XmlAttribute, XmlDocument;
-
-// A small tree built, written and read: children, depth and text.
+// A small tree built, changed by + and -, and written as an element, as a document and by lines.
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let v = i % 9 + 1;
         let x = v.string();
         let item = XmlElement(
-            name: XmlName("item"),
-            attributes: [XmlAttribute(name: XmlName("id"), value: x + "<&")],
-            children: [XmlText("t" + x), XmlComment("c" + x)]
+            "item",
+            XmlAttribute("id", x + "<&"),
+            XmlText("t" + x),
+            XmlComment("c" + x)
         );
-        let children is @XmlNode = [item, XmlProcessingInstruction(target: "pi", data: "d" + x), XmlText("tail")];
-        let root = XmlElement(name: XmlName("root"), children: children);
-        let total = XmlDocument(root).xml().length() + root.xml().length() + item.xml().length() + root.depth()
-            + root.children().size() + root.children("item").size() + item.text().length() + root.text("item").length();
+        let root = XmlElement("root", item, XmlInstruction(target: "pi", data: "d" + x)) + XmlText(
+            "tail"
+        );
+        let list = XmlElement("list", XmlAttribute("size", 2)) + XmlElement("n", v) + XmlElement(
+            "b",
+            true
+        ) + XmlElement("x", "gone") - "x";
+        let total = XmlDocument(root).string().length() + root.string().length() + item.string()
+            .length() +
+            list.pretty().length() + XmlDocument(list).pretty().length();
         self.run(i + 1, n, acc + total % 7);
     }
 }

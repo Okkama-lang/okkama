@@ -23794,22 +23794,20 @@ json object does, `server + TomlMember("port", 9090)` and `server - "port"`, and
 module bible/xml v1.0.0;
 
 // Reading a feed by element and attribute name, then writing a document
-// from nodes: the tree is a value, and xml() is its text.
-import "xml/parse" take ParsedXml;
-import "xml/node" take XmlDocument, XmlElement, XmlText, XmlAttribute;
-import "xml/name" take XmlName;
+// from parts: the tree is a value, and string() is its text.
+import "xml" take ParsedXml, XmlAttribute, XmlDocument, XmlElement;
 import "io/stdout" take Stdout;
 
 main() is int {
     let out = Stdout();
     let feed = ParsedXml("<feed version=\"2\"><item><title>Tea &amp; milk</title></item>" +
-        "<item><title>Bread</title></item></feed>").document().root();
-    out.writeln("version " + feed.attribute("version"));
-    for feed.children("item") -> item {
+        "<item><title>Bread</title></item></feed>").root();
+    out.writeln("version " + feed.text("@version"));
+    for feed.list("item") -> item {
         out.writeln("- " + item.text("title"));
     }
-    let note = XmlElement(XmlName("note"), [XmlAttribute(XmlName("lang"), "en")], [XmlText("1 < 2")]);
-    out.writeln(XmlDocument(note).xml());
+    let note = XmlElement("note", XmlAttribute("lang", "en"), XmlElement("sum", "1 < 2"));
+    out.writeln(XmlDocument(note + XmlElement("count", 3)).string());
     0;
 }
 ```
@@ -23820,18 +23818,29 @@ Output:
 version 2
 - Tea & milk
 - Bread
-<?xml version="1.0" encoding="UTF-8"?><note xmlns="" lang="en">1 &lt; 2</note>
+<?xml version="1.0" encoding="UTF-8"?><note lang="en"><sum>1 &lt; 2</sum><count>3</count></note>
 ```
 
-An element answers by name in the same way: `attribute("version")`,
-`children("item")` for the elements with that name, `text("title")` for the
-text of the first such child, with the entities already decoded (`&amp;`
-reads as `&`). Writing goes the other way, from values: an element is a name,
-its attributes and its children, and `xml()` is its text with the escaping
-done. Every element's `xml()` stands on its own, so it declares its
-namespace even when it has none: that is the `xmlns=""` in the output, and a
-fragment cut out of a larger document keeps its meaning. Limits on depth and
-on the number of parse events are constructor arguments, as for json.
+An element answers by name in the same way: `text("title")` for the text of
+the first element with that name, with the entities already decoded (`&amp;`
+reads as `&`), `int`, `float`, `number` and `boolean` for a value of that kind,
+`list("item")` for all the elements with the name. An attribute is asked for
+with an `@` before its name, `text("@version")`. What may be absent is asked
+through `maybe`: `item.maybe("price").number()` is a `Maybe`. Everything that
+does not fit is an `XmlError`; `XmlError.malformed` has the offset, the line
+and the column.
+
+Writing goes the other way, from values: an element is a name and its parts,
+or a name and a value, and `string()` is its text with the escaping done.
+`pretty()` puts an element on a line. An element changes by part, as a json
+object does by member: `note + XmlElement("count", 3)`, `note - "sum"`.
+
+A name in a namespace is asked for as the document writes it, `text("dc:title")`,
+or by the namespace itself, `text("{http://purl.org/dc/elements/1.1/}title")`,
+and then the prefix in the document does not matter. An element cut out of a
+larger document declares the namespaces that it uses, so it keeps its meaning.
+Limits on depth, on size and on the number of items are constructor arguments,
+as for json.
 
 ### Pages: `html`
 
@@ -30280,15 +30289,6 @@ documented.
 | `web/session` | Sessions: values that the server keeps for a visitor, found by a signed cookie. |
 | `web/testing` | Calls a route table the way HttpClient calls a server, without a network (#85). |
 
-### `xml`
-
-| Module | What it is for |
-|---|---|
-| `xml/name` | XML names with namespaces. |
-| `xml/node` | XML trees: elements, text, comments and processing instructions. |
-| `xml/parse` | XML text read into a tree (#144): |
-| `xml/write` | Text escaped for XML. |
-
 ### top level
 
 | Module | What it is for |
@@ -30335,6 +30335,7 @@ documented.
 | `url` | URLs: read, taken apart, put together and changed (RFC 3986), their queries, and percent-encoding. |
 | `uuid` | UUIDs of RFC 9562: names of 128 bits that anybody can make without asking whether they are taken. |
 | `web` | An HTTP application: a table of routes, whose endpoints are actions that take a request and answer a reply. |
+| `xml` | XML 1.0 with namespaces. |
 
 # Appendix D. Glossary
 
