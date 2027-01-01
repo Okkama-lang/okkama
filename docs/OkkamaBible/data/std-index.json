@@ -141,6 +141,10 @@
    [
     "testing",
     "Checks beyond test.is, test.ok and test.throws, and the two parts fakes are made of."
+   ],
+   [
+    "text",
+    "Plain text laid out: lines filled, indented, or cut short."
    ]
   ],
   "archive": [
@@ -954,7 +958,7 @@
    ],
    [
     "runtime/layout",
-    "The native layer under text/layout: the calls those modules make into the host runtime."
+    "The native layer under text: the calls that module makes into the host runtime."
    ],
    [
     "runtime/locale",
@@ -1127,12 +1131,6 @@
    [
     "testing/time",
     "A clock for tests that moves only when told."
-   ]
-  ],
-  "text": [
-   [
-    "text/layout",
-    "Immutable text-layout values."
    ]
   ],
   "time": [

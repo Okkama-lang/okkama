@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1849, #1848 — std `text` (2027-01-01)
+
+- `text` (`Indented`, `Dedented`, `Wrapped`, `Shortened`) instead of `text/layout`. Its four natives are in `host/native_text.rs` and work on
+  `okkama-runtime-core/src/native/layout.rs`; `native/misc.rs` is gone. 561 natives. `time` is next in the revision.
+
 ## #1847 — std `testing` (2027-01-01)
 
 - `testing` (checks, `RecordedCalls`, `Stub`), `testing/context` (`TestContext`, `TestingError`; light, imported by the rest), `testing/property` (`Any…`

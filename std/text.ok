@@ -1,0 +1,191 @@
+module text v1.0.0;
+
+// Plain text laid out: lines filled, indented, or cut short.
+//
+//     Wrapped(letter, 72).string();                       // paragraphs in lines of whole words
+//     Indented(reply, "> ").string();                     // every line behind a mark
+//     Dedented("    if ready {\n        go();\n    }").string();   // "if ready {\n    go();\n}"
+//     Shortened("one two three", 10).string();            // "one two…"
+//
+// They nest: Indented(Wrapped(letter, 68).string()).string().
+//
+// A width counts characters, as length() of a string does. For a terminal,
+// where some characters take two columns and others none, see
+// terminal/width.
+
+import "error" take InvalidArgument;
+import "runtime/layout" take dedented, indented, shortened, wrapped;
+
+// A text with something before each of its lines.
+//
+//     Indented("first\n\nsecond").string();               // "    first\n\n    second"
+object Indented {
+    has text, prefix is string;
+
+    // text with prefix before its lines. A line of white space alone stays as
+    // it is, and so does every line ending.
+    Indented(text is string, prefix is string = "    ") {
+        self.text = text;
+        self.prefix = prefix;
+    }
+
+    // The indented text.
+    string() is string { indented(text, prefix); }
+}
+
+// A text without the indentation that its lines share.
+//
+//     Dedented("  first\n    second").string();           // "first\n  second"
+object Dedented {
+    has text is string;
+
+    // text without the spaces and tabs that all its lines start with. Empty
+    // lines do not count, and one of spaces and tabs is left empty.
+    Dedented(text is string) {
+        self.text = text;
+    }
+
+    // The text at the margin.
+    string() is string { dedented(text); }
+}
+
+// A text in lines of a width.
+//
+//     Wrapped("to be or not", 5).lines();                 // ["to be", "or", "not"]
+object Wrapped {
+    has text is string;
+    has width is int;
+
+    // text in lines of at most width characters. Its words are laid out anew:
+    // white space between two is a space or a line break, and an empty line
+    // between paragraphs stays. A word is never divided, so a longer one
+    // stands on a line of its own. A no-break space belongs to its word.
+    Wrapped(text is string, width is int) {
+        confirm width > 0 else throw InvalidArgument.because("a line has a character or more");
+        self.text = text;
+        self.width = width;
+    }
+
+    // The lines; the one between two paragraphs is empty.
+    lines() is @string { self.string().split("\n"); }
+
+    // The lines with line breaks between them.
+    string() is string { wrapped(text, width); }
+}
+
+// A text on one line of a width, such as a title in a list.
+//
+//     Shortened("A long title\nof a page", 16).string();  // "A long title of…"
+object Shortened {
+    has text, ellipsis is string;
+    has width is int;
+
+    // text in at most width characters, its words one space apart. One that is
+    // cut ends with ellipsis, unless ellipsis alone is longer than that. It is
+    // cut after a word; only a first word with no room for it is divided.
+    Shortened(text is string, width is int, ellipsis is string = "…") {
+        confirm width >= 0 else throw InvalidArgument.because("a width is not negative");
+        self.text = text;
+        self.width = width;
+        self.ellipsis = ellipsis;
+    }
+
+    // The line.
+    string() is string { shortened(text, width, ellipsis); }
+}
+
+test "an indentation stands before every line with something in it" {
+    test.is(Indented("first\nsecond").string(), "    first\n    second");
+    test.is(Indented("a\n\nb\n", "> ").string(), "> a\n\n> b\n");
+    test.is(Indented(text: "a\r\nb\rc\n", prefix: "> ").string(), "> a\r\n> b\r> c\n");
+    test.is(Indented("\r\n\r\n", "> ").string(), "\r\n\r\n");
+    test.is(
+        Indented("  a\n\t\n\u{3000}\n\u{a0}x", "- ").string(),
+        "-   a\n\t\n\u{3000}\n- \u{a0}x"
+    );
+    test.is(Indented("", "> ").string(), "");
+    test.is(Indented("a\n", "").string(), "a\n");
+}
+
+test "a shared indentation is taken off" {
+    test.is(Dedented("    first\n      second").string(), "first\n  second");
+    test.is(Dedented("  a\n   \n  b").string(), "a\n\nb");
+    test.is(Dedented("a\n  b").string(), "a\n  b");
+    test.is(Dedented("\ta\r\n\t\tb\r\tc\n").string(), "a\r\n\tb\rc\n");
+    // A tab is not so many spaces.
+    test.is(Dedented("  \ta\n   b").string(), "\ta\n b");
+    test.is(Dedented("\ta\n  b").string(), "\ta\n  b");
+    test.is(Dedented("").string(), "");
+    test.is(Dedented("  \n\t\n").string(), "\n\n");
+}
+
+test "words fill lines" {
+    test.is(Wrapped("one two three", 7).lines(), ["one two", "three"]);
+    test.is(Wrapped("  spaced \t out\n text ", 20).string(), "spaced out text");
+    test.is(Wrapped("unbreakable word", 4).lines(), ["unbreakable", "word"]);
+    test.is(Wrapped("exactly ten", 11).lines(), ["exactly ten"]);
+    test.is(Wrapped("exactly ten", 10).lines(), ["exactly", "ten"]);
+    test.is(Wrapped("ёлка ёлка", 9).lines(), ["ёлка ёлка"]);
+    test.is(Wrapped("", 10).lines(), [""]);
+    test.is(Wrapped(" \n ", 10).string(), "");
+}
+
+test "paragraphs stay apart" {
+    test.is(Wrapped("a b\nc\n\nd e", 3).lines(), ["a b", "c", "", "d e"]);
+    test.is(Wrapped("a\r\n\r\nb\r\n \t\r\n\r\nc\rd", 9).string(), "a\n\nb\n\nc d");
+    test.is(Wrapped("\n\na\n\n", 9).string(), "a");
+}
+
+test "a no-break space holds its words together" {
+    test.is(
+        Wrapped("it costs 10\u{a0}000\u{202f}€ now", 9).lines(),
+        ["it costs", "10\u{a0}000\u{202f}€", "now"]
+    );
+    test.is(Shortened("it costs 10\u{a0}000", 14).string(), "it costs…");
+}
+
+test "a long text is cut after a word" {
+    test.is(Shortened("one two three", 13).string(), "one two three");
+    test.is(Shortened("one two three", 12).string(), "one two…");
+    test.is(Shortened("one two three", 8).string(), "one two…");
+    test.is(Shortened("one two three", 7).string(), "one…");
+    test.is(
+        Shortened(text: " one\n\ntwo  three", width: 10, ellipsis: "...").string(),
+        "one two..."
+    );
+    test.is(Shortened("one\n two", 10).string(), "one two");
+    test.is(Shortened("", 0).string(), "");
+}
+
+test "a first word with no room is divided, and an ellipsis with no room left out" {
+    test.is(Shortened("unbreakable word", 6).string(), "unbre…");
+    test.is(Shortened("日本語の長い題名", 5).string(), "日本語の…");
+    // A letter and its mark stay together.
+    test.is(Shortened("ae\u{301}bcd", 3).string(), "a…");
+    test.is(Shortened("one two", 1).string(), "…");
+    test.is(Shortened("one two", 0).string(), "");
+    test.is(Shortened("one two", 2, "...").string(), "on");
+    test.is(Shortened("one two", 3, "....").string(), "one");
+}
+
+test "a width out of place is refused" {
+    for [
+        () is string {
+            Wrapped("x", 0).string();
+        },
+        () is string {
+            Wrapped("x", -1).string();
+        },
+        () is string {
+            Shortened("x", -1).string();
+        }
+    ] -> laid {
+        let refusal = try {
+            laid();
+        }
+        catch InvalidArgument.because(reason) {
+            "refused";
+        };
+        test.is(refusal, "refused");
+    }
+}

@@ -1264,7 +1264,7 @@ mod feature_tests {
             Native::NetIpParse,
             Native::RegexRegexEscape,
             Native::DigestDigestOf,
-            Native::LayoutDedent,
+            Native::LayoutDedented,
             Native::TimeWallClock,
             Native::TimeMonotonicClock,
             Native::TimeSleepNanoseconds,

@@ -30,8 +30,9 @@ pub(crate) mod host;
 pub(crate) mod idna;
 pub(crate) mod json;
 pub(crate) mod json_split;
+/// Plain text laid out; Sparrow's text provider calls it where the text is.
+pub mod layout;
 pub(crate) mod math;
-pub(crate) mod misc;
 #[cfg(feature = "host")]
 pub(crate) mod net;
 #[cfg(feature = "crypto")]
@@ -79,7 +80,6 @@ pub fn execute(
         ));
     }
     match provider(native) {
-        Some(Provider::Misc) => misc::execute(native, args),
         Some(Provider::Json) => json::execute(native, args, arrays),
         Some(Provider::Math) => math::execute(native, args),
         #[cfg(feature = "host")]
@@ -131,7 +131,6 @@ fn not_provided(native: Native) -> Error {
 /// Provider, исполняющий native.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Provider {
-    Misc,
     Json,
     Math,
     #[cfg(feature = "host")]
@@ -181,7 +180,6 @@ fn route(native: Native) -> Option<Provider> {
     }
     let name = native.name();
     Some(match native.module() {
-        "runtime/layout" => Provider::Misc,
         "runtime/json" if name.starts_with("json_split_") => Provider::Json,
         "runtime/random_distribution" => Provider::Math,
         "runtime/random" => Provider::Math,
@@ -257,7 +255,7 @@ mod tests {
             let refused = execute(native, &args, &mut ArrayHeap).err();
             assert_eq!(refused, Some(not_provided(native)), "{}", native.symbol());
         }
-        assert!(provides(Native::JsonJsonSplitState) && provides(Native::LayoutDedent));
+        assert!(provides(Native::JsonJsonSplitState));
         let crypto = cfg!(feature = "crypto");
         assert_eq!(provides(Native::SystemSecureRandom), crypto);
     }

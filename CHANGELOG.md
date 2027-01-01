@@ -61,6 +61,26 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **Plain text is laid out by `text`, and paragraphs stay apart (#1849).** `Wrapped` keeps the empty line between two paragraphs and gives its
+  `lines()`. `Shortened` divides a first word that has no room, so a title in Japanese is cut and not lost.
+
+  ```okkama
+  import "text" take Indented, Shortened, Wrapped;
+
+  Wrapped(letter, 72).string();
+  "- " + Wrapped(item, 70).lines().join("\n  ");
+  Shortened("日本語の長い題名", 5).string();        // "日本語の…"
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `"text/layout"` | `"text"` |
+  | `Indented(origin: t, prefix: p)`, `Dedented(origin: t)` | `Indented(t, p)`, four spaces without `p`; `Dedented(t)` |
+  | `Wrapped(origin: t, width: n).string()`, one paragraph out of many | `Wrapped(t, n).string()`, `.lines()` |
+  | `Shortened(origin: t, width: n, placeholder: "...")` | `Shortened(t, n)` ends with `…`; or `ellipsis: "..."` |
+  | an ending wider than the width is an error | it is left out |
+
+  A line is no longer broken at a no-break space (#1848). Cutting a line out of 1500 characters takes 0.21 µs instead of 3.5.
 - **Property tests find the smallest example, checks have defaults, and `testing/report` reads what the test runner writes (#1847).** A property takes a
   generator and a condition; the numbers it gives go over the whole range and come down to the nearest that breaks the claim: 613 for `n < 613`, where
   halving alone stops at 794.

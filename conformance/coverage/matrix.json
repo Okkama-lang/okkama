@@ -25696,15 +25696,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.TEXT.LAYOUT",
+   "contract": "STD.TEXT",
    "discrepancies": [],
    "family": "Standard library: text",
    "scope": "stdlib",
    "spec_refs": [
-    "std/text/layout.ok"
+    "std/text.ok"
    ],
    "status": "mandatory",
-   "title": "std text/layout public contract (Dedented, Indented, Shortened, Wrapped)"
+   "title": "std text public contract (Dedented, Indented, Shortened, Wrapped)"
   },
   {
    "aspects": {
@@ -31848,9 +31848,9 @@
    "STD.TESTING.TIME [normal]",
    "STD.TESTING.TIME [boundary]",
    "STD.TESTING.TIME [invalid]",
-   "STD.TEXT.LAYOUT [normal]",
-   "STD.TEXT.LAYOUT [boundary]",
-   "STD.TEXT.LAYOUT [invalid]",
+   "STD.TEXT [normal]",
+   "STD.TEXT [boundary]",
+   "STD.TEXT [invalid]",
    "STD.TIME.CLOCK [invalid]",
    "STD.TIME.DAY [normal]",
    "STD.TIME.DAY [boundary]",
@@ -32138,7 +32138,7 @@
    "STD.TESTING.SIGNAL",
    "STD.TESTING.SNAPSHOT",
    "STD.TESTING.TIME",
-   "STD.TEXT.LAYOUT",
+   "STD.TEXT",
    "STD.TIME.DAY",
    "STD.TIME.FORMAT",
    "STD.TIME.LOCAL_DATETIME",
@@ -32165,5 +32165,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "81b73bcac987bf8e13a9bf4c4d31d498d888580e41872332b771915af9c39c55"
+ "suite_tree_sha256": "576e4422429e67fe576b996b64af3b82e7edfec0db90a6c37d7a0a3e2e46bf3d"
 }

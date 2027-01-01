@@ -8,6 +8,40 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `text`: #1849, #1848. Done 2027-01-01
+
+**What was wrong.** A directory for one module, `origin` where the rest of std says `text`, no defaults, no lines. `Wrapped` ran paragraphs together.
+`Shortened` gave the ending alone when the first word was too long, which is every text without spaces. Both broke a line at a no-break space and made
+it an ordinary one (#1848, a bug of main too).
+
+**API.** `text/layout` is `text`. `Indented(text, prefix = "    ")`, `Dedented(text)`, `Wrapped(text, width)` with `lines()`, `Shortened(text, width,
+ellipsis = "…")` (was `placeholder`, required).
+
+**Behaves differently.**
+- An empty line between paragraphs stays, several become one. Lines of white space alone are empty.
+- A first word with no room is divided between two clusters.
+- An ellipsis wider than the width is left out, as in `TruncatedDisplay`; it was `InvalidArgument`.
+- U+00A0, U+2007 and U+202F belong to their word.
+
+**Speed**, µs.
+
+| | Before | Now |
+|---|---|---|
+| two lines indented | 0.20 | 0.08 |
+| 200 lines indented | 13.0 | 4.8 |
+| two lines dedented | 0.24 | 0.11 |
+| 200 lines dedented | 14.9 | 7.0 |
+| three words wrapped | 0.15 | 0.08 |
+| 1500 characters wrapped | 3.8 | 3.7 |
+| three words shortened | 0.22 | 0.10 |
+| 1500 characters shortened to 40 | 3.5 | 0.21 |
+
+**How.** `okkama-runtime-core/src/native/layout.rs` is called by the host's text natives on the string where it is; the provider `misc` of runtime-core is gone.
+`indented` is native again: in the language it is 2.7 times slower at 200 lines, above the 1.5 of #13.
+
+**Decided.** Widths are characters here and columns in `terminal/width`; the two do not meet in one object. No argument for another first prefix: `"- " +
+Wrapped(…).lines().join("\n  ")` says it. An empty line gets no prefix.
+
 ## `testing`: #1847. Done 2027-01-01
 
 **What was wrong.** Every part of every check was required. Integers were reduced by halves only, arrays from the end only, and what throws not at all, so

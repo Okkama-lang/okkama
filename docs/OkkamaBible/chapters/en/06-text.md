@@ -286,7 +286,7 @@ slicing is for.
 ## 6.9 Laying out text
 
 When the pattern comes from a file or a caller, `Formatted` from `strings` fills
-its slots at runtime. The objects in `text/layout` shape the result into
+its slots at runtime. The objects in `text` shape the result into
 paragraphs.
 
 {{example:06-layout}}
@@ -295,21 +295,25 @@ paragraphs.
   with the next value's own `string()`. Other braces are literal, so `{x}`
   stays `{x}`. A pattern whose slots do not match its values is the error
   `StringsError.wrong_places`, with both counts, not a blank or a leftover `{}`.
-- **`Wrapped(origin:, width:)`** collapses runs of whitespace between words,
-  removes it at both ends, and packs whole words into lines no wider than
-  `width`. A word is never split; one longer than the width keeps a line of
-  its own.
-- **`Indented(origin:, prefix:)`** puts the prefix before every line that is
-  not blank and keeps the line endings; **`Dedented(origin:)`** removes the
-  longest spaces-and-tabs prefix that every non-blank line shares.
-- **`Shortened(origin:, width:, placeholder:)`** keeps the longest
-  whole-word prefix that still fits together with the placeholder.
+- **`Wrapped(text, width)`** lays the words out anew in lines no wider than
+  `width`, and keeps the empty line between two paragraphs. A word is never
+  split; one longer than the width keeps a line of its own. `lines()` gives
+  the lines one by one.
+- **`Indented(text, prefix)`** puts the prefix, four spaces if none is given,
+  before every line that is not blank and keeps the line endings;
+  **`Dedented(text)`** removes the longest spaces-and-tabs prefix that every
+  non-blank line shares.
+- **`Shortened(text, width)`** puts the text on one line and keeps as many
+  whole words as fit together with `…`, or with another `ellipsis`. A first
+  word that has no room is divided, so a title without spaces is cut too.
+
+A no-break space is part of its word: `10\u{a0}000` is never broken.
 
 Widths count code points, consistently with `length()`: a width of 36 is 36
 Unicode scalar values, which is what a terminal shows for text without wide
 or combining characters, and an honest approximation otherwise. Each object
-is a value, so a layout is built by nesting — `Indented(origin:
-Wrapped(...).string(), prefix: "  ")` — rather than by calling a chain of
+is a value, so a layout is built by nesting — `Indented(Wrapped(body,
+36).string(), "  ")` — rather than by calling a chain of
 methods on a mutable buffer.
 
 ## 6.10 A worked example: a slug from a title

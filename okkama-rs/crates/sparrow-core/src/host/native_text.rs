@@ -1,6 +1,7 @@
 //! Exact numeric parsing and small text work at the native boundary.
 use crate::host::*;
 use num_bigint::BigInt;
+use okkama_runtime_core::native::layout;
 use okkama_runtime_abi::Native;
 
 pub(crate) fn handles(native: Native) -> bool {
@@ -14,6 +15,10 @@ pub(crate) fn handles(native: Native) -> bool {
             | UnicodeCharacterDisplayPieces
             | TimeZoneRfc3339Text
             | HtmlHtmlEscaped
+            | LayoutIndented
+            | LayoutDedented
+            | LayoutWrapped
+            | LayoutShortened
     )
 }
 fn failed(native: Native) -> Error {
@@ -56,6 +61,24 @@ impl Heap {
             }
             HtmlHtmlEscaped => {
                 let text = html_escaped(self.text(args[0])?, args[1].bits != 0).unwrap_or_default();
+                self.allocate_text(text).map(Outcome::Value)
+            }
+            LayoutIndented => {
+                let text = layout::indented(self.text(args[0])?, self.text(args[1])?);
+                self.allocate_text(text).map(Outcome::Value)
+            }
+            LayoutDedented => {
+                let text = layout::dedented(self.text(args[0])?);
+                self.allocate_text(text).map(Outcome::Value)
+            }
+            LayoutWrapped => {
+                let width = self.int64(args[1])?.unwrap_or(i64::MAX);
+                let text = layout::wrapped(self.text(args[0])?, width);
+                self.allocate_text(text).map(Outcome::Value)
+            }
+            LayoutShortened => {
+                let width = self.int64(args[1])?.unwrap_or(i64::MAX);
+                let text = layout::shortened(self.text(args[0])?, width, self.text(args[2])?);
                 self.allocate_text(text).map(Outcome::Value)
             }
             NumberTextIntParse | NumberTextIntParseValid => {

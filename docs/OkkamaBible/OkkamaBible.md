@@ -3763,7 +3763,7 @@ slicing is for.
 ## 6.9 Laying out text
 
 When the pattern comes from a file or a caller, `Formatted` from `strings` fills
-its slots at runtime. The objects in `text/layout` shape the result into
+its slots at runtime. The objects in `text` shape the result into
 paragraphs.
 
 ```typescript okkama
@@ -3771,7 +3771,7 @@ module app v1.0.0;
 
 import "io/stdout" take Stdout;
 import "strings" take Formatted, StringsError;
-import "text/layout" take Wrapped, Indented, Shortened;
+import "text" take Wrapped, Indented, Shortened;
 
 main() is int {
     let out = Stdout();
@@ -3779,11 +3779,11 @@ main() is int {
     let body = "Trains run every ten minutes from six in the morning. "
         + "Replacement buses stop at the usual places until Sunday night.";
     // A heading cut at a word, with a visible mark where it was cut.
-    out.writeln(Shortened(origin: title, width: 40, placeholder: "...").string());
+    out.writeln(Shortened(title, 40).string());
     // Slots are filled in order; every value turns into text by its own string().
     out.writeln(Formatted("{} stations, {} km, {} minutes end to end", 14, 23.5, 41).string());
     // A paragraph wrapped to a width and indented as a block.
-    out.writeln(Indented(origin: Wrapped(origin: body, width: 36).string(), prefix: "  ").string());
+    out.writeln(Indented(Wrapped(body, 36).string(), "  ").string());
     // A pattern whose slots do not match its values is an error, not a silent blank.
     let broken = try { Formatted("{} and {}", "one").string(); } catch error is StringsError { "pattern and values disagree"; };
     out.writeln(broken);
@@ -3794,7 +3794,7 @@ main() is int {
 Output:
 
 ```text
-The northern line reopens on Monday...
+The northern line reopens on Monday…
 14 stations, 23.5 km, 41 minutes end to end
   Trains run every ten minutes from
   six in the morning. Replacement
@@ -3807,21 +3807,25 @@ pattern and values disagree
   with the next value's own `string()`. Other braces are literal, so `{x}`
   stays `{x}`. A pattern whose slots do not match its values is the error
   `StringsError.wrong_places`, with both counts, not a blank or a leftover `{}`.
-- **`Wrapped(origin:, width:)`** collapses runs of whitespace between words,
-  removes it at both ends, and packs whole words into lines no wider than
-  `width`. A word is never split; one longer than the width keeps a line of
-  its own.
-- **`Indented(origin:, prefix:)`** puts the prefix before every line that is
-  not blank and keeps the line endings; **`Dedented(origin:)`** removes the
-  longest spaces-and-tabs prefix that every non-blank line shares.
-- **`Shortened(origin:, width:, placeholder:)`** keeps the longest
-  whole-word prefix that still fits together with the placeholder.
+- **`Wrapped(text, width)`** lays the words out anew in lines no wider than
+  `width`, and keeps the empty line between two paragraphs. A word is never
+  split; one longer than the width keeps a line of its own. `lines()` gives
+  the lines one by one.
+- **`Indented(text, prefix)`** puts the prefix, four spaces if none is given,
+  before every line that is not blank and keeps the line endings;
+  **`Dedented(text)`** removes the longest spaces-and-tabs prefix that every
+  non-blank line shares.
+- **`Shortened(text, width)`** puts the text on one line and keeps as many
+  whole words as fit together with `…`, or with another `ellipsis`. A first
+  word that has no room is divided, so a title without spaces is cut too.
+
+A no-break space is part of its word: `10\u{a0}000` is never broken.
 
 Widths count code points, consistently with `length()`: a width of 36 is 36
 Unicode scalar values, which is what a terminal shows for text without wide
 or combining characters, and an honest approximation otherwise. Each object
-is a value, so a layout is built by nesting — `Indented(origin:
-Wrapped(...).string(), prefix: "  ")` — rather than by calling a chain of
+is a value, so a layout is built by nesting — `Indented(Wrapped(body,
+36).string(), "  ")` — rather than by calling a chain of
 methods on a mutable buffer.
 
 ## 6.10 A worked example: a slug from a title
@@ -30189,7 +30193,7 @@ documented.
 | `runtime/idna` | The native layer under net/endpoint: the calls those modules make into the host runtime. |
 | `runtime/integer` | The native layer under math/integer: the calls that module makes into the host runtime. |
 | `runtime/json` | The native layer under json: the calls those modules make into the host runtime. |
-| `runtime/layout` | The native layer under text/layout: the calls those modules make into the host runtime. |
+| `runtime/layout` | The native layer under text: the calls that module makes into the host runtime. |
 | `runtime/locale` | The native layer under locale/system: the calls those modules make into the host runtime. |
 | `runtime/math_aggregate` | The native layer under math/aggregate: the calls that module makes into the host runtime. |
 | `runtime/net` | The native layer under net/ip and the sockets: the calls those modules make into the host runtime. |
@@ -30251,12 +30255,6 @@ documented.
 | `testing/signal` | Signals for tests: nothing comes until the test raises one. |
 | `testing/snapshot` | Output compared with a file that is kept next to the tests. |
 | `testing/time` | A clock for tests that moves only when told. |
-
-### `text`
-
-| Module | What it is for |
-|---|---|
-| `text/layout` | Immutable text-layout values. |
 
 ### `time`
 
@@ -30363,6 +30361,7 @@ documented.
 | `template` | Texts with places for values, read when the program runs: letters, pages and messages whose text is data. |
 | `terminal` | The terminal a program runs in: coloured text, questions, keys and the screen. |
 | `testing` | Checks beyond test.is, test.ok and test.throws, and the two parts fakes are made of. |
+| `text` | Plain text laid out: lines filled, indented, or cut short. |
 
 # Appendix D. Glossary
 

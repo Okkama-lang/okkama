@@ -3816,7 +3816,7 @@ Unicode (больше `0x10FFFF` или суррогат), — ошибка вр
 ## 6.9 Раскладка текста
 
 Если шаблон пришёл из файла или от вызывающего кода, `Formatted` из
-`strings` заполнит его во время выполнения. Объекты из `text/layout` помогают
+`strings` заполнит его во время выполнения. Объекты из `text` помогают
 разложить текст по абзацам.
 
 ```typescript okkama
@@ -3824,7 +3824,7 @@ module app v1.0.0;
 
 import "io/stdout" take Stdout;
 import "strings" take Formatted, StringsError;
-import "text/layout" take Wrapped, Indented, Shortened;
+import "text" take Wrapped, Indented, Shortened;
 
 main() is int {
     let out = Stdout();
@@ -3832,11 +3832,11 @@ main() is int {
     let body = "Trains run every ten minutes from six in the morning. "
         + "Replacement buses stop at the usual places until Sunday night.";
     // A heading cut at a word, with a visible mark where it was cut.
-    out.writeln(Shortened(origin: title, width: 40, placeholder: "...").string());
+    out.writeln(Shortened(title, 40).string());
     // Slots are filled in order; every value turns into text by its own string().
     out.writeln(Formatted("{} stations, {} km, {} minutes end to end", 14, 23.5, 41).string());
     // A paragraph wrapped to a width and indented as a block.
-    out.writeln(Indented(origin: Wrapped(origin: body, width: 36).string(), prefix: "  ").string());
+    out.writeln(Indented(Wrapped(body, 36).string(), "  ").string());
     // A pattern whose slots do not match its values is an error, not a silent blank.
     let broken = try { Formatted("{} and {}", "one").string(); } catch error is StringsError { "pattern and values disagree"; };
     out.writeln(broken);
@@ -3847,7 +3847,7 @@ main() is int {
 Вывод:
 
 ```text
-The northern line reopens on Monday...
+The northern line reopens on Monday…
 14 stations, 23.5 km, 41 minutes end to end
   Trains run every ten minutes from
   six in the morning. Replacement
@@ -3861,21 +3861,26 @@ pattern and values disagree
   Остальные фигурные скобки буквальны, `{x}` остаётся `{x}`. Шаблон, слоты
   которого не совпадают со значениями, — ошибка `StringsError.wrong_places`
   с обоими числами, а не пустое место или оставшийся `{}`.
-- **`Wrapped(origin:, width:)`** схлопывает пробельные промежутки между
-  словами, убирает их по краям и укладывает целые слова в строки не шире
-  `width`. Слово никогда не разрезается; слово длиннее ширины занимает
-  отдельную строку.
-- **`Indented(origin:, prefix:)`** ставит префикс перед каждой непустой
-  строкой, содержащей непробельные символы, и сохраняет концы строк; **`Dedented(origin:)`** убирает самый
-  длинный префикс из пробелов и табуляций, общий для всех непробельных строк.
-- **`Shortened(origin:, width:, placeholder:)`** оставляет самый длинный
-  префикс из целых слов, который помещается вместе с заполнителем.
+- **`Wrapped(text, width)`** заново укладывает слова в строки не шире
+  `width` и сохраняет пустую строку между абзацами. Слово никогда не
+  разрезается; слово длиннее ширины занимает отдельную строку. `lines()`
+  отдаёт строки по одной.
+- **`Indented(text, prefix)`** ставит префикс (если он не задан, четыре
+  пробела) перед каждой строкой, в которой есть непробельные символы, и
+  сохраняет концы строк; **`Dedented(text)`** убирает самый длинный префикс из
+  пробелов и табуляций, общий для всех таких строк.
+- **`Shortened(text, width)`** собирает текст в одну строку и оставляет
+  столько целых слов, сколько помещается вместе с `…` или с другим
+  `ellipsis`. Первое слово, которому не хватило места, разрезается, поэтому
+  укорачивается и заголовок без пробелов.
+
+Неразрывный пробел — часть слова: `10\u{a0}000` не разорвётся.
 
 Ширина считается в кодовых точках, согласованно с `length()`: ширина 36 —
 это 36 скалярных значений Unicode, то есть то, что показывает терминал для
 текста без широких и комбинирующих символов, и честное приближение в
 остальных случаях. Каждый объект — значение, поэтому раскладка строится
-вложением — `Indented(origin: Wrapped(...).string(), prefix: "  ")`, — а не
+вложением — `Indented(Wrapped(body, 36).string(), "  ")`, — а не
 цепочкой вызовов над изменяемым буфером.
 
 ## 6.10 Разобранный пример: slug из заголовка
@@ -30468,7 +30473,7 @@ is a role`, раздел 4.7).
 | `runtime/idna` | The native layer under net/endpoint: the calls those modules make into the host runtime. |
 | `runtime/integer` | The native layer under math/integer: the calls that module makes into the host runtime. |
 | `runtime/json` | The native layer under json: the calls those modules make into the host runtime. |
-| `runtime/layout` | The native layer under text/layout: the calls those modules make into the host runtime. |
+| `runtime/layout` | The native layer under text: the calls that module makes into the host runtime. |
 | `runtime/locale` | The native layer under locale/system: the calls those modules make into the host runtime. |
 | `runtime/math_aggregate` | The native layer under math/aggregate: the calls that module makes into the host runtime. |
 | `runtime/net` | The native layer under net/ip and the sockets: the calls those modules make into the host runtime. |
@@ -30530,12 +30535,6 @@ is a role`, раздел 4.7).
 | `testing/signal` | Signals for tests: nothing comes until the test raises one. |
 | `testing/snapshot` | Output compared with a file that is kept next to the tests. |
 | `testing/time` | A clock for tests that moves only when told. |
-
-### `text`
-
-| Модуль | Для чего |
-|---|---|
-| `text/layout` | Immutable text-layout values. |
 
 ### `time`
 
@@ -30642,6 +30641,7 @@ is a role`, раздел 4.7).
 | `template` | Texts with places for values, read when the program runs: letters, pages and messages whose text is data. |
 | `terminal` | The terminal a program runs in: coloured text, questions, keys and the screen. |
 | `testing` | Checks beyond test.is, test.ok and test.throws, and the two parts fakes are made of. |
+| `text` | Plain text laid out: lines filled, indented, or cut short. |
 
 # Приложение D. Глоссарий
 

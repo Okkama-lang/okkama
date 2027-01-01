@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## Laid out text keeps its paragraphs (#1849, 2027-01-01)
+
+`Wrapped` lays words out anew and keeps the empty line between paragraphs; `Shortened` divides only a first word that has no room. A no-break space never
+breaks. Widths in `text` are characters, in `terminal/width` columns. Details in docs/std-revision-log.md.
+
 ## A property has a fixed seed and sizes from 0 to 100 (#1847, 2027-01-01)
 
 The size is a share of the range, so the whole range is reached. A generated value makes its simpler ones itself. `testing/report` has the forms of the

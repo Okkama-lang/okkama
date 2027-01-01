@@ -990,12 +990,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "text/layout"
+      "text"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "text/layout:Indented.new",
-      "text/layout:Indented.string"
+      "text:Indented.new",
+      "text:Indented.string"
     ]
   },
   "html-escape": {
@@ -8700,11 +8700,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "text/layout"
+      "text"
     ],
     "actions": [
-      "text/layout:Wrapped.new",
-      "text/layout:Shortened.new"
+      "text:Wrapped.new",
+      "text:Shortened.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

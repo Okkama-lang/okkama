@@ -2,15 +2,17 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "text/layout" take Indented;
-
+import "text" take Indented;
 
 object Bench {
     Bench();
+
     run(i is int, n is int, acc is int) is int {
-        if i == n { return acc; }
+        if i == n {
+            return acc;
+        }
         let text = "first\nsecond" + i.string();
-        self.run(i + 1, n, acc + (Indented(origin: text, prefix: "  ").string().length()) % 7);
+        self.run(i + 1, n, acc + (Indented(text, "  ").string().length()) % 7);
     }
 }
 

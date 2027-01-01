@@ -285,7 +285,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `testing/signal` | — |
 | `testing/snapshot` | — |
 | `testing/time` | — |
-| `text/layout` | text-indent, text-layout-new |
+| `text` | text-indent, text-layout-new |
 | `time/clock` | instant-shift, rfc3339-parse, time-clock-work, time-local-work |
 | `time/date` | date-shift, date-format, iso-date, time-date-work, time-weekday, time-local-work, time-zone-work, time-fixed-today, calendar-month-items |
 | `time/day` | time-of-day, time-local-work, time-zone-work, time-fixed-today |

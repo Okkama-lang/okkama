@@ -565,6 +565,22 @@
       }
     },
     {
+      "id": "STD.TEXT",
+      "title": "std text public contract (Dedented, Indented, Shortened, Wrapped)",
+      "family": "Standard library: text",
+      "spec_refs": [
+        "std/text.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.ARCHIVE.TAR",
       "title": "std archive/tar public contract (ParsedTar, TarArchive, TarFormat, TarReading, TarWriting)",
       "family": "Standard library: archive",
@@ -5512,22 +5528,6 @@
       "family": "Standard library: testing",
       "spec_refs": [
         "std/testing/time.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TEXT.LAYOUT",
-      "title": "std text/layout public contract (Dedented, Indented, Shortened, Wrapped)",
-      "family": "Standard library: text",
-      "spec_refs": [
-        "std/text/layout.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
