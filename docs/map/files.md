@@ -2,7 +2,7 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 46 files, 31160 lines
+## front — 46 files, 31183 lines
 
 - `okkama-compiler/src/analysis/flow.rs` 1179 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 123 — Семантический анализ: всё, что можно проверить до исполнения.
@@ -26,7 +26,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/analysis/check/regex.rs` 499 — Regex literals (#1546): `text =~ m/…/`, `text !~ m/…/`, `text =~ s/…/…/` and `qr/…/`.
 - `okkama-compiler/src/analysis/check/selection.rs` 180 — Checked array selections and receiver-relative `#` (#1599).
 - `okkama-compiler/src/analysis/check/stmt.rs` 837 — Операторы: `let`, связывание полей и rebind, `return`, `confirm`,
-- `okkama-compiler/src/analysis/check/variants.rs` 1672 — Nominal variant construction, pattern bindings, and optional fallback.
+- `okkama-compiler/src/analysis/check/variants.rs` 1695 — Nominal variant construction, pattern bindings, and optional fallback.
 - `okkama-compiler/src/analysis/check/regex/habits.rs` 151 — Regex habits of other languages (#1546): `text.split(qr/,/)`, `text == qr/…/`, `regex.test(text)`, a match whe
 - `okkama-compiler/src/syntax/format.rs` 1892 — Форматтер исходников Okkama (`okkama fmt`, форматирование в редакторе).
 - `okkama-compiler/src/syntax/limits.rs` 372 — Бюджет синтаксического дерева (H-03): глубина и число узлов.
@@ -257,7 +257,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/workers.rs` 361 — `okkama run -t --workers N` (#938): every selected test in a process of its
 - `okkama-cli/src/lsp/source_set.rs` 109 — The files `okkama lsp` analyses with an open file as one module (#1399).
 
-## other — 97 files, 31801 lines
+## other — 97 files, 31818 lines
 
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
 - `blade/src/lib.rs` 379 — Core library for the Blade command-line tool.
@@ -337,8 +337,8 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-runtime-core/src/native/inspect.rs` 185 — `runtime/debug`: описание одного значения для `debug/dumper` — вид, тип,
 - `okkama-runtime-core/src/native/json.rs` 49 — `runtime/json`: the stream splitter natives (#136), the part of
 - `okkama-runtime-core/src/native/json_split.rs` 256 — JSON items cut from a stream (#136): the elements of one top-level array,
-- `okkama-runtime-core/src/native/math.rs` 903 — Числовые natives: `runtime/format::sprintf_values`
-- `okkama-runtime-core/src/native/misc.rs` 407 — Small std natives Sparrow routes here (`host/native_origin.rs`):
+- `okkama-runtime-core/src/native/math.rs` 914 — Числовые natives: `runtime/format::sprintf_values`
+- `okkama-runtime-core/src/native/misc.rs` 413 — Small std natives Sparrow routes here (`host/native_origin.rs`):
 - `okkama-runtime-core/src/native/net.rs` 120 — Numeric IP address text (`inet_pton`/`inet_ntop`) for the name checks of
 - `okkama-runtime-core/src/native/secure.rs` 94 — The `runtime/system` `secure_*` natives (#1125): the platform's cryptographically secure random bytes, an
 - `okkama-runtime-core/src/native/signal.rs` 362 — `runtime/signal`: наблюдение за сигналами процесса (TERM, INT, HUP), #80,

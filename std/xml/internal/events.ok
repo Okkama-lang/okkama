@@ -170,6 +170,23 @@ object XmlTokens {
     }
 }
 
+// What stands before the root element, as XML writes it (#1883).
+hidden object XmlHead {
+    has origin is string;
+
+    XmlHead(origin is string) {
+        self.origin = origin;
+    }
+
+    declaration() is bool {
+        origin =~ m/^<\?xml\s+version\s*=\s*(?:\x{22}1\.[0-9]+\x{22}|\x{27}1\.[0-9]+\x{27})(?:\s+encoding\s*=\s*(?:\x{22}[A-Za-z][A-Za-z0-9._\-]*\x{22}|\x{27}[A-Za-z][A-Za-z0-9._\-]*\x{27}))?(?:\s+standalone\s*=\s*(?:\x{22}(?:yes|no)\x{22}|\x{27}(?:yes|no)\x{27}))?\s*\?>$/;
+    }
+
+    doctype() is bool {
+        origin =~ m/^<!DOCTYPE\s+[A-Za-z_:\x{80}-\x{10FFFF}][A-Za-z0-9_.:\-\x{80}-\x{10FFFF}]*(?:\s+SYSTEM\s+(?:\x{22}[^\x{22}]*\x{22}|\x{27}[^\x{27}]*\x{27})|\s+PUBLIC\s+(?:\x{22}[^\x{22}]*\x{22}|\x{27}[^\x{27}]*\x{27})\s+(?:\x{22}[^\x{22}]*\x{22}|\x{27}[^\x{27}]*\x{27}))?\s*>$/;
+    }
+}
+
 hidden object XmlReader {
     has origin is string;
     has codes is @int;
@@ -410,6 +427,8 @@ hidden object XmlReader {
         if target.lower() == "xml" {
             confirm at == start
                 else throw XmlStop.at(after, "an XML declaration that is not at the start");
+            confirm XmlHead(origin.slice(at, end + 2)).declaration()
+                else throw XmlStop.at(at, "a malformed XML declaration");
         }
         else if self.inside() {
             let from = self.content_start(after, end);
@@ -477,6 +496,8 @@ hidden object XmlReader {
                 throw XmlStop.at(index, "a DTD internal subset is not supported");
             }
             else if code == 62 {
+                confirm XmlHead(origin.slice(at, index + 1)).doctype()
+                    else throw XmlStop.at(at, "a malformed DOCTYPE");
                 position.replace(index + 1);
                 return;
             }
@@ -890,6 +911,18 @@ test "broken documents are refused at their offset" {
         "3: an unterminated processing instruction",
         " <?xml version='1.0'?><a/>",
         "6: an XML declaration that is not at the start",
+        "<?xml?><a/>",
+        "0: a malformed XML declaration",
+        "<?xml version=\"9\" nonsense?><a/>",
+        "0: a malformed XML declaration",
+        "<?xml encoding='UTF-8' version='1.0'?><a/>",
+        "0: a malformed XML declaration",
+        "<!DOCTYPE><a/>",
+        "0: a malformed DOCTYPE",
+        "<!DOCTYPE 1 2 3><a/>",
+        "0: a malformed DOCTYPE",
+        "<!DOCTYPE a PUBLIC 'x'><a/>",
+        "0: a malformed DOCTYPE",
         "<a><? x?></a>",
         "5: expected a name",
         "<a b='1'c='2'/>",

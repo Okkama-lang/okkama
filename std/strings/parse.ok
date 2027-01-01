@@ -41,11 +41,18 @@ object Number {
     float() is float {
         confirm source.length() > 0 && source != "-" else throw InvalidFloat.source(source);
         if !source.contains(".") {
-            return try {
-                self.int().float();
+            let whole = try {
+                self.int();
             }
             catch error is InvalidInteger {
                 throw InvalidFloat.source(source);
+            };
+            // Past the float range it is the nearest float, as with a point (#1841).
+            return if source.length() < 309 {
+                whole.float();
+            }
+            else {
+                float_parse(source + ".0");
             };
         }
         confirm float_parse_valid(source) else throw InvalidFloat.source(source);
@@ -131,6 +138,15 @@ object Number {
         test.is(Number("42.5").float(), 42.5);
         test.is(Number("-42.5").float(), -42.5);
         test.is(Number("001.050").float(), 1.05);
+        // A whole number past the float range is the nearest float, with a point or without (#1841).
+        let nines = "9".repeat(400);
+        test.is(Number(nines).float(), Number(nines + ".0").float());
+        test.is(Number("-" + nines).float(), Number("-" + nines + ".0").float());
+        test.is(
+            Number("1" + "0".repeat(308)).float(),
+            Number("1" + "0".repeat(308) + ".0").float()
+        );
+        test.is(Number("0".repeat(400) + "42").float(), 42.0);
         // The nearest float, however many digits (#170).
         test.is(Number("3.14159265358979323846").float(), 3.141592653589793);
         test.is(

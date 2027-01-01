@@ -433,6 +433,7 @@ hidden object PortHelper {
         let id = session.number();
         let waiter = PortWaiter(clock);
         session.expect(id, waiter);
+        defer session.forget(id);
         // A helper that does not read its input would hold the write up: the deadline covers it too.
         let sending is Before<int> = Before(
             origin: session.send(request.frames(id)),
@@ -444,7 +445,6 @@ hidden object PortHelper {
             await waiter.answer(deadline);
         }
         catch error is TimedOut {
-            session.forget(id);
             session.stop(PortEnd.stopped("a call to " + method + " timed out"));
             throw PortFailure.timed_out(method);
         };
@@ -625,10 +625,14 @@ hidden object PortSession {
     }
 
     // Writes frames whole, answering how many bytes; a helper that cannot
-    // take them has ended.
+    // take them has ended. A write that is cancelled leaves a part of a frame
+    // behind, which the helper would take for the beginning of the next one, so
+    // it is stopped (#1832).
     async send(frames is @byte) is int {
         let guard = await writing.guard();
         defer guard.close();
+        let whole = Atomic(false);
+        defer self.cut(whole);
         try {
             await process.streams().input().write(frames);
         }
@@ -639,7 +643,14 @@ hidden object PortSession {
                 }
             }
         };
+        whole.replace(true);
         frames.size();
+    }
+
+    hidden cut(whole is Atomic<bool>) is void {
+        if !whole.value() {
+            self.stop(PortEnd.stopped("a request to it was cut short"));
+        }
     }
 
     // Records why the helper ended and tells every waiting call; the first
@@ -1453,6 +1464,32 @@ async test "a helper that does not read its input times out on a large write" {
         },
         "timed out: upload"
     );
+}
+
+// The helper reads nothing until the first request, longer than a pipe holds, was cancelled half written (#1832).
+async test "a helper whose request was cut short is replaced" {
+    let scratch = TemporaryDirectory(prefix: "os-port-test-");
+    let marker = scratch.path().child("cut").string();
+    let script = PortScript()
+        .runs("if [ -e '" + marker + "' ]; then")
+        .hello(1, ["json"])
+        .reads(PortScriptInput(["ping"]).size())
+        .says(Json(JsonField("kind", "reply"), JsonField("id", 1), JsonField("payload", "fresh")))
+        .runs("else : > '" + marker + "'")
+        .hello(1, ["json"])
+        .runs("sleep 30; fi");
+    let port = Port(command: script.command());
+    defer port.close();
+    let upload is @byte = (0..262144).map() -> n {
+        byte(n % 256);
+    };
+    let call is async (string, Json, @byte, Duration) is PortReply = port.call;
+    let sending = spawn call("upload", Json(), upload, Duration(seconds: 20.rat()));
+    let waiting = spawn PortTestCall(port: port, method: "slow").run();
+    await SystemClock().wait(Duration(seconds: rat(200, 1000)));
+    sending.cancel();
+    test.is(await waiting, "crashed: slow: stopped: a request to it was cut short");
+    test.is(await PortTestCall(port: port, method: "ping").run(), "\"fresh\"");
 }
 
 async test "a pool sends a call to the helper with the fewest calls in flight" {

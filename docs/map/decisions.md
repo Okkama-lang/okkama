@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A patch follows the documentation, and does not change a type (#1845, #1881; 0.12.8)
+
+- `TerminalSession.move` counts from 1, as it always said; 0 stays the first row and column.
+- A missing field of a form stays a 500 in 0.12. `form()` answers a plain `QueryParameters`, and telling the client's mistake from the
+  service's needs another type: that is 0.13 (#1858).
+
 ## What a peer sends is read, what we send is strict (#1774, #1817, #1818, #1822; 0.12.7)
 
 - A 1xx, 204 or 304 response ends with its head whatever its fields say, and the writer still refuses to send a framing field

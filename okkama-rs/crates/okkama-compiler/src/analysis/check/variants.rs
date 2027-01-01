@@ -370,6 +370,27 @@ impl Checker<'_, '_> {
         }
     }
 
+    /// Why a pattern is not a case of the value's enum `id` when it writes that enum's name and the file only lacks its
+    /// import (#1856). `None` when the name means something here, or is another one.
+    fn unimported_enum(&mut self, receiver: &ast::Expr, id: EnumId) -> Option<String> {
+        let ast::ExprKind::Name(name) = &strip_grouping(receiver).kind else { return None };
+        if self.local(&name.text).is_some() {
+            return None;
+        }
+        let (decl, module) = (&self.reg.enums[id.0], &self.reg.modules[self.module]);
+        if decl.name != name.text || module.scope.types.contains_key(&name.text) {
+            return None;
+        }
+        let from = &self.reg.modules[decl.module];
+        if from.hidden.contains(&decl.name) {
+            return Some(format!("Enum {} is hidden in module \"{}\", so its cases have no name here", decl.name, from.name));
+        }
+        // As the file already names the module; a folder's import takes a name too.
+        let import = module.imports.iter().find(|(file, _)| *file == decl.module);
+        let path = import.map_or(from.name.as_str(), |(_, import)| import.path.literal.value.as_str());
+        Some(format!("Enum {0} is not imported: add `import \"{path}\" take {0};`", decl.name))
+    }
+
     /// The top pattern of a variant arm, `Enum.case(p, …)` of the subject's
     /// enum. `None` when it is reported and left out; its bindings become
     /// `let`s reading the payloads from `at`, the subject (#288).
@@ -399,11 +420,13 @@ impl Checker<'_, '_> {
                         }
                     }
                     _ => {
-                        let message = format!(
-                            "Pattern {} cannot match a value of type {}",
-                            self.pattern_text(pattern),
-                            self.type_name(ty)
-                        );
+                        let message = self.unimported_enum(object, *id).unwrap_or_else(|| {
+                            format!(
+                                "Pattern {} cannot match a value of type {}",
+                                self.pattern_text(pattern),
+                                self.type_name(ty)
+                            )
+                        });
                         self.error(pattern.span, message);
                         return None;
                     }
@@ -638,7 +661,11 @@ impl Checker<'_, '_> {
                 }
                 // Not a case of any enum (`q.string()`, `x.field`): no pattern.
                 (_, None) if self.enum_receiver(object).is_none() => {
-                    self.error(span, "Expected a binding or _ in variant pattern");
+                    let unimported = match ty {
+                        Ty::Variant(id, _) | Ty::Enum(id) => self.unimported_enum(object, *id),
+                        _ => None,
+                    };
+                    self.error(span, unimported.as_deref().unwrap_or("Expected a binding or _ in variant pattern"));
                     break 'checked None;
                 }
                 // A role is never taken apart into an implementation (#1438).
