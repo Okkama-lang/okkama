@@ -2,6 +2,7 @@
 --- PASS: digit and rest rebuild the amount
 === RUN   rest is never negative
 --- FAIL: rest is never negative
-    property failed: seed=42 case=1 size=5 value=-1 false condition
+    the property is false for -1 (int)
+    found in case 2 of 100 with seed 42
 FAIL
 exit 1

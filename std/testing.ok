@@ -1,0 +1,705 @@
+module testing v2.0.0;
+
+// Checks beyond test.is, test.ok and test.throws, and the two parts fakes are made of.
+//
+//     test "totals" {
+//         CloseTo(total, 10.0).check();                              // floats, within one part in 10^9
+//         TextEquals(page, expected).check();                        // the lines that differ
+//         SequenceEquals(ids, [1, 2, 3]).check();                    // the first item that differs
+//         MatchingRegex(id, qr/^[a-f0-9]{32}$/).check();
+//         Throwing(() is int { Number("x").int(); }, StringsError.not_int("x")).check();
+//     }
+//
+//     async test "ready" {
+//         await Eventually(() is bool { server.ready(); }).check();  // looks again until a second has passed
+//     }
+//
+// A check fails the running test with a message and lets it go on, as test.is does. Checks, RecordedCalls, Stub and the
+// clock and signals of testing/time and testing/signal work only while a test runs: elsewhere they are
+// TestingError.outside_test, so a program cannot ship with a fake in it.
+//
+// Beside this module:
+//
+// - testing/context: TestContext and TestingError;
+// - testing/property: a claim checked on many generated values;
+// - testing/snapshot: output compared with a file;
+// - testing/time, testing/signal: a clock and signals that a test moves by hand;
+// - testing/report: what `okkama run -t --report json` wrote, as TAP, JUnit or text.
+
+import "async/atomic" take Atomic;
+import "collections/list" take EmptyList, List;
+import "collections/sequence" take Sequencing;
+import "compare" take Order;
+import "debug" take Dump;
+import "diff" take Diff;
+import "encoding/hex" take HexEncoded;
+import "error" take InvalidArgument;
+import "regex" take Regex;
+import "runtime/debug" take data_dump;
+import "testing/context" take TestContext, TestingError;
+import "time/clock" take MonotonicInstant, SystemClock, Timing;
+import "time/duration" take Duration;
+
+// What can be checked at once.
+role Checking {
+    // Fails the running test when it does not hold.
+    check() is void;
+}
+
+// What can be checked after a wait.
+role AsyncChecking {
+    // Fails the running test when it does not hold.
+    async check() is void;
+}
+
+// Two floats that are nearly the same.
+object CloseTo does Checking {
+    has actual, expected, relative, absolute is float;
+
+    // They may differ by relative of the larger one, or by absolute if that is more. Next to zero only absolute
+    // helps: nothing but zero is within a part of zero.
+    CloseTo(
+        actual is float,
+        expected is float,
+        relative is float = 0.000000001,
+        absolute is float = 0.0
+    ) {
+        confirm relative >= 0.0 && absolute >= 0.0
+            else throw InvalidArgument.because("a tolerance is not below zero");
+        self.actual = actual;
+        self.expected = expected;
+        self.relative = relative;
+        self.absolute = absolute;
+    }
+
+    // Fails when they are farther apart.
+    check() is void {
+        TestContext().require();
+        if !Nearness(actual, expected, relative, absolute).close() {
+            test.fail("expected about " + expected.string() + ", got " + actual.string());
+        }
+    }
+}
+
+hidden object Nearness {
+    has actual, expected, relative, absolute is float;
+
+    Nearness(actual is float, expected is float, relative is float, absolute is float) {
+        self.actual = actual;
+        self.expected = expected;
+        self.relative = relative;
+        self.absolute = absolute;
+    }
+
+    // Halves, because the distance between two large floats may be more than a float holds.
+    close() is bool {
+        let distance = (actual / 2.0 - expected / 2.0).abs();
+        actual == expected
+            || distance <= absolute / 2.0
+            || distance <= actual.abs().max(expected.abs()) / 2.0 * relative;
+    }
+}
+
+// Two texts that are the same.
+object TextEquals does Checking {
+    has actual, expected is string;
+    has context is int;
+
+    // The failure shows up to context equal lines around each change.
+    TextEquals(actual is string, expected is string, context is int = 3) {
+        confirm context >= 0
+            else throw InvalidArgument.because("the lines of context are not below zero");
+        self.actual = actual;
+        self.expected = expected;
+        self.context = context;
+    }
+
+    // Fails with the place where they part, and with the lines that differ when there is more than one.
+    check() is void {
+        TestContext().require();
+        if actual == expected {
+            return;
+        }
+        let difference = TextDifference(actual, expected);
+        let at = difference.common();
+        test.fail("text differs at character " + at.string() + ": expected " +
+            Excerpt(expected, at).string() + ", got " + Excerpt(actual, at).string() +
+            difference.lines(context));
+    }
+}
+
+// Where two texts part, and how their lines differ.
+hidden object TextDifference {
+    has actual, expected is string;
+
+    TextDifference(actual is string, expected is string) {
+        self.actual = actual;
+        self.expected = expected;
+    }
+
+    // How many characters they begin with alike.
+    common() is int { self.parting(0, actual.length().min(expected.length()) + 1); }
+
+    // Of them at least low, fewer than high.
+    hidden parting(low is int, high is int) is int {
+        if high - low <= 1 {
+            return low;
+        }
+        let middle = ((low + high) / 2).int();
+        if actual.slice(low, middle) == expected.slice(low, middle) {
+            self.parting(middle, high);
+        }
+        else {
+            self.parting(low, middle);
+        }
+    }
+
+    // Every line of the change in quotes, so a tab or a space at its end is seen.
+    lines(context is int) is string {
+        if !actual.contains("\n") && !expected.contains("\n") {
+            return "";
+        }
+        let change = Diff(before: expected, after: actual, from: "expected", to: "actual")
+            .unified(context);
+        let lines = change.slice(0, change.length() - 1).split("\n");
+        let shown is @string = (0..lines.size().min(200)).map() -> index {
+            let line = lines[index];
+            if index > 1 && line =~ m/^[ +-]/ {
+                line.slice(0, 1) + Excerpt(line.slice(1, line.length()), 0, 256).string();
+            }
+            else {
+                line;
+            }
+        };
+        "\n" + shown.join("\n") + (if lines.size() > 200 {
+            "\n...";
+        }
+        else {
+            "";
+        });
+    }
+}
+
+// A piece of a text around a place, quoted, with `...` where it was cut.
+hidden object Excerpt {
+    has text is string;
+    has at, width is int;
+
+    Excerpt(text is string, at is int, width is int = 40) {
+        self.text = text;
+        self.at = at;
+        self.width = width;
+    }
+
+    string() is string {
+        let start = (at - width).max(0);
+        let stop = (at + width).min(text.length());
+        (if start > 0 {
+            "...";
+        }
+        else {
+            "";
+        }) + data_dump(text.slice(start, stop)) +
+            (if stop < text.length() {
+            "...";
+        }
+        else {
+            "";
+        });
+    }
+}
+
+// Two runs of bytes that are the same.
+object BytesEqual does Checking {
+    has actual, expected is @byte;
+
+    // Compared byte by byte.
+    BytesEqual(actual is @byte, expected is @byte) {
+        self.actual = actual;
+        self.expected = expected;
+    }
+
+    // Fails with the place where they part and the bytes around it, in hexadecimal.
+    check() is void {
+        TestContext().require();
+        if actual == expected {
+            return;
+        }
+        let common = actual.size().min(expected.size());
+        let at = (0..common).find() -> index { actual[index] != expected[index]; } else common;
+        test.fail(
+            "bytes differ at byte " + at.string() + ": expected " + self.around(expected, at) +
+                ", got " + self.around(actual, at)
+        );
+    }
+
+    hidden around(bytes is @byte, at is int) is string {
+        let start = (at - 8).max(0);
+        let stop = (at + 8).min(bytes.size());
+        (if start > 0 {
+            "...";
+        }
+        else {
+            "";
+        }) + HexEncoded(bytes.slice(start, stop)).string() +
+            (if stop < bytes.size() {
+            "...";
+        }
+        else {
+            "";
+        }) + " (" + bytes.size().string() +
+            " bytes)";
+    }
+}
+
+// Two sequences with the same items in the same order. For two short arrays test.is says as much.
+object SequenceEquals<T> does Checking {
+    has actual, expected is Sequencing<T>;
+
+    // The items are compared with ==.
+    SequenceEquals(actual is Sequencing<T>, expected is Sequencing<T>) {
+        self.actual = actual;
+        self.expected = expected;
+    }
+
+    // Fails with the first item that differs, or with the first that only one of them has.
+    check() is void {
+        TestContext().require();
+        let common = actual.size().min(expected.size());
+        for (0..common) -> index {
+            let found = actual.item(index);
+            let wanted = expected.item(index);
+            if found != wanted {
+                test.fail("item " + index.string() + " differs: expected " + Dump(wanted).line() +
+                    ", got " + Dump(found).line() + self.sizes());
+                return;
+            }
+        }
+        if actual.size() > common {
+            test.fail("item " + common.string() + " is one too many: " +
+                Dump(actual.item(common)).line() + self.sizes());
+        }
+        if expected.size() > common {
+            test.fail(
+                "item " + common.string() + " is missing: " + Dump(expected.item(common)).line() +
+                    self.sizes()
+            );
+        }
+    }
+
+    hidden sizes() is string {
+        if actual.size() == expected.size() {
+            return "";
+        }
+        "; expected " + expected.size().string() + " items, got " + actual.size().string();
+    }
+}
+
+// A text in which a regex is found.
+object MatchingRegex does Checking {
+    has text is string;
+    has pattern is Regex;
+
+    // The match may be anywhere in text; `^` and `$` in the pattern ask for all of it.
+    MatchingRegex(text is string, pattern is Regex) {
+        self.text = text;
+        self.pattern = pattern;
+    }
+
+    // Fails when it is not.
+    check() is void {
+        TestContext().require();
+        if !pattern.found(text) {
+            test.fail("no match of " + data_dump(pattern::Source::expression) + " in " +
+                Excerpt(text, 0, 256).string());
+        }
+    }
+}
+
+// What an error should be.
+hidden object ExpectedError {
+    has description is string;
+    has matching is (Error) is bool;
+
+    ExpectedError(description is string, matching is (Error) is bool) {
+        self.description = description;
+        self.matching = matching;
+    }
+
+    returned() is void { test.fail("expected " + description + ", but nothing was thrown"); }
+
+    thrown(error is Error) is void {
+        if !matching(error) {
+            test.fail("expected " + description + ", got " + error.text());
+        }
+    }
+}
+
+// Code that throws a certain error. test.throws(StringsError) { … } is enough when its type is.
+//
+//     Throwing(() is int { Number("x").int(); }, StringsError.not_int("x")).check();
+//     Throwing(() is int { Number("x").int(); }, qr/not_int/).check();
+//     Throwing(() is int { Number("x").int(); }).check();                          // any error
+object Throwing<R> does Checking {
+    has action is () is R;
+    has expected is ExpectedError;
+
+    // Any error.
+    Throwing(action is () is R) {
+        self.action = action;
+        expected = ExpectedError("an error", (error is Error) is bool {
+            true;
+        });
+    }
+
+    // This error, with the same values in it.
+    Throwing(action is () is R, error is Error) {
+        self.action = action;
+        let wanted = error.text();
+        expected = ExpectedError(wanted, (error is Error) is bool {
+            error.text() == wanted;
+        });
+    }
+
+    // An error in whose text() the pattern is found.
+    Throwing(action is () is R, pattern is Regex) {
+        self.action = action;
+        expected = ExpectedError(
+            "an error that matches " + data_dump(pattern::Source::expression),
+            (error is Error) is bool {
+                pattern.found(error.text());
+            }
+        );
+    }
+
+    // An error that matching answers true for.
+    Throwing(action is () is R, matching is (Error) is bool) {
+        self.action = action;
+        expected = ExpectedError("another error", matching);
+    }
+
+    // Fails when nothing is thrown, or something else.
+    check() is void {
+        TestContext().require();
+        try {
+            action();
+            expected.returned();
+        }
+        catch error is Error {
+            expected.thrown(error);
+        }
+    }
+}
+
+// Async code that throws a certain error; the same four forms.
+//
+//     await AsyncThrowing(async () is Response { await client.get(url); }, qr/refused/).check();
+object AsyncThrowing<R> does AsyncChecking {
+    has action is async () is R;
+    has expected is ExpectedError;
+
+    // Any error.
+    AsyncThrowing(action is async () is R) {
+        self.action = action;
+        expected = ExpectedError("an error", (error is Error) is bool {
+            true;
+        });
+    }
+
+    // This error, with the same values in it.
+    AsyncThrowing(action is async () is R, error is Error) {
+        self.action = action;
+        let wanted = error.text();
+        expected = ExpectedError(wanted, (error is Error) is bool {
+            error.text() == wanted;
+        });
+    }
+
+    // An error in whose text() the pattern is found.
+    AsyncThrowing(action is async () is R, pattern is Regex) {
+        self.action = action;
+        expected = ExpectedError(
+            "an error that matches " + data_dump(pattern::Source::expression),
+            (error is Error) is bool {
+                pattern.found(error.text());
+            }
+        );
+    }
+
+    // An error that matching answers true for.
+    AsyncThrowing(action is async () is R, matching is (Error) is bool) {
+        self.action = action;
+        expected = ExpectedError("another error", matching);
+    }
+
+    // Fails when nothing is thrown, or something else.
+    async check() is void {
+        TestContext().require();
+        try {
+            await action();
+            expected.returned();
+        }
+        catch error is Error {
+            expected.thrown(error);
+        }
+    }
+}
+
+// How long to wait for a condition, and how often to look.
+hidden object Patience {
+    has timeout, interval is Duration;
+    has clock is Timing;
+
+    Patience(timeout is Duration, interval is Duration, clock is Timing) {
+        confirm timeout::Span::seconds >= 0.rat() && interval::Span::seconds > 0.rat()
+            else throw InvalidArgument.because(
+                "a timeout is not below zero and an interval above it"
+            );
+        self.timeout = timeout;
+        self.interval = interval;
+        self.clock = clock;
+    }
+
+    // Until the next look; false when the time is over, and the test has failed.
+    async again(started is MonotonicInstant) is bool {
+        let left = timeout.minus(clock.monotonic_instant().minus(started));
+        if left::Span::seconds <= 0.rat() {
+            test.fail("still false after " + timeout::Span::seconds.float().string() + " seconds");
+            return false;
+        }
+        await clock.wait(if interval.order(left) == Order.less {
+            interval;
+        }
+        else {
+            left;
+        });
+        true;
+    }
+
+    now() is MonotonicInstant { clock.monotonic_instant(); }
+}
+
+// A condition that becomes true in time.
+object Eventually does AsyncChecking {
+    has condition is () is bool;
+    has patience is Patience;
+
+    // Looks at once and then every interval, for timeout.
+    Eventually(
+        condition is () is bool,
+        timeout is Duration = Duration(seconds: 1.rat()),
+        interval is Duration = Duration(seconds: rat(1, 100)),
+        clock is Timing = SystemClock()
+    ) {
+        self.condition = condition;
+        patience = Patience(timeout, interval, clock);
+    }
+
+    // Fails when the time is over first.
+    async check() is void {
+        TestContext().require();
+        let started = patience.now();
+        loop {
+            last if condition();
+            last if !(await patience.again(started));
+        }
+    }
+}
+
+// An async condition that becomes true in time.
+object AsyncEventually does AsyncChecking {
+    has condition is async () is bool;
+    has patience is Patience;
+
+    // Looks at once and then every interval, for timeout.
+    AsyncEventually(
+        condition is async () is bool,
+        timeout is Duration = Duration(seconds: 1.rat()),
+        interval is Duration = Duration(seconds: rat(1, 100)),
+        clock is Timing = SystemClock()
+    ) {
+        self.condition = condition;
+        patience = Patience(timeout, interval, clock);
+    }
+
+    // Fails when the time is over first.
+    async check() is void {
+        TestContext().require();
+        let started = patience.now();
+        loop {
+            last if await condition();
+            last if !(await patience.again(started));
+        }
+    }
+}
+
+// What a fake was called with, in order. A fake keeps one and records in its actions; the test looks at it after.
+//
+//     let sent is RecordedCalls<string> = RecordedCalls();
+//     sent.record("ada@example.org");
+//     test.is(sent.items(), ["ada@example.org"]);
+object RecordedCalls<T> {
+    has latest is Atomic<List<T>>;
+
+    // Nothing yet.
+    RecordedCalls() {
+        TestContext().require();
+        let empty is List<T> = EmptyList();
+        latest = Atomic(empty);
+    }
+
+    // One more call.
+    record(value is T) is void { latest.replace(latest.value().prefix(value)); }
+
+    // How many there were.
+    size() is int { latest.value().size(); }
+
+    // What was recorded, the first call first.
+    items() is @T {
+        let reversed is @T = latest.value().map() -> value { value; };
+        let last_index = reversed.size() - 1;
+        let ordered is @T = (0..reversed.size()).map() -> index { reversed[last_index - index]; };
+        ordered;
+    }
+}
+
+// Answers a fake gives one after another.
+//
+//     let answers = Stub("busy", "busy", "ready");
+//     answers.next();                        // "busy"
+//     answers.remaining();                   // 2
+object Stub<T> {
+    has answers is @T;
+    has given is Atomic<int>;
+
+    // The answers one by one.
+    Stub(answers is ...T) {
+        TestContext().require();
+        self.answers = answers...;
+        given = Atomic(0);
+    }
+
+    // The answers of an array.
+    Stub(answers is @T) {
+        TestContext().require();
+        self.answers = answers;
+        given = Atomic(0);
+    }
+
+    // The next answer; TestingError.no_answer when all were given.
+    next() is T {
+        let index = given.value();
+        confirm index < answers.size() else throw TestingError.no_answer(index);
+        given.replace(index + 1);
+        answers[index];
+    }
+
+    // How many answers are left.
+    remaining() is int { answers.size() - given.value(); }
+}
+
+test "a check that holds says nothing" {
+    TestContext().require();
+    CloseTo(0.1 + 0.2, 0.3).check();
+    CloseTo(1.0, 1.1, absolute: 0.2).check();
+    CloseTo(1.7e308, -1.7e308, relative: 2.0).check();
+    TextEquals("one\ntwo\n", "one\ntwo\n").check();
+    BytesEqual([byte(1), byte(2)], [byte(1), byte(2)]).check();
+    SequenceEquals([1, 2, 3], [1, 2, 3]).check();
+    MatchingRegex("order 17", qr/\d+/).check();
+    let any_check is Checking = CloseTo(1.0, 1.0);
+    any_check.check();
+    test.throws(InvalidArgument) {
+        CloseTo(1.0, 1.0, relative: -1.0);
+    };
+    test.throws(InvalidArgument) {
+        TextEquals("a", "a", context: -1);
+    };
+}
+
+test "an error is expected by its values, by a pattern or by a question" {
+    let refused = () is int {
+        throw InvalidArgument.because("too long");
+    };
+    Throwing(refused).check();
+    Throwing(refused, InvalidArgument.because("too long")).check();
+    Throwing(refused, qr/too \w+/).check();
+    Throwing(refused, (error is Error) is bool {
+        error.text().contains("long");
+    }).check();
+}
+
+async test "an async error and a condition that comes true" {
+    let refused = async () is int {
+        throw InvalidArgument.because("too long");
+    };
+    await AsyncThrowing(refused).check();
+    await AsyncThrowing(refused, InvalidArgument.because("too long")).check();
+    await AsyncThrowing(refused, qr/too/).check();
+    let any_check is AsyncChecking = AsyncThrowing(refused);
+    await any_check.check();
+    await AsyncThrowing(refused, (error is Error) is bool {
+        error.text() != "";
+    }).check();
+    let looks = Atomic(0);
+    let third = () is bool {
+        looks.replace(looks.value() + 1);
+        looks.value() > 2;
+    };
+    let often = Duration(seconds: rat(1, 1000));
+    await Eventually(third, interval: often).check();
+    test.is(looks.value(), 3);
+    let known = async () is bool {
+        third();
+    };
+    await AsyncEventually(known, interval: often).check();
+    test.is(looks.value(), 4);
+    test.throws(InvalidArgument) {
+        Eventually(third, interval: Duration(seconds: 0.rat()));
+    };
+}
+
+test "a recorder keeps the order of the calls" {
+    let calls is RecordedCalls<string> = RecordedCalls();
+    test.is(calls.items(), @string());
+    calls.record("first");
+    let before = calls.items();
+    calls.record("second");
+    test.is(before, ["first"]);
+    test.is(calls.items(), ["first", "second"]);
+    test.is(calls.size(), 2);
+}
+
+test "a stub answers in turn and then not at all" {
+    let answers = Stub("busy", "ready");
+    test.is(answers.next(), "busy");
+    test.is(answers.remaining(), 1);
+    test.is(answers.next(), "ready");
+    Throwing(
+        () is string {
+            answers.next();
+        },
+        TestingError.no_answer(2)
+    ).check();
+    let listed is Stub<int> = Stub([7]);
+    test.is(listed.next(), 7);
+}
+
+test "floats are close by the larger one, by a distance or not at all" {
+    test.ok(Nearness(1000000000.0, 1000000000.5, 0.000000001, 0.0).close());
+    test.ok(!Nearness(1000000000.0, 1000000002.0, 0.000000001, 0.0).close());
+    test.ok(!Nearness(0.0, 0.0000000001, 0.000000001, 0.0).close());
+    test.ok(Nearness(0.0, 0.0000000001, 0.000000001, 0.000000001).close());
+    test.ok(!Nearness(1.7e308, -1.7e308, 0.000000001, 0.0).close());
+}
+
+test "texts part at a character, and the lines of the change stand in quotes" {
+    let wrong = TextDifference("a\nb \nc\n", "a\nb\nc\n");
+    test.is(wrong.common(), 3);
+    test.is(
+        wrong.lines(3),
+        "\n--- expected\n+++ actual\n@@ -1,3 +1,3 @@\n \"a\"\n-\"b\"\n+\"b \"\n \"c\""
+    );
+    test.is(TextDifference("one", "two").lines(3), "");
+    test.is(Excerpt("x".repeat(100), 50, 3).string(), "...\"xxxxxx\"...");
+}

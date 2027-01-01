@@ -4435,18 +4435,18 @@ skipped outside them; JSON lists the sub-cases under their test with an `id`,
 and JUnit has one test case per sub-case. The test stays the unit that runs.
 
 Checks beyond `test.ok`, `test.is` and `test.isnt` are objects from
-`testing/check`, each run with `.check()` inside a test:
+`testing`, each run with `.check()` inside a test:
 
 <!-- check: fragment -->
 ```typescript okkama
-import "testing/check" take CloseTo, TextEquals;
+import "testing" take CloseTo, TextEquals;
 
 test "total" {
     test.ok(true);
     test.is([1, 2], [1, 2]);
     test.isnt("draft", "paid");
-    CloseTo(actual: 0.1 + 0.2, expected: 0.3, relative: 1e-9, absolute: 0.0).check();
-    TextEquals(actual: rendered, expected: wanted).check();   // shows a diff
+    CloseTo(0.1 + 0.2, 0.3).check();
+    TextEquals(rendered, wanted).check();   // shows the lines that differ
 }
 ```
 

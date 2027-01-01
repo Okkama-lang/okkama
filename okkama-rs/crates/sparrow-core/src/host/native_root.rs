@@ -8,10 +8,9 @@ use crate::host::{
     *,
 };
 use okkama_runtime_abi::{Native, NativeFailure};
-use rustix::fs::{AtFlags, Mode, OFlags};
+use rustix::fs::{Mode, OFlags};
 use std::{
     fs::File,
-    io::{Read, Write},
     os::unix::fs::{FileExt, OpenOptionsExt},
     sync::{Arc, OnceLock},
 };
@@ -30,18 +29,12 @@ pub(crate) struct Rooted {
     cached: okkama_runtime_core::host::CachedRange,
 }
 pub(crate) fn handles(n: Native) -> bool {
-    n.symbol().starts_with("runtime/fs_root@1::") || n.symbol().starts_with("runtime/snapshot@1::")
+    n.symbol().starts_with("runtime/fs_root@1::")
 }
-fn domain(n: Native) -> &'static str {
-    if n.symbol().starts_with("runtime/snapshot@") {
-        "core.snapshot"
-    } else {
-        "core.fs.root"
-    }
-}
+const DOMAIN: &str = "core.fs.root";
 fn fail(n: Native, code: &str, message: &str) -> ProviderError {
     ProviderError::Native(NativeFailure {
-        domain: domain(n).into(),
+        domain: DOMAIN.into(),
         code: code.into(),
         operation: n.symbol().into(),
         message: message.into(),
@@ -50,7 +43,7 @@ fn fail(n: Native, code: &str, message: &str) -> ProviderError {
 fn host(n: Native, error: std::io::Error) -> ProviderError {
     match native_fs::host(n, error) {
         ProviderError::Native(mut e) => {
-            e.domain = domain(n).into();
+            e.domain = DOMAIN.into();
             ProviderError::Native(e)
         }
         other => other,
@@ -66,7 +59,7 @@ fn read_failure(n: Native, error: std::io::Error) -> NativeFailure {
     match host(n, error) {
         ProviderError::Native(failure) => failure,
         ProviderError::Engine(_) => NativeFailure {
-            domain: domain(n).into(),
+            domain: DOMAIN.into(),
             code: "unexpected".into(),
             operation: n.symbol().into(),
             message: "Cannot read rooted file".into(),
@@ -150,7 +143,7 @@ impl Heap {
             .clone();
         Ok(self.native_io(async move {
             let lost = || NativeFailure {
-                domain: domain(n).into(),
+                domain: DOMAIN.into(),
                 code: "unexpected".into(),
                 operation: n.symbol().into(),
                 message: "The rooted read was lost".into(),
@@ -222,7 +215,7 @@ impl Heap {
     }
     fn root_execute(&mut self, n: Native, a: &[Slot]) -> Result<Slot, ProviderError> {
         use Native::*;
-        if matches!(n, FsRootFileRootOpen | SnapshotSnapshotRootOpen) {
+        if n == FsRootFileRootOpen {
             let bytes = self.native_bytes(a[0])?;
             if bytes.is_empty() || bytes.len() > 4096 || bytes.contains(&0) {
                 return Err(fail(n, "invalid_input", "Invalid root path"));
@@ -243,7 +236,6 @@ impl Heap {
                 | FsRootRootedEntryClosed
                 | FsRootFileRootClose
                 | FsRootRootedEntryClose
-                | SnapshotSnapshotRootClose
         ) {
             if a[0].kind() != HANDLE {
                 return Err(Error("expected rooted handle".into()).into());
@@ -336,102 +328,6 @@ impl Heap {
                     .map(|s| self.allocate_text(s))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(self.allocate_array(slots)?)
-            }
-            SnapshotSnapshotRead | SnapshotSnapshotWrite => {
-                let name = self.text(a[1])?;
-                if !component(name) || name.len() > 255 {
-                    return Err(fail(
-                        n,
-                        "invalid_input",
-                        "Snapshot name must be one component of at most 255 bytes",
-                    ));
-                }
-                let existing = match child(n, root, name, false) {
-                    Ok((file, meta)) => {
-                        if !meta.is_file() {
-                            return Err(fail(n, "invalid_data", "Snapshot must be a regular file"));
-                        }
-                        Some(file)
-                    }
-                    Err(ProviderError::Native(e)) if e.code == "not_found" => None,
-                    Err(e) => return Err(e),
-                };
-                if n == SnapshotSnapshotRead {
-                    let limit = self
-                        .int64(a[2])?
-                        .filter(|v| (1..=1_048_576).contains(v))
-                        .ok_or_else(|| fail(n, "invalid_input", "Invalid snapshot read limit"))?
-                        as u64;
-                    let file =
-                        existing.ok_or_else(|| fail(n, "not_found", "Snapshot is missing"))?;
-                    let mut bytes = vec![];
-                    file.take(limit + 1)
-                        .read_to_end(&mut bytes)
-                        .map_err(|e| host(n, e))?;
-                    if bytes.len() as u64 > limit {
-                        return Err(fail(n, "resource_exhausted", "Snapshot exceeds read limit"));
-                    }
-                    return Ok(self.native_byte_array(bytes)?);
-                }
-                let content = self.native_bytes(a[2])?;
-                if content.len() > 1_048_576 {
-                    return Err(fail(
-                        n,
-                        "resource_exhausted",
-                        "Snapshot exceeds 1048576 bytes",
-                    ));
-                }
-                let mut temporary = None;
-                for _ in 0..64 {
-                    let random = okkama_native::call("random", &[b"16"])
-                        .map_err(|_| fail(n, "unexpected", "Random source unavailable"))?;
-                    let name = format!(
-                        ".okkama-snapshot-{}",
-                        random
-                            .iter()
-                            .map(|b| format!("{b:02x}"))
-                            .collect::<String>()
-                    );
-                    match rustix::fs::openat(
-                        root,
-                        name.as_str(),
-                        OFlags::WRONLY
-                            | OFlags::CREATE
-                            | OFlags::EXCL
-                            | OFlags::CLOEXEC
-                            | OFlags::NOFOLLOW,
-                        Mode::RUSR | Mode::WUSR,
-                    ) {
-                        Ok(fd) => {
-                            temporary = Some((name, File::from(fd)));
-                            break;
-                        }
-                        Err(e) if e == rustix::io::Errno::EXIST => {}
-                        Err(e) => return Err(host(n, e.into())),
-                    }
-                }
-                let (temporary, mut file) = temporary.ok_or_else(|| {
-                    fail(
-                        n,
-                        "resource_exhausted",
-                        "Snapshot temporary collision budget",
-                    )
-                })?;
-                let result = file
-                    .write_all(&content)
-                    .and_then(|()| file.sync_all())
-                    .and_then(|()| {
-                        rustix::fs::renameat(root, temporary.as_str(), root, name)
-                            .map_err(Into::into)
-                    });
-                if let Err(e) = result {
-                    let _ = rustix::fs::unlinkat(root, temporary.as_str(), AtFlags::empty());
-                    return Err(host(n, e));
-                }
-                // The new name is durable only once the directory is: sync it,
-                // as `File.replace` does (#122, #1010). F_FULLFSYNC on macOS.
-                root.sync_all().map_err(|e| host(n, e))?;
-                Ok(Slot::boolean(true))
             }
             _ => Err(Error("unsupported rooted filesystem native".into()).into()),
         }

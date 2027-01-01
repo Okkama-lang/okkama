@@ -13180,6 +13180,40 @@
    "aspects": {
     "boundary": {
      "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.ASYNC.INTERNAL.DEADLINES",
+   "discrepancies": [],
+   "family": "Standard library: async",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/async/internal/deadlines.ok"
+   ],
+   "status": "mandatory",
+   "title": "std async/internal/deadlines public contract (no public declarations)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
      "gap": true,
      "mandatory_cases": [],
      "requirement": "required"
@@ -24516,39 +24550,6 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.RUNTIME.SNAPSHOT",
-   "discrepancies": [],
-   "family": "Standard library: runtime",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/runtime/snapshot.ok"
-   ],
-   "status": "informative",
-   "title": "std runtime/snapshot public contract (no public declarations)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: module owns no public declarations"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: module owns no public declarations"
-    },
-    "normal": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
    "contract": "STD.RUNTIME.STATISTICS",
    "discrepancies": [],
    "family": "Standard library: runtime",
@@ -25443,15 +25444,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.TESTING.CHECK",
+   "contract": "STD.TESTING",
    "discrepancies": [],
    "family": "Standard library: testing",
    "scope": "stdlib",
    "spec_refs": [
-    "std/testing/check.ok"
+    "std/testing.ok"
    ],
    "status": "mandatory",
-   "title": "std testing/check public contract (AsyncChecking, AsyncEventually, BytesEqual, CheckContext, Checking, CloseTo, Eventually, InvalidCheck, MatchingRegex, SequenceEquals, TextEquals)"
+   "title": "std testing public contract (AsyncChecking, AsyncEventually, AsyncThrowing, BytesEqual, Checking, CloseTo, Eventually, MatchingRegex, RecordedCalls, SequenceEquals, Stub, TextEquals, Throwing)"
   },
   {
    "aspects": {
@@ -25487,115 +25488,7 @@
     "std/testing/context.ok"
    ],
    "status": "mandatory",
-   "title": "std testing/context public contract (MissingTestContext, TestContext)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TESTING.DOUBLE",
-   "discrepancies": [],
-   "family": "Standard library: testing",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/testing/double.ok"
-   ],
-   "status": "mandatory",
-   "title": "std testing/double public contract (InvalidTestDouble, Recorded, RecordedCalls, Stub, StubExhausted)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TESTING.ERROR",
-   "discrepancies": [],
-   "family": "Standard library: testing",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/testing/error.ok"
-   ],
-   "status": "mandatory",
-   "title": "std testing/error public contract (AnyErrorMatching, AsyncThrowing, ErrorMatching, ErrorRegexMatching, ErrorTextMatching, Throwing)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TESTING.GENERATION",
-   "discrepancies": [],
-   "family": "Standard library: testing",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/testing/generation.ok"
-   ],
-   "status": "mandatory",
-   "title": "std testing/generation public contract (BooleanGeneration, ElementGeneration, FilteredGeneration, FiniteFloatGeneration, Generated, GeneratedElement, Generation, GenerationExhausted, GenerationSize, IntegerGeneration, InvalidGeneration, SequenceGeneration)"
+   "title": "std testing/context public contract (TestContext, TestingError)"
   },
   {
    "aspects": {
@@ -25631,7 +25524,7 @@
     "std/testing/property.ok"
    ],
    "status": "mandatory",
-   "title": "std testing/property public contract (AsyncProperty, InvalidProperty, Property, PropertyReproduction)"
+   "title": "std testing/property public contract (AnyArray, AnyBoolean, AnyFiltered, AnyFloat, AnyInteger, AnyMapped, AnyOf, AnyText, AsyncProperty, Example, Generated, Generation, Property)"
   },
   {
    "aspects": {
@@ -25667,79 +25560,7 @@
     "std/testing/report.ok"
    ],
    "status": "mandatory",
-   "title": "std testing/report public contract (HumanTestReport, JUnitReportText, JUnitTestReport, JsonTestReport, ReportText, TapTestReport)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TESTING.RESULT",
-   "discrepancies": [],
-   "family": "Standard library: testing",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/testing/result.ok"
-   ],
-   "status": "mandatory",
-   "title": "std testing/result public contract (InvalidTestResult, MissingTestPosition, TestCounts, TestFailure, TestFailureText, TestOutput, TestPosition, TestReport, TestResult, TestStatus)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TESTING.RUNNER",
-   "discrepancies": [],
-   "family": "Standard library: testing",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/testing/runner.ok"
-   ],
-   "status": "mandatory",
-   "title": "std testing/runner public contract (RecordedTestReport)"
+   "title": "std testing/report public contract (TestOutcome, TestReport, TestResult)"
   },
   {
    "aspects": {
@@ -25811,7 +25632,7 @@
     "std/testing/snapshot.ok"
    ],
    "status": "mandatory",
-   "title": "std testing/snapshot public contract (InvalidSnapshot, JsonSnapshot, RawSnapshot, Snapshot, SnapshotFile, SnapshotUpdate, TextSnapshot)"
+   "title": "std testing/snapshot public contract (Snapshot)"
   },
   {
    "aspects": {
@@ -25847,7 +25668,7 @@
     "std/testing/time.ok"
    ],
    "status": "mandatory",
-   "title": "std testing/time public contract (InvalidManualClock, ManualClock, ManualClockClosed)"
+   "title": "std testing/time public contract (ManualClock)"
   },
   {
    "aspects": {
@@ -31375,6 +31196,7 @@
    "STD.ASYNC.CANCELLATION [invalid]",
    "STD.ASYNC.EVENT [boundary]",
    "STD.ASYNC.EVENT [invalid]",
+   "STD.ASYNC.INTERNAL.DEADLINES [normal]",
    "STD.ASYNC.INTERNAL.DISCARDING [normal]",
    "STD.ASYNC.INTERNAL.DISCARDING [boundary]",
    "STD.ASYNC.INTERNAL.DISCARDING [invalid]",
@@ -32005,33 +31827,18 @@
    "STD.TERMINAL.WIDTH [normal]",
    "STD.TERMINAL.WIDTH [boundary]",
    "STD.TERMINAL.WIDTH [invalid]",
-   "STD.TESTING.CHECK [normal]",
-   "STD.TESTING.CHECK [boundary]",
-   "STD.TESTING.CHECK [invalid]",
+   "STD.TESTING [normal]",
+   "STD.TESTING [boundary]",
+   "STD.TESTING [invalid]",
    "STD.TESTING.CONTEXT [normal]",
    "STD.TESTING.CONTEXT [boundary]",
    "STD.TESTING.CONTEXT [invalid]",
-   "STD.TESTING.DOUBLE [normal]",
-   "STD.TESTING.DOUBLE [boundary]",
-   "STD.TESTING.DOUBLE [invalid]",
-   "STD.TESTING.ERROR [normal]",
-   "STD.TESTING.ERROR [boundary]",
-   "STD.TESTING.ERROR [invalid]",
-   "STD.TESTING.GENERATION [normal]",
-   "STD.TESTING.GENERATION [boundary]",
-   "STD.TESTING.GENERATION [invalid]",
    "STD.TESTING.PROPERTY [normal]",
    "STD.TESTING.PROPERTY [boundary]",
    "STD.TESTING.PROPERTY [invalid]",
    "STD.TESTING.REPORT [normal]",
    "STD.TESTING.REPORT [boundary]",
    "STD.TESTING.REPORT [invalid]",
-   "STD.TESTING.RESULT [normal]",
-   "STD.TESTING.RESULT [boundary]",
-   "STD.TESTING.RESULT [invalid]",
-   "STD.TESTING.RUNNER [normal]",
-   "STD.TESTING.RUNNER [boundary]",
-   "STD.TESTING.RUNNER [invalid]",
    "STD.TESTING.SIGNAL [normal]",
    "STD.TESTING.SIGNAL [boundary]",
    "STD.TESTING.SIGNAL [invalid]",
@@ -32119,6 +31926,7 @@
    "STD.ARCHIVE.TAR",
    "STD.ARCHIVE.ZIP",
    "STD.ASYNC.BARRIER",
+   "STD.ASYNC.INTERNAL.DEADLINES",
    "STD.ASYNC.INTERNAL.DISCARDING",
    "STD.ASYNC.LOCK",
    "STD.ASYNC.SEMAPHORE",
@@ -32323,15 +32131,10 @@
    "STD.TERMINAL",
    "STD.TERMINAL.STYLE",
    "STD.TERMINAL.WIDTH",
-   "STD.TESTING.CHECK",
+   "STD.TESTING",
    "STD.TESTING.CONTEXT",
-   "STD.TESTING.DOUBLE",
-   "STD.TESTING.ERROR",
-   "STD.TESTING.GENERATION",
    "STD.TESTING.PROPERTY",
    "STD.TESTING.REPORT",
-   "STD.TESTING.RESULT",
-   "STD.TESTING.RUNNER",
    "STD.TESTING.SIGNAL",
    "STD.TESTING.SNAPSHOT",
    "STD.TESTING.TIME",
@@ -32362,5 +32165,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "5ecb884bab77522ebe8e2b7ebca2104fc70acbad38366e9df71aa98fe965bb58"
+ "suite_tree_sha256": "81b73bcac987bf8e13a9bf4c4d31d498d888580e41872332b771915af9c39c55"
 }

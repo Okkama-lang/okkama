@@ -112,7 +112,7 @@ not an outcome to assert (Chapter 10), and nothing catches it.
 
 The binding follows the whole dynamic extent of the test, so a helper
 object in another module can call `test.is` on behalf of the test that
-called it. The checks of `testing/check` build on that (Section 15.9).
+called it. The checks of `testing` build on that (Section 15.9).
 
 ## 15.3 Why a fake and not a mock
 
@@ -251,26 +251,32 @@ input to a minimal one before reporting it [@claessen2000].
 
 {{example:15-property-tests}}
 
-`Property(origin, seed, cases, maximum_size, shrink_limit, condition)`:
+A property is a generator and a condition that should be true for every
+value it makes:
 
-- `IntegerGeneration(-100000, 100001)` produces integers from −100000 up
-  to, but not including, 100001.
-- `42` is the seed of the property's own PCG random stream. The same seed
-  produces the same inputs in every run.
-- `200` cases, with a size that grows from 0 to `1000` across them, so the
-  early cases are small.
-- When a case fails, up to `64` reductions are tried, and the reduced
-  failing input found within that limit is reported; a global minimum is not guaranteed.
+- `AnyInteger(-100000, 100000)` makes integers from the first to the second,
+  both included.
+- There are 100 cases unless `cases` says otherwise. The first value is the
+  simplest there is, here zero; the distance from it grows during the run,
+  and the last cases come from the whole range.
+- `seed` chooses the values, 42 unless told. The same seed gives the same
+  values in every run.
+- When a case fails, simpler values are tried until none of them fails: for
+  an integer the nearest to zero, for an array the shortest with the simplest
+  items. `reductions` bounds how many are tried, 1000 unless told.
 
 The second property is false. `Cents(total: -1).rest()` is `-1`, because
 `int(...)` truncates toward zero (Chapter 5): the digit of −1 cents is 0,
-and the rest is −1. The report gives everything needed to reproduce it:
-the seed, the case index, the size and the shrunk value. The value is
-`-1`, the simplest counterexample there is.
+and the rest is −1. The report gives everything needed to see it again: the
+value, the case and the seed. The value is `-1`, the simplest counterexample
+there is.
 
-A condition that throws a typed error counts as a failure and is reported
-with the error's text. A property is a `Checking` like the other checks of
-`testing/check`, and `AsyncProperty` takes an async condition.
+A condition that throws counts as false and is reduced the same way; the
+report says what it threw. Values of other types are made out of these:
+`AnyMapped(AnyInteger(1, 99), …)` turns each number into an object,
+`AnyArray(…)` makes arrays, `AnyFiltered(…)` keeps the values that meet a
+condition, and what they make is reduced through them. `AsyncProperty` takes
+an async condition.
 
 ## 15.7 A worked suite: a service with a clock and a store
 
@@ -318,7 +324,7 @@ test, and a flaky one at that. The policy below takes its clock as a
   answer costs no wait at all.
 - **The source follows a script.** `Stub(["down", "down", "ready"])` hands
   out its answers in order, and `Scripted` turns `"down"` into the typed
-  failure the policy catches. A stub that runs out throws `StubExhausted`,
+  failure the policy catches. A stub that runs out throws `TestingError.no_answer`,
   so a policy that tried once too often would fail loudly instead of
   reading a stale answer.
 - **The last failure is the caller's.** With three attempts the policy waits
@@ -343,29 +349,30 @@ fields, `expected Duration(origin: 2), got Duration(origin: 1)`. Before 0.6.0 it
 
 ## 15.9 The rest of the toolbox
 
-The standard library adds a few more pieces. Checks and test-state helpers
-require a running test; the pure generators can also be composed outside one:
+The standard library adds a few more pieces. Checks, fakes' parts and
+manual clocks require a running test; generators and reports do not:
 
-- **`testing/check`**: checks with readable failure output. `TextEquals`
-  shows a diff of two texts, `SequenceEquals` compares sequences item by
-  item, `CloseTo` compares floats within a tolerance, `MatchingRegex`
-  matches text, and `Eventually` polls an async condition against an
-  explicit clock.
+- **`testing`**: checks with readable failure output. `TextEquals` shows the
+  lines that differ, `SequenceEquals` the first item that does, `CloseTo`
+  compares floats within a tolerance, `MatchingRegex` matches text,
+  `Throwing` expects a certain error and not only its type, and `Eventually`
+  looks at a condition again and again until it is true or a second has
+  passed. Beside them stand two parts that fakes are made of:
+  `RecordedCalls<T>` keeps values in order, and `Stub<T>` hands out given
+  answers one by one. There are deliberately no generated mocks, no reset and
+  no implicit expectations.
 - **`testing/time`**: `ManualClock`, a clock a test advances by hand. It
   does the `Timing` role, so code that takes a `Timing` instead of reading
   the host's clock can be tested without sleeping.
-- **`testing/double`**: `RecordedCalls<T>` records values in order, and
-  `Stub<T>` hands out configured values one by one. They are building
-  blocks for fakes that need them. There are deliberately no generated
-  mocks, no reset and no implicit expectations.
-- **`testing/generation`**: generators for booleans, integers, finite
-  floats, choices from a list, filtered values and sequences, each with
-  its own shrinking.
-- **`testing/snapshot`**: compares text with a stored file. Checking
-  (`Snapshot(…).check()`) and updating (`SnapshotUpdate(…).update()`) are
-  separate objects, and a missing snapshot fails the check. Checking never
-  silently rewrites its expectation; updating requires an explicit
-  `SnapshotUpdate` call.
+- **`testing/property`**: besides the property itself the generators
+  `AnyBoolean`, `AnyInteger`, `AnyFloat`, `AnyText`, `AnyOf`, `AnyArray`,
+  `AnyMapped` and `AnyFiltered`.
+- **`testing/snapshot`**: compares a text, a JSON value or bytes with a file:
+  `Snapshot(page, "snapshots/page.html").check()`. `check()` never writes,
+  and a file that is not there fails the test; `update()` writes it, and
+  stands in the test only for the run in which the change is wanted.
+- **`testing/report`**: reads what `okkama run -t --report json` writes and
+  gives it as text, TAP or JUnit.
 
 Async code is tested with `async test "…" { … }`. The runner waits for the
 body and its cleanup before it records the result. Tasks still pending at

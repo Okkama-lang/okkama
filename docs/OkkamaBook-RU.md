@@ -4610,18 +4610,18 @@ test "postage at every boundary" {
 у каждого подслучая свой test case. Единицей запуска остаётся тест.
 
 Проверки сверх `test.ok`, `test.is` и `test.isnt` — объекты из
-`testing/check`; каждая запускается через `.check()` внутри теста:
+`testing`; каждая запускается через `.check()` внутри теста:
 
 <!-- check: fragment -->
 ```typescript okkama
-import "testing/check" take CloseTo, TextEquals;
+import "testing" take CloseTo, TextEquals;
 
 test "total" {
     test.ok(true);
     test.is([1, 2], [1, 2]);
     test.isnt("draft", "paid");
-    CloseTo(actual: 0.1 + 0.2, expected: 0.3, relative: 1e-9, absolute: 0.0).check();
-    TextEquals(actual: rendered, expected: wanted).check();   // показывает diff
+    CloseTo(0.1 + 0.2, 0.3).check();
+    TextEquals(rendered, wanted).check();   // показывает различающиеся строки
 }
 ```
 

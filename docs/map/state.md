@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1847 — std `testing` (2027-01-01)
+
+- `testing` (checks, `RecordedCalls`, `Stub`), `testing/context` (`TestContext`, `TestingError`; light, imported by the rest), `testing/property` (`Any…`
+  generators, `Claim`), `testing/report` (`TestReport` reads `--report json` of the runner). The tests of `async/timeout` with a manual clock moved to
+  `async/internal/deadlines`.
+- Natives `runtime/snapshot` and `test_state_*` are gone: 560 natives. `text` is next in the revision.
+
 ## #1846, #1845 — std `terminal` (2027-01-01)
 
 - `Terminal` (`std/terminal.ok`) instead of eight modules; `terminal/style` and `terminal/width` stay. It opens the native session when it first has to

@@ -137,6 +137,10 @@
    [
     "terminal",
     "The terminal a program runs in: coloured text, questions, keys and the screen."
+   ],
+   [
+    "testing",
+    "Checks beyond test.is, test.ok and test.throws, and the two parts fakes are made of."
    ]
   ],
   "archive": [
@@ -1021,10 +1025,6 @@
     "The native layer under encoding/charset, http/internal/http1_head: the calls those modules make into the host runtime."
    ],
    [
-    "runtime/snapshot",
-    "The native layer under testing/snapshot: the calls those modules make into the host runtime."
-   ],
-   [
     "runtime/statistics",
     "The native layer under statistics: the calls those modules make into the host runtime."
    ],
@@ -1042,7 +1042,7 @@
    ],
    [
     "runtime/testing",
-    "The native layer under testing/context, testing/double: the calls those modules make into the host runtime."
+    "The native layer under testing/context: the call that module makes into the host runtime."
    ],
    [
     "runtime/time",
@@ -1105,40 +1105,16 @@
   ],
   "testing": [
    [
-    "testing/check",
-    "Checks for tests beyond test.is and test.ok: floats, text and sequence diffs, regexes, and conditions that become true later."
-   ],
-   [
     "testing/context",
-    "Whether code runs inside a test."
-   ],
-   [
-    "testing/double",
-    "Test doubles: record the calls a fake receives, and stub answers."
-   ],
-   [
-    "testing/error",
-    "Checking that code throws, and what."
-   ],
-   [
-    "testing/generation",
-    "Generators of test values for property tests, with shrinking."
+    "Whether a test runs, for the tools of tests and for your own fakes."
    ],
    [
     "testing/property",
-    "Property tests: a condition checked on many generated values, the failing one shrunk to a small example."
+    "A claim about every value, checked on many generated ones."
    ],
    [
     "testing/report",
-    "Test reports as text: for people, TAP, JSON or JUnit XML."
-   ],
-   [
-    "testing/result",
-    "Test results: what each test did and the report of a run."
-   ],
-   [
-    "testing/runner",
-    "Test reports read back from the test runner's recorded form."
+    "What a run of tests gave, read from what `okkama run -t --report json` writes, and in other forms."
    ],
    [
     "testing/signal",
@@ -1146,7 +1122,7 @@
    ],
    [
     "testing/snapshot",
-    "Snapshot tests: output compared with a file kept next to the tests."
+    "Output compared with a file that is kept next to the tests."
    ],
    [
     "testing/time",

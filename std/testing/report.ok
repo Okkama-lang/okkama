@@ -1,600 +1,605 @@
-module testing/report v1.0.0;
+module testing/report v2.0.0;
 
-// Test reports as text: for people, TAP, JSON or JUnit XML. `okkama run -t`
-// writes them.
+// What a run of tests gave, read from what `okkama run -t --report json` writes, and in other forms.
 //
-//     HumanTestReport(origin: report, width: 80).string();
-//     TapTestReport(report).string();
-//     JUnitTestReport(origin: report, suite: "std").string();
+//     let report = TestReport(File("tests.json").text());
+//     report.passed();                                      // no test failed
+//     for report.results() -> result {
+//         let name = result::Case::name;
+//         match result::Case::outcome {
+//             case TestOutcome.failed(reasons): mail.add(name, reasons);
+//             else {}
+//         }
+//     }
+//     report.tap();                                         // for a harness that reads TAP
+//
+// A report of other tests, run by a program of yours, is made from its results:
+//
+//     TestReport([TestResult("disk", TestOutcome.passed)], suite: "health").junit();
 
-import "testing/result" take TestReport, TestResult, TestFailure, TestFailureText, TestCounts,
-    TestStatus, InvalidTestResult, TestOutput, TestPosition;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "encoding/hex" take HexEncoded;
-import "encoding/base64" take Base64Encoded;
-import "json" take Json, JsonField;
-import "time/clock" take Instant;
+import "error" take InvalidArgument;
+import "json" take Json, JsonError, JsonField, ParsedJson;
+import "testing/context" take TestingError;
 import "time/duration" take Duration;
-import "xml/name" take InvalidXml;
-import "xml/write" take EscapedXml;
 
-hidden object TestStatusName {
-    has origin is TestStatus;
+// How a test ended.
+enum TestOutcome = (
+    // All its checks held.
+    passed,
+    // With what each check that did not hold said.
+    failed(reasons is @string),
+    // By test.skip, with its reason.
+    skipped(reason is string),
+    // It ran longer than it may.
+    timed_out(reason is string),
+    // The program it ran in ended.
+    crashed(reason is string)
+);
 
-    TestStatusName(origin is TestStatus) {
-        self.origin = origin;
+// What one test did.
+object TestResult {
+    has name is string;
+    has outcome is TestOutcome;
+    has output, errors is string;
+    has duration is Maybe<Duration>;
+
+    // output and errors are what the test wrote, when that was kept; duration is how long it took, when that is known.
+    TestResult(
+        name is string,
+        outcome is TestOutcome,
+        output is string = "",
+        errors is string = "",
+        duration is Maybe<Duration> = Maybe<Duration>.none
+    ) {
+        confirm name != "" else throw InvalidArgument.because("a test has a name");
+        self.name = name;
+        self.outcome = outcome;
+        self.output = output;
+        self.errors = errors;
+        self.duration = duration;
     }
 
-    string() is string {
-        match origin {
-            case TestStatus.passed { "passed"; }
-            case TestStatus.failed { "failed"; }
-            case TestStatus.skipped { "skipped"; }
-            case TestStatus.timed_out { "timed_out"; }
-            else { "crashed"; }
+    // Whether it failed, ran out of time or crashed.
+    failed() is bool { !self.passed() && !self.skipped(); }
+
+    // Whether all its checks held.
+    passed() is bool { outcome == TestOutcome.passed; }
+
+    // Whether it was skipped.
+    skipped() is bool {
+        match outcome {
+            case TestOutcome.skipped(_reason): true;
+            else { false; }
+        }
+    }
+
+    // Why it did not pass: what its checks said, the reason of a skip; empty when it did.
+    reasons() is @string {
+        match outcome {
+            case TestOutcome.failed(reasons): reasons;
+            case TestOutcome.skipped(reason): [reason];
+            case TestOutcome.timed_out(reason): [reason];
+            case TestOutcome.crashed(reason): [reason];
+            else { @string(); }
+        }
+    }
+
+    // How long it took, when that is known.
+    duration() is Maybe<Duration> { duration; }
+
+    // Its name, a sub-case after the name of its test: `postage/20 g`.
+    shows Case {
+        name is string { name; }
+
+        outcome is TestOutcome { outcome; }
+
+        output is string { output; }
+
+        errors is string { errors; }
+    }
+}
+
+// A run of tests.
+object TestReport {
+    has suite is string;
+    has results is @TestResult;
+    has source is Maybe<Json>;
+
+    // Reads the document `okkama run -t --report json` writes; another is TestingError.malformed. A test with
+    // sub-cases gives a result for each, and one of its own when it failed or was skipped outside them.
+    TestReport(text is string) {
+        let document = RecordedReport(text);
+        try {
+            suite = document.suite();
+            results = document.results();
+            source = Maybe.some(document.root());
+        }
+        catch failure is JsonError {
+            throw TestingError.malformed(failure.text());
+        }
+    }
+
+    // The results of a run of your own; suite is the name that JUnit gives them.
+    TestReport(results is @TestResult, suite is string = "tests") {
+        self.suite = suite;
+        self.results = results;
+        source = Maybe<Json>.none;
+    }
+
+    // Every result, in the order of the tests.
+    results() is @TestResult { results; }
+
+    // Whether no test failed.
+    passed() is bool { self.failures() == 0; }
+
+    // How many tests there are.
+    size() is int { results.size(); }
+
+    // How many passed.
+    passes() is int {
+        once let count = results.filter() -> result { result.passed(); }.size();
+        count;
+    }
+
+    // How many failed, ran out of time or crashed.
+    failures() is int {
+        once let count = results.filter() -> result { result.failed(); }.size();
+        count;
+    }
+
+    // How many were skipped.
+    skips() is int { results.size() - self.passes() - self.failures(); }
+
+    // For people, as `okkama run -t` prints it, with the counts at the end.
+    text() is string {
+        let lines is @string = results.map() -> result { HumanResult(result).text(); };
+        lines.join("") + self.passes().string() + " passed, " +
+            self.failures().string() + " failed, " + self.skips().string() + " skipped\n";
+    }
+
+    // The Test Anything Protocol, version 13. What a test said and wrote stands after it in comments.
+    tap() is string {
+        let lines is @string = (0..results.size())
+            .map() -> index { TapResult(results[index], index + 1).text(); };
+        "TAP version 13\n1.." + results.size().string() +
+            (if results.size() == 0 {
+            " # SKIP no tests";
+        }
+        else {
+            "";
+        }) + "\n" + lines.join("");
+    }
+
+    // The JUnit XML of `okkama run -t --report junit`: a failed check and a deadline are a `failure`, a crash is an
+    // `error`.
+    junit() is string {
+        let suite = JunitText(suite).string();
+        let crashes = results.filter() -> result { JunitResult(result, suite).crashed(); }.size();
+        let counts = "tests=\"" + self.size().string() + "\" failures=\"" +
+            (self.failures() - crashes).string() + "\" errors=\"" + crashes.string() +
+            "\" skipped=\"" + self.skips().string() + "\">\n";
+        let cases is @string = results.map() -> result { JunitResult(result, suite).text(); };
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites " + counts +
+            "  <testsuite name=\"" + suite + "\" " + counts + cases.join("") +
+            "  </testsuite>\n</testsuites>\n";
+    }
+
+    // The document that TestReport reads.
+    json() is Json { source else self.document(); }
+
+    hidden document() is Json {
+        let tests is @Json = (0..results.size())
+            .map() -> index { JsonResult(results[index], index).json(); };
+        Json(
+            JsonField("passed", self.passed()),
+            JsonField("report", "okkama-tests"),
+            JsonField("seed", Json()),
+            JsonField("suite", suite),
+            JsonField("tests", tests),
+            JsonField(
+                "totals",
+                Json(
+                    JsonField("failed", self.failures()),
+                    JsonField("passed", self.passes()),
+                    JsonField("skipped", self.skips()),
+                    JsonField("tests", self.size())
+                )
+            ),
+            JsonField("version", 1)
+        );
+    }
+}
+
+// The document of the runner.
+hidden object RecordedReport {
+    has text is string;
+
+    RecordedReport(text is string) {
+        self.text = text;
+    }
+
+    root() is Json {
+        once let root = self.parsed();
+        root;
+    }
+
+    suite() is string { self.root().text("suite"); }
+
+    results() is @TestResult {
+        let none_yet is @TestResult = [];
+        self.root()
+            .list("tests")
+            .reduce(none_yet) -> results, entry { results + self.leaves(entry); };
+    }
+
+    hidden parsed() is Json {
+        let root = ParsedJson(text).root();
+        confirm root.text("report") == "okkama-tests" && root.int("version") == 1
+            else throw TestingError.malformed("not version 1 of an okkama-tests report");
+        root;
+    }
+
+    // A failed test that says nothing itself failed by its sub-cases, and those are counted.
+    hidden leaves(entry is Json) is @TestResult {
+        let own = RecordedResult(entry, entry.text("name"));
+        if !entry.has("cases") {
+            return [own.result()];
+        }
+        let cases is @TestResult = entry.list("cases")
+            .map() -> sub_case { RecordedResult(sub_case, sub_case.text("id")).result(); };
+        if own.container() {
+            cases;
+        }
+        else {
+            cases + [own.result()];
         }
     }
 }
 
-// Text escaped for a report line.
-object ReportText {
-    has origin is string;
+hidden object RecordedResult {
+    has origin is Json;
+    has name is string;
 
-    // The text.
-    ReportText(origin is string) {
+    RecordedResult(origin is Json, name is string) {
         self.origin = origin;
+        self.name = name;
     }
 
-    // It with backslashes and control characters escaped.
-    string() is string {
-        let fragments is @string = (0..origin.length()).map() -> index {
-            let scalar = origin.slice(index, index + 1);
-            let bytes = Utf8Encoded(scalar).bytes();
-            if scalar == "\\" {
-                "\\\\";
+    container() is bool {
+        let outcome = origin.text("outcome");
+        outcome == "passed" || (outcome == "failed" && self.reasons().size() == 0);
+    }
+
+    result() is TestResult {
+        TestResult(
+            name,
+            self.outcome(),
+            output: self.written("stdout"),
+            errors: self.written("stderr"),
+            duration: match origin.maybe("duration_ns").int() {
+                case Maybe.some(count): Maybe.some(Duration(seconds: rat(count, 1000000000)));
+                else { Maybe<Duration>.none; }
             }
-            else {
-                if scalar == "\n" {
-                    "\\n";
-                }
-                else {
-                    if scalar == "\r" {
-                        "\\r";
-                    }
-                    else {
-                        if scalar == "\t" {
-                            "\\t";
-                        }
-                        else {
-                            if bytes[0].int() < 32
-                                || bytes[0].int() == 127
-                                || (bytes.size() == 2
-                                && bytes[0].int() == 194
-                                && bytes[1].int() <= 159) {
-                                "\\x" + HexEncoded(bytes).string();
-                            }
-                            else {
-                                if bytes.size() == 3
-                                    && bytes[0].int() == 226
-                                    && bytes[1].int() == 128
-                                    && (bytes[2].int() == 168 || bytes[2].int() == 169) {
-                                    "\\x" + HexEncoded(bytes).string();
-                                }
-                                else {
-                                    scalar;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        };
-        fragments.join("");
-    }
-}
-
-// A report for people.
-object HumanTestReport {
-    has origin is TestReport;
-    has width is int;
-
-    // origin, wrapped to width.
-    HumanTestReport(origin is TestReport, width is int) {
-        confirm width >= 20 && width <= 512
-            else throw InvalidTestResult.because("human width must be 20..512 scalars");
-        self.origin = origin;
-        self.width = width;
+        );
     }
 
-    // The report.
-    string() is string {
-        let results = origin.results();
-        let counts = origin.counts();
-        let records is @string = (0..results.size()).map() -> index {
-            let result = results.item(index);
-            let failures = result.failures();
-            let problems is @string = (0..failures.size())
-                .map() -> at {
-                    self.line(
-                        "  " + ReportText(TestFailureText(failures.item(at)).string()).string()
-                    );
-                };
-            self.line(
-                TestStatusName(result::Outcome::status).string() + " " + ReportText(
-                    result::Outcome::name
-                )
-                    .string() + (if result::Outcome::skip_reason != "" {
-                    " (" + ReportText(result::Outcome::skip_reason).string() + ")";
-                }
-                else {
-                    "";
-                })
-            ) + problems.join("") +
-                self.bytes("stdout", result.output()::Captured::output) + self.bytes(
-                    "stderr",
-                    result.output()::Captured::errors
-                ) +
-                (if result.output()::Captured::truncated {
-                "  captured output truncated\n";
-            }
-            else {
-                "";
-            });
-        };
-        "seed=" + origin.seed().string() + "\n" + records.join("") +
-            counts::Counts::passes.string() + " passed, " + counts::Counts::failures.string() +
-            " failed, " + counts::Counts::skips.string() + " skipped\n";
+    hidden outcome() is TestOutcome {
+        match origin.text("outcome") {
+            case "passed": TestOutcome.passed;
+            case "failed": TestOutcome.failed(self.reasons());
+            case "skipped": TestOutcome.skipped(origin.maybe("reason").text() else "");
+            case "timed_out": TestOutcome.timed_out(self.reasons().join("\n"));
+            case "crashed": TestOutcome.crashed(self.reasons().join("\n"));
+            else { throw TestingError.malformed("unknown outcome of test " + name); }
+        }
     }
 
-    hidden line(text is string) is string {
-        (if text.length() > width {
-            text.slice(0, width - 3) + "...";
+    hidden reasons() is @string {
+        if !origin.has("failures") {
+            return @string();
+        }
+        let reasons is @string = origin.list("failures").map() -> reason { reason.text(); };
+        reasons;
+    }
+
+    // What was written, marked where the runner kept only the beginning.
+    hidden written(stream is string) is string {
+        let text = origin.maybe(stream).text() else "";
+        let cut = origin.has("truncated")
+            && origin.list("truncated").any() -> name { name.text() == stream; };
+        if cut {
+            text + "\n[truncated]";
         }
         else {
             text;
-        }) + "\n";
-    }
-
-    hidden bytes(label is string, bytes is @byte) is string {
-        if bytes.size() == 0 {
-            return "";
         }
-        let count = if bytes.size() < 64 {
-            bytes.size();
-        }
-        else {
-            64;
-        };
-        let prefix is @byte = (0..count).map() -> index { bytes[index]; };
-        self.line("  " + label + "(hex)=" + HexEncoded(prefix).string() + (if count < bytes.size() {
-            "... " + bytes.size().string() + " bytes";
-        }
-        else {
-            "";
-        }));
     }
 }
 
-// A TAP version 13 report.
-object TapTestReport {
-    has origin is TestReport;
+hidden object JsonResult {
+    has result is TestResult;
+    has index is int;
 
-    // origin.
-    TapTestReport(origin is TestReport) {
-        self.origin = origin;
+    JsonResult(result is TestResult, index is int) {
+        self.result = result;
+        self.index = index;
     }
 
-    // The report.
-    string() is string {
-        let results = origin.results();
-        let lines is @string = (0..results.size()).map() -> index {
-            let result = results.item(index);
-            let status = result::Outcome::status;
-            let failures = result.failures();
-            let diagnostics is @string = (0..failures.size())
-                .map() -> at {
-                    "# " + ReportText(TestFailureText(failures.item(at)).string()).string() + "\n";
-                };
-            (if status == TestStatus.passed || status == TestStatus.skipped {
-                "ok ";
-            }
-            else {
-                "not ok ";
-            }) + (index + 1).string() + " - " + ReportText(result::Outcome::name)
-                .string()
-                .split("#")
-                .join("\\#") +
-                (if status == TestStatus.skipped {
-                " # SKIP" + (if result::Outcome::skip_reason != "" {
-                    " " + ReportText(result::Outcome::skip_reason).string();
-                }
-                else {
-                    "";
-                });
-            }
-            else {
-                "";
-            }) + "\n" + diagnostics.join("") +
-                "# status=" + TestStatusName(status).string() + " duration_ns=" + result.duration()
-                .nanoseconds()
-                .string() + "\n" +
-                "# stdout(hex)=" + HexEncoded(result.output()::Captured::output)
-                .string() + "\n# stderr(hex)=" + HexEncoded(result.output()::Captured::errors)
-                .string() + "\n" +
-                (if result.output()::Captured::truncated {
-                "# captured output truncated\n";
-            }
-            else {
-                "";
-            });
+    json() is Json {
+        let outcome is @JsonField = match result::Case::outcome {
+            case TestOutcome.passed: [JsonField("outcome", "passed")];
+            case TestOutcome.failed(_reasons): self.failed("failed");
+            case TestOutcome.timed_out(_reason): self.failed("timed_out");
+            case TestOutcome.crashed(_reason): self.failed("crashed");
+            case TestOutcome.skipped(reason): [
+                JsonField("outcome", "skipped"),
+                JsonField("reason", reason)
+            ];
         };
-        "TAP version 13\n1.." + results.size().string() + (if results.size() == 0 {
-            " # SKIP empty report";
+        let output = result::Case::output;
+        let errors = result::Case::errors;
+        let written is @JsonField = if output == "" && errors == "" {
+            [];
         }
         else {
-            "";
-        }) + "\n# seed=" + origin.seed().string() + "\n" + lines.join("");
-    }
-}
-
-// A JSON report.
-object JsonTestReport {
-    has origin is TestReport;
-
-    // origin.
-    JsonTestReport(origin is TestReport) {
-        self.origin = origin;
-    }
-
-    // The report.
-    string() is string {
-        let results = origin.results();
-        let counts = origin.counts();
-        let values is @Json = (0..results.size())
-            .map() -> index { self.result(results.item(index)); };
+            [JsonField("stderr", errors), JsonField("stdout", output)];
+        };
+        let time is @JsonField = match result.duration() {
+            case Maybe.some(duration): [JsonField("duration_ns", duration.nanoseconds())];
+            else { []; }
+        };
         Json(
-            JsonField("seed", Json(origin.seed())),
-            JsonField("start_unix_ns", Json(origin.start().unix_duration().nanoseconds().string())),
-            JsonField("duration_ns", Json(origin.duration().nanoseconds().string())),
-            JsonField(
-                "counts",
-                Json(
-                    JsonField("passes", Json(counts::Counts::passes)),
-                    JsonField("failures", Json(counts::Counts::failures)),
-                    JsonField("skips", Json(counts::Counts::skips)),
-                    JsonField("total", Json(counts.total()))
-                )
-            ),
-            JsonField("results", Json(items: values))
-        )
-            .string();
-    }
-
-    hidden result(result is TestResult) is Json {
-        let failures = result.failures();
-        let problems is @Json = (0..failures.size())
-            .map() -> index { self.failure(failures.item(index)); };
-        Json(
-            JsonField("name", Json(result::Outcome::name)),
-            JsonField("status", Json(TestStatusName(result::Outcome::status).string())),
-            JsonField("duration_ns", Json(result.duration().nanoseconds().string())),
-            JsonField("failures", Json(items: problems)),
-            JsonField(
-                "stdout_base64",
-                Json(Base64Encoded(result.output()::Captured::output).string())
-            ),
-            JsonField(
-                "stderr_base64",
-                Json(Base64Encoded(result.output()::Captured::errors).string())
-            ),
-            JsonField("truncated", Json(result.output()::Captured::truncated)),
-            JsonField("skip_reason", Json(result::Outcome::skip_reason))
+            [
+                JsonField("name", result::Case::name),
+                JsonField("execution", index),
+                JsonField("position", index)
+            ] + outcome + time + written
         );
     }
 
-    hidden failure(failure is TestFailure) is Json {
-        let position is Json = if failure.located() {
-            let place = failure.position();
-            Json(
-                JsonField("module", Json(place::Position::source)),
-                JsonField("line", Json(place::Position::line)),
-                JsonField("column", Json(place::Position::column))
-            );
-        }
-        else {
-            Json();
-        };
-        let reasons = failure.causes();
-        let members is @JsonField = [
-            JsonField("message", Json(failure::Failure::message)),
-            JsonField("position", position)
-        ];
-        if reasons.size() == 0 {
-            Json(members);
-        }
-        else {
-            Json(members[0], members[1], JsonField("cause", self.failure(reasons.item(0))));
-        }
+    hidden failed(outcome is string) is @JsonField {
+        [JsonField("outcome", outcome), JsonField("failures", result.reasons())];
     }
 }
 
-// JUnit has several consumer dialects. This profile uses a testsuite root,
-// case-level capture properties and Base64 system-out/system-err. It preserves
-// nanosecond durations without float formatting or invalid XML byte decoding.
-object JUnitTestReport {
-    has origin is TestReport;
+// `--- FAIL: name` and its reasons, as `okkama run -t` prints them.
+hidden object HumanResult {
+    has result is TestResult;
+
+    HumanResult(result is TestResult) {
+        self.result = result;
+    }
+
+    text() is string {
+        let mark = if result.passed() {
+            "PASS";
+        }
+        else if result.skipped() {
+            "SKIP";
+        }
+        else {
+            "FAIL";
+        };
+        let reasons is @string = result.reasons()
+            .map() -> reason { "    " + reason.replace("\n", "\n    ") + "\n"; };
+        "--- " + mark + ": " + result::Case::name + "\n" + reasons.join("");
+    }
+}
+
+// A line of TAP and its comments. A line feed in a name would end the line, and a `#` begin a directive.
+hidden object TapResult {
+    has result is TestResult;
+    has number is int;
+
+    TapResult(result is TestResult, number is int) {
+        self.result = result;
+        self.number = number;
+    }
+
+    text() is string {
+        let name = result::Case::name.replace("\\", "\\\\").replace("#", "\\#");
+        (if result.failed() {
+            "not ok ";
+        }
+        else {
+            "ok ";
+        }) + number.string() + " - " +
+            self.line(name) + (if result.skipped() {
+            " # SKIP " + self.line(result.reasons()[0]) + "\n";
+        }
+        else {
+            "\n" + self.comments("", result.reasons().join("\n"));
+        }) + self.comments("stdout: ", result::Case::output) +
+            self.comments("stderr: ", result::Case::errors);
+    }
+
+    hidden line(text is string) is string { text =~ s/[\r\n]+/ /g; }
+
+    hidden comments(label is string, text is string) is string {
+        if text == "" {
+            return "";
+        }
+        let lines is @string = text.split("\n").map() -> line { "# " + label + line + "\n"; };
+        lines.join("");
+    }
+}
+
+// Text as XML holds it. Of the characters that XML has no way to write only a mark is left.
+hidden object JunitText {
+    has text is string;
+
+    JunitText(text is string) {
+        self.text = text;
+    }
+
+    string() is string {
+        (text =~ s/[\x{0}-\x{8}\x{b}\x{c}\x{e}-\x{1f}\x{fffe}\x{ffff}]/�/g)
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&apos;");
+    }
+}
+
+hidden object JunitResult {
+    has result is TestResult;
     has suite is string;
 
-    // origin as JUnit suite.
-    JUnitTestReport(origin is TestReport, suite is string) {
-        confirm suite.length() > 0 && suite.length() <= 4096
-            else throw InvalidTestResult.because("JUnit suite length must be 1..4096");
-        self.origin = origin;
+    JunitResult(result is TestResult, suite is string) {
+        self.result = result;
         self.suite = suite;
     }
 
-    // The XML.
-    string() is string {
-        let results = origin.results();
-        let counts = origin.counts();
-        let failed = (0..results.size()).reduce(0) -> count, index {
-            count + (if results.item(index)::Outcome::status == TestStatus.failed {
-                1;
-            }
-            else {
-                0;
-            });
-        };
-
-        // The vocabulary and shape are fixed. Building an XML tree here used
-        // to validate every constant name with a Unicode regex and traverse
-        // the tree again for namespaces, depths and serialization.
-        let classname = self.attribute(suite);
-        let children is @string = (0..results.size())
-            .map() -> index { self.result(results.item(index), classname); };
-        let body = "<testsuite xmlns=\"\" name=\"" + classname +
-            "\" tests=\"" + counts.total().string() +
-            "\" failures=\"" + failed.string() +
-            "\" errors=\"" + (counts::Counts::failures - failed).string() +
-            "\" skipped=\"" + counts::Counts::skips.string() +
-            "\" time=\"" + JUnitSeconds(origin.duration()).string() + "\">" +
-            "<properties xmlns=\"\">" +
-            self.property("seed", origin.seed().string()) +
-            self.property("start_unix_ns", origin.start().unix_duration().nanoseconds().string()) +
-            self.property("captured-output-encoding", "base64") +
-            "</properties>" + children.join("") + "</testsuite>";
-        // Retain XmlDocument's output budget. All descendants are smaller;
-        // the fixed shape also stays within XML depth/attribute/child limits.
-        confirm body.length() + 38 <= 33554432
-            else throw InvalidXml.located(0, "XML document exceeds 32 Mi scalars");
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + body;
+    crashed() is bool {
+        match result::Case::outcome {
+            case TestOutcome.crashed(_reason): true;
+            else { false; }
+        }
     }
 
-    // Only fixed names and numeric/base64/boolean values reach this helper.
-    hidden property(name is string, value is string) is string {
-        "<property xmlns=\"\" name=\"" + name + "\" value=\"" + value + "\"/>";
-    }
-
-    hidden attribute(text is string) is string {
-        EscapedXml(origin: JUnitReportText(text).string(), attribute: true).string();
-    }
-
-    hidden result(result is TestResult, classname is string) is string {
-        let status = result::Outcome::status;
-        let failures = result.failures();
-        let messages is @string = (0..failures.size()).map() -> index {
-            let failure = failures.item(index);
-            (if failure.located() {
-                let place = failure.position();
-                JUnitReportText(place::Position::source).string() + ":" +
-                    place::Position::line.string() + ":" + place::Position::column.string() + ": ";
-            }
-            else {
-                "";
-            }) + JUnitReportText(TestFailureText(failure).string()).string();
-        };
-
-        let terminal = if status == TestStatus.passed {
-            "";
+    text() is string {
+        let inside = self.verdict() + self.written();
+        "    <testcase name=\"" + JunitText(result::Case::name).string() + "\" classname=\"" +
+            suite + "\"" + self.time() + (if inside == "" {
+            "/>\n";
         }
         else {
-            if status == TestStatus.skipped {
-                "<skipped xmlns=\"\" message=\"" + self.attribute(result::Outcome::skip_reason) +
-                    "\"/>";
-            }
-            else {
-                let label = TestStatusName(status).string();
-                let tag = if status == TestStatus.failed {
-                    "failure";
+            ">\n" + inside + "    </testcase>\n";
+        });
+    }
+
+    hidden time() is string {
+        match result.duration() {
+            case Maybe.some(duration): " time=\"" + duration::Span::seconds.float().string() + "\"";
+            else { ""; }
+        }
+    }
+
+    hidden verdict() is string {
+        match result::Case::outcome {
+            case TestOutcome.passed: "";
+            case TestOutcome.failed(reasons): self.element(
+                "failure",
+                "",
+                if reasons.size() == 0 {
+                    "";
                 }
                 else {
-                    "error";
-                };
-                "<" + tag + " xmlns=\"\" type=\"" + label + "\">" +
-                    EscapedXml(
-                        origin: if messages.size() == 0 {
-                            label;
-                        }
-                        else {
-                            messages.join("\n");
-                        },
-                        attribute: false
-                    ).string() +
-                    "</" + tag + ">";
-            }
-        };
-        let output = result.output();
-        "<testcase xmlns=\"\" name=\"" + self.attribute(result::Outcome::name) +
-            "\" classname=\"" + classname +
-            "\" time=\"" + JUnitSeconds(result.duration()).string() + "\">" +
-            terminal + "<properties xmlns=\"\">" +
-            self.property("captured-output-truncated", if output::Captured::truncated {
-            "true";
-        }
-        else {
-            "false";
-        }) +
-            "</properties><system-out xmlns=\"\">" + Base64Encoded(output::Captured::output)
-            .string() +
-            "</system-out><system-err xmlns=\"\">" + Base64Encoded(output::Captured::errors)
-            .string() +
-            "</system-err></testcase>";
-    }
-}
-
-// Text escaped for JUnit XML.
-object JUnitReportText {
-    has origin is string;
-
-    // The text.
-    JUnitReportText(origin is string) {
-        self.origin = origin;
-    }
-
-    // It escaped.
-    string() is string {
-        let fffe = Utf8Decoded([byte(239), byte(191), byte(190)]).string();
-        let ffff = Utf8Decoded([byte(239), byte(191), byte(191)]).string();
-        ReportText(origin).string().replace(fffe, "\\uFFFE").replace(ffff, "\\uFFFF");
-    }
-}
-
-hidden object JUnitSeconds {
-    has origin is Duration;
-
-    JUnitSeconds(origin is Duration) {
-        self.origin = origin;
-    }
-
-    string() is string {
-        let digits = origin.nanoseconds().string();
-        if digits.length() <= 9 {
-            let zeroes is @string = (0..9 - digits.length()).map() -> index { "0"; };
-            "0." + zeroes.join("") + digits;
-        }
-        else {
-            digits.slice(0, digits.length() - 9) + "." + digits.slice(
-                digits.length() - 9,
-                digits.length()
+                    reasons[0].split("\n")[0];
+                },
+                reasons.join("\n")
+            );
+            case TestOutcome.skipped(reason): "      <skipped message=\"" +
+                JunitText(reason).string() + "\"/>\n";
+            case TestOutcome.timed_out(reason): self.element(
+                "failure",
+                " type=\"timeout\"",
+                reason,
+                reason
+            );
+            case TestOutcome.crashed(reason): self.element(
+                "error",
+                " type=\"crash\"",
+                reason,
+                reason
             );
         }
     }
+
+    hidden element(name is string, type is string, message is string, text is string) is string {
+        "      <" + name + type + " message=\"" + JunitText(message).string() + "\">" +
+            JunitText(text).string() + "</" + name + ">\n";
+    }
+
+    hidden written() is string {
+        let output = result::Case::output;
+        let errors = result::Case::errors;
+        if output == "" && errors == "" {
+            return "";
+        }
+        "      <system-out>" + JunitText(output).string() + "</system-out>\n      <system-err>" +
+            JunitText(errors).string() + "</system-err>\n";
+    }
 }
 
-test "empty TAP report carries an explicit skipped plan" {
-    let duration = Duration(seconds: 0.rat());
-    test.is(
-        TapTestReport(
-            TestReport(start: Instant(duration), duration: duration, seed: 0, results: [])
-        )
-            .string(),
-        "TAP version 13\n1..0 # SKIP empty report\n# seed=0\n"
-    );
+hidden object Written {
+    Written();
+
+    // What `okkama run -t --report json` wrote for a table of cases, a skip and a deadline.
+    text() is string {
+        "{\"passed\":false,\"report\":\"okkama-tests\",\"seed\":null,\"suite\":\"mail.ok\",\"tests\":[" +
+            "{\"execution\":0,\"name\":\"adds\",\"outcome\":\"passed\",\"position\":0," +
+            "\"stderr\":\"\",\"stdout\":\"a<b\",\"truncated\":[\"stdout\"]}," +
+            "{\"cases\":[{\"failures\":[\"expected 2, got 1\"],\"id\":\"table/one\",\"name\":\"one\",\"outcome\":\"failed\"}," +
+            "{\"id\":\"table/two\",\"name\":\"two\",\"outcome\":\"passed\"}]," +
+            "\"execution\":1,\"failures\":[],\"name\":\"table\",\"outcome\":\"failed\",\"position\":1}," +
+            "{\"execution\":2,\"name\":\"later #2\",\"outcome\":\"skipped\",\"position\":2,\"reason\":\"no volume\"}," +
+            "{\"execution\":3,\"failures\":[\"deadline of 5 ms passed\"],\"name\":\"slow\",\"outcome\":\"timed_out\",\"position\":3}" +
+            "],\"totals\":{\"failed\":2,\"passed\":2,\"skipped\":1,\"tests\":5},\"version\":1}";
+    }
 }
 
-test "JUnit empty suite preserves declaration attributes and properties" {
-    let zero = Duration(seconds: 0.rat());
-    test.is(
-        JUnitTestReport(
-            origin: TestReport(start: Instant(zero), duration: zero, seed: 42, results: []),
-            suite: "s"
-        )
-            .string(),
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuite xmlns=\"\" name=\"s\" tests=\"0\" failures=\"0\" errors=\"0\" skipped=\"0\" time=\"0.000000000\"><properties xmlns=\"\"><property xmlns=\"\" name=\"seed\" value=\"42\"/><property xmlns=\"\" name=\"start_unix_ns\" value=\"0\"/><property xmlns=\"\" name=\"captured-output-encoding\" value=\"base64\"/></properties></testsuite>"
-    );
-}
-
-test "JUnit separates failures errors skips and escapes attributes and text" {
-    let duration = Duration(seconds: rat(1234567890, 1000000000));
-    let statuses = [
-        TestStatus.passed,
-        TestStatus.failed,
-        TestStatus.skipped,
-        TestStatus.timed_out,
-        TestStatus.crashed
-    ];
-    let results is @TestResult = statuses.map() -> status {
-        TestResult(
-            name: "n&<>\"'é",
-            status: status,
-            duration: duration,
-            failures: if status == TestStatus.failed {
-                [
-                    TestFailure(
-                        message: "m&<>\"'中文\n",
-                        position: TestPosition(source: "a&.ok", line: 2, column: 3)
-                    )
-                ];
-            }
-            else {
-                [];
-            },
-            output: TestOutput(output: [byte(0), byte(255)], errors: [byte(38)], truncated: true),
-            skip_reason: if status == TestStatus.skipped {
-                "&<>\"'é";
-            }
-            else {
-                "";
-            }
-        );
+test "the runner's document gives a result for each sub-case, not for their test" {
+    let report = TestReport(Written().text());
+    let names is @string = report.results().map() -> result { result::Case::name; };
+    test.is(names, ["adds", "table/one", "table/two", "later #2", "slow"]);
+    test.is(report.size(), 5);
+    test.is(report.passes(), 2);
+    test.is(report.failures(), 2);
+    test.is(report.skips(), 1);
+    test.ok(!report.passed());
+    test.is(report.results()[0]::Case::output, "a<b\n[truncated]");
+    test.is(report.results()[1]::Case::outcome, TestOutcome.failed(["expected 2, got 1"]));
+    test.is(report.results()[3].reasons(), ["no volume"]);
+    test.is(report.json().string(), Written().text());
+    test.throws(TestingError) {
+        TestReport("{\"report\":\"other\"}");
     };
-    let xml = JUnitTestReport(
-        origin: TestReport(start: Instant(duration), duration: duration, seed: 7, results: results),
-        suite: "s&<>\"'é"
-    )
-        .string();
-    test.ok(
-        xml.contains(
-            "name=\"s&amp;&lt;&gt;&quot;'é\" tests=\"5\" failures=\"1\" errors=\"2\" skipped=\"1\" time=\"1.234567890\""
-        )
-    );
-    test.ok(
-        xml.contains(
-            "<testcase xmlns=\"\" name=\"n&amp;&lt;&gt;&quot;'é\" classname=\"s&amp;&lt;&gt;&quot;'é\" time=\"1.234567890\">"
-        )
-    );
-    test.ok(
-        xml.contains(
-            "<failure xmlns=\"\" type=\"failed\">a&amp;.ok:2:3: m&amp;&lt;&gt;\"'中文\\n</failure>"
-        )
-    );
-    test.ok(xml.contains("<skipped xmlns=\"\" message=\"&amp;&lt;&gt;&quot;'é\"/>"));
-    test.ok(xml.contains("<error xmlns=\"\" type=\"timed_out\">timed_out</error>"));
-    test.ok(xml.contains("<error xmlns=\"\" type=\"crashed\">crashed</error>"));
-    test.ok(
-        xml.contains("<property xmlns=\"\" name=\"captured-output-truncated\" value=\"true\"/>")
-    );
-    test.ok(
-        xml.contains(
-            "<system-out xmlns=\"\">AP8=</system-out><system-err xmlns=\"\">Jg==</system-err>"
-        )
-    );
+    test.throws(TestingError) {
+        TestReport("[1");
+    };
 }
 
-test "JUnit report text keeps controls and forbidden XML scalars printable" {
+test "a report as people, TAP and JUnit read it" {
+    let report = TestReport(Written().text());
     test.is(
-        JUnitReportText("\\\n\r\t\u{0}\u{7F}\u{85}\u{2028}\u{2029}\u{FFFE}\u{FFFF}😀").string(),
-        "\\\\\\n\\r\\t\\x00\\x7f\\xc285\\xe280a8\\xe280a9\\uFFFE\\uFFFF😀"
+        report.text(),
+        "--- PASS: adds\n--- FAIL: table/one\n    expected 2, got 1\n--- PASS: table/two\n" +
+            "--- SKIP: later #2\n    no volume\n--- FAIL: slow\n    deadline of 5 ms passed\n" +
+            "2 passed, 2 failed, 1 skipped\n"
     );
+    test.is(
+        report.tap(),
+        "TAP version 13\n1..5\nok 1 - adds\n# stdout: a<b\n# stdout: [truncated]\n" +
+            "not ok 2 - table/one\n# expected 2, got 1\nok 3 - table/two\n" +
+            "ok 4 - later \\#2 # SKIP no volume\nnot ok 5 - slow\n# deadline of 5 ms passed\n"
+    );
+    let xml = report.junit();
+    test.ok(xml.contains("<testsuites tests=\"5\" failures=\"2\" errors=\"0\" skipped=\"1\">"));
+    test.ok(xml.contains("    <testcase name=\"table/one\" classname=\"mail.ok\">\n" +
+        "      <failure message=\"expected 2, got 1\">expected 2, got 1</failure>\n" +
+        "    </testcase>\n    <testcase name=\"table/two\" classname=\"mail.ok\"/>\n"));
+    test.ok(xml.contains("<system-out>a&lt;b\n[truncated]</system-out>"));
+    test.ok(xml.contains("<failure type=\"timeout\" message=\"deadline of 5 ms passed\">"));
 }
 
-test "JUnit passed case keeps empty capture elements and false truncation" {
-    let zero = Duration(seconds: 0.rat());
-    let result = TestResult(
-        name: "pass",
-        status: TestStatus.passed,
-        duration: Duration(seconds: rat(1, 1000000000)),
-        failures: [],
-        output: TestOutput(output: [], errors: [], truncated: false)
-    );
-    let report = TestReport(start: Instant(zero), duration: zero, seed: 0, results: [result]);
-    let xml = JUnitTestReport(origin: report, suite: "s").string();
+test "a report of results of your own reads back as it was" {
+    let results = [
+        TestResult("disk", TestOutcome.passed, duration: Maybe.some(Duration(seconds: rat(1, 4)))),
+        TestResult("net \u{1}", TestOutcome.crashed("signal 9"), errors: "gone")
+    ];
+    let report = TestReport(results, suite: "health");
+    test.is(TestReport(report.json().string()).results(), results);
     test.ok(
-        xml.contains(
-            "<testcase xmlns=\"\" name=\"pass\" classname=\"s\" time=\"0.000000001\"><properties xmlns=\"\"><property xmlns=\"\" name=\"captured-output-truncated\" value=\"false\"/></properties><system-out xmlns=\"\"></system-out><system-err xmlns=\"\"></system-err></testcase>"
-        )
+        report.junit().contains("<testcase name=\"disk\" classname=\"health\" time=\"0.25\"/>")
     );
-    test.throws(InvalidTestResult) {
-        JUnitTestReport(origin: report, suite: "");
+    test.ok(report.junit().contains("<testcase name=\"net �\""));
+    test.ok(report.junit().contains("<error type=\"crash\" message=\"signal 9\">signal 9</error>"));
+    let nothing is @TestResult = [];
+    test.is(TestReport(nothing).tap(), "TAP version 13\n1..0 # SKIP no tests\n");
+    test.ok(TestReport(nothing).passed());
+    test.throws(InvalidArgument) {
+        TestResult("", TestOutcome.passed);
     };
 }

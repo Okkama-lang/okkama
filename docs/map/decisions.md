@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A property has a fixed seed and sizes from 0 to 100 (#1847, 2027-01-01)
+
+The size is a share of the range, so the whole range is reached. A generated value makes its simpler ones itself. `testing/report` has the forms of the
+runner and no others. What std modules import for their tests must be light: programs read it too. Details in docs/std-revision-log.md.
+
 ## One `Terminal`, which opens itself (#1846, 2027-01-01)
 
 Writing, colours and size take nothing from the program; reading, modes and the screen take hold of the terminal until `close()`. A colour is the enum

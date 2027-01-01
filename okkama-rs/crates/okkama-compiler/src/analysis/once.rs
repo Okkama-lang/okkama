@@ -26,7 +26,6 @@ const EFFECTFUL: &[&str] = &[
     "runtime/random_distribution",
     "runtime/secret",
     "runtime/signal",
-    "runtime/snapshot",
     "runtime/stdio",
     "runtime/system",
     "runtime/testing",

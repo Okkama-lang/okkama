@@ -1,153 +1,110 @@
-module testing/snapshot v1.0.0;
+module testing/snapshot v2.0.0;
 
-// Snapshot tests: output compared with a file kept next to the tests.
+// Output compared with a file that is kept next to the tests.
 //
-//     Snapshot(origin: TextSnapshot(rendered), file: SnapshotFile(root: Directory("snapshots"), name: "page.txt"), limit: 65536).check();
-//     SnapshotUpdate(origin: TextSnapshot(rendered), file: file, limit: 65536).update();   // when the change is wanted
+//     test "the page" {
+//         Snapshot(page.string(), "snapshots/page.html").check();
+//     }
 //
-// A missing snapshot fails the test; it is written only by SnapshotUpdate.
+// A file that is not there fails the test: check() never writes. When the change is wanted, or the first time, put
+// update() in place of check(), run the tests once, look at the file and put check() back.
 
-import "io/stream" take ByteSource;
-import "fs" take DirectoryLocating;
+import "encoding/error" take EncodingError;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "fs" take Directory, File, FileError, TemporaryDirectory;
 import "fs/path" take Path;
-import "runtime/fs" take path_encode;
-import "runtime/snapshot" as backend;
-import "testing/check" take Checking, CheckContext, BytesEqual;
-import "encoding/utf" take Utf8Encoded;
-import "json" take Json;
+import "json" take Json, JsonField;
+import "testing" take BytesEqual, Checking, TextEquals;
+import "testing/context" take TestContext;
 
-// Where a snapshot is kept.
-object SnapshotFile {
-    has root is Path;
-    has name is string;
-
-    // The file name below root; InvalidSnapshot for a name with a path.
-    SnapshotFile(root is DirectoryLocating, name is string) {
-        confirm name.length() > 0
-            && name != "."
-            && name != ".."
-            && Utf8Encoded(name).bytes().size() <= 255
-            && name !~ m/[\/\\\x{0}]/
-            else throw InvalidSnapshot.because("name must be one relative component");
-        self.root = root.path();
-        self.name = name;
-    }
-
-    // The directory.
-    root() is Path { root; }
-
-    // The file name.
-    name() is string { name; }
-}
-
-// Text as snapshot bytes.
-object TextSnapshot does ByteSource {
-    has content is @byte;
-
-    // The text.
-    TextSnapshot(origin is string) {
-        confirm origin.length() <= 1048576 else throw InvalidSnapshot.because("text scalar budget");
-        content = Utf8Encoded(origin.split("\r\n").join("\n").split("\r").join("\n")).bytes();
-        confirm self.content.size() <= 1048576 else throw InvalidSnapshot.because("byte budget");
-    }
-
-    // Its UTF-8 bytes.
-    bytes() is @byte { content; }
-}
-
-// JSON as snapshot bytes: its text and a newline.
-object JsonSnapshot does ByteSource {
-    has content is @byte;
-
-    // The value.
-    JsonSnapshot(origin is Json) {
-        content = Utf8Encoded(origin.string() + "\n").bytes();
-        confirm self.content.size() <= 1048576 else throw InvalidSnapshot.because("byte budget");
-    }
-
-    // The JSON.
-    bytes() is @byte { content; }
-}
-
-// Bytes as they are.
-object RawSnapshot does ByteSource {
-    has content is @byte;
-
-    // The bytes.
-    RawSnapshot(origin is @byte) {
-        confirm origin.size() <= 1048576 else throw InvalidSnapshot.because("byte budget");
-        content = origin;
-    }
-
-    // The bytes.
-    bytes() is @byte { content; }
-}
-
-// Output that must match its snapshot.
+// What was made, and the file it should be equal to.
 object Snapshot does Checking {
-    has origin is ByteSource;
-    has file is SnapshotFile;
-    has limit is int;
+    has content is @byte;
+    has textual is bool;
+    has path is string;
 
-    // origin against file, at most limit bytes (1 to 1 MiB).
-    Snapshot(origin is ByteSource, file is SnapshotFile, limit is int) {
-        confirm limit > 0 && limit <= 1048576
-            else throw InvalidSnapshot.because("limit must be 1..1048576");
-        self.origin = origin;
-        self.file = file;
-        self.limit = limit;
+    // A text. Its lines may end in any of the three ways, here and in the file.
+    Snapshot(text is string, path is string) {
+        content = Utf8Encoded(SnapshotText(text).string()).bytes();
+        textual = true;
+        self.path = path;
     }
 
-    // Fails when they differ or the file is missing.
+    // A JSON value, kept indented, so a change is seen by lines.
+    Snapshot(json is Json, path is string) {
+        content = Utf8Encoded(json.pretty() + "\n").bytes();
+        textual = true;
+        self.path = path;
+    }
+
+    // Bytes, equal one by one.
+    Snapshot(bytes is @byte, path is string) {
+        content = bytes;
+        textual = false;
+        self.path = path;
+    }
+
+    // Fails when they differ, for a text with the lines that do, and when there is no file.
     check() is void {
-        CheckContext().verify();
-        let actual = origin.bytes();
-        confirm actual.size() <= limit else throw InvalidSnapshot.because("actual exceeds limit");
-        let root = backend.snapshot_root_open(path_encode(file.root().string()));
-        defer backend.snapshot_root_close(root);
-        let expected = try {
-            backend.snapshot_read(root, file.name(), limit);
+        TestContext().require();
+        let kept = try {
+            File(path).bytes();
         }
-        catch error is NativeFailure {
-            if error.code() == "not_found" {
-                test.fail("missing snapshot: " + file.name());
-                return;
-            }
-            throw error;
+        catch FileError.not_found(missing) {
+            test.fail("there is no snapshot " + path + ": write it with update()");
+            return;
         };
-        BytesEqual(actual: actual, expected: expected, context: 8).check();
-    }
-}
-
-// Writes a snapshot.
-object SnapshotUpdate {
-    has origin is ByteSource;
-    has file is SnapshotFile;
-    has limit is int;
-
-    // origin to file, at most limit bytes.
-    SnapshotUpdate(origin is ByteSource, file is SnapshotFile, limit is int) {
-        confirm limit > 0 && limit <= 1048576
-            else throw InvalidSnapshot.because("limit must be 1..1048576");
-        self.origin = origin;
-        self.file = file;
-        self.limit = limit;
+        if kept == content {
+            return;
+        }
+        if !textual {
+            BytesEqual(content, kept).check();
+            return;
+        }
+        let expected = try {
+            SnapshotText(Utf8Decoded(kept).string()).string();
+        }
+        catch failure is EncodingError {
+            test.fail("the snapshot " + path + " is not text");
+            return;
+        };
+        TextEquals(Utf8Decoded(content).string(), expected).check();
     }
 
-    // Writes it.
+    // Writes the file, and the directories above it that are not there.
     update() is void {
-        CheckContext().verify();
-        let content = origin.bytes();
-        confirm content.size() <= limit else throw InvalidSnapshot.because("actual exceeds limit");
-        let root = backend.snapshot_root_open(path_encode(file.root().string()));
-        defer backend.snapshot_root_close(root);
-        backend.snapshot_write(root, file.name(), content);
+        TestContext().require();
+        Directory(Path(path).parent()).create(parents: true);
+        File(path).replace(content);
     }
 }
 
-// A snapshot that cannot be used; reason says why.
-enum InvalidSnapshot is Error = (because(reason is string));
+// A text with the line ends of Unix.
+hidden object SnapshotText {
+    has text is string;
 
-test "text normalization is explicit" {
-    test.is(TextSnapshot("a\r\nb\r").bytes(), TextSnapshot("a\nb\n").bytes());
+    SnapshotText(text is string) {
+        self.text = text;
+    }
+
+    string() is string { text.replace("\r\n", "\n").replace("\r", "\n"); }
+}
+
+test "a snapshot is written by update() and read by check()" {
+    let place = TemporaryDirectory();
+    defer place.close();
+    let path = place.path().child("kept").child("page.txt").string();
+    Snapshot("one\r\ntwo\r", path).update();
+    test.is(File(path).text(), "one\ntwo\n");
+    Snapshot("one\ntwo\n", path).check();
+    File(path).write("one\r\ntwo\r\n");
+    Snapshot("one\ntwo\n", path).check();
+    let json = Json(JsonField("id", 7));
+    Snapshot(json, path).update();
+    Snapshot(json, path).check();
+    test.is(File(path).text(), "{\n  \"id\": 7\n}\n");
+    let bytes is @byte = [byte(255), byte(13), byte(10)];
+    Snapshot(bytes, path).update();
+    Snapshot(bytes, path).check();
+    test.is(File(path).bytes(), bytes);
 }

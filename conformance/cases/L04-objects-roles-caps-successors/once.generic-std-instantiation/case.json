@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L04.once.generic-std-instantiation",
   "title": "a generic std object with a once let instantiated with a plain closure",
-  "purpose": "FilteredGeneration keeps a closure; SortedBy.ranked keeps entries holding it in a once let (#520).",
+  "purpose": "AnyFiltered keeps a closure; SortedBy.ranked keeps entries holding one in a once let (#520).",
   "level": "L04",
   "contracts": [
     {
@@ -27,7 +27,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "built\n"
+      "text": "built 3\n"
     }
   },
   "spec_refs": [
@@ -39,7 +39,7 @@
   },
   "provenance": {
     "origin": "authored for #520",
-    "expected_basis": "FilteredGeneration keeps a closure; SortedBy.ranked keeps entries holding it in a once let (#520)."
+    "expected_basis": "AnyFiltered keeps a closure; SortedBy.ranked keeps entries holding one in a once let (#520)."
   },
   "status": "mandatory"
 }

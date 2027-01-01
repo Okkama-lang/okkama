@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-262 of 318 non-runtime module files have an explicitly declared measured action.
+258 of 314 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -15,6 +15,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `async/channel` | async-channel-items, channel-next |
 | `async/collect` | async-all-futures |
 | `async/event` | async-event |
+| `async/internal/deadlines` | — |
 | `async/internal/discarding` | — |
 | `async/lock` | async-lock-guard |
 | `async/scope` | async-future-group, queued-logs |
@@ -277,17 +278,12 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `terminal` | — |
 | `terminal/style` | terminal-color |
 | `terminal/width` | display-width, display-wrap, display-cut |
-| `testing/check` | — |
+| `testing` | — |
 | `testing/context` | — |
-| `testing/double` | — |
-| `testing/error` | error-matching |
-| `testing/generation` | integer-generation |
-| `testing/property` | — |
+| `testing/property` | integer-generation |
 | `testing/report` | test-reports |
-| `testing/result` | test-report-counts |
-| `testing/runner` | test-reports |
 | `testing/signal` | — |
-| `testing/snapshot` | text-snapshot |
+| `testing/snapshot` | — |
 | `testing/time` | — |
 | `text/layout` | text-indent, text-layout-new |
 | `time/clock` | instant-shift, rfc3339-parse, time-clock-work, time-local-work |

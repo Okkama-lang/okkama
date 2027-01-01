@@ -549,6 +549,22 @@
       }
     },
     {
+      "id": "STD.TESTING",
+      "title": "std testing public contract (AsyncChecking, AsyncEventually, AsyncThrowing, BytesEqual, Checking, CloseTo, Eventually, MatchingRegex, RecordedCalls, SequenceEquals, Stub, TextEquals, Throwing)",
+      "family": "Standard library: testing",
+      "spec_refs": [
+        "std/testing.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.ARCHIVE.TAR",
       "title": "std archive/tar public contract (ParsedTar, TarArchive, TarFormat, TarReading, TarWriting)",
       "family": "Standard library: archive",
@@ -737,6 +753,22 @@
         "normal": "required",
         "boundary": "required",
         "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.ASYNC.INTERNAL.DEADLINES",
+      "title": "std async/internal/deadlines public contract (no public declarations)",
+      "family": "Standard library: async",
+      "spec_refs": [
+        "std/async/internal/deadlines.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "n/a: module owns no public declarations",
+        "invalid": "n/a: module owns no public declarations",
         "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
       }
     },
@@ -5078,23 +5110,6 @@
       "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
     },
     {
-      "id": "STD.RUNTIME.SNAPSHOT",
-      "title": "std runtime/snapshot public contract (no public declarations)",
-      "family": "Standard library: runtime",
-      "spec_refs": [
-        "std/runtime/snapshot.ok"
-      ],
-      "status": "informative",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "n/a: module owns no public declarations",
-        "invalid": "n/a: module owns no public declarations",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      },
-      "notes": "Native substrate module; its behaviour is observed through the public modules that compose it."
-    },
-    {
       "id": "STD.RUNTIME.STATISTICS",
       "title": "std runtime/statistics public contract (no public declarations)",
       "family": "Standard library: runtime",
@@ -5412,24 +5427,8 @@
       }
     },
     {
-      "id": "STD.TESTING.CHECK",
-      "title": "std testing/check public contract (AsyncChecking, AsyncEventually, BytesEqual, CheckContext, Checking, CloseTo, Eventually, InvalidCheck, MatchingRegex, SequenceEquals, TextEquals)",
-      "family": "Standard library: testing",
-      "spec_refs": [
-        "std/testing/check.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.TESTING.CONTEXT",
-      "title": "std testing/context public contract (MissingTestContext, TestContext)",
+      "title": "std testing/context public contract (TestContext, TestingError)",
       "family": "Standard library: testing",
       "spec_refs": [
         "std/testing/context.ok"
@@ -5444,56 +5443,8 @@
       }
     },
     {
-      "id": "STD.TESTING.DOUBLE",
-      "title": "std testing/double public contract (InvalidTestDouble, Recorded, RecordedCalls, Stub, StubExhausted)",
-      "family": "Standard library: testing",
-      "spec_refs": [
-        "std/testing/double.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TESTING.ERROR",
-      "title": "std testing/error public contract (AnyErrorMatching, AsyncThrowing, ErrorMatching, ErrorRegexMatching, ErrorTextMatching, Throwing)",
-      "family": "Standard library: testing",
-      "spec_refs": [
-        "std/testing/error.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TESTING.GENERATION",
-      "title": "std testing/generation public contract (BooleanGeneration, ElementGeneration, FilteredGeneration, FiniteFloatGeneration, Generated, GeneratedElement, Generation, GenerationExhausted, GenerationSize, IntegerGeneration, InvalidGeneration, SequenceGeneration)",
-      "family": "Standard library: testing",
-      "spec_refs": [
-        "std/testing/generation.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.TESTING.PROPERTY",
-      "title": "std testing/property public contract (AsyncProperty, InvalidProperty, Property, PropertyReproduction)",
+      "title": "std testing/property public contract (AnyArray, AnyBoolean, AnyFiltered, AnyFloat, AnyInteger, AnyMapped, AnyOf, AnyText, AsyncProperty, Example, Generated, Generation, Property)",
       "family": "Standard library: testing",
       "spec_refs": [
         "std/testing/property.ok"
@@ -5509,42 +5460,10 @@
     },
     {
       "id": "STD.TESTING.REPORT",
-      "title": "std testing/report public contract (HumanTestReport, JUnitReportText, JUnitTestReport, JsonTestReport, ReportText, TapTestReport)",
+      "title": "std testing/report public contract (TestOutcome, TestReport, TestResult)",
       "family": "Standard library: testing",
       "spec_refs": [
         "std/testing/report.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TESTING.RESULT",
-      "title": "std testing/result public contract (InvalidTestResult, MissingTestPosition, TestCounts, TestFailure, TestFailureText, TestOutput, TestPosition, TestReport, TestResult, TestStatus)",
-      "family": "Standard library: testing",
-      "spec_refs": [
-        "std/testing/result.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TESTING.RUNNER",
-      "title": "std testing/runner public contract (RecordedTestReport)",
-      "family": "Standard library: testing",
-      "spec_refs": [
-        "std/testing/runner.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -5573,7 +5492,7 @@
     },
     {
       "id": "STD.TESTING.SNAPSHOT",
-      "title": "std testing/snapshot public contract (InvalidSnapshot, JsonSnapshot, RawSnapshot, Snapshot, SnapshotFile, SnapshotUpdate, TextSnapshot)",
+      "title": "std testing/snapshot public contract (Snapshot)",
       "family": "Standard library: testing",
       "spec_refs": [
         "std/testing/snapshot.ok"
@@ -5589,7 +5508,7 @@
     },
     {
       "id": "STD.TESTING.TIME",
-      "title": "std testing/time public contract (InvalidManualClock, ManualClock, ManualClockClosed)",
+      "title": "std testing/time public contract (ManualClock)",
       "family": "Standard library: testing",
       "spec_refs": [
         "std/testing/time.ok"

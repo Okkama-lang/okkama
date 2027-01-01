@@ -8,6 +8,57 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `testing`: #1847. Done 2027-01-01
+
+**What was wrong.** Every part of every check was required. Integers were reduced by halves only, arrays from the end only, and what throws not at all, so
+the example reported was seldom the smallest. `maximum_size` capped the values at 65536 whatever the range. No texts, no objects out of values.
+`testing/runner` read a form that no runner writes. Twelve error enums. Two objects for the same question, whether a test runs. Eight natives for a
+counter and a file.
+
+**API.** The table is in the changelog. Seven modules of twelve are left: `testing`, `testing/context`, `testing/property`, `testing/report`,
+`testing/signal`, `testing/snapshot`, `testing/time`.
+
+**Behaves differently.**
+- The size of a case is 0 to 100, a share of the range and no bound. The reach of `AnyInteger` is the range to the power of size/100, so small, middling and
+  large numbers come alike; lengths grow in proportion. The maximum of `AnyInteger` is included.
+- `AnyFiltered` goes on with larger sizes when the small values do not meet the condition; before, a filter that refuses zero failed in the first case.
+- A condition that throws is reduced like a false one.
+- A text snapshot is compared without regard to line ends, in the file too, and shows the lines that differ. JSON is kept indented. Files are
+  reached by path, so a symbolic link is followed; the size is not limited.
+- `TestReport` gives one result for each sub-case, as JUnit of the runner does, and its `junit()` is byte for byte the runner's for the same run. `json()` of a
+  report that was read is the document itself.
+- Checks ask whether a test runs when they are checked, doubles and the clock when they are made.
+- A closed `ManualClock` is `InvalidState`. Waits for the same moment wake in the order they came.
+
+**Gone.** Positions and causes of failures, the start and the seed of a report: no runner writes them, a failure is its text.
+
+**Speed**, µs.
+
+| | Before | Now |
+|---|---|---|
+| one integer | 0.40 | 0.16 |
+| one array of up to 20 integers | 4.5 | 0.89 |
+| a property of 100 integers | 58 | 19 |
+| 100 calls recorded and read | 6.8 | 1.25 |
+| `ManualClock.instant()` | 0.046 | 0.020 |
+| `ManualClock.advance()` | 0.57 | 0.20 |
+| a report of 1000 tests read | 1476 | 897 |
+| the same as TAP | 1232 | 276 |
+| the same as JUnit | 2000 | 362 |
+| start of a program with `net/tcp`, whole process | 16400 | 12600 |
+
+**How.** A made value knows its simpler ones and makes them when they are asked for, so mapping and filtering need nothing of their own. Sub-modules
+import `testing/context` and not `testing`, which brings regexes and diffs: twenty modules of std import `testing/time` for their tests, and every
+program that uses them reads it. For the same reason the tests of `async/timeout` with a manual clock are in `async/internal/deadlines`.
+
+**Decided.**
+- Checks stay objects with `check()`. `Throwing` compares `text()` of errors: two values of the role `Error` cannot be compared with `==`.
+- The seed of a property is 42 and not random: a test that fails today fails tomorrow. Who wants other values gives another seed.
+- `check()` of a snapshot never writes; there is no environment variable for it.
+- Generators are called `Any…`; `random` has `Choices` and `Shuffles` for one draw.
+
+**Left.** A panic cannot be tested. TAP is not a format of the command line (#339). `blade test` is #1676.
+
 ## `terminal`: #1846, #1845. Done 2027-01-01
 
 **What was wrong.** A session had to be opened, and its output and capabilities found, to write one red line; two objects opened it, three wrapped it and

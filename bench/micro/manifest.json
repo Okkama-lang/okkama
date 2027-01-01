@@ -4777,70 +4777,21 @@
       "os/environment:Environment.temporary"
     ]
   },
-  "error-matching": {
-    "path": "std/error-matching.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "testing/error"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "testing/error:AnyErrorMatching.match",
-      "testing/error:AnyErrorMatching.new",
-      "testing/error:ErrorTextMatching.match",
-      "testing/error:ErrorTextMatching.new"
-    ]
-  },
-  "test-report-counts": {
-    "path": "std/test-report-counts.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "testing/result"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "testing/result:TestCounts.new",
-      "testing/result:TestCounts.total",
-      "testing/result:TestOutput.new",
-      "testing/result:TestReport.counts",
-      "testing/result:TestReport.new",
-      "testing/result:TestResult.new"
-    ]
-  },
-  "text-snapshot": {
-    "path": "std/text-snapshot.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "testing/snapshot"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "testing/snapshot:RawSnapshot.bytes",
-      "testing/snapshot:RawSnapshot.new",
-      "testing/snapshot:TextSnapshot.bytes",
-      "testing/snapshot:TextSnapshot.new"
-    ]
-  },
   "integer-generation": {
     "path": "std/integer-generation.ok",
     "unit": "iteration",
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "testing/generation"
+      "testing/property"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "testing/generation:Generated.string",
-      "testing/generation:Generated.value",
-      "testing/generation:IntegerGeneration.new",
-      "testing/generation:IntegerGeneration.sample"
+      "testing/property:AnyArray.new",
+      "testing/property:AnyArray.sample",
+      "testing/property:AnyInteger.new",
+      "testing/property:AnyInteger.sample",
+      "testing/property:Generated.value"
     ]
   },
   "size-rotation": {
@@ -5036,17 +4987,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "testing/report",
-      "testing/runner"
+      "testing/report"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "testing/report:JUnitTestReport.new",
-      "testing/report:JUnitTestReport.string",
-      "testing/report:TapTestReport.new",
-      "testing/report:TapTestReport.string",
-      "testing/runner:RecordedTestReport.new",
-      "testing/runner:RecordedTestReport.report"
+      "testing/report:TestReport.junit",
+      "testing/report:TestReport.new",
+      "testing/report:TestReport.tap"
     ]
   },
   "web-json-readers": {

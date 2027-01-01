@@ -233,10 +233,6 @@ natives! {
     SecretExport = 419, "runtime/secret@1::export/1", "(runtime.secret::SecretState) -> @byte";
     SecretClose = 420, "runtime/secret@1::close/1", "(runtime.secret::SecretState) -> bool";
     SecretClosed = 421, "runtime/secret@1::closed/1", "(runtime.secret::SecretState) -> bool";
-    SnapshotSnapshotRootOpen = 422, "runtime/snapshot@1::snapshot_root_open/1", "(@byte) -> runtime.snapshot::SnapshotRootState";
-    SnapshotSnapshotRootClose = 423, "runtime/snapshot@1::snapshot_root_close/1", "(runtime.snapshot::SnapshotRootState) -> bool";
-    SnapshotSnapshotRead = 424, "runtime/snapshot@1::snapshot_read/3", "(runtime.snapshot::SnapshotRootState, string, int) -> @byte";
-    SnapshotSnapshotWrite = 425, "runtime/snapshot@1::snapshot_write/3", "(runtime.snapshot::SnapshotRootState, string, @byte) -> bool";
     StatisticsStatisticsMean = 426, "runtime/statistics@1::statistics_mean/1", "(@float) -> float";
     StatisticsStatisticsGeometricMean = 427, "runtime/statistics@1::statistics_geometric_mean/1", "(@float) -> float";
     StatisticsStatisticsHarmonicMean = 428, "runtime/statistics@1::statistics_harmonic_mean/1", "(@float) -> float";
@@ -251,10 +247,6 @@ natives! {
     SystemSecureRandom = 439, "runtime/system@1::secure_random/1", "(int) -> @byte";
     SystemStorageUsage = 440, "runtime/system@1::storage_usage/1", "(string) -> @int";
     TemplateTemplateOutputSize = 450, "runtime/template@1::template_output_size/2", "(string, int) -> int";
-    TestingTestStateOpen = 451, "runtime/testing@1::test_state_open/1", "(int) -> runtime.testing::TestState";
-    TestingTestStateNext = 452, "runtime/testing@1::test_state_next/1", "(runtime.testing::TestState) -> int";
-    TestingTestStateSize = 453, "runtime/testing@1::test_state_size/1", "(runtime.testing::TestState) -> int";
-    TestingTestStateClose = 454, "runtime/testing@1::test_state_close/1", "(runtime.testing::TestState) -> bool";
     TestingTestContextActive = 455, "runtime/testing@1::test_context_active/0", "() -> bool";
     TimeWallClock = 456, "runtime/time@1::wall_clock/0", "() -> int";
     TimeMonotonicClock = 457, "runtime/time@1::monotonic_clock/0", "() -> int";
@@ -570,4 +562,4 @@ natives! {
     UnicodeCharacterDisplayStart = 860, "runtime/unicode_character@1::display_start/2", "(string, int) -> string";
     UnicodeCharacterDisplayPieces = 861, "runtime/unicode_character@1::display_pieces/2", "(string, int) -> @string";
 }
-// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 69, 70, 71, 75, 85, 86, 87, 88, 89, 90, 91, 92, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 144, 145, 147, 149, 150, 151, 152, 153, 161, 163, 164, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 289, 291, 296, 297, 301, 321, 322, 327, 343, 345, 347, 348, 349, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 386, 387, 388, 405, 407, 408, 409, 410, 412, 413, 414, 415, 416, 432, 433, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 505, 506, 507, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 652, 653, 654, 655, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668, 669, 670, 671, 727, 729
+// retired: 4, 5, 6, 7, 8, 9, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 69, 70, 71, 75, 85, 86, 87, 88, 89, 90, 91, 92, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 141, 144, 145, 147, 149, 150, 151, 152, 153, 161, 163, 164, 165, 167, 168, 169, 171, 186, 201, 202, 211, 213, 214, 215, 216, 217, 222, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 289, 291, 296, 297, 301, 321, 322, 327, 343, 345, 347, 348, 349, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 386, 387, 388, 405, 407, 408, 409, 410, 412, 413, 414, 415, 416, 422, 423, 424, 425, 432, 433, 441, 442, 443, 444, 445, 446, 447, 448, 449, 451, 452, 453, 454, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 505, 506, 507, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 532, 534, 535, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 611, 616, 629, 632, 652, 653, 654, 655, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668, 669, 670, 671, 727, 729

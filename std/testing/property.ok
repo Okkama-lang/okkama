@@ -1,328 +1,923 @@
-module testing/property v1.0.0;
+module testing/property v2.0.0;
 
-// Property tests: a condition checked on many generated values, the failing one
-// shrunk to a small example.
+// A claim about every value, checked on many generated ones. The value that breaks it is made smaller before it is
+// reported: not [512, -3, 77] but [0, -1].
 //
-//     Property(origin: IntegerGeneration(minimum: 0, maximum: 1000), seed: 42, cases: 200,
-//         maximum_size: 100, shrink_limit: 100,
-//         condition: (n is int) is bool { n + 0 == n; }).check();
+//     test "sorting keeps the size" {
+//         Property(AnyArray(AnyInteger(-100, 100)), (items is @int) is bool {
+//             Sorted(items).size() == items.size();
+//         }).check();
+//     }
 //
-// A failure names the seed, case and value, so it can be run again.
+// A property gets the same values in every run, those of its seed. They start small and grow: the first case is the
+// simplest value there is, the last ones come from the whole range.
+//
+// Values are made by AnyBoolean, AnyInteger, AnyFloat, AnyText, AnyOf (one of some) and AnyArray, and out of other
+// values by AnyMapped and AnyFiltered:
+//
+//     let order is AnyMapped<int, Order> = AnyMapped(AnyInteger(1, 99), (count is int) is Order { Order(count); });
+//     let even is AnyFiltered<int> = AnyFiltered(AnyInteger(0, 99), (n is int) is bool { n % 2 == 0; });
+//
+// What they make becomes smaller by itself, through the mapping and within the condition. For values of your own write
+// a Generation, and an Example for what it makes.
 
-import "testing/check" take Checking, AsyncChecking, CheckContext;
-import "testing/generation" take Generation, Generated, InvalidGeneration, IntegerGeneration;
-import "random" take PcgRandom;
+import "async/atomic" take Atomic;
+import "collections/iteration" take Cursor, Iterating;
+import "debug" take Dump;
+import "error" take InvalidArgument;
+import "random" take PcgRandom, Randomizing;
+import "testing" take AsyncChecking, Checking;
+import "testing/context" take TestContext, TestingError;
 
-// What reproduces a failing case.
-object PropertyReproduction {
-    has seed, case_index, size is int;
-    has value is string;
+// What makes values for a property.
+role Generation<T> {
+    // One value, drawn with random. size grows from 0 to 100 during a run: the simplest value at 0, any at 100.
+    sample(random is Randomizing, size is int) is Generated<T>;
+}
 
-    // As given.
-    PropertyReproduction(seed is int, case_index is int, size is int, value is string) {
-        self.seed = seed;
-        self.case_index = case_index;
-        self.size = size;
-        self.value = value;
+// A made value that knows simpler ones.
+role Generated<T> {
+    // The value.
+    value() is T;
+    // The values to try when this one breaks the claim, the simplest first; each is simpler than this one.
+    reductions() is Iterating<Generated<T>>;
+}
+
+// A value together with the simpler ones, if there are any, for a Generation of your own.
+object Example<T> does Generated<T> {
+    has known is T;
+    has simpler is @Generated<T>;
+
+    // A value that does not become simpler.
+    Example(value is T) {
+        known = value;
+        simpler = [];
     }
 
-    // The seed.
-    seed() is int { seed; }
+    // simpler goes from the simplest up.
+    Example(value is T, simpler is @Generated<T>) {
+        known = value;
+        self.simpler = simpler;
+    }
 
-    // The case.
-    case_index() is int { case_index; }
+    // The value.
+    value() is T { known; }
 
-    // The size.
-    size() is int { size; }
+    // The simpler ones given.
+    reductions() is Iterating<Generated<T>> { simpler; }
+}
 
-    // The shrunk value, as text.
-    value() is string { value; }
+// false or true; false is simpler.
+object AnyBoolean does Generation<bool> {
+    // Each is as likely.
+    AnyBoolean();
 
-    // All of it as text.
-    string() is string {
-        "seed=" + seed.string() + " case=" + case_index.string() + " size=" + size.string() +
-            " value=" + value;
+    // false or true; at size 0 false.
+    sample(random is Randomizing, size is int) is Generated<bool> {
+        if size > 0 && random.int(0, 2) == 1 {
+            let simpler is @Generated<bool> = [Example(false)];
+            return Example(true, simpler);
+        }
+        Example(false);
     }
 }
 
-hidden object PropertyObservation {
-    has passed, typed_error is bool;
-    has description is string;
+// An integer from minimum to maximum, both included. The one nearest to zero is the simplest. During a run the
+// distance from it grows tenfold again and again, so a wide range gives small, middling and large numbers alike.
+object AnyInteger does Generation<int> {
+    has minimum, maximum, simplest is int;
 
-    PropertyObservation(passed is bool, typed_error is bool, description is string) {
-        self.passed = passed;
-        self.typed_error = typed_error;
-        self.description = description;
+    // Within a million of zero unless told.
+    AnyInteger(minimum is int = -1000000, maximum is int = 1000000) {
+        confirm minimum <= maximum
+            else throw InvalidArgument.because("the minimum is not above the maximum");
+        self.minimum = minimum;
+        self.maximum = maximum;
+        simplest = 0.max(minimum).min(maximum);
     }
 
-    passed() is bool { passed; }
+    // An integer no farther from the simplest than size allows.
+    sample(random is Randomizing, size is int) is Generated<int> {
+        IntegerExample(
+            random.int(
+                simplest - self.reach(simplest - minimum, size),
+                simplest + self.reach(maximum - simplest, size) + 1
+            ),
+            simplest
+        );
+    }
 
-    typed_error() is bool { typed_error; }
-
-    description() is string { description; }
+    // How far from the simplest to go when distance is the farthest.
+    hidden reach(distance is int, size is int) is int {
+        if size >= 100 {
+            return distance;
+        }
+        if size <= 0 {
+            return 0;
+        }
+        distance.float().pow(size.float() / 100.0).int().min(distance);
+    }
 }
 
-// A property that cannot run as given; reason says why.
-enum InvalidProperty is Error = (because(reason is string));
+// An integer and what is simpler: the simplest itself, half of the way to it, three quarters, up to the neighbour.
+// Going on from the first that breaks the claim finds the nearest that does. Steps of 2, 3, 5 and 10 come after them,
+// for a claim or a filter that only asks for every second or every tenth number.
+hidden object IntegerExample does Generated<int> {
+    has origin, simplest is int;
 
-// A property to check.
-object Property<T> does Checking {
+    IntegerExample(origin is int, simplest is int) {
+        self.origin = origin;
+        self.simplest = simplest;
+    }
+
+    value() is int { origin; }
+
+    reductions() is Iterating<Generated<int>> {
+        let way = origin - simplest;
+        let halves is @int = (0..way.string().length() * 4)
+            .map() -> step { (way / 2.pow(step)).int(); };
+        let strides = [2, 3, 5, 10].map() -> stride {
+            if way < 0: -stride else: stride;
+        };
+        let nearer = halves.filter() -> distance { distance != 0; } +
+            strides.filter() -> stride { stride.abs() < way.abs(); };
+        let simpler is @Generated<int> = nearer.map() -> distance {
+            IntegerExample(origin - distance, simplest);
+        };
+        simpler;
+    }
+}
+
+// A float from minimum to maximum. The one nearest to zero is the simplest, and a whole number is simpler than one
+// with a fraction.
+object AnyFloat does Generation<float> {
+    has minimum, maximum, simplest is float;
+
+    // Within a million of zero unless told.
+    AnyFloat(minimum is float = -1000000.0, maximum is float = 1000000.0) {
+        confirm minimum <= maximum
+            else throw InvalidArgument.because("the minimum is not above the maximum");
+        self.minimum = minimum;
+        self.maximum = maximum;
+        simplest = 0.0.max(minimum).min(maximum);
+    }
+
+    // Weighed rather than added: the distance between two large floats may be more than a float holds.
+    sample(random is Randomizing, size is int) is Generated<float> {
+        let part = random.float();
+        let far = minimum * (1.0 - part) + maximum * part;
+        let share = size.float() / 100.0;
+        let drawn = simplest * (1.0 - share) + far * share;
+        FloatExample(drawn.max(minimum).min(maximum), simplest);
+    }
+}
+
+hidden object FloatExample does Generated<float> {
+    has origin, simplest is float;
+
+    FloatExample(origin is float, simplest is float) {
+        self.origin = origin;
+        self.simplest = simplest;
+    }
+
+    value() is float { origin; }
+
+    // The simplest, the whole numbers on the way as for an integer, and then shorter fractions.
+    reductions() is Iterating<Generated<float>> {
+        if origin == simplest {
+            let nothing is @Generated<float> = [];
+            return nothing;
+        }
+        let whole = origin.int();
+        let steps = (0..whole.string().length() * 4)
+            .filter() -> step { (whole / 2.pow(step)).int() != 0; };
+        let halves is @float = steps.map() -> step {
+            (whole - (whole / 2.pow(step)).int()).float();
+        };
+        let rounded is @float = [1.0, 10.0, 100.0, 1000.0]
+            .map() -> unit { (origin * unit).round() / unit; };
+        let nearer is @float = ([simplest] + halves + [whole.float()] + rounded)
+            .filter() -> value {
+                value != origin && (value - simplest).abs() <= (origin - simplest).abs();
+            };
+        let simpler is @Generated<float> = nearer.map() -> value { FloatExample(value, simplest); };
+        simpler;
+    }
+}
+
+// One of some values; the first is the simplest.
+//
+//     AnyOf("GET", "POST", "DELETE")
+object AnyOf<T> does Generation<T> {
+    has values is @T;
+
+    // The values one by one.
+    AnyOf(values is ...T) {
+        self.values = values...;
+    }
+
+    // The values of an array, at least one.
+    AnyOf(values is @T) {
+        confirm values.size() > 0
+            else throw InvalidArgument.because("there is nothing to choose from");
+        self.values = values;
+    }
+
+    // One of them; at size 0 the first.
+    sample(random is Randomizing, size is int) is Generated<T> {
+        let values = values;
+        let place is Generated<int> = IntegerExample(
+            if size > 0 {
+                random.int(0, values.size());
+            }
+            else {
+                0;
+            },
+            0
+        );
+        MappedExample(place, (index is int) is T {
+            values[index];
+        });
+    }
+}
+
+// An array of other values, minimum to maximum items long. A shorter one is simpler, then one with simpler items.
+object AnyArray<T> does Generation<@T> {
+    has items is Generation<T>;
+    has minimum, maximum is int;
+
+    // Up to 20 items unless told.
+    AnyArray(items is Generation<T>, minimum is int = 0, maximum is int = 20) {
+        confirm minimum >= 0 && minimum <= maximum
+            else throw InvalidArgument.because(
+                "a size is not below zero, and the minimum not above the maximum"
+            );
+        self.items = items;
+        self.minimum = minimum;
+        self.maximum = maximum;
+    }
+
+    // An array whose length and items grow with size.
+    sample(random is Randomizing, size is int) is Generated<@T> {
+        let longest = minimum + ((maximum - minimum) * size / 100).int();
+        let drawn is @Generated<T> = (0..random.int(minimum, longest + 1))
+            .map() -> index { items.sample(random, size); };
+        ArrayExample(drawn, minimum);
+    }
+}
+
+hidden object ArrayExample<T> does Generated<@T>, Iterating<Generated<@T>> {
+    has items is @Generated<T>;
+    has minimum is int;
+
+    ArrayExample(items is @Generated<T>, minimum is int) {
+        self.items = items;
+        self.minimum = minimum;
+    }
+
+    value() is @T {
+        let values is @T = items.map() -> item { item.value(); };
+        values;
+    }
+
+    reductions() is Iterating<Generated<@T>> { self; }
+
+    // First without some items: as many as may go, half as many, at last one; then with one of them simpler.
+    cursor() is Cursor<Generated<@T>> { self.shorter(items.size() - minimum, 0); }
+
+    // From the one without count items at start on.
+    hidden shorter(count is int, start is int) is Cursor<Generated<@T>> {
+        if count == 0 {
+            return self.simpler(0);
+        }
+        if start >= items.size() {
+            return self.shorter((count / 2).int(), 0);
+        }
+        ShorterArrays(self, count, start);
+    }
+
+    // From the ones with a simpler item at index on.
+    hidden simpler(index is int) is Cursor<Generated<@T>> {
+        for (index..items.size()) -> at {
+            let cursor = items[at].reductions().cursor();
+            return SimplerItems(self, at, cursor) if cursor.available();
+        }
+        let nothing is @Generated<@T> = [];
+        nothing.cursor();
+    }
+
+    without(count is int, start is int) is Generated<@T> {
+        let stop = (start + count).min(items.size());
+        ArrayExample(items.slice(0, start) + items.slice(stop, items.size()), minimum);
+    }
+
+    replaced(index is int, item is Generated<T>) is Generated<@T> {
+        ArrayExample(
+            items.slice(0, index) + [item] + items.slice(index + 1, items.size()),
+            minimum
+        );
+    }
+
+    after_removal(count is int, start is int) is Cursor<Generated<@T>> {
+        self.shorter(count, start);
+    }
+
+    after_item(index is int) is Cursor<Generated<@T>> { self.simpler(index + 1); }
+}
+
+hidden object ShorterArrays<T> does Cursor<Generated<@T>> {
+    has origin is ArrayExample<T>;
+    has count, start is int;
+
+    ShorterArrays(origin is ArrayExample<T>, count is int, start is int) {
+        self.origin = origin;
+        self.count = count;
+        self.start = start;
+    }
+
+    available() is bool { true; }
+
+    item() is Generated<@T> { origin.without(count, start); }
+
+    successor() is Cursor<Generated<@T>> { origin.after_removal(count, start + count); }
+}
+
+hidden object SimplerItems<T> does Cursor<Generated<@T>> {
+    has origin is ArrayExample<T>;
+    has index is int;
+    has items is Cursor<Generated<T>>;
+
+    SimplerItems(origin is ArrayExample<T>, index is int, items is Cursor<Generated<T>>) {
+        self.origin = origin;
+        self.index = index;
+        self.items = items;
+    }
+
+    available() is bool { true; }
+
+    item() is Generated<@T> { origin.replaced(index, items.item()); }
+
+    successor() is Cursor<Generated<@T>> {
+        let following = items.successor();
+        if following.available() {
+            return SimplerItems(origin, index, following);
+        }
+        origin.after_item(index);
+    }
+}
+
+// A text of minimum to maximum characters. Unless told, they are letters, digits, signs, spaces, a line feed and some
+// beyond ASCII, a combining mark and an emoji among them; the first of characters is the simplest.
+object AnyText does Generation<string> {
+    has characters is string;
+    has minimum, maximum is int;
+
+    // Up to 20 characters unless told; each of characters is as likely.
+    AnyText(
+        minimum is int = 0,
+        maximum is int = 20,
+        characters is string = "abcxyzABCXYZ0189 _-.,:;!?'\"\\/<>&%{}[]()\t\n\u{0}éßЖя中\u{301}😀"
+    ) {
+        confirm minimum >= 0 && minimum <= maximum
+            else throw InvalidArgument.because(
+                "a length is not below zero, and the minimum not above the maximum"
+            );
+        confirm characters != "" else throw InvalidArgument.because("a text needs characters");
+        self.minimum = minimum;
+        self.maximum = maximum;
+        self.characters = characters;
+    }
+
+    // A text whose length grows with size.
+    sample(random is Randomizing, size is int) is Generated<string> {
+        MappedExample(self.letters().sample(random, size), (drawn is @string) is string {
+            drawn.join("");
+        });
+    }
+
+    hidden letters() is Generation<@string> {
+        once let letters is Generation<@string> = AnyArray(
+            AnyOf(characters.split("")),
+            minimum,
+            maximum
+        );
+        letters;
+    }
+}
+
+// Values made out of others: an object from its number, a date from its days.
+object AnyMapped<T, U> does Generation<U> {
     has origin is Generation<T>;
-    has seed, cases, maximum_size, shrink_limit is int;
+    has mapping is (T) is U;
+
+    // mapping makes the value; it is called again for each simpler one.
+    AnyMapped(origin is Generation<T>, mapping is (T) is U) {
+        self.origin = origin;
+        self.mapping = mapping;
+    }
+
+    // What mapping makes of a value of the other generation.
+    sample(random is Randomizing, size is int) is Generated<U> {
+        MappedExample(origin.sample(random, size), mapping);
+    }
+}
+
+hidden object MappedExample<T, U> does Generated<U>, Iterating<Generated<U>> {
+    has origin is Generated<T>;
+    has mapping is (T) is U;
+
+    MappedExample(origin is Generated<T>, mapping is (T) is U) {
+        self.origin = origin;
+        self.mapping = mapping;
+    }
+
+    value() is U { mapping(origin.value()); }
+
+    reductions() is Iterating<Generated<U>> { self; }
+
+    cursor() is Cursor<Generated<U>> { MappedReductions(origin.reductions().cursor(), mapping); }
+}
+
+hidden object MappedReductions<T, U> does Cursor<Generated<U>> {
+    has origin is Cursor<Generated<T>>;
+    has mapping is (T) is U;
+
+    MappedReductions(origin is Cursor<Generated<T>>, mapping is (T) is U) {
+        self.origin = origin;
+        self.mapping = mapping;
+    }
+
+    available() is bool { origin.available(); }
+
+    item() is Generated<U> { MappedExample(origin.item(), mapping); }
+
+    successor() is Cursor<Generated<U>> { MappedReductions(origin.successor(), mapping); }
+}
+
+// The values of another generation that meet a condition. Better make values that meet it: a condition that few
+// values meet is slow, and one that none of 1000 meets is TestingError.no_value.
+object AnyFiltered<T> does Generation<T> {
+    has origin is Generation<T>;
     has condition is (T) is bool;
 
-    // condition over cases values of origin from seed, at most maximum_size,
-    // shrinking up to shrink_limit steps; InvalidProperty outside cases
-    // 1..10000, size 0..65536, shrink 0..128.
+    // Only values for which condition is true.
+    AnyFiltered(origin is Generation<T>, condition is (T) is bool) {
+        self.origin = origin;
+        self.condition = condition;
+    }
+
+    // Goes on with larger values when the small ones do not meet it.
+    sample(random is Randomizing, size is int) is Generated<T> {
+        for (0..1000) -> attempt {
+            let drawn = origin.sample(random, (size + attempt).min(100));
+            return FilteredExample(drawn, condition) if condition(drawn.value());
+        }
+        throw TestingError.no_value(1000);
+    }
+}
+
+hidden object FilteredExample<T> does Generated<T>, Iterating<Generated<T>> {
+    has origin is Generated<T>;
+    has condition is (T) is bool;
+
+    FilteredExample(origin is Generated<T>, condition is (T) is bool) {
+        self.origin = origin;
+        self.condition = condition;
+    }
+
+    value() is T { origin.value(); }
+
+    reductions() is Iterating<Generated<T>> { self; }
+
+    cursor() is Cursor<Generated<T>> {
+        let cursor is FilteredReductions<T> = FilteredReductions(
+            origin.reductions().cursor(),
+            condition
+        );
+        cursor.settled();
+    }
+}
+
+hidden object FilteredReductions<T> does Cursor<Generated<T>> {
+    has origin is Cursor<Generated<T>>;
+    has condition is (T) is bool;
+
+    FilteredReductions(origin is Cursor<Generated<T>>, condition is (T) is bool) {
+        self.origin = origin;
+        self.condition = condition;
+    }
+
+    // At the next value that meets the condition, or at the end.
+    settled() is Cursor<Generated<T>> {
+        let place = Atomic(origin);
+        loop {
+            last if !place.value().available() || condition(place.value().item().value());
+            place.replace(place.value().successor());
+        }
+        FilteredReductions(place.value(), condition);
+    }
+
+    available() is bool { origin.available(); }
+
+    item() is Generated<T> { FilteredExample(origin.item(), condition); }
+
+    successor() is Cursor<Generated<T>> {
+        let following is FilteredReductions<T> = FilteredReductions(origin.successor(), condition);
+        following.settled();
+    }
+}
+
+// How a run goes and what it says.
+hidden object PropertyRun {
+    has cases, seed, reductions is int;
+
+    PropertyRun(cases is int, seed is int, reductions is int) {
+        confirm cases > 0 else throw InvalidArgument.because("a property has at least one case");
+        confirm reductions >= 0
+            else throw InvalidArgument.because("the count of reductions is not below zero");
+        self.cases = cases;
+        self.seed = seed;
+        self.reductions = reductions;
+    }
+
+    cases() is int { cases; }
+
+    random() is Randomizing { PcgRandom(seed); }
+
+    size(index is int) is int {
+        if cases == 1 {
+            return 100;
+        }
+        (index * 100 / (cases - 1)).int();
+    }
+
+    // Whether one more simpler value may be tried.
+    more(tried is Atomic<int>) is bool {
+        let count = tried.value();
+        tried.replace(count + 1);
+        count < reductions;
+    }
+
+    fail(first is string, simplest is string, why is string, index is int) is void {
+        test.fail("the property " + why + " for " + simplest + "\n" + (if first == simplest {
+            "found in";
+        }
+        else {
+            "reduced from " + first + ", found in";
+        }) + " case " + (index + 1).string() + " of " + cases.string() + " with seed " +
+            seed.string());
+    }
+}
+
+// A value that breaks the claim, and how.
+hidden object Counterexample<T> {
+    has generated is Generated<T>;
+    has why is string;
+
+    Counterexample(generated is Generated<T>, why is string) {
+        self.generated = generated;
+        self.why = why;
+    }
+
+    reductions() is Iterating<Generated<T>> { generated.reductions(); }
+
+    why() is string { why; }
+
+    string() is string { Dump(generated.value()).line(); }
+}
+
+// A condition and the way from a value that breaks it to the simplest that does.
+hidden object Claim<T> {
+    has condition is (T) is bool;
+    has run is PropertyRun;
+
+    Claim(condition is (T) is bool, run is PropertyRun) {
+        self.condition = condition;
+        self.run = run;
+    }
+
+    // How the claim breaks for value; "" when it holds.
+    broken(value is T) is string {
+        try {
+            if condition(value) {
+                "";
+            }
+            else {
+                "is false";
+            }
+        }
+        catch error is Cancelled {
+            throw;
+        }
+        catch error is Error {
+            "throws " + error.text();
+        }
+    }
+
+    simplest(first is Counterexample<T>) is Counterexample<T> {
+        let found = Atomic(first);
+        let tried = Atomic(0);
+        loop {
+            match self.simpler(found.value(), tried) {
+                case Maybe.some(next_one) { found.replace(next_one); }
+                else {
+                    last;
+                }
+            }
+        }
+        found.value();
+    }
+
+    hidden simpler(
+        known is Counterexample<T>,
+        tried is Atomic<int>
+    ) is Maybe<Counterexample<T>> {
+        for known.reductions() -> candidate {
+            last if !run.more(tried);
+            let why = self.broken(candidate.value());
+            if why != "" {
+                let found is Counterexample<T> = Counterexample(candidate, why);
+                return Maybe.some(found);
+            }
+        }
+        Maybe<Counterexample<T>>.none;
+    }
+}
+
+hidden object AsyncClaim<T> {
+    has condition is async (T) is bool;
+    has run is PropertyRun;
+
+    AsyncClaim(condition is async (T) is bool, run is PropertyRun) {
+        self.condition = condition;
+        self.run = run;
+    }
+
+    async broken(value is T) is string {
+        try {
+            if await condition(value) {
+                "";
+            }
+            else {
+                "is false";
+            }
+        }
+        catch error is Cancelled {
+            throw;
+        }
+        catch error is Error {
+            "throws " + error.text();
+        }
+    }
+
+    async simplest(first is Counterexample<T>) is Counterexample<T> {
+        let found = Atomic(first);
+        let tried = Atomic(0);
+        loop {
+            match await self.simpler(found.value(), tried) {
+                case Maybe.some(next_one) { found.replace(next_one); }
+                else {
+                    last;
+                }
+            }
+        }
+        found.value();
+    }
+
+    hidden async simpler(
+        known is Counterexample<T>,
+        tried is Atomic<int>
+    ) is Maybe<Counterexample<T>> {
+        for known.reductions() -> candidate {
+            last if !run.more(tried);
+            let why = await self.broken(candidate.value());
+            if why != "" {
+                let found is Counterexample<T> = Counterexample(candidate, why);
+                return Maybe.some(found);
+            }
+        }
+        Maybe<Counterexample<T>>.none;
+    }
+}
+
+// A claim about every value of a generation: a condition that is true for each. One that throws does not hold.
+//
+//     Property(AnyText(), (text is string) is bool { Decoded(Encoded(text).string()).string() == text; }).check();
+object Property<T> does Checking {
+    has origin is Generation<T>;
+    has claim is Claim<T>;
+    has run is PropertyRun;
+
+    // Checks cases values; seed chooses which. Of a value that breaks the claim at most reductions simpler ones are
+    // tried.
     Property(
         origin is Generation<T>,
-        seed is int,
-        cases is int,
-        maximum_size is int,
-        shrink_limit is int,
-        condition is (T) is bool
+        condition is (T) is bool,
+        cases is int = 100,
+        seed is int = 42,
+        reductions is int = 1000
     ) {
-        confirm cases > 0
-            && cases <= 10000
-            && maximum_size >= 0
-            && maximum_size <= 65536
-            && shrink_limit >= 0
-            && shrink_limit <= 128
-            else throw InvalidProperty.because(
-                "cases 1..10000, size 0..65536, shrink 0..128 required"
-            );
         self.origin = origin;
-        self.seed = seed;
-        self.cases = cases;
-        self.maximum_size = maximum_size;
-        self.shrink_limit = shrink_limit;
-        self.condition = condition;
+        let known = PropertyRun(cases, seed, reductions);
+        run = known;
+        claim = Claim(condition, known);
     }
 
-    // Fails with the shrunk counterexample.
+    // Fails with the simplest value found that breaks it, and with the case and the seed that give it again.
     check() is void {
-        CheckContext().verify();
-        let random = PcgRandom(seed);
-        for (0..cases) -> index {
-            let size = if cases == 1 {
-                0;
-            }
-            else {
-                ((index.rat() * maximum_size.rat()) / (cases - 1).rat()).int();
-            };
-            let generated = origin.sample(random, size);
-            let observation = self.observe(generated.value());
-            if !observation.passed() {
-                let reduced = if observation.typed_error() {
-                    generated;
-                }
-                else {
-                    self.shrink(generated, shrink_limit);
-                };
-                test.fail(
-                    "property failed: " + PropertyReproduction(
-                        seed: seed,
-                        case_index: index,
-                        size: size,
-                        value: reduced.string()
-                    )
-                        .string() + " " + observation.description()
-                );
+        TestContext().require();
+        let random = run.random();
+        for (0..run.cases()) -> index {
+            let generated = origin.sample(random, run.size(index));
+            let why = claim.broken(generated.value());
+            if why != "" {
+                let first is Counterexample<T> = Counterexample(generated, why);
+                let simplest = claim.simplest(first);
+                run.fail(first.string(), simplest.string(), simplest.why(), index);
                 return;
             }
         }
     }
-
-    hidden observe(value is T) is PropertyObservation {
-        try {
-            let result = condition(value);
-            PropertyObservation(passed: result, typed_error: false, description: if result {
-                "passed";
-            }
-            else {
-                "false condition";
-            });
-        }
-        catch error is Cancelled {
-            throw;
-        }
-        catch error is Error {
-            PropertyObservation(
-                passed: false,
-                typed_error: true,
-                description: "typed error: " + error.text()
-            );
-        }
-    }
-
-    hidden shrink(origin is Generated<T>, remaining is int) is Generated<T> {
-        if remaining == 0 {
-            return origin;
-        }
-        let source = origin.reductions();
-        let size = source.size();
-        confirm size >= 0 && size <= 4096 else throw InvalidGeneration.because("reduction count");
-        let count = if size < remaining {
-            size;
-        }
-        else {
-            remaining;
-        };
-        for (0..count) -> index {
-            let candidate = source.item(index);
-            let result = self.observe(candidate.value());
-            if result.typed_error() {
-                test.fail("typed error during shrinking: " + candidate.string() + " " +
-                    result.description());
-                return origin;
-            }
-            if !result.passed() {
-                return self.shrink(candidate, remaining - index - 1);
-            }
-        }
-        origin;
-    }
 }
 
-// The same with an async condition.
+// The same claim with an async condition; the values are checked one after another.
 object AsyncProperty<T> does AsyncChecking {
     has origin is Generation<T>;
-    has seed, cases, maximum_size, shrink_limit is int;
-    has condition is async (T) is bool;
+    has claim is AsyncClaim<T>;
+    has run is PropertyRun;
 
-    // condition over cases values of origin from seed.
+    // Takes what Property takes.
     AsyncProperty(
         origin is Generation<T>,
-        seed is int,
-        cases is int,
-        maximum_size is int,
-        shrink_limit is int,
-        condition is async (T) is bool
+        condition is async (T) is bool,
+        cases is int = 100,
+        seed is int = 42,
+        reductions is int = 1000
     ) {
-        confirm cases > 0
-            && cases <= 10000
-            && maximum_size >= 0
-            && maximum_size <= 65536
-            && shrink_limit >= 0
-            && shrink_limit <= 128
-            else throw InvalidProperty.because(
-                "cases 1..10000, size 0..65536, shrink 0..128 required"
-            );
         self.origin = origin;
-        self.seed = seed;
-        self.cases = cases;
-        self.maximum_size = maximum_size;
-        self.shrink_limit = shrink_limit;
-        self.condition = condition;
+        let known = PropertyRun(cases, seed, reductions);
+        run = known;
+        claim = AsyncClaim(condition, known);
     }
 
-    // Fails with the shrunk counterexample.
+    // Fails as Property does.
     async check() is void {
-        CheckContext().verify();
-        let random = PcgRandom(seed);
-        let observe = (value is T) is Future<PropertyObservation> {
-            self.observe(value);
-        };
-        let shrink = (value is Generated<T>, remaining is int) is Future<Generated<T>> {
-            self.shrink(value, remaining);
-        };
-        for (0..cases) -> index {
-            let size = if cases == 1 {
-                0;
-            }
-            else {
-                ((index.rat() * maximum_size.rat()) / (cases - 1).rat()).int();
-            };
-            let generated = origin.sample(random, size);
-            let observation = await observe(generated.value());
-            if !observation.passed() {
-                let reduced = if observation.typed_error() {
-                    generated;
-                }
-                else {
-                    await shrink(generated, shrink_limit);
-                };
-                test.fail(
-                    "property failed: " + PropertyReproduction(
-                        seed: seed,
-                        case_index: index,
-                        size: size,
-                        value: reduced.string()
-                    )
-                        .string() + " " + observation.description()
-                );
+        TestContext().require();
+        let random = run.random();
+        for (0..run.cases()) -> index {
+            let generated = origin.sample(random, run.size(index));
+            let why = await claim.broken(generated.value());
+            if why != "" {
+                let first is Counterexample<T> = Counterexample(generated, why);
+                let simplest = await claim.simplest(first);
+                run.fail(first.string(), simplest.string(), simplest.why(), index);
                 return;
             }
         }
     }
+}
 
-    hidden async observe(value is T) is PropertyObservation {
-        try {
-            let result = await condition(value);
-            PropertyObservation(passed: result, typed_error: false, description: if result {
-                "passed";
-            }
-            else {
-                "false condition";
-            });
-        }
-        catch error is Cancelled {
-            throw;
-        }
-        catch error is Error {
-            PropertyObservation(
-                passed: false,
-                typed_error: true,
-                description: "typed error: " + error.text()
-            );
-        }
+// The simplest counterexample of a claim, as a property reports it.
+hidden object Reduced<T> {
+    has origin is Generation<T>;
+    has condition is (T) is bool;
+
+    Reduced(origin is Generation<T>, condition is (T) is bool) {
+        self.origin = origin;
+        self.condition = condition;
     }
 
-    hidden async shrink(origin is Generated<T>, remaining is int) is Generated<T> {
-        let observe = (value is T) is Future<PropertyObservation> {
-            self.observe(value);
-        };
-        let shrink = (value is Generated<T>, remaining is int) is Future<Generated<T>> {
-            self.shrink(value, remaining);
-        };
-        if remaining == 0 {
-            return origin;
-        }
-        let source = origin.reductions();
-        let size = source.size();
-        confirm size >= 0 && size <= 4096 else throw InvalidGeneration.because("reduction count");
-        let count = if size < remaining {
-            size;
-        }
-        else {
-            remaining;
-        };
-        for (0..count) -> index {
-            let candidate = source.item(index);
-            let result = await observe(candidate.value());
-            if result.typed_error() {
-                test.fail("typed error during shrinking: " + candidate.string() + " " +
-                    result.description());
-                return origin;
-            }
-            if !result.passed() {
-                return await shrink(candidate, remaining - index - 1);
+    string() is string {
+        let claim is Claim<T> = Claim(condition, PropertyRun(100, 42, 1000));
+        let random = PcgRandom(42);
+        for (0..100) -> size {
+            let drawn = origin.sample(random, size + 1);
+            let why = claim.broken(drawn.value());
+            if why != "" {
+                let first is Counterexample<T> = Counterexample(drawn, why);
+                return claim.simplest(first).string();
             }
         }
-        origin;
+        "none";
     }
 }
 
-test "seeded property checks a configured invariant" {
-    let check is Property<int> = Property(
-        IntegerGeneration(minimum: 0, maximum: 10),
-        42,
-        10,
-        10,
-        64,
-        (value is int) is bool {
-            value >= 0 && value < 10;
-        }
+test "a claim that holds says nothing" {
+    Property(AnyInteger(-50, 50), (n is int) is bool {
+        n >= -50 && n <= 50;
+    }).check();
+    Property(AnyFloat(-2.5, 1.5), (x is float) is bool {
+        x >= -2.5 && x <= 1.5;
+    }).check();
+    Property(AnyFloat(-1.7e308, 1.7e308), (x is float) is bool {
+        x == x;
+    }).check();
+    Property(AnyBoolean(), (b is bool) is bool {
+        b || !b;
+    }).check();
+    Property(AnyText(2, 5), (text is string) is bool {
+        text.length() >= 2 && text.length() <= 5;
+    }).check();
+    Property(AnyOf("GET", "PUT"), (name is string) is bool {
+        name.length() == 3;
+    }).check();
+    Property(AnyArray(AnyInteger(1, 6), 1, 3), (rolls is @int) is bool {
+        rolls.size() >= 1 && rolls.size() <= 3;
+    }).check();
+}
+
+test "the value reported is the nearest that breaks the claim" {
+    test.is(
+        Reduced(AnyInteger(), (n is int) is bool {
+            n < 613;
+        }).string(),
+        "613 (int)"
     );
-    check.check();
+    test.is(
+        Reduced(AnyInteger(), (n is int) is bool {
+            n > -77;
+        }).string(),
+        "-77 (int)"
+    );
+    test.is(
+        Reduced(AnyFloat(), (x is float) is bool {
+            x < 12.5;
+        }).string(),
+        "13.0 (float)"
+    );
+    test.is(
+        Reduced(AnyText(), (text is string) is bool {
+            !text.contains("Z");
+        }).string(),
+        "\"Z\" (string, 1 chars)"
+    );
+    test.is(
+        Reduced(AnyArray(AnyInteger()), (ns is @int) is bool {
+            ns.all() -> n { n < 100; };
+        }).string(),
+        "@int (1) [100]"
+    );
+    test.is(
+        Reduced(AnyBoolean(), (b is bool) is bool {
+            !b;
+        }).string(),
+        "true (bool)"
+    );
+}
+
+test "what is made of other values becomes simpler through them" {
+    let doubled is AnyMapped<int, string> = AnyMapped(AnyInteger(0, 1000), (n is int) is string {
+        "n" + n.string();
+    });
+    test.is(
+        Reduced(doubled, (text is string) is bool {
+            text.length() < 3;
+        }).string(),
+        "\"n10\" (string, 3 chars)"
+    );
+    let odd is AnyFiltered<int> = AnyFiltered(AnyInteger(0, 1000), (n is int) is bool {
+        n % 2 == 1;
+    });
+    test.is(
+        Reduced(odd, (n is int) is bool {
+            n < 100;
+        }).string(),
+        "101 (int)"
+    );
+    let nothing is AnyFiltered<int> = AnyFiltered(AnyInteger(), (n is int) is bool {
+        false;
+    });
+    test.throws(TestingError) {
+        nothing.sample(PcgRandom(1), 50);
+    };
+}
+
+test "the first case is the simplest and the last ones come from the whole range" {
+    let wide is Generation<int> = AnyInteger(-7, 1000000000000);
+    let random = PcgRandom(7);
+    test.is(wide.sample(random, 0).value(), 0);
+    test.ok((0..20).any() -> index { wide.sample(random, 100).value() > 100000000000; });
+    test.is(AnyInteger(5, 9).sample(random, 0).value(), 5);
+    test.is(AnyInteger(-9, -5).sample(random, 0).value(), -5);
+}
+
+test "an example of your own knows the simpler ones" {
+    let simpler is @Generated<string> = [Example("a")];
+    let example is Example<string> = Example("abc", simpler);
+    let names is @string = example.reductions().map() -> one { one.value(); };
+    test.is(example.value() + names.join(""), "abca");
+}
+
+async test "an async claim is checked and reduced the same way" {
+    await AsyncProperty(AnyInteger(0, 50), async (n is int) is bool {
+        n <= 50;
+    }).check();
+    let claim is AsyncClaim<int> = AsyncClaim(
+        async (n is int) is bool {
+            n < 613;
+        },
+        PropertyRun(100, 42, 1000)
+    );
+    let first is Counterexample<int> = Counterexample(IntegerExample(99999, 0), "is false");
+    test.is((await claim.simplest(first)).string(), "613 (int)");
 }

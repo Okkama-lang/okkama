@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "testing/generation" take IntegerGeneration;
+import "testing/property" take AnyArray, AnyInteger;
 import "random" take Randomizing;
 
 object Bench {
@@ -10,8 +10,9 @@ object Bench {
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let minimum = 10 + i % 10;
-        let generated = IntegerGeneration(minimum: minimum, maximum: minimum + 50).sample(random: FirstRandom(), size: 5);
-        self.run(i + 1, n, acc + (generated.value() + generated.string().length()) % 7);
+        let rolls is AnyArray<int> = AnyArray(AnyInteger(minimum, minimum + 50), 1 + i % 3, 5);
+        let drawn = rolls.sample(random: FirstRandom(), size: 50).value();
+        self.run(i + 1, n, acc + (drawn.size() + drawn[0]) % 7);
     }
 }
 

@@ -1,4 +1,4 @@
-module testing/signal v1.0.0;
+module testing/signal v2.0.0;
 
 // Signals for tests: nothing comes until the test raises one.
 //
@@ -10,7 +10,7 @@ module testing/signal v1.0.0;
 // The first signal raised is the one kept, as with the process's own. It works
 // only inside a test.
 
-import "testing/check" take CheckContext;
+import "testing/context" take TestContext;
 import "os/signal" take Signaling, Signal, Interruption, Interrupted;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
@@ -23,7 +23,7 @@ object ManualSignals does Signaling {
 
     // No signal yet; only inside a test.
     ManualSignals() {
-        CheckContext().verify();
+        TestContext().require();
         let nothing = Maybe<Signal>.none;
         first = Atomic(nothing);
         came = Event();

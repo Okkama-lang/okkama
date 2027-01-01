@@ -762,10 +762,6 @@ fn classify(native: Native) -> Option<Provider> {
             | Native::TimeWallClock
             | Native::TimeMonotonicClock
             | Native::TimeClockDomain
-            | Native::TestingTestStateOpen
-            | Native::TestingTestStateNext
-            | Native::TestingTestStateSize
-            | Native::TestingTestStateClose
             | Native::TestingTestContextActive
     ) || (!cfg!(feature = "host") && native == Native::SystemSystemCpuCount)
     {
@@ -857,10 +853,6 @@ impl Heap {
         let text = |heap: &mut Heap, text: &str| heap.allocate_text(text.into()).map(Outcome::Value);
         match native {
             Native::StdioLogDrain => self.native_log_drain(),
-            Native::TestingTestStateOpen
-            | Native::TestingTestStateNext
-            | Native::TestingTestStateSize
-            | Native::TestingTestStateClose => self.handle_test(native, args),
             Native::TestingTestContextActive => Ok(Outcome::Value(Slot::boolean(self.test_failures.is_some()))),
             // Sparrow's clocks (#1124: a virtual timeline on wasm32).
             Native::TimeWallClock => self.allocate(BigInt::from(crate::clock::wall_nanos())).map(Outcome::Value),

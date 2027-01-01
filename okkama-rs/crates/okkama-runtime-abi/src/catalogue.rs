@@ -124,7 +124,7 @@ const PURE: &[&str] = &[
 const HOST: &[&str] = &[
     "runtime/account", "runtime/application", "runtime/database", "runtime/environment", "runtime/fs",
     "runtime/fs_root", "runtime/locale", "runtime/network",
-    "runtime/process", "runtime/random", "runtime/signal", "runtime/snapshot",
+    "runtime/process", "runtime/random", "runtime/signal",
     "runtime/system", "runtime/time", "runtime/tls_transport",
 ];
 
@@ -264,7 +264,7 @@ mod tests {
         let total: usize = counts.values().sum();
         assert_eq!(total, Native::ALL.len());
         // A change to the table changes these counts: review its classification with it.
-        let expected = [((AbiKind::Sync, Transport::Data), 216), ((AbiKind::Sync, Transport::Handle), 302),
+        let expected = [((AbiKind::Sync, Transport::Data), 216), ((AbiKind::Sync, Transport::Handle), 294),
             ((AbiKind::Sync, Transport::Opaque), 6), ((AbiKind::Async, Transport::Data), 6),
             ((AbiKind::Async, Transport::Handle), 38)];
         assert_eq!(counts, expected.into_iter().collect());
@@ -283,8 +283,8 @@ mod tests {
         // #1737: the one native of runtime/html takes and gives text.
         // #1720: the six natives of runtime/digest: 2 use its handle, 4 publish it.
         // #1670: the three prefork natives take and give plain data (one is async), all host.
-        let roles_expected = [(HandleRole::None, 222), (HandleRole::Uses, 215), (HandleRole::Publishes, 105),
-            (HandleRole::Closes, 20)];
+        let roles_expected = [(HandleRole::None, 222), (HandleRole::Uses, 211), (HandleRole::Publishes, 103),
+            (HandleRole::Closes, 18)];
         assert_eq!(roles, roles_expected.into_iter().collect());
         // #1180: the four log natives are stdio (log_drain the one async stdio native); rfc3339_text and
         // json_quoted pure.
@@ -292,8 +292,9 @@ mod tests {
         // date-times, the build's platform, architecture and byte order) moved from host to pure.
         // Part 1 of the net revision: network_interfaces reads the host and gives a text; ip_endpoint is pure.
         // #1846: three ways to open a terminal and to ask of it are two, and need no future.
+        // #1847: a stub counts in an Atomic and a snapshot is a File, so eight natives fewer.
         // #1837: seven steps of a regex fewer, whole texts are one call. #1840: one native of pairs fewer.
-        let effects_expected = [(Effect::Pure, 318), (Effect::Stdio, 7), (Effect::Host, 237)];
+        let effects_expected = [(Effect::Pure, 314), (Effect::Stdio, 7), (Effect::Host, 233)];
         assert_eq!(effects, effects_expected.into_iter().collect());
     }
 

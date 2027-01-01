@@ -208,7 +208,7 @@ impl Reach {
         let module = symbol.split('@').next().unwrap_or(symbol);
         let name = symbol.split("::").nth(1).unwrap_or("");
         Self::Group(match module {
-            "runtime/fs" | "runtime/fs_root" | "runtime/snapshot" | "runtime/database" => NativeGroup::Fs,
+            "runtime/fs" | "runtime/fs_root" | "runtime/database" => NativeGroup::Fs,
             "runtime/network" | "runtime/tls_transport" => NativeGroup::Net,
             "runtime/process" | "runtime/signal" => NativeGroup::Process,
             "runtime/system" if name.starts_with("secure_") => NativeGroup::Random,

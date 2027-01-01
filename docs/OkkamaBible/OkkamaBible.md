@@ -14402,7 +14402,7 @@ not an outcome to assert (Chapter 10), and nothing catches it.
 
 The binding follows the whole dynamic extent of the test, so a helper
 object in another module can call `test.is` on behalf of the test that
-called it. The checks of `testing/check` build on that (Section 15.9).
+called it. The checks of `testing` build on that (Section 15.9).
 
 ## 15.3 Why a fake and not a mock
 
@@ -14573,8 +14573,7 @@ module bible/properties v1.0.0;
 // A property states a claim about every input; the library generates
 // inputs from a seed and shrinks the first counterexample.
 
-import "testing/generation" take IntegerGeneration;
-import "testing/property" take Property;
+import "testing/property" take AnyInteger, Property;
 
 object Cents {
     has total is int;
@@ -14584,22 +14583,16 @@ object Cents {
 }
 
 test "digit and rest rebuild the amount" {
-    let property is Property<int> = Property(
-        IntegerGeneration(-100000, 100001), 42, 200, 1000, 64,
-        (value is int) is bool {
-            let cents = Cents(total: value);
-            cents.digit() * 100 + cents.rest() == value;
-        },
-    );
-    property.check();
+    Property(AnyInteger(-100000, 100000), (value is int) is bool {
+        let cents = Cents(total: value);
+        cents.digit() * 100 + cents.rest() == value;
+    }).check();
 }
 
 test "rest is never negative" {
-    let property is Property<int> = Property(
-        IntegerGeneration(-100000, 100001), 42, 200, 1000, 64,
-        (value is int) is bool { Cents(total: value).rest() >= 0; },
-    );
-    property.check();
+    Property(AnyInteger(-100000, 100000), (value is int) is bool {
+        Cents(total: value).rest() >= 0;
+    }).check();
 }
 
 main() is int { 0; }
@@ -14612,31 +14605,38 @@ Output:
 --- PASS: digit and rest rebuild the amount
 === RUN   rest is never negative
 --- FAIL: rest is never negative
-    property failed: seed=42 case=1 size=5 value=-1 false condition
+    the property is false for -1 (int)
+    found in case 2 of 100 with seed 42
 FAIL
 exit 1
 ```
 
-`Property(origin, seed, cases, maximum_size, shrink_limit, condition)`:
+A property is a generator and a condition that should be true for every
+value it makes:
 
-- `IntegerGeneration(-100000, 100001)` produces integers from −100000 up
-  to, but not including, 100001.
-- `42` is the seed of the property's own PCG random stream. The same seed
-  produces the same inputs in every run.
-- `200` cases, with a size that grows from 0 to `1000` across them, so the
-  early cases are small.
-- When a case fails, up to `64` reductions are tried, and the reduced
-  failing input found within that limit is reported; a global minimum is not guaranteed.
+- `AnyInteger(-100000, 100000)` makes integers from the first to the second,
+  both included.
+- There are 100 cases unless `cases` says otherwise. The first value is the
+  simplest there is, here zero; the distance from it grows during the run,
+  and the last cases come from the whole range.
+- `seed` chooses the values, 42 unless told. The same seed gives the same
+  values in every run.
+- When a case fails, simpler values are tried until none of them fails: for
+  an integer the nearest to zero, for an array the shortest with the simplest
+  items. `reductions` bounds how many are tried, 1000 unless told.
 
 The second property is false. `Cents(total: -1).rest()` is `-1`, because
 `int(...)` truncates toward zero (Chapter 5): the digit of −1 cents is 0,
-and the rest is −1. The report gives everything needed to reproduce it:
-the seed, the case index, the size and the shrunk value. The value is
-`-1`, the simplest counterexample there is.
+and the rest is −1. The report gives everything needed to see it again: the
+value, the case and the seed. The value is `-1`, the simplest counterexample
+there is.
 
-A condition that throws a typed error counts as a failure and is reported
-with the error's text. A property is a `Checking` like the other checks of
-`testing/check`, and `AsyncProperty` takes an async condition.
+A condition that throws counts as false and is reduced the same way; the
+report says what it threw. Values of other types are made out of these:
+`AnyMapped(AnyInteger(1, 99), …)` turns each number into an object,
+`AnyArray(…)` makes arrays, `AnyFiltered(…)` keeps the values that meet a
+condition, and what they make is reduced through them. `AsyncProperty` takes
+an async condition.
 
 ## 15.7 A worked suite: a service with a clock and a store
 
@@ -14773,7 +14773,7 @@ module bible/backoff v1.0.0;
 // that answers from a script.
 import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
-import "testing/double" take RecordedCalls, Stub;
+import "testing" take RecordedCalls, Stub;
 
 enum Down is Error = (unavailable(attempt is int));
 
@@ -14830,17 +14830,16 @@ object Scripted does Source {
 async test "two failures cost one and then two seconds" {
     let waits is RecordedCalls<Duration> = RecordedCalls();
     let backoff = Backoff(timing: Recording(waits: waits), attempts: 4);
-    let source = Scripted(answers: Stub(["down", "down", "ready"]));
+    let source = Scripted(answers: Stub("down", "down", "ready"));
     test.is(await backoff.fetched(source), "ready");
     test.is(waits.size(), 2);
-    test.is(waits.records().item(0).value(), Duration(seconds: 1.rat()));
-    test.is(waits.records().item(1).value(), Duration(seconds: 2.rat()));
+    test.is(waits.items(), [Duration(seconds: 1.rat()), Duration(seconds: 2.rat())]);
 }
 
 async test "the first answer needs no wait" {
     let waits is RecordedCalls<Duration> = RecordedCalls();
     let backoff = Backoff(timing: Recording(waits: waits), attempts: 4);
-    test.is(await backoff.fetched(Scripted(answers: Stub(["ready"]))), "ready");
+    test.is(await backoff.fetched(Scripted(answers: Stub("ready"))), "ready");
     test.is(waits.size(), 0);
 }
 
@@ -14848,7 +14847,7 @@ async test "after the last attempt the failure reaches the caller" {
     let waits is RecordedCalls<Duration> = RecordedCalls();
     let backoff = Backoff(timing: Recording(waits: waits), attempts: 3);
     let outcome = try {
-        await backoff.fetched(Scripted(answers: Stub(["down", "down", "down", "ready"])));
+        await backoff.fetched(Scripted(answers: Stub("down", "down", "down", "ready")));
     }
     catch e is Down {
         e.text();
@@ -14876,7 +14875,7 @@ PASS
   answer costs no wait at all.
 - **The source follows a script.** `Stub(["down", "down", "ready"])` hands
   out its answers in order, and `Scripted` turns `"down"` into the typed
-  failure the policy catches. A stub that runs out throws `StubExhausted`,
+  failure the policy catches. A stub that runs out throws `TestingError.no_answer`,
   so a policy that tried once too often would fail loudly instead of
   reading a stale answer.
 - **The last failure is the caller's.** With three attempts the policy waits
@@ -14901,29 +14900,30 @@ fields, `expected Duration(origin: 2), got Duration(origin: 1)`. Before 0.6.0 it
 
 ## 15.9 The rest of the toolbox
 
-The standard library adds a few more pieces. Checks and test-state helpers
-require a running test; the pure generators can also be composed outside one:
+The standard library adds a few more pieces. Checks, fakes' parts and
+manual clocks require a running test; generators and reports do not:
 
-- **`testing/check`**: checks with readable failure output. `TextEquals`
-  shows a diff of two texts, `SequenceEquals` compares sequences item by
-  item, `CloseTo` compares floats within a tolerance, `MatchingRegex`
-  matches text, and `Eventually` polls an async condition against an
-  explicit clock.
+- **`testing`**: checks with readable failure output. `TextEquals` shows the
+  lines that differ, `SequenceEquals` the first item that does, `CloseTo`
+  compares floats within a tolerance, `MatchingRegex` matches text,
+  `Throwing` expects a certain error and not only its type, and `Eventually`
+  looks at a condition again and again until it is true or a second has
+  passed. Beside them stand two parts that fakes are made of:
+  `RecordedCalls<T>` keeps values in order, and `Stub<T>` hands out given
+  answers one by one. There are deliberately no generated mocks, no reset and
+  no implicit expectations.
 - **`testing/time`**: `ManualClock`, a clock a test advances by hand. It
   does the `Timing` role, so code that takes a `Timing` instead of reading
   the host's clock can be tested without sleeping.
-- **`testing/double`**: `RecordedCalls<T>` records values in order, and
-  `Stub<T>` hands out configured values one by one. They are building
-  blocks for fakes that need them. There are deliberately no generated
-  mocks, no reset and no implicit expectations.
-- **`testing/generation`**: generators for booleans, integers, finite
-  floats, choices from a list, filtered values and sequences, each with
-  its own shrinking.
-- **`testing/snapshot`**: compares text with a stored file. Checking
-  (`Snapshot(…).check()`) and updating (`SnapshotUpdate(…).update()`) are
-  separate objects, and a missing snapshot fails the check. Checking never
-  silently rewrites its expectation; updating requires an explicit
-  `SnapshotUpdate` call.
+- **`testing/property`**: besides the property itself the generators
+  `AnyBoolean`, `AnyInteger`, `AnyFloat`, `AnyText`, `AnyOf`, `AnyArray`,
+  `AnyMapped` and `AnyFiltered`.
+- **`testing/snapshot`**: compares a text, a JSON value or bytes with a file:
+  `Snapshot(page, "snapshots/page.html").check()`. `check()` never writes,
+  and a file that is not there fails the test; `update()` writes it, and
+  stands in the test only for the run in which the change is wanted.
+- **`testing/report`**: reads what `okkama run -t --report json` writes and
+  gives it as text, TAP or JUnit.
 
 Async code is tested with `async test "…" { … }`. The runner waits for the
 body and its cleanup before it records the result. Tasks still pending at
@@ -30207,12 +30207,11 @@ documented.
 | `runtime/secret` | The native layer under crypto: the calls those modules make into the host runtime. |
 | `runtime/signal` | The native layer under os/signal and web/app: the calls those modules make into the host runtime. |
 | `runtime/single_byte` | The native layer under encoding/charset, http/internal/http1_head: the calls those modules make into the host runtime. |
-| `runtime/snapshot` | The native layer under testing/snapshot: the calls those modules make into the host runtime. |
 | `runtime/statistics` | The native layer under statistics: the calls those modules make into the host runtime. |
 | `runtime/stdio` | The native layer under io/stdin, io/stdout: the calls those modules make into the host runtime. |
 | `runtime/system` | The native layer under fs/path, locale/system, os/platform, os/storage: the calls those modules make into the host runtime. |
 | `runtime/template` | The native layer under the template module: the calls it makes into the host runtime. |
-| `runtime/testing` | The native layer under testing/context, testing/double: the calls those modules make into the host runtime. |
+| `runtime/testing` | The native layer under testing/context: the call that module makes into the host runtime. |
 | `runtime/time` | The native layer under testing/time, time/clock: the calls those modules make into the host runtime. |
 | `runtime/time_zone` | The native layer under time/zone, time/rfc3339: the calls those modules make into the host runtime. |
 | `runtime/tls_transport` | The native layer under net/tls: the calls those modules make into the host runtime. |
@@ -30246,17 +30245,11 @@ documented.
 
 | Module | What it is for |
 |---|---|
-| `testing/check` | Checks for tests beyond test.is and test.ok: floats, text and sequence diffs, regexes, and conditions that become true later. |
-| `testing/context` | Whether code runs inside a test. |
-| `testing/double` | Test doubles: record the calls a fake receives, and stub answers. |
-| `testing/error` | Checking that code throws, and what. |
-| `testing/generation` | Generators of test values for property tests, with shrinking. |
-| `testing/property` | Property tests: a condition checked on many generated values, the failing one shrunk to a small example. |
-| `testing/report` | Test reports as text: for people, TAP, JSON or JUnit XML. |
-| `testing/result` | Test results: what each test did and the report of a run. |
-| `testing/runner` | Test reports read back from the test runner's recorded form. |
+| `testing/context` | Whether a test runs, for the tools of tests and for your own fakes. |
+| `testing/property` | A claim about every value, checked on many generated ones. |
+| `testing/report` | What a run of tests gave, read from what `okkama run -t --report json` writes, and in other forms. |
 | `testing/signal` | Signals for tests: nothing comes until the test raises one. |
-| `testing/snapshot` | Snapshot tests: output compared with a file kept next to the tests. |
+| `testing/snapshot` | Output compared with a file that is kept next to the tests. |
 | `testing/time` | A clock for tests that moves only when told. |
 
 ### `text`
@@ -30369,6 +30362,7 @@ documented.
 | `strings` | Texts read as values, cut in two, and put together. |
 | `template` | Texts with places for values, read when the program runs: letters, pages and messages whose text is data. |
 | `terminal` | The terminal a program runs in: coloured text, questions, keys and the screen. |
+| `testing` | Checks beyond test.is, test.ok and test.throws, and the two parts fakes are made of. |
 
 # Appendix D. Glossary
 

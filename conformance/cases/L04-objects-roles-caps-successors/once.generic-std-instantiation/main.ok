@@ -1,11 +1,13 @@
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
-import "testing/generation" take IntegerGeneration, FilteredGeneration;
+import "collections/ordering" take SortedBy;
+import "testing/property" take AnyFiltered, AnyInteger;
 
 main() is int {
-    let numbers = IntegerGeneration(minimum: 0, maximum: 10);
-    let even = FilteredGeneration(origin: numbers, condition: (n is int) is bool { n % 2 == 0; }, attempts: 100);
-    Stdout().writeln("built");
+    let numbers = AnyInteger(minimum: 0, maximum: 9);
+    let even = AnyFiltered(origin: numbers, condition: (n is int) is bool { n % 2 == 0; });
+    let ranked is SortedBy<int, int> = SortedBy(origin: [3, 1, 2], key: (n is int) is int { -n; });
+    Stdout().writeln("built " + ranked.item(0).string());
     0;
 }

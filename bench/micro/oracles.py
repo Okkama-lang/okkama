@@ -518,15 +518,9 @@ def contribution(name, i):
     if name=='fs-temporary-tree':
         # One file, one symbolic link beside it; *.txt matches the file only.
         return (len('hello '+str(i))+1+1+2+len('data-'+str(i)+'.txt')+5+1)%7
-    if name=='error-matching':return (1+(2 if i%3==1 else 0))%7
-    if name=='test-report-counts':
-        statuses=['passed','failed','skipped','passed','timed_out']
-        results=[statuses[(i+k)%5] for k in range(1+i%4)]
-        return (len(results)+2*results.count('passed')+i%3+1)%7
-    if name=='text-snapshot':return (len(('snapshot '+str(i)+'\n').encode())+i%256+2)%7
     if name=='integer-generation':
-        value=10+i%10
-        return (value+len(str(value)))%7
+        # The bottom of every range: the fewest items, each the least integer.
+        return (1+i%3+10+i%10)%7
     if name=='size-rotation':
         value=(i*37)%2000
         size=value+1-value%2

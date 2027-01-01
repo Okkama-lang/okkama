@@ -61,6 +61,53 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **Property tests find the smallest example, checks have defaults, and `testing/report` reads what the test runner writes (#1847).** A property takes a
+  generator and a condition; the numbers it gives go over the whole range and come down to the nearest that breaks the claim: 613 for `n < 613`, where
+  halving alone stops at 794.
+
+  ```okkama
+  import "testing" take CloseTo, Throwing;
+  import "testing/property" take AnyArray, AnyInteger, Property;
+
+  test "sorting keeps the size" {
+      Property(AnyArray(AnyInteger(-100, 100)), (items is @int) is bool {
+          Sorted(items).size() == items.size();
+      }).check();
+      CloseTo(0.1 + 0.2, 0.3).check();
+      Throwing(() is int { Number("x").int(); }, StringsError.not_int("x")).check();
+  }
+  ```
+
+  | Before | Now |
+  |---|---|
+  | `testing/check`, `testing/error`, `testing/double` | `testing` |
+  | `CloseTo(actual: a, expected: b, relative: 1e-9, absolute: 0.0)` | `CloseTo(a, b)` |
+  | `TextEquals(a, b, context)` with 8 lines, `BytesEqual(a, b, context)` | `TextEquals(a, b, context: 3)`, `BytesEqual(a, b)` |
+  | `SequenceEquals(a, b, context, rendering)`, `item 3` without `rendering` | `SequenceEquals(a, b)`, shows any item |
+  | `Throwing(action: f, matching: ErrorTextMatching("E.x(1)"))` | `Throwing(f, E.x(1))` |
+  | `ErrorRegexMatching(pattern)`, `AnyErrorMatching()`, your own `ErrorMatching` | `Throwing(f, qr/…/)`, `Throwing(f)`, `Throwing(f, (error is Error) is bool { … })` |
+  | `Eventually(condition: c, clock: SystemClock(), timeout: t, interval: i)` | `Eventually(c)`, and `timeout:`, `interval:`, `clock:` |
+  | `calls.records().item(0).value()` | `calls.items()[0]` |
+  | `Stub(["a", "b"])`, `stub.size()` | `Stub("a", "b")` or the array; `remaining()` |
+  | `testing/generation` | `testing/property` |
+  | `Property(g, 42, 200, 1000, 64, condition)` | `Property(g, condition)`, and `cases:`, `seed:`, `reductions:` |
+  | `IntegerGeneration(0, 101)`, without 101 | `AnyInteger(0, 100)`, with 100 |
+  | `FiniteFloatGeneration`, `BooleanGeneration`, `SequenceGeneration` | `AnyFloat`, `AnyBoolean`, `AnyArray` |
+  | `ElementGeneration([GeneratedElement("a", "a"), …])` | `AnyOf("a", "b")` |
+  | `FilteredGeneration(origin, condition, attempts)` | `AnyFiltered(origin, condition)` |
+  | — | `AnyText`, `AnyMapped(AnyInteger(1, 9), (n is int) is Order { … })` |
+  | `Generated.string()` | not needed: a value is shown by `debug.Dump` |
+  | `Snapshot(origin: TextSnapshot(text), file: SnapshotFile(root: Directory("d"), name: "a.txt"), limit: n)` | `Snapshot(text, "d/a.txt")`; `Json` and bytes too |
+  | `SnapshotUpdate(…).update()` | `Snapshot(…).update()`, makes the directories |
+  | `RecordedTestReport(text).report()` of `testing/runner`, a form of an older runner | `TestReport(text)`, what `okkama run -t --report json` writes |
+  | `TapTestReport(r).string()`, `JUnitTestReport(r, suite).string()`, `HumanTestReport(r, width).string()`, `JsonTestReport(r).string()` | `r.tap()`, `r.junit()`, `r.text()`, `r.json()` |
+  | `r.counts()::Counts::failures`, `r.exit_status()` | `r.failures()`, `r.passed()` |
+  | `TestResult(name, status, duration, failures, output, skip_reason)` | `TestResult(name, TestOutcome.failed(reasons), output:, errors:, duration:)` |
+  | `ManualClock(Instant(Duration(seconds: 0.rat())))` | `ManualClock()`; a start is still taken |
+  | twelve error enums | `TestingError` of `testing/context`; `InvalidArgument`, `InvalidState` |
+
+- A program that uses `net` starts 4 ms sooner (16.4 ms to 12.6 on a Mac with an M-series processor): it no longer reads the tests of `async/timeout` and the
+  check objects with `testing/time` (#1847).
 - **`terminal` is one object, colours need no session, and the width of a text is counted 60 times faster (#1846).** `Terminal()` writes, asks,
   reads keys and draws. What it writes to a file or a pipe has no colours. `DisplayWidth` of 20 letters takes 0.07 µs instead of 4.7, and wrapping 300
   characters 7.5 µs instead of 150.

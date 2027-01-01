@@ -1,23 +1,37 @@
-module testing/context v1.0.0;
+module testing/context v2.0.0;
 
-// Whether code runs inside a test. Checks and test doubles require it.
+// Whether a test runs, for the tools of tests and for your own fakes.
+//
+//     FakeMailer() {
+//         TestContext().require();      // such a mailer never gets into a program
+//     }
 
 import "runtime/testing" take test_context_active;
 
-// The running test.
+// What goes wrong in the tools of a test, not in what it tests.
+enum TestingError is Error = (
+    // A check, a double or a manual clock was used while no test runs.
+    outside_test,
+    // A Stub was asked for more answers than the given it has.
+    no_answer(given is int),
+    // AnyFiltered found no value that meets its condition.
+    no_value(attempts is int),
+    // A report is not what `okkama run -t --report json` writes.
+    malformed(reason is string)
+);
+
+// Whether a test runs, for tools of your own that must not leave tests.
 object TestContext {
-    // The context.
+    // The running test.
     TestContext();
 
-    // Throws MissingTestContext outside a running test.
+    // TestingError.outside_test when no test runs.
     require() is void {
-        confirm test_context_active() else throw MissingTestContext.missing;
+        confirm test_context_active() else throw TestingError.outside_test;
     }
 }
 
-// Test-only code ran outside a test.
-enum MissingTestContext is Error = (missing);
-
-test "test context requirement succeeds only in a running case" {
+test "a running test is a context" {
     TestContext().require();
+    test.is(TestingError.no_answer(2).text(), "TestingError.no_answer(2)");
 }

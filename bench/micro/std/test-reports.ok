@@ -2,30 +2,29 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "testing/runner" take RecordedTestReport;
-import "testing/report" take TapTestReport, JUnitTestReport;
+import "testing/report" take TestReport;
 
 object Bench {
-    has statuses is @string;
+    has outcomes is @string;
     Bench() {
-        statuses = ["passed", "failed", "skipped", "passed"];
+        outcomes = ["passed", "failed", "skipped", "passed"];
     }
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let cases is @string = (0..1 + i % 4).map() -> k {
-            let status = statuses[(i + k) % 4];
-            let failures = if status == "failed" { "[\"boom " + k.string() + "\"]"; } else { "[]"; };
-            "{\"name\":\"case" + k.string() + "\",\"status\":\"" + status + "\",\"duration_ns\":\"5\",\"failures\":" + failures + ",\"stdout_base64\":\"\",\"stderr_base64\":\"\",\"truncated\":false}";
+            let outcome = outcomes[(i + k) % 4];
+            let why = if outcome == "failed" { ",\"failures\":[\"boom " + k.string() + "\"]"; } else { ""; };
+            "{\"execution\":" + k.string() + why + ",\"name\":\"case" + k.string() + "\",\"outcome\":\"" + outcome + "\",\"position\":" + k.string() + "}";
         };
-        let recorded = "{\"start_ns\":\"0\",\"duration_ns\":\"1000\",\"seed\":" + i.string() + ",\"results\":[" + cases.join(",") + "]}";
-        let report = RecordedTestReport(recorded).report();
-        let tap = TapTestReport(report).string().split("\n");
+        let recorded = "{\"passed\":false,\"report\":\"okkama-tests\",\"seed\":" + i.string() + ",\"suite\":\"bench\",\"tests\":[" + cases.join(",") + "],\"version\":1}";
+        let report = TestReport(recorded);
+        let tap = report.tap().split("\n");
         let passing = tap.filter() -> line { line.starts_with("ok "); }.size();
         let failing = tap.filter() -> line { line.starts_with("not ok "); }.size();
         let version = if tap[0] == "TAP version 13" { 1; } else { 0; };
-        let junit = JUnitTestReport(origin: report, suite: "bench").string();
-        let testcases = junit.split("<testcase").size() - 1;
-        let failed = junit.split("<failure").size() - 1;
+        let junit = report.junit();
+        let testcases = junit.split("<testcase ").size() - 1;
+        let failed = junit.split("<failure ").size() - 1;
         self.run(i + 1, n, acc + (passing + 2 * failing + version + 3 * testcases + failed) % 7);
     }
 }

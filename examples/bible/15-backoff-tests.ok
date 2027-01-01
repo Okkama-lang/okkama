@@ -5,7 +5,7 @@ module bible/backoff v1.0.0;
 // that answers from a script.
 import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
-import "testing/double" take RecordedCalls, Stub;
+import "testing" take RecordedCalls, Stub;
 
 enum Down is Error = (unavailable(attempt is int));
 
@@ -62,17 +62,16 @@ object Scripted does Source {
 async test "two failures cost one and then two seconds" {
     let waits is RecordedCalls<Duration> = RecordedCalls();
     let backoff = Backoff(timing: Recording(waits: waits), attempts: 4);
-    let source = Scripted(answers: Stub(["down", "down", "ready"]));
+    let source = Scripted(answers: Stub("down", "down", "ready"));
     test.is(await backoff.fetched(source), "ready");
     test.is(waits.size(), 2);
-    test.is(waits.records().item(0).value(), Duration(seconds: 1.rat()));
-    test.is(waits.records().item(1).value(), Duration(seconds: 2.rat()));
+    test.is(waits.items(), [Duration(seconds: 1.rat()), Duration(seconds: 2.rat())]);
 }
 
 async test "the first answer needs no wait" {
     let waits is RecordedCalls<Duration> = RecordedCalls();
     let backoff = Backoff(timing: Recording(waits: waits), attempts: 4);
-    test.is(await backoff.fetched(Scripted(answers: Stub(["ready"]))), "ready");
+    test.is(await backoff.fetched(Scripted(answers: Stub("ready"))), "ready");
     test.is(waits.size(), 0);
 }
 
@@ -80,7 +79,7 @@ async test "after the last attempt the failure reaches the caller" {
     let waits is RecordedCalls<Duration> = RecordedCalls();
     let backoff = Backoff(timing: Recording(waits: waits), attempts: 3);
     let outcome = try {
-        await backoff.fetched(Scripted(answers: Stub(["down", "down", "down", "ready"])));
+        await backoff.fetched(Scripted(answers: Stub("down", "down", "down", "ready")));
     }
     catch e is Down {
         e.text();
