@@ -6840,7 +6840,7 @@ The eager `map`/`filter`/`reduce` operations and the early-stopping
 `any`/`all`/`find` are complete (Chapter 13). Lazy views (`Mapped`,
 `Filtered` and others from `collections/views`), line iteration over files
 and standard input (`OpenFile` and `Stdin` are `Batching<string>` sources) and
-bounded parallel mapping in worker processes (`ParallelMapped` from
+bounded parallel mapping in worker processes (`ParallelMap` from
 `parallel/map`) are in the standard library. The built-in operations stay
 eager, and there is no hidden mutable accumulator.
 

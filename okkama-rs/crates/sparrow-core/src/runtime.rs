@@ -269,8 +269,13 @@ impl Runtime {
     }
 
     /// Bind the embedding's extensions before any function can run.
-    pub fn with_limits(loaded: Loaded, mut limits: crate::budget::Limits) -> Result<Self, Error> {
+    pub fn with_limits(loaded: Loaded, limits: crate::budget::Limits) -> Result<Self, Error> {
         crate::contracts::check(&loaded)?;
+        Self::checked(loaded, limits)
+    }
+
+    /// The same for a program that `contracts::check` has passed.
+    pub(crate) fn checked(loaded: Loaded, mut limits: crate::budget::Limits) -> Result<Self, Error> {
         limits.load_extensions()?;
         let mut runtime = Self::assemble(loaded)?;
         if !limits.extensions.is_empty() {

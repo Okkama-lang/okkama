@@ -229,11 +229,11 @@ fn worker_processes_receive_extensions_including_pooled_items_and_tests() {
     let Some((library, _)) = libraries() else { return };
     let path = library.with_file_name("workers.ok");
     std::fs::write(&path, r#"module sample;
-        import "parallel/map" take ParallelMapped;
+        import "parallel/map" take ParallelMap;
         native add(a is int, b is int) is int;
         object Worker { Worker(); run(value is int) is int { add(a: value, b: 10); } }
         async main() is int {
-            let values = await ParallelMapped(origins: [1, 2, 3], action: Worker().run, workers: 1).results();
+            let values = await ParallelMap([1, 2, 3], Worker().run, workers: 1).results();
             confirm values.item(0) == 11 && values.item(1) == 12 && values.item(2) == 13;
             0;
         }

@@ -260,7 +260,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `os/process` | process-exit, process-talk |
 | `os/signal` | process-exit |
 | `os/storage` | — |
-| `parallel/map` | parallel-map, parallel-workers |
+| `parallel/map` | parallel-map |
 | `plist/parse` | plist-parse, plist-xml-source, plist-xml-text |
 | `plist/value` | plist-parse, plist-integer, plist-write, plist-xml-text, plist-dictionary-reads, plist-dictionary-maybe, plist-maybe-more |
 | `plist/write` | plist-write, plist-xml-text |

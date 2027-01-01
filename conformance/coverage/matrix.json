@@ -22649,7 +22649,7 @@
     "std/parallel/map.ok"
    ],
    "status": "mandatory",
-   "title": "std parallel/map public contract (InvalidWorkerCount, ParallelMapped)"
+   "title": "std parallel/map public contract (ParallelMap)"
   },
   {
    "aspects": {
@@ -33125,5 +33125,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "b81a7e70e0aa147e77ba46466a741bded59fe1aedc76f9116295c7b13ffe2d61"
+ "suite_tree_sha256": "fde2e41890b9a3e3aacd4987a0a44c1e4d8b1c018a5f8996abed664ae50b5f79"
 }

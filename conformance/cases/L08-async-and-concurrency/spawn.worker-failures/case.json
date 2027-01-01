@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L08.spawn.worker-failures",
   "title": "a worker's error is thrown by the await with its type",
-  "purpose": "What a spawned synchronous action throws is thrown by await in the parent: the same case of the same error enum, with every kind of payload (strings, big ints, bytes, floats, rats, bools, nested enums), on every await and through ParallelMapped. A panic or a runtime failure in the worker is a NativeFailure of the domain core.worker, which a catch takes.",
+  "purpose": "What a spawned synchronous action throws is thrown by await in the parent: the same case of the same error enum, with every kind of payload (strings, big ints, bytes, floats, rats, bools, nested enums), on every await and through ParallelMap. A panic or a runtime failure in the worker is a NativeFailure of the domain core.worker, which a catch takes.",
   "level": "L08",
   "contracts": [
     {

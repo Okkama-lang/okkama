@@ -1,5 +1,11 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A parallel map hands out one item at a time, and a worker reads its program once (#1833, 2027-01-01)
+
+No batches and no chunks: a free worker takes the next item. A pool worker decodes and checks the program once and runs all its items on one
+VM thread; a heap, globals, the receiver and the host session stay one per item, and no machine code is shared. This extends #946 below. Part
+of the std revision: details in docs/std-revision-log.md.
+
 ## An environment is a collection of variables (#1830, 2027-01-01)
 
 `"A" in env`, `env + ["A": "1"]`, `env - "A"`, as with the other collections of std. What is absent is `EnvironmentError.missing` and says

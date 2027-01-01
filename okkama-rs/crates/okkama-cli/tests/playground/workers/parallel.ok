@@ -1,9 +1,9 @@
 module workers/parallel v1.0.0;
 
-// An ordered parallel map over bounded batches of workers.
+// A parallel map: three workers, the results in the order of the items.
 
 import "io/stdout" take Stdout;
-import "parallel/map" take ParallelMapped;
+import "parallel/map" take ParallelMap;
 
 object Squarer {
     Squarer() {}
@@ -14,7 +14,7 @@ object Squarer {
 }
 
 async main() is int {
-    let mapped = ParallelMapped(origins: [1, 2, 3, 4, 5, 6, 7], action: Squarer().run, workers: 3);
+    let mapped = ParallelMap([1, 2, 3, 4, 5, 6, 7], Squarer().run, workers: 3);
     let values = await mapped.results();
     for values -> value {
         Stdout().writeln(value.string());

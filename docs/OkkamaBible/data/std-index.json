@@ -800,7 +800,7 @@
   "parallel": [
    [
     "parallel/map",
-    "An ordered mapping performed by bounded batches of process workers."
+    "Work on many items at once, in processes, so that it uses all the processors."
    ]
   ],
   "plist": [

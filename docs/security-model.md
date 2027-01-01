@@ -203,7 +203,8 @@ concern ([#40]). `run_worker` is the CLI worker entry, not the recommended untru
 
 **Parallel map workers (#946).** On Unix, `parallel/map` reuses worker processes only for one
 `results()` call. Each item still gets a fresh Runtime, heap, language globals, host context and receiver
-reconstructed from declared fields (never its `once` cache). Native process-wide caches/statics, allocator
+reconstructed from declared fields (never its `once` cache). The items of one worker share its VM thread and
+the program, which is decoded and checked once and is not changed by a run. Native process-wide caches/statics, allocator
 state and foreign changes to the true process environment/directory are not reset between items. This is
 not a security boundary between mutually untrusted items. Ordinary `spawn` retains one process per item;
 programs containing native process launches also keep that path, so their descendants retain per-item

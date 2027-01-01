@@ -61,6 +61,18 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`ParallelMap` gives the next item to the first worker that is free (#1833).** It went in batches, each as slow as its slowest item. A worker
+  reads the program once, not for every item. With four workers 4000 small items take 143 ms instead of 500, and 32 uneven ones 160 instead
+  of 420.
+
+  | Before | Now |
+  |---|---|
+  | `ParallelMapped(origins: items, action: Worker().run, workers: 2)` | `ParallelMap(items, Worker().run, workers: 2)` |
+  | `results()` as a `Sequencing`, `results.item(0)` | an array, `results[0]` |
+  | `origins` of any `Sequencing` | an array |
+  | `mapped.workers()` | gone: the program gives the number, or it is that of the processors |
+  | `InvalidWorkerCount` | `InvalidArgument` |
+
 - **A cancelled call no longer spoils its `Port`, and large frames are read once (#1831).** A helper whose request was cut short is stopped and the
   next call starts another; before, it took the next request for the rest of the first. 15 MB to a helper and back take 16 ms instead of 140.
   `ByteInput.ensure` of `io` joins the pieces of a long stretch once, which the mail and PostgreSQL clients use too.

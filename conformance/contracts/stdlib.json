@@ -4134,7 +4134,7 @@
     },
     {
       "id": "STD.PARALLEL.MAP",
-      "title": "std parallel/map public contract (InvalidWorkerCount, ParallelMapped)",
+      "title": "std parallel/map public contract (ParallelMap)",
       "family": "Standard library: parallel",
       "spec_refs": [
         "std/parallel/map.ok"

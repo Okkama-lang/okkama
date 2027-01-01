@@ -91,7 +91,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `numbers` | 3 | 723 | #1828 (now `math/integer`) | done 2027-01-01 |
 | `operators` | 1 | 80 | read with #1828 | nothing to change |
 | `os` | 12 | 4613 | #1829 (part 1: commands, processes, signals), #1830 (part 2: environment, accounts, platform, storage), #1831 (part 3: helpers) | done 2027-01-01 |
-| `parallel` | 1 | 362 |  |  |
+| `parallel` | 1 | 362 | #1833 | done 2027-01-01 |
 | `plist` | 3 | 3131 |  |  |
 | `random` | 2 | 1043 |  |  |
 | `regex` | 7 | 2289 |  |  |

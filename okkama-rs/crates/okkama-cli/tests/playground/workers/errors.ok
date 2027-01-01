@@ -3,7 +3,7 @@ module workers/errors v1.0.0;
 // What a worker throws, with its type (#1507).
 
 import "io/stdout" take Stdout;
-import "parallel/map" take ParallelMapped;
+import "parallel/map" take ParallelMap;
 
 enum Side = (left, right);
 
@@ -85,7 +85,7 @@ async main() is int {
         out.writeln(kind + " -> " + await probe.seen(kind));
     }
     try {
-        await ParallelMapped(origins: [1, 2, 3], action: Worker(kind: "late").work, workers: 1)
+        await ParallelMap([1, 2, 3], Worker(kind: "late").work, workers: 1)
             .results();
         out.writeln("no");
     }

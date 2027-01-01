@@ -30447,7 +30447,7 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
-| `parallel/map` | An ordered mapping performed by bounded batches of process workers. |
+| `parallel/map` | Work on many items at once, in processes, so that it uses all the processors. |
 
 ### `plist`
 

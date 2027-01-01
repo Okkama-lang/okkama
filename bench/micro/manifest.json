@@ -4452,8 +4452,8 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "parallel/map:ParallelMapped.new",
-      "parallel/map:ParallelMapped.results"
+      "parallel/map:ParallelMap.new",
+      "parallel/map:ParallelMap.results"
     ]
   },
   "read-until-end": {
@@ -9872,19 +9872,6 @@
       "html:HtmlTag.attribute",
       "html:ParsedHtml.tags",
       "html:ParsedHtml.text"
-    ]
-  },
-  "parallel-workers": {
-    "path": "std/parallel-workers.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "parallel/map"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "parallel/map:ParallelMapped.workers"
     ]
   },
   "ext-scalar": {

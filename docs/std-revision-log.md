@@ -8,6 +8,35 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `parallel`: #1833. Done 2027-01-01
+
+**What was wrong.** The items went in batches, and a batch took as long as its slowest item. A worker decoded, verified and checked the whole
+program for each item, on a new thread. The results were a reversed view of a linked list, called `Sequencing`. An error enum for one wrong
+argument.
+
+**API.** `ParallelMap(items, action, workers:)` with `results() is @R`, instead of `ParallelMapped(origins:, action:, workers:)`. The items are an
+array. `workers()` and `InvalidWorkerCount` are gone.
+
+**Behaves differently.** A free worker takes the next item. After an error no item is begun, and those that run are stopped, as before; but
+since there are no batches, an item after the failed one may have run.
+
+**Inside.** As many lanes as workers take indices from one counter; the futures are kept in the order of the items. In the runtime
+(`serve_pool` of `sparrow-core/src/lib.rs`) a worker keeps one VM thread and one checked program; each item gets a copy of it with a heap, globals,
+receiver and host session of its own. A plain `spawn` has a process for each call, as before.
+
+**Speed.** ms, four workers, best of 3:
+
+| | Before | Now | Python `Pool.map` |
+|---|---|---|---|
+| 4 small items, with the start of the workers | 7.8 | 7.6 | 50 |
+| 4000 small items | 501 | 143 | 107 one by one, 50 in chunks |
+| 40 000 small items | — | 1375 | — |
+| 32 items, every fourth 12 times longer | 419 | 160 | — |
+
+**Decided.** No chunks: an item that is shorter than its way to a process is better done in place. No machine code is shared between items.
+
+**Left.** An item costs its worker some 140 µs, most of it for a new runtime. `for await` over the results as they come.
+
 ## `os`, part 3 (helpers): #1831. Done 2027-01-01
 
 `os/port`, and `ByteInput` of `io`. The model of the port and its protocol are as they were.

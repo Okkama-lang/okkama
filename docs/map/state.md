@@ -1,9 +1,15 @@
 # State (update at the end of every task)
 
+## #1833 — std `parallel` (2027-01-01)
+
+- `ParallelMap(items, action, workers:).results()`, an array; a free worker takes the next item. A pool worker decodes and checks the program
+  once (`serve_pool` in `sparrow-core/src/lib.rs`, `Runtime::checked`).
+- `plist` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+
 ## #1831 — std `os`, part 3: helpers (2027-01-01)
 
 - `os/port`: `PortError`, `PortReply(json, bytes)`; a helper whose request was cut short is stopped. `ByteInput.ensure` of `io` joins pieces once.
-- `os` is done; `parallel` is next in the revision. The API, numbers and decisions are in `docs/std-revision-log.md`.
+- `os` is done. The API, numbers and decisions are in `docs/std-revision-log.md`.
 
 ## #1830 — std `os`, part 2: environment, accounts, platform, storage (2027-01-01)
 

@@ -2468,6 +2468,5 @@ LAST244_ORACLES = {
     'html-tag': lambda i: len('<a href="' + html.escape('/?a=1&b=' + str(i % 9 + 1)) + '" title="' + str(i % 9 + 1) + '">') % 7,
     'html-page': lambda i: (len('/?a=1&b=' + str(i % 9 + 1)) + len('Tea & milk')) % 7,
     # The worker bound as given.
-    'parallel-workers': lambda i: (i % 4 + 1) % 7,
 }
 # END #244 LAST

@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "parallel/map" take ParallelMapped;
+import "parallel/map" take ParallelMap;
 
 object Sum {
     has total is int;
@@ -16,8 +16,8 @@ object Bench {
     async run(n is int) is int {
         let sum = Sum(total: 0);
         for 0..n -> i {
-            let results = await ParallelMapped(origins: [i, i + 1, i + 2, i + 3], action: Squarer(offset: 1).of, workers: 2).results();
-            sum = sum.add((results.first() + results.last()) % 7);
+            let results = await ParallelMap([i, i + 1, i + 2, i + 3], Squarer(offset: 1).of, workers: 2).results();
+            sum = sum.add((results[0] + results[3]) % 7);
         }
         sum.total();
     }

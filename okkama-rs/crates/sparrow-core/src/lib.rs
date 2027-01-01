@@ -975,10 +975,57 @@ pub fn run_worker(bytes: Vec<u8>, request: Vec<u8>, worker_command: Vec<std::ffi
 pub fn run_worker_limited(bytes: Vec<u8>, request: Vec<u8>, worker_command: Vec<std::ffi::OsString>, limits: budget::Limits) -> Result<Vec<u8>, Error> {
     on_vm_thread(move || {
         let program = decode_runtime(&bytes).map_err(|e| Error(e.to_string()))?;
-        let mut runtime = Box::new(runtime::Runtime::with_limits(program::Loaded::new(program.legacy()?), limits)?);
-        runtime.worker_command = worker_command;
-        Ok(worker::respond(&mut runtime, &request, stack_bytes()))
+        let runtime = runtime::Runtime::with_limits(program::Loaded::new(program.legacy()?), limits)?;
+        Ok(answer(runtime, &request, worker_command))
     })
+}
+
+/// The reply of `runtime`, which has run nothing yet, to `request`.
+#[cfg(feature = "host")]
+fn answer(runtime: runtime::Runtime, request: &[u8], worker_command: Vec<std::ffi::OsString>) -> Vec<u8> {
+    let mut runtime = Box::new(runtime);
+    runtime.worker_command = worker_command;
+    worker::respond(&mut runtime, request, stack_bytes())
+}
+
+/// The requests of a run-local pool, one after another from `control`, until it is closed. Every item has a runtime of
+/// its own (heap, globals, receiver) and a host session of its own; they share this thread and the program, which is
+/// decoded and checked once.
+#[cfg(all(unix, feature = "host"))]
+fn serve_pool(bytes: &[u8], mut control: std::fs::File, worker_command: &[std::ffi::OsString], limits: &budget::Limits) -> Result<(), Error> {
+    use std::io::{Read, Write};
+    let io = |e: std::io::Error| Error(e.to_string());
+    let program = decode_runtime(bytes).map_err(|e| Error(e.to_string()))?;
+    let loaded = program::Loaded::new(program.legacy()?);
+    contracts::check(&loaded)?;
+    loop {
+        let mut length = [0; 8];
+        if control.read(&mut length[..1]).map_err(io)? == 0 {
+            return Ok(());
+        }
+        control.read_exact(&mut length[1..]).map_err(io)?;
+        let length = usize::try_from(u64::from_be_bytes(length)).map_err(|e| Error(e.to_string()))?;
+        let mut request = Vec::new();
+        request.try_reserve_exact(length).map_err(|e| Error(e.to_string()))?;
+        request.resize(length, 0);
+        control.read_exact(&mut request).map_err(io)?;
+        let response = {
+            let _host = okkama_runtime_core::host::enter(worker_context());
+            answer(runtime::Runtime::checked(loaded.clone(), limits.clone())?, &request, worker_command.to_vec())
+        };
+        stdout::flush_with_logs().map_err(io)?;
+        std::io::stdout().flush().map_err(io)?;
+        std::io::stderr().flush().map_err(io)?;
+        control.write_all(&(response.len() as u64).to_be_bytes()).map_err(io)?;
+        control.write_all(&response).map_err(io)?;
+        control.flush().map_err(io)?;
+    }
+}
+
+/// The process as a program sees it: without the marks of the worker transport.
+#[cfg(feature = "host")]
+fn worker_context() -> okkama_runtime_core::host::Context {
+    okkama_runtime_core::host::Context::process().without("SPARROW_INTERNAL_WORKER").without("SPARROW_INTERNAL_WORKER_POOL")
 }
 
 /// Internal CLI worker transport. One-shot spawn keeps its EOF protocol;
@@ -1001,34 +1048,11 @@ pub fn serve_worker_limited(bytes: Vec<u8>, worker_command: Vec<std::ffi::OsStri
             .as_fd()
             .try_clone_to_owned()
             .map_err(|e| Error(e.to_string()))?;
-        let mut control = std::fs::File::from(fd);
+        let control = std::fs::File::from(fd);
         // Language stdin is EOF, as with an ordinary spawn after its request.
         rustix::stdio::dup2_stdin(std::fs::File::open("/dev/null").map_err(|e| Error(e.to_string()))?)
             .map_err(|e| Error(e.to_string()))?;
-        loop {
-            let mut length = [0; 8];
-            match control.read(&mut length[..1]) {
-                Ok(0) => return Ok(()),
-                Ok(_) => {}
-                Err(e) => return Err(Error(e.to_string())),
-            }
-            control.read_exact(&mut length[1..]).map_err(|e| Error(e.to_string()))?;
-            let length = usize::try_from(u64::from_be_bytes(length)).map_err(|e| Error(e.to_string()))?;
-            let mut request = Vec::new();
-            request.try_reserve_exact(length).map_err(|e| Error(e.to_string()))?;
-            request.resize(length, 0);
-            control.read_exact(&mut request).map_err(|e| Error(e.to_string()))?;
-            // Fresh VM, heap, globals, receiver and host session for EVERY item.
-            let response = run_worker_limited(bytes.clone(), request, worker_command.clone(), limits.clone())?;
-            stdout::flush_with_logs().map_err(|e| Error(e.to_string()))?;
-            std::io::stdout().flush().map_err(|e| Error(e.to_string()))?;
-            std::io::stderr().flush().map_err(|e| Error(e.to_string()))?;
-            control
-                .write_all(&(response.len() as u64).to_be_bytes())
-                .and_then(|()| control.write_all(&response))
-                .and_then(|()| control.flush())
-                .map_err(|e| Error(e.to_string()))?;
-        }
+        return on_vm_thread(move || serve_pool(&bytes, control, &worker_command, &limits));
     }
     let mut request = Vec::new();
     std::io::stdin()
@@ -1048,9 +1072,7 @@ fn on_vm_thread<T: Send + 'static>(body: impl FnOnce() -> Result<T, Error> + Sen
     vm_thread::spawn("sparrow-core", move || {
         // The program's cwd and environment live as long as this run (#40).
         #[cfg(feature = "host")]
-        let _host = okkama_runtime_core::host::enter(
-            okkama_runtime_core::host::Context::process().without("SPARROW_INTERNAL_WORKER").without("SPARROW_INTERNAL_WORKER_POOL"),
-        );
+        let _host = okkama_runtime_core::host::enter(worker_context());
         match shift {
             Some(shift) => stack_shift::run(shift, body),
             None => body(),

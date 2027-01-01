@@ -1,98 +1,66 @@
 module parallel/map v1.0.0;
 
-import "collections/sequence" take Sequencing;
-import "collections/iteration" take Cursor;
 import "async/atomic" take Atomic;
-import "collections/list" take List, EmptyList;
-import "collections/views" take Reversed;
-import "async/scope" take FutureScope, Supervising;
 import "async/collect" take AllFutures;
-import "runtime/system" take system_cpu_count, system_platform;
+import "async/scope" take FutureScope, Supervising;
+import "async/timeout" take TimedOut, Within;
+import "error" take InvalidArgument;
+import "fs" take File, TemporaryDirectory;
+import "fs/path" take Path;
 import "runtime/process" take process_current_id;
-import "async/timeout" take Within, TimedOut;
-import "time/clock" take SystemClock;
+import "runtime/system" take system_cpu_count, system_platform;
 import "time/duration" take Duration;
 
-// An ordered mapping performed by bounded batches of process workers.
+// Work on many items at once, in processes, so that it uses all the processors.
 //
-//     let mapped is ParallelMapped<int,int> = ParallelMapped(
-//         origins: [1,2,3], action: Worker(seed: 10).run, workers: 2);
-//     let values = await mapped.results();
+//     object Thumbnail {
+//         has width is int;
+//         Thumbnail(width is int) { self.width = width; }
+//         of(path is string) is int { … }
+//     }
 //
-// Construction stores the inputs and validates the positive worker bound. The
-// default is the runtime CPU count, read when a run starts. Each results() call creates a fresh
-// lazy run; awaiting the same Future again reuses its completed outcome.
+//     let sizes = await ParallelMap(paths, Thumbnail(200).of).results();       // @int, in the order of paths
+//     await ParallelMap(paths, Thumbnail(200).of, workers: 2).results();
 //
-// A worker must be a synchronous typed bound action accepted by spawn. Receiver
-// fields must reconstruct its constructor and all boundary values must satisfy
-// the spawn codec. Closures, async actions and arbitrary objects are unsupported.
-// The single-file CLI uses processes; embedded execution uses its configured
-// executor. This module does not turn Local execution into process parallelism.
-// Unix process workers are reused only within one results() run. Every item gets
-// a fresh VM and receiver reconstructed from its fields, including fresh once
-// slots, language globals, virtual environment and working directory. The OS
-// process is shared: PID, native statics/caches and foreign process-global state
-// can persist between items. This is not fresh-process isolation. Other hosts
-// retain one process per item, as do programs containing native process launches
-// (so descendants still get per-item process-group cleanup). No process is kept
-// across results() calls.
+// A worker that is free takes the next item, so a slow one holds nobody up. Work pays off when an item takes longer
+// than its way to another process and back, some tens of microseconds.
 //
-// Batches preserve input order and never exceed workers active children. A batch
-// failure prevents later batches. Input/dispatch failure and caller cancellation
-// also cancel outstanding children and await their cleanup before settlement.
-// An error an item throws is thrown by the await with its type; a worker that
-// panics or dies throws a NativeFailure of core.worker. Empty inputs yield an empty sequence without dispatch.
+// The action is one that `spawn` takes: a synchronous action of an object that its fields can make again, with items
+// and results that can be sent to a process. It sees nothing that the program changes, and the program sees nothing
+// that it changes: every item has an object, `once` values, an environment and a working directory of its own.
+//
+// An error of an item is thrown with its type by the await, and a worker that panics or dies is a NativeFailure. The
+// items that have begun are then stopped and no other is begun; so it is when the await is cancelled.
+//
+// The workers last as long as one results(), except on Windows and in a program that starts processes itself, where
+// each item has a process of its own. What belongs to a process, such as its number, may be the same for two items.
 
-// An ordered map done by process workers.
-object ParallelMapped<T, R> {
-    has origins is Sequencing<T>;
+// An action done to every item in worker processes.
+object ParallelMap<T, R> {
+    has items is @T;
     has action is (T) is R;
-    has bound is int;
+    has workers is int;
 
-    // action over origins with workers processes; InvalidWorkerCount below 1.
-    ParallelMapped(origins is Sequencing<T>, action is (T) is R, workers is int) {
-        confirm workers > 0 else throw InvalidWorkerCount.workers(workers);
-        self.origins = origins;
+    // action for every one of items, at most workers at a time: as many as there are processors unless told.
+    ParallelMap(items is @T, action is (T) is R, workers is int = system_cpu_count()) {
+        confirm workers > 0 else throw InvalidArgument.because("a parallel map needs a worker");
+        self.items = items;
         self.action = action;
-        bound = workers;
+        self.workers = workers;
     }
 
-    // As many workers as the runtime has processors, counted when the run
-    // starts.
-    ParallelMapped(origins is Sequencing<T>, action is (T) is R) {
-        self.origins = origins;
-        self.action = action;
-        bound = 0;
-    }
-
-    // How many workers.
-    workers() is int {
-        if bound > 0 {
-            bound;
-        }
-        else {
-            let workers = system_cpu_count();
-            confirm workers > 0 else throw InvalidWorkerCount.workers(workers);
-            workers;
-        }
-    }
-
-    // The results, in the order of origins.
-    async results() is Sequencing<R> {
-        let workers = self.workers();
+    // What the action gave, in the order of the items. Each call does the work anew.
+    async results() is @R {
         let pool is ParallelMapWorkers<T, R> = ParallelMapWorkers(action: action, workers: workers);
         defer await pool.close();
-        let run is ParallelMapRun<T, R> = ParallelMapRun(
-            origins: origins,
-            action: pool.bound(),
-            workers: workers
-        );
-        let scope is FutureScope<R, Sequencing<R>> = FutureScope(action: run.run);
+        let run is ParallelMapRun<T, R> = ParallelMapRun(items, pool.bound(), workers);
+        let scope is FutureScope<R, @R> = FutureScope(action: run.run);
         await scope.outcome();
     }
 }
 
-// Private transport lifetime. The fallback retains the configured executor.
+// The worker processes of one run. Where there can be none to keep, the action stays as it is and spawn makes one for
+// each item.
 hidden object ParallelMapWorkers<T, R> {
     has action is (T) is R;
     has workers is int;
@@ -104,74 +72,44 @@ hidden object ParallelMapWorkers<T, R> {
     async close() is void {}
 }
 
-// Implementation body owned by one FutureScope. All started children remain
-// supervised even if reading or encoding a later input throws during dispatch.
+// One run: as many lanes as workers, each of which takes items until there are no more.
 hidden object ParallelMapRun<T, R> {
-    has origins is Sequencing<T>;
+    has items is @T;
     has action is (T) is R;
     has workers is int;
+    has taken is Atomic<int>;
+    has begun is Atomic<@Future<R>>;
 
-    ParallelMapRun(:origins, :action, :workers);
+    ParallelMapRun(items is @T, action is (T) is R, workers is int) {
+        self.items = items;
+        self.action = action;
+        self.workers = workers;
+        taken = Atomic(0);
+        begun = Atomic([]);
+    }
 
-    async run(group is Supervising<R>) is Sequencing<R> {
-        let amount = origins.size();
-        let state is ParallelMapProgress<R> = ParallelMapProgress();
+    async run(group is Supervising<R>) is @R {
+        let count = if workers < items.size(): workers else: items.size();
+        let lanes is @Future<int> = (0..count).map() -> ignored { self.lane(group); };
+        await AllFutures(lanes...).results();
+        await AllFutures(begun.value()...).results();
+    }
+
+    hidden async lane(group is Supervising<R>) is int {
+        // However this lane ends, no other item is begun: they are all taken, or one has failed.
+        defer taken.replace(items.size());
         loop {
-            let position = state.position();
-            if position >= amount {
-                last;
-            }
-            let count = if workers < amount - position {
-                workers;
-            }
-            else {
-                amount - position;
-            };
-            let batch = AllFutures(origins: self.pending(group, position, count));
-            let values = await batch.results();
-            for values -> value {
-                state = state.added(value);
-            }
-        }
-        state.values();
-    }
-
-    pending(group is Supervising<R>, position is int, count is int) is @Future<R> {
-        let result is @Future<R> = (position..position + count).map() -> index {
-            let child = spawn action(origins.item(index));
+            let index = taken.value();
+            last if index >= items.size();
+            taken.replace(index + 1);
+            let child = spawn action(items[index]);
             group.start(child);
-            child;
-        };
-        result;
+            begun.replace(begun.value() + [child]);
+            await child;
+        }
+        0;
     }
 }
-
-// Persistent run-local accumulator; a successor appends one ordered result.
-hidden object ParallelMapProgress<R> {
-    has position is int;
-    has reversed is List<R>;
-
-    ParallelMapProgress() {
-        let empty is List<R> = EmptyList();
-        position = 0;
-        reversed = empty;
-    }
-
-    position() is int { position; }
-
-    added(value is R) is ^ParallelMapProgress<R> {
-        ^reversed = reversed.prefix(value);
-        ^position = position + 1;
-    }
-
-    values() is Sequencing<R> {
-        let materialized is @R = reversed.map() -> value { value; };
-        Reversed(origin: materialized);
-    }
-}
-
-// A worker count below 1.
-enum InvalidWorkerCount is Error = (workers(workers is int));
 
 hidden object Doubling {
     Doubling();
@@ -179,39 +117,20 @@ hidden object Doubling {
     run(value is int) is int { value * 2; }
 }
 
-test "the worker bound is given or read from the runtime; zero is refused" {
-    test.is(ParallelMapped(origins: [1, 2, 3], action: Doubling().run, workers: 2).workers(), 2);
-    test.ok(ParallelMapped(origins: [1, 2, 3], action: Doubling().run).workers() > 0);
-    test.throws(InvalidWorkerCount) {
-        ParallelMapped(origins: [1], action: Doubling().run, workers: 0);
+async test "the results come in the order of the items" {
+    let doubled = ParallelMap([9, 1, 7, 3, 5], Doubling().run, workers: 2);
+    test.is(await doubled.results(), [18, 2, 14, 6, 10]);
+    test.is(await doubled.results(), [18, 2, 14, 6, 10]);
+    test.is(await ParallelMap([1, 2, 3], Doubling().run).results(), [2, 4, 6]);
+    test.is(await ParallelMap([1], Doubling().run, workers: 8).results(), [2]);
+    test.throws(InvalidArgument) {
+        ParallelMap([1], Doubling().run, workers: 0);
     };
 }
 
-async test "results preserve input order across batches and calls" {
-    let mapped is ParallelMapped<int, int> = ParallelMapped(
-        origins: [9, 1, 7, 3, 5],
-        action: Doubling().run,
-        workers: 2
-    );
-    let first = await mapped.results();
-    let second = await mapped.results();
-    test.is(first.size(), 5);
-    for 0..5 -> index {
-        test.is(first.item(index), [18, 2, 14, 6, 10][index]);
-        test.is(second.item(index), first.item(index));
-    }
-}
-
-async test "empty input never dispatches even an unsupported closure" {
-    let origins is @int = [];
-    let mapped is ParallelMapped<int, int> = ParallelMapped(
-        origins: origins,
-        action: (value is int) is int {
-            value;
-        },
-        workers: 2
-    );
-    test.is((await mapped.results()).size(), 0);
+async test "without items there is nothing to do" {
+    let nothing is @int = [];
+    test.is(await ParallelMap(nothing, Doubling().run, workers: 2).results(), nothing);
 }
 
 hidden object StatefulWorker {
@@ -229,16 +148,11 @@ hidden object StatefulWorker {
     run(value is int) is int { self.cached() + value; }
 }
 
-async test "each item reconstructs the receiver and its once state" {
-    let mapped is ParallelMapped<int, int> = ParallelMapped(
-        origins: [1, 2, 3, 4],
-        action: StatefulWorker(seed: 10).run,
-        workers: 1
+async test "each item has an object of its own" {
+    test.is(
+        await ParallelMap([1, 2, 3, 4], StatefulWorker(seed: 10).run, workers: 1).results(),
+        [25, 26, 27, 28]
     );
-    let values = await mapped.results();
-    for 0..4 -> index {
-        test.is(values.item(index), 25 + index);
-    }
 }
 
 hidden object ProcessWorker {
@@ -247,25 +161,16 @@ hidden object ProcessWorker {
     run(value is int) is int { process_current_id(); }
 }
 
-async test "a run reuses at most its worker bound and calls own separate pools" {
+async test "a run has as many processes as workers, and the next run has others" {
     if system_platform() == "windows" {
-        test.skip("Unix reusable transport");
+        test.skip("a process for each item");
     }
-    let mapped is ParallelMapped<int, int> = ParallelMapped(
-        origins: [1, 2, 3, 4, 5, 6],
-        action: ProcessWorker().run,
-        workers: 2
-    );
+    let mapped = ParallelMap([1, 2, 3, 4, 5, 6], ProcessWorker().run, workers: 2);
     let first = await mapped.results();
-    test.isnt(first.item(0), first.item(1));
-    for 2..6 -> index {
-        test.ok(first.item(index) == first.item(0) || first.item(index) == first.item(1));
-    }
+    test.isnt(first[0], first[1]);
+    test.ok(first.all() -> id { id == first[0] || id == first[1]; });
     let second = await mapped.results();
-    for second -> pid {
-        test.isnt(pid, first.item(0));
-        test.isnt(pid, first.item(1));
-    }
+    test.ok(second.all() -> id { id != first[0] && id != first[1]; });
 }
 
 hidden object NeverWorker {
@@ -277,67 +182,67 @@ hidden object NeverWorker {
     }
 }
 
-async test "caller cancellation settles outstanding workers before returning" {
-    let mapped is ParallelMapped<int, int> = ParallelMapped(
-        origins: [1, 2, 3, 4],
-        action: NeverWorker().run,
-        workers: 2
-    );
-    test.is(
-        try {
-            await Within(
-                origin: mapped.results(),
-                limit: Duration(seconds: rat(100, 1000)),
-                clock: SystemClock()
-            )
-                .outcome();
-            false;
-        }
-        catch error is TimedOut {
-            true;
-        },
-        true
-    );
+async test "a run that is cancelled stops its workers first" {
+    let endless = ParallelMap([1, 2, 3, 4], NeverWorker().run, workers: 2);
+    test.throws(TimedOut) {
+        await Within(origin: endless.results(), limit: Duration(seconds: rat(100, 1000))).outcome();
+    };
 }
 
-hidden enum DispatchFailed is Error = (input);
+hidden enum Refusal is Error = (item(number is int));
 
-hidden object FailingOrigins does Sequencing<int> {
-    has visits is Atomic<int>;
+// Refuses item 1 and never ends with another, but for 0.
+hidden object Refusing {
+    Refusing();
 
-    FailingOrigins(:visits);
-
-    size() is int { 4; }
-
-    item(index is int) is int {
-        visits.replace(visits.value() + 1);
-        confirm index == 0 else throw DispatchFailed.input;
-        1;
+    run(value is int) is int {
+        confirm value != 1 else throw Refusal.item(value);
+        loop {
+            last if value == 0;
+        }
+        value;
     }
-
-    first() is int { self.item(0); }
-
-    last() is int { self.item(3); }
-
-    cursor() is Cursor<int> { [1, 2, 3, 4].cursor(); }
 }
 
-async test "dispatch failure cancels started work and prevents later input reads" {
-    let visits = Atomic(0);
-    let mapped is ParallelMapped<int, int> = ParallelMapped(
-        origins: FailingOrigins(visits: visits),
-        action: NeverWorker().run,
-        workers: 2
-    );
+async test "the error of an item stops the others" {
     test.is(
         try {
-            await mapped.results();
-            false;
+            await ParallelMap([0, 2, 1, 3, 4], Refusing().run, workers: 2).results();
+            0;
         }
-        catch error is DispatchFailed {
-            true;
+        catch Refusal.item(number) {
+            number;
         },
-        true
+        1
     );
-    test.is(visits.value(), 2);
+}
+
+// The first item ends only when the last one has been done.
+hidden object Patient {
+    has path is string;
+
+    Patient(:path);
+
+    run(value is int) is int {
+        if value == 5 {
+            File(Path(path)).write("");
+        }
+        loop {
+            last if value != 0 || File(Path(path)).exists();
+        }
+        value;
+    }
+}
+
+async test "a slow item does not hold up the other worker" {
+    let scratch = TemporaryDirectory(prefix: "parallel-test-");
+    let patient = Patient(path: scratch.path().child("done").string());
+    test.is(
+        await Within(
+            origin: ParallelMap([0, 1, 2, 3, 4, 5], patient.run, workers: 2).results(),
+            limit: Duration(seconds: 30.rat())
+        )
+            .outcome(),
+        [0, 1, 2, 3, 4, 5]
+    );
 }

@@ -30168,7 +30168,7 @@ documented.
 
 | Module | What it is for |
 |---|---|
-| `parallel/map` | An ordered mapping performed by bounded batches of process workers. |
+| `parallel/map` | Work on many items at once, in processes, so that it uses all the processors. |
 
 ### `plist`
 

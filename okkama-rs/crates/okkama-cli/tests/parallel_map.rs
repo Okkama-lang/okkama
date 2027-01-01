@@ -46,7 +46,7 @@ fn item_failure_preserves_spawn_diagnostic_and_stops_later_items() {
     std::fs::write(
         &source,
         r#"module test/parallel v1.0.0;
-import "parallel/map" take ParallelMapped;
+import "parallel/map" take ParallelMap;
 import "io/stdout" take Stdout;
 object Worker {
     Worker();
@@ -57,7 +57,7 @@ object Worker {
     }
 }
 async main() is int {
-    await ParallelMapped(origins: [0, 1, 2, 3], action: Worker().run, workers: 1).results();
+    await ParallelMap([0, 1, 2, 3], Worker().run, workers: 1).results();
     0;
 }
 "#,
@@ -93,15 +93,15 @@ fn inline_map_contracts_leave_no_workers_after_success_cancel_or_dispatch_failur
     ]));
     let output = succeeded(cli(&["exec", program.to_str().unwrap()]));
     assert!(
-        output.contains("--- PASS: each item reconstructs the receiver and its once state"),
+        output.contains("--- PASS: each item has an object of its own"),
         "{output}"
     );
     assert!(
-        output.contains("--- PASS: caller cancellation settles outstanding workers before returning"),
+        output.contains("--- PASS: a run that is cancelled stops its workers first"),
         "{output}"
     );
     assert!(
-        output.contains("--- PASS: dispatch failure cancels started work and prevents later input reads"),
+        output.contains("--- PASS: the error of an item stops the others"),
         "{output}"
     );
     no_workers(&program);
@@ -118,15 +118,13 @@ fn tests_run_by_okkama_run_t_can_start_process_workers() {
     std::fs::write(
         &source,
         r#"module test/mapped v1.0.0;
-import "parallel/map" take ParallelMapped;
+import "parallel/map" take ParallelMap;
 object Tripling {
     Tripling();
     run(value is int) is int { value * 3; }
 }
 async test "a parallel map inside a test" {
-    let mapped is ParallelMapped<int, int> = ParallelMapped(origins: [1, 2, 3], action: Tripling().run, workers: 2);
-    let values = await mapped.results();
-    test.is(values.item(0) + values.item(1) + values.item(2), 18);
+    test.is(await ParallelMap([1, 2, 3], Tripling().run, workers: 2).results(), [3, 6, 9]);
 }
 "#,
     )
