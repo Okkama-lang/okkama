@@ -178,7 +178,9 @@ enum InvalidCors is Error = (
     because(reason is string)
 );
 
-// The Access-Control-Allow-Origin a request from origin gets, if any.
+// The fields a request gets: Access-Control-Allow-Origin when its origin is
+// allowed, and Vary whenever the answer depends on the origin, so that a cache
+// does not hand the reply without the first to the origin allowed (#1882).
 hidden object CorsOrigin {
     has allowed is string;
     has request is Request;
@@ -188,20 +190,24 @@ hidden object CorsOrigin {
         self.request = request;
     }
 
-    fields() is @Header {
+    // Whether the request comes from an allowed origin.
+    granted() is bool {
         let given = request::Head::headers.maybe("Origin").text() else "";
-        if given == "" || (allowed != "*" && given != allowed) {
-            let none_here is @Header = [];
-            return none_here;
-        }
-        if allowed == "*" {
-            [Header(name: "Access-Control-Allow-Origin", value: "*")];
+        given != "" && (allowed == "*" || given == allowed);
+    }
+
+    fields() is @Header {
+        let granting is @Header = if self.granted() {
+            [Header(name: "Access-Control-Allow-Origin", value: allowed)];
         }
         else {
-            [
-                Header(name: "Access-Control-Allow-Origin", value: given),
-                Header(name: "Vary", value: "Origin")
-            ];
+            [];
+        };
+        if allowed == "*" {
+            granting;
+        }
+        else {
+            granting + [Header(name: "Vary", value: "Origin")];
         }
     }
 }
@@ -214,9 +220,10 @@ hidden object CorsPreflight does Handling {
     }
 
     async handling(request is Request, context is HttpRequestContext) is HandlingResult {
-        let allowed = CorsOrigin(allowed: origin, request: request).fields();
+        let cors = CorsOrigin(allowed: origin, request: request);
+        let allowed = cors.fields();
         let asked = request::Head::headers.maybe("Access-Control-Request-Method").text() else "";
-        let fields is @Header = if allowed.size() == 0 || asked == "" {
+        let fields is @Header = if !cors.granted() || asked == "" {
             allowed;
         }
         else {
@@ -710,6 +717,19 @@ async test "cors answers preflights and marks replies to its origin" {
     test.ok(
         !foreign.response()::Head::headers.membership(HeaderName("Access-Control-Allow-Origin"))
     );
+    // A cache keeps the reply for that origin only (#1882).
+    test.is(foreign.response()::Head::headers.text("Vary"), "Origin");
+    let plain = await routes.handling(
+        Request(target: OriginTarget(path: "/notes", query: Maybe<string>.none)),
+        context
+    );
+    test.is(plain.response()::Head::headers.text("Vary"), "Origin");
+    let open = WebRoutes(Cors(origin: "*"), Get(path: "/notes", endpoint: probe.answer));
+    let anyone = await open.handling(
+        Request(target: OriginTarget(path: "/notes", query: Maybe<string>.none)),
+        context
+    );
+    test.ok(!anyone.response()::Head::headers.membership(HeaderName("Vary")));
 }
 
 // Answers with a long text, a short one, a stream of unknown length, a
