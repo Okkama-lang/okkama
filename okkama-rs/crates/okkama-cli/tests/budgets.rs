@@ -129,11 +129,11 @@ fn a_long_sort_stops_for_the_timeout() {
 // 2^32 - 1 PBKDF2 rounds take minutes; Argon2 over 64 MiB for 1000 passes
 // takes tens of seconds and cannot look at the flag.
 const PBKDF2: &str = "module app v1.0.0;\nimport \"io/stdout\" take Stdout;\nimport \"crypto/kdf\" take Pbkdf2;\nimport \"crypto\" take SecretBytes;\nmain() is int {\n    let key = try { Pbkdf2(SecretBytes([1.byte()]), [2.byte()], 4294967295).secret().size(); } catch e is Error { Stdout().writeln(\"caught\"); 0; };\n    Stdout().writeln(key.string());\n    0;\n}\n";
-const ARGON2: &str = "module app v1.0.0;\nimport \"io/stdout\" take Stdout;\nimport \"crypto/password\" take PasswordHash, Argon2Policy;\nmain() is int {\n    Stdout().writeln(PasswordHash(\"secret\", Argon2Policy(65536, 1000, 1)).string());\n    0;\n}\n";
+const ARGON2: &str = "module app v1.0.0;\nimport \"io/stdout\" take Stdout;\nimport \"crypto/password\" take PasswordHash, Argon2Policy;\nasync main() is int {\n    Stdout().writeln(await PasswordHash(\"secret\", Argon2Policy(65536, 1000, 1)).stored());\n    0;\n}\n";
 
 /// A long host operation stops for the timeout (#238): PBKDF2 looks at the
 /// interrupt flag between rounds, and the program's `catch` does not see
-/// the stop; Argon2 cannot, and the CLI ends the run a second later.
+/// the stop; the thread of Argon2 cannot, and the CLI ends the run a second later.
 #[test]
 fn long_host_operations_stop_for_the_timeout() {
     for (name, source) in [("pbkdf2", PBKDF2), ("argon2", ARGON2)] {

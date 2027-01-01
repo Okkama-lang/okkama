@@ -4427,7 +4427,7 @@
       "crypto/password:PasswordCheck.matches",
       "crypto/password:PasswordCheck.new",
       "crypto/password:PasswordHash.new",
-      "crypto/password:PasswordHash.string"
+      "crypto/password:PasswordHash.stored"
     ]
   },
   "async-channel-items": {

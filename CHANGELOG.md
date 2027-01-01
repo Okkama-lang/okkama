@@ -61,6 +61,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **A password is hashed and checked beside the other tasks (#1889).** `await PasswordHash("…").stored()` and `await PasswordCheck(stored, "…").matches()` run
+  on threads of their own. A server with four users signing in at once answers other requests in 0.2 ms instead of 53, and signs in 256 users a second instead
+  of 72. Breaking: `PasswordHash.string()` is `stored()`, and both actions are async.
+
 - **TLS connections of one policy share their configuration and take up earlier sessions (#1888).** A second connection to a host is cheaper: with TLS 1.2
   on one machine 0.3 ms instead of 0.5, and the system's authorities are read once for a policy and not for each connection. The certificate is still checked
   each time. `connection.details().resumed()` tells whether it happened. Writes of 16 KB take 14 µs instead of 20, of 100 bytes 3.8 instead of 6.1.

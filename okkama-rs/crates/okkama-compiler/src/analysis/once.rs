@@ -20,6 +20,7 @@ const EFFECTFUL: &[&str] = &[
     "runtime/host_crypto",
     "runtime/locale",
     "runtime/network",
+    "runtime/password",
     "runtime/postgres",
     "runtime/process",
     "runtime/random",

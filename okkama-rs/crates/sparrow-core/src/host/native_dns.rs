@@ -1,6 +1,4 @@
-//! System resolution on Tokio's blocking pool with shared admission. A started
-//! libc resolver call cannot be aborted: its permit stays owned by the blocking
-//! closure until actual completion. No VM data crosses the pool boundary.
+//! System resolution on threads of its own (`blocking`): a libc resolver call that has begun cannot be aborted.
 use crate::host::{Error, Outcome, native_io::Output, *};
 use okkama_runtime_abi::{Native, NativeFailure};
 use dns_lookup::{AddrInfoHints, LookupError, LookupErrorKind};
@@ -13,14 +11,6 @@ use std::{
 const MAX_SYSTEM_LOOKUPS: usize = 4;
 static LOOKUP_SLOTS: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
 
-struct AbortQueuedLookup(tokio::task::AbortHandle);
-impl Drop for AbortQueuedLookup {
-    fn drop(&mut self) {
-        // Tokio can cancel queued blocking jobs, but not ones already running.
-        self.0.abort();
-    }
-}
-
 async fn lookup_with_slots<F, T>(
     slots: Arc<tokio::sync::Semaphore>,
     native: Native,
@@ -30,17 +20,9 @@ where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,
 {
-    let permit = slots
-        .acquire_owned()
+    super::blocking::run(slots, lookup)
         .await
-        .map_err(|_| failure(native, "unexpected", "System resolver admission is closed"))?;
-    let task = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        lookup()
-    });
-    let _abort = AbortQueuedLookup(task.abort_handle());
-    task.await
-        .map_err(|_| failure(native, "unexpected", "System resolver worker failed"))
+        .ok_or_else(|| failure(native, "unexpected", "System resolver worker failed"))
 }
 
 async fn system_lookup<F, T>(native: Native, lookup: F) -> Result<T, NativeFailure>
@@ -130,11 +112,6 @@ impl Output for Addresses {
             addresses.push(heap.allocate_array(values)?);
         }
         heap.allocate_array(addresses).map_err(Into::into)
-    }
-}
-impl Output for String {
-    fn publish(self: Box<Self>, heap: &mut Heap) -> Result<Slot, crate::natives::Refusal> {
-        heap.allocate_text(*self).map_err(Into::into)
     }
 }
 fn records(n: Native, mut records: Vec<SocketAddr>) -> Result<Addresses, NativeFailure> {

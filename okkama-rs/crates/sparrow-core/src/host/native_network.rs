@@ -235,11 +235,6 @@ impl Output for Vec<u8> {
         heap.native_byte_array(*self).map_err(Into::into)
     }
 }
-impl Output for bool {
-    fn publish(self: Box<Self>, _: &mut Heap) -> Result<Slot, crate::natives::Refusal> {
-        Ok(Slot::boolean(*self))
-    }
-}
 /// One pending operation of a kind; released when the operation ends.
 pub(crate) struct Busy(Rc<Cell<bool>>);
 impl Busy {

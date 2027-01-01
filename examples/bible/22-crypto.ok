@@ -9,12 +9,13 @@ import "crypto/hmac" take Hmac;
 import "crypto/cipher" take AesGcm;
 import "io/stdout" take Stdout;
 
-main() is int {
+async main() is int {
     let out = Stdout();
-    let stored = PasswordHash("correct horse").string();
+    let stored = await PasswordHash("correct horse").stored();
     out.writeln("stored as " + stored.slice(0, 10) + "...");
     for ["correct horse", "wrong horse"] -> attempt {
-        out.writeln(attempt + ": " + PasswordCheck(stored, attempt).matches().string());
+        let matches = await PasswordCheck(stored, attempt).matches();
+        out.writeln(attempt + ": " + matches.string());
     }
     let key = SecretBytes(32);
     defer key.close();

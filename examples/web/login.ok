@@ -3,27 +3,40 @@ module examples/web/login v1.0.0;
 import "web" take Around, Get, Post, RedirectReply, TextReply, WebRequest, WebRoutes;
 import "web/session" take Sessions, MemorySessions, SessionValue, CsrfProtection;
 import "web/testing" take WebTestClient;
-import "http" take FormBody, Header, Headers, Responding, TextBody;
+import "http" take FormBody, Header, Headers, Responding, Status, TextBody;
 import "http/cookie_jar" take MemoryCookieJar;
 import "url" take QueryParameter;
 import "crypto" take SecretBytes;
+import "crypto/password" take PasswordCheck, PasswordHash;
 import "io/stdout" take Stdout;
 
-// A login with a session kept on the server: POST /login starts it, GET /
-// reads it and hands out its CSRF token, POST /notes needs that token, POST
+// A login with a session kept on the server: POST /login checks the password
+// and starts it, GET / reads it and hands out its CSRF token, POST /notes needs that token, POST
 // /logout ends it. The program calls its routes with WebTestClient, whose jar
 // keeps the session cookie as a browser would. A real application reads the
 // key from its secrets, not from the source.
 
 object Site {
     has sessions is Sessions;
+    has passwords is %string:string;
+    has nobody is string;
 
-    Site(sessions is Sessions) {
+    // The stored hashes by user, and one that no password matches.
+    Site(sessions is Sessions, passwords is %string:string, nobody is string) {
         self.sessions = sessions;
+        self.passwords = passwords;
+        self.nobody = nobody;
     }
 
+    // An unknown user takes as long as a wrong password, so the time does not
+    // tell who has an account. Other requests are answered meanwhile.
     async login(request is WebRequest) is Responding {
-        let user = (await request.form()).text("user");
+        let form = await request.form();
+        let user = form.text("user");
+        let stored = passwords[user] else nobody;
+        if !(await PasswordCheck(stored, form.text("password")).matches()) {
+            return TextReply("no such user or password", Status.unauthorized);
+        }
         let started = await sessions.started(SessionValue("user", user));
         RedirectReply(location: "/", headers: Headers(started.cookie()));
     }
@@ -61,9 +74,23 @@ async main() is int {
         key: SecretBytes("example key, at least 16 bytes"),
         store: MemorySessions()
     );
-    let client = WebTestClient(routes: Site(sessions).routes(), cookies: MemoryCookieJar());
+    let site = Site(
+        sessions: sessions,
+        passwords: ["ada": await PasswordHash("correct horse").stored()],
+        nobody: await PasswordHash(SecretBytes(32)).stored()
+    );
+    let client = WebTestClient(routes: site.routes(), cookies: MemoryCookieJar());
 
-    let login = await client.post("/login", FormBody(QueryParameter("user", "ada")));
+    let user = QueryParameter("user", "ada");
+    let wrong = await client.post(
+        "/login",
+        FormBody(user, QueryParameter("password", "battery staple"))
+    );
+    out.writeln("POST /login with a wrong password -> ", wrong::Head::code);
+    let login = await client.post(
+        "/login",
+        FormBody(user, QueryParameter("password", "correct horse"))
+    );
     let set = login::Head::headers.text("Set-Cookie");
     out.writeln("POST /login -> ", login::Head::code, ", cookie ", set.slice(0, 4), "…");
 

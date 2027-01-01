@@ -5589,8 +5589,9 @@ summary:, options: [Option(name: "name", short: "n", value: "NAME", help:
   время: `stored.matches(supplied)`. `SecretBytes(32)` — новый случайный ключ.
 - `Hmac(key, message)` отвечает на `hex()`, `bytes()` и `matches(tag)` за
   постоянное время.
-- `PasswordHash("…").string()` — то, что хранят вместо пароля, а
-  `PasswordCheck(stored, "…").matches()` проверяет попытку.
+- `await PasswordHash("…").stored()` — то, что хранят вместо пароля, а
+  `await PasswordCheck(stored, "…").matches()` проверяет попытку. Каждый занимает
+  около 15 мс в отдельном потоке, и сервер в это время отвечает остальным.
 - Шифр вроде `XChaCha20Poly1305(key)` отвечает на `sealed(text)` и
   `opened_text(sealed)`. Перед каждым сообщением он кладёт новый nonce, а при
   любом изменении открытие бросает `CryptoError.authentication_failed`.

@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1889 — passwords beside the other tasks (2027-01-01)
+
+- `crypto/password` awaits `runtime/password` (`native_crypto.rs`, `password_operation`): Argon2 on the blocking pool behind as many slots as processors.
+  `host/blocking.rs` is the one way to run work that holds a thread; the DNS lookups use it too. 581 natives, next id 903.
+
 ## #1888 — TLS settings shared by a policy (2027-01-01)
 
 - `runtime/tls_settings` (`host/native_tls.rs`, `Settings`) holds the rustls configuration of a policy; `net/tls` makes it with `once let` in `settings()`. Records

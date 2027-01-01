@@ -2,11 +2,11 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 48 files, 32588 lines
+## front — 48 files, 32589 lines
 
 - `okkama-compiler/src/analysis/flow.rs` 1179 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 123 — Семантический анализ: всё, что можно проверить до исполнения.
-- `okkama-compiler/src/analysis/once.rs` 115 — `once let` (#491): a kept value must not depend on effects. A value that
+- `okkama-compiler/src/analysis/once.rs` 116 — `once let` (#491): a kept value must not depend on effects. A value that
 - `okkama-compiler/src/analysis/patterns.rs` 1398 — Variant patterns (#288): usefulness after Maranget, "Warnings for pattern
 - `okkama-compiler/src/analysis/registry.rs` 3629 — Таблица объявлений программы: модули, объекты, роли, enum, natives.
 - `okkama-compiler/src/analysis/thir.rs` 1090 — THIR — типизированное дерево тел после семантического анализа.
@@ -142,7 +142,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/packets.rs` 348 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
 - `sparrow-core/src/tasks.rs` 1444 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 100 files, 51133 lines
+## sparrow — 101 files, 51216 lines
 
 - `sparrow-core/src/budget.rs` 483 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 873 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
@@ -183,21 +183,22 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/worker_process.rs` 771 — One-shot and run-local reusable workers share Tokio process ownership and pipe I/O.
 - `sparrow-core/src/worker_wire.rs` 449 — The values that cross into a worker (OKW3 transfer values, #586): encoded by the static types of the entry's
 - `sparrow-core/src/host/arena.rs` 78 — Reusable typed storage with generational handles. No per-value ownership walk.
+- `sparrow-core/src/host/blocking.rs` 21 — Work that holds a thread, on Tokio's blocking pool and under shared admission. Work that has begun cannot be
 - `sparrow-core/src/host/file_lock.rs` 170 — Whole-file locks that belong to one open file description, not to the
 - `sparrow-core/src/host/handle.rs` 79 — Typed native state in the engine's generational arena. No legacy Value or
-- `sparrow-core/src/host/mod.rs` 1012 — Native provider host. The providers (`native_*`) see a [`Heap`] and
+- `sparrow-core/src/host/mod.rs` 1014 — Native provider host. The providers (`native_*`) see a [`Heap`] and
 - `sparrow-core/src/host/native_binary.rs` 119 — `runtime/binary`: numbers as bytes (#1721), and the mask of WebSocket.
 - `sparrow-core/src/host/native_buffer.rs` 190 — Mutable byte storage lives entirely in Rust. Front reads do not shift the
 - `sparrow-core/src/host/native_calendar.rs` 93 — Dates, times, durations and time zones (`runtime/calendar`, `runtime/time_zone`). The work is in runtime-core'
 - `sparrow-core/src/host/native_cbor.rs` 310 — `runtime/cbor` (#1082): CBOR values as leaf handles over `crate::cbor`'s immutable trees. A handle holds an
-- `sparrow-core/src/host/native_crypto.rs` 130 — Thin RustCrypto adapter; cryptographic state stays in Rust, independently
+- `sparrow-core/src/host/native_crypto.rs` 204 — Thin RustCrypto adapter; cryptographic state stays in Rust, independently
 - `sparrow-core/src/host/native_csv.rs` 156 — `runtime/csv` (#1714): `crate::csv`'s tables and parsers as leaf handles. A table is immutable and shared by t
 - `sparrow-core/src/host/native_data.rs` 1 — Runtime tables (`okkama-runtime-core/data/*.dat`): the core's providers read the same tables as
 - `sparrow-core/src/host/native_db.rs` 246 — Shared immutable database cells. Driver results own Rust data directly;
 - `sparrow-core/src/host/native_debug.rs` 183 — `runtime/debug` (#1717): what a value of an `any` is, read by `crate::dump` straight from the core's words.
 - `sparrow-core/src/host/native_diff.rs` 106 — `runtime/diff` (#1719): two texts and what changed between them as a leaf handle, immutable. The comparison an
 - `sparrow-core/src/host/native_directory.rs` 282 — Host paths and directory snapshots, scoped to each VM's working directory.
-- `sparrow-core/src/host/native_dns.rs` 326 — System resolution on Tokio's blocking pool with shared admission. A started
+- `sparrow-core/src/host/native_dns.rs` 307 — System resolution on threads of its own (`blocking`): a libc resolver call that has begun cannot be aborted.
 - `sparrow-core/src/host/native_encoding.rs` 145 — `runtime/base32`, `base64`, `base85`, `hex`, `quoted_printable`, `single_byte` and `utf`: the codecs of
 - `sparrow-core/src/host/native_environment.rs` 146 — The program's environment is the run's host session
 - `sparrow-core/src/host/native_ext.rs` 402 — Extension call scopes: scalar bits and call-scoped typed tokens.
@@ -208,11 +209,11 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/host/native_idna.rs` 677 — IDNA/PSL policy retains the language's pinned Unicode tables and error
 - `sparrow-core/src/host/native_input.rs` 114 — Standard input retains unread bytes across raw/line calls.
 - `sparrow-core/src/host/native_interfaces.rs` 128 — `runtime/network::network_interfaces`: the network interfaces of the machine
-- `sparrow-core/src/host/native_io.rs` 272 — Heap-free Rust futures polled by Tokio. Publishing a completed result is a
+- `sparrow-core/src/host/native_io.rs` 282 — Heap-free Rust futures polled by Tokio. Publishing a completed result is a
 - `sparrow-core/src/host/native_log.rs` 71 — Bounded log draining on the host pool; the VM keeps scheduling other tasks.
 - `sparrow-core/src/host/native_multicast.rs` 251 — Memberships use socket2's safe platform wrappers. The UDP owner retains
 - `sparrow-core/src/host/native_net.rs` 109 — Numeric addresses only: no resolver, network I/O or ambient DNS access.
-- `sparrow-core/src/host/native_network.rs` 913 — TCP ownership is native Rust state; Tokio supplies readiness, connect and
+- `sparrow-core/src/host/native_network.rs` 908 — TCP ownership is native Rust state; Tokio supplies readiness, connect and
 - `sparrow-core/src/host/native_numbers.rs` 352 — Decimals (reading, spelling, order, nearest float), sums of arrays of floats, and the
 - `sparrow-core/src/host/native_origin.rs` 208 — Synchronous natives that no core provider implements yet, run by the
 - `sparrow-core/src/host/native_postgres.rs` 162 — `runtime/postgres`: the DataRow messages of one result portion, in the
@@ -272,7 +273,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/lsp/source_set.rs` 108 — The files `okkama lsp` and `okkama lint` analyse with a file as one module (#1399, #1640).
 - `okkama-cli/src/lsp/template.rs` 702 — Virtual template modules and the generator's scalar source map (#1624).
 
-## other — 105 files, 33908 lines
+## other — 105 files, 33911 lines
 
 - `blade/src/generate.rs` 464 — Trusted, incremental package code generators (#1621).
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
@@ -317,9 +318,9 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-port/src/frame.rs` 61 — Frames: a 4-byte big-endian length, then that many bytes, the first of which says what the frame is.
 - `okkama-port/src/lib.rs` 351 — The helper side of Okkama ports (#1081): a program that serves calls from an Okkama program over its standard
 - `okkama-port/src/value.rs` 266 — The payload data model: one value type for JSON and CBOR messages, so a helper reads a payload the same way
-- `okkama-runtime-abi/src/catalogue.rs` 267 — Companion catalogue of the native table (#569 C7; OIR-2 §11, P2.4 §4.7).
+- `okkama-runtime-abi/src/catalogue.rs` 268 — Companion catalogue of the native table (#569 C7; OIR-2 §11, P2.4 §4.7).
 - `okkama-runtime-abi/src/lib.rs` 268 — Native ABI metadata only: no compiler, VM, runtime values, or host I/O.
-- `okkama-runtime-abi/src/table.rs` 581
+- `okkama-runtime-abi/src/table.rs` 583
 - `okkama-runtime-core/src/bignum.rs` 105 — Целые произвольной точности поверх `num-bigint` (двоичные разряды,
 - `okkama-runtime-core/src/budget.rs` 65 — Allocation accounting and memory scope shared with Sparrow.
 - `okkama-runtime-core/src/charsets.rs` 293 — The charsets of one byte beside ASCII and ISO-8859-1: the characters of the bytes 128 to 255, 0 where there is

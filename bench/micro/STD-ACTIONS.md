@@ -1172,11 +1172,11 @@ Only explicitly declared measured calls count, not harness imports, fixture setu
 |---|---|---|---|
 | `crypto/password:Argon2Policy.new` | work | `Argon2Policy.new(memory is int, iterations is int, parallelism is int) is Argon2Policy` | crypto-hmac-secret |
 | `crypto/password:Argon2Policy.string` | work | `Argon2Policy.string() is string` | crypto-hmac-secret |
-| `crypto/password:PasswordCheck.matches` | work | `PasswordCheck.matches() is bool` | argon2-password |
+| `crypto/password:PasswordCheck.matches` | work | `async PasswordCheck.matches() is bool` | argon2-password |
 | `crypto/password:PasswordCheck.new` | work | `PasswordCheck.new(stored is string, attempt is SecretBytes) is PasswordCheck`<br>`PasswordCheck.new(stored is string, attempt is string) is PasswordCheck` | argon2-password |
 | `crypto/password:PasswordCheck.outdated` | work | `PasswordCheck.outdated(policy is Argon2Policy) is bool` | crypto-host-nonce |
 | `crypto/password:PasswordHash.new` | work | `PasswordHash.new(password is SecretBytes, policy is Argon2Policy, entropy is Entropy) is PasswordHash`<br>`PasswordHash.new(password is string, policy is Argon2Policy, entropy is Entropy) is PasswordHash` | argon2-password |
-| `crypto/password:PasswordHash.string` | work | `PasswordHash.string() is string` | argon2-password |
+| `crypto/password:PasswordHash.stored` | work | `async PasswordHash.stored() is string` | argon2-password |
 
 ## crypto/x25519 — 5/5 measured, work 4/4
 

@@ -733,7 +733,9 @@ sum loses: `1e16 + 1 - 1e16` is `0` in floating point and `1` exactly.
 For password storage, keep the Argon2id hash: `PasswordHash` draws a salt of
 its own for every password, and `PasswordCheck` compares an attempt with the
 stored text in constant time, so how long the check takes says nothing about
-how close the attempt was. When the cost is raised one day,
+how close the attempt was. Both are slow on purpose, some 15 ms, and run on a
+thread of their own: that is why they are awaited, and why a server answers
+others while somebody logs in. When the cost is raised one day,
 `PasswordCheck(…).outdated()` tells which hashes to renew at the next login.
 
 Keys and passwords travel as `SecretBytes`, a resource that never shows its

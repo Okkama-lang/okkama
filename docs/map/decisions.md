@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## A password is hashed only with `await` (#1889, 2027-01-01)
+
+- There is no sync form beside it: in a server it would stop every other request for 15 ms.
+- The natives of `runtime/password` are async and pure: they reach nothing but the processors, so they need no permission.
+
 ## A TLS policy is what connections share (#1888, 2027-01-01)
 
 - Sessions, ticket keys and the authorities live in a `TlsClientPolicy` or `TlsServerPolicy` and not in the process: two policies never mix theirs.

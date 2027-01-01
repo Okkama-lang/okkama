@@ -14,6 +14,16 @@ use std::{
 pub(crate) trait Output {
     fn publish(self: Box<Self>, heap: &mut Heap) -> Result<Slot, crate::natives::Refusal>;
 }
+impl Output for String {
+    fn publish(self: Box<Self>, heap: &mut Heap) -> Result<Slot, crate::natives::Refusal> {
+        heap.allocate_text(*self).map_err(Into::into)
+    }
+}
+impl Output for bool {
+    fn publish(self: Box<Self>, _: &mut Heap) -> Result<Slot, crate::natives::Refusal> {
+        Ok(Slot::boolean(*self))
+    }
+}
 pub(crate) type ResultValue = Result<Box<dyn Output>, NativeFailure>;
 pub(crate) type Body = Pin<Box<dyn Future<Output = ResultValue>>>;
 pub(crate) type Cleanup = Pin<Box<dyn Future<Output = Result<(), NativeFailure>>>>;

@@ -24316,12 +24316,13 @@ import "crypto/hmac" take Hmac;
 import "crypto/cipher" take AesGcm;
 import "io/stdout" take Stdout;
 
-main() is int {
+async main() is int {
     let out = Stdout();
-    let stored = PasswordHash("correct horse").string();
+    let stored = await PasswordHash("correct horse").stored();
     out.writeln("stored as " + stored.slice(0, 10) + "...");
     for ["correct horse", "wrong horse"] -> attempt {
-        out.writeln(attempt + ": " + PasswordCheck(stored, attempt).matches().string());
+        let matches = await PasswordCheck(stored, attempt).matches();
+        out.writeln(attempt + ": " + matches.string());
     }
     let key = SecretBytes(32);
     defer key.close();
@@ -24356,7 +24357,9 @@ changed in transit: refused
 Для хранения паролей сохраняют хеш Argon2id: `PasswordHash` берёт для каждого
 пароля свою соль, а `PasswordCheck` сравнивает попытку с сохранённым текстом за
 постоянное время, так что длительность проверки ничего не говорит о том,
-насколько попытка была близка. Если цену однажды поднимут,
+насколько попытка была близка. Оба нарочно медленные, около 15 мс, и работают в
+отдельном потоке: поэтому их ждут через `await`, и поэтому сервер отвечает
+остальным, пока кто-то входит. Если цену однажды поднимут,
 `PasswordCheck(…).outdated()` скажет, какие хеши обновить при следующем входе.
 
 Ключи и пароли передаются как `SecretBytes` — ресурс, который не показывает
@@ -30534,6 +30537,7 @@ is a role`, раздел 4.7).
 | `runtime/network` | The native layer under net/dns, net/interface, net/tcp, net/udp and net/unix: the calls those modules make into the host runtime. |
 | `runtime/number_text` | The native layer under json, plist, strings and toml: the calls those modules make into the host runtime. |
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |
+| `runtime/password` | The native layer under crypto/password: Argon2id on a thread of its own, so that other tasks go on meanwhile. |
 | `runtime/pem` | The native layer under encoding/pem: the calls those modules make into the host runtime. |
 | `runtime/percent` | The native layer under url: percent-encoding of the components of a URL. |
 | `runtime/postgres` | The native layer under db/internal/postgres: the calls that module makes into the host runtime. |

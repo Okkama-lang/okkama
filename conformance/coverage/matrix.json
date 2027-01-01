@@ -24217,6 +24217,39 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.RUNTIME.PASSWORD",
+   "discrepancies": [],
+   "family": "Standard library: runtime",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/runtime/password.ok"
+   ],
+   "status": "informative",
+   "title": "std runtime/password public contract (no public declarations)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: module owns no public declarations"
+    },
+    "normal": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.RUNTIME.PEM",
    "discrepancies": [],
    "family": "Standard library: runtime",
@@ -31456,5 +31489,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "237c2cb3b3c87789bee70e23f234e45fdb84eff4a3d41d289de4e7fde966d9d9"
+ "suite_tree_sha256": "24444cbfd3fcc4eb47c440bda4aef12e2d0650908c635a797426768900b8966b"
 }

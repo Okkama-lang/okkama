@@ -1,3 +1,4 @@
+POST /login with a wrong password -> 401
 POST /login -> 303, cookie sid=…
 GET / -> 200 hi ada
 POST /notes without the token -> 403

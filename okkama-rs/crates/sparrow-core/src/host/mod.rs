@@ -15,6 +15,8 @@
 pub(crate) mod arena;
 // #1124: the providers of the host (files, sockets, DNS, TLS, SQLite, processes, the environment) and their
 // helpers are behind the feature `host`; the rest are pure and build for wasm32.
+#[cfg(feature = "host")]
+pub(crate) mod blocking;
 #[cfg(all(unix, feature = "host"))]
 pub(crate) mod file_lock;
 mod handle;

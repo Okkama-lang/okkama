@@ -112,7 +112,7 @@ const PURE: &[&str] = &[
     "runtime/collections", "runtime/compression", "runtime/csv", "runtime/db",
     "runtime/debug", "runtime/decimal", "runtime/diff", "runtime/digest", "runtime/hex",
     "runtime/host_crypto", "runtime/hpack", "runtime/html", "runtime/http", "runtime/idna",
-    "runtime/json", "runtime/layout", "runtime/math_aggregate", "runtime/net", "runtime/number_text", "runtime/pem", "runtime/percent",
+    "runtime/json", "runtime/layout", "runtime/math_aggregate", "runtime/net", "runtime/number_text", "runtime/password", "runtime/pem", "runtime/percent",
     "runtime/postgres",
     "runtime/public_suffix", "runtime/quoted_printable", "runtime/random_distribution", "runtime/regex",
     "runtime/secret", "runtime/single_byte", "runtime/statistics", "runtime/template", "runtime/testing",
@@ -265,7 +265,7 @@ mod tests {
         assert_eq!(total, Native::ALL.len());
         // A change to the table changes these counts: review its classification with it.
         let expected = [((AbiKind::Sync, Transport::Data), 231), ((AbiKind::Sync, Transport::Handle), 298),
-            ((AbiKind::Sync, Transport::Opaque), 6), ((AbiKind::Async, Transport::Data), 6),
+            ((AbiKind::Sync, Transport::Opaque), 6), ((AbiKind::Async, Transport::Data), 8),
             ((AbiKind::Async, Transport::Handle), 38)];
         assert_eq!(counts, expected.into_iter().collect());
         let mut roles = std::collections::BTreeMap::new();
@@ -283,7 +283,7 @@ mod tests {
         // #1737: the one native of runtime/html takes and gives text.
         // #1720: the six natives of runtime/digest: 2 use its handle, 4 publish it.
         // #1670: the three prefork natives take and give plain data (one is async), all host.
-        let roles_expected = [(HandleRole::None, 237), (HandleRole::Uses, 212), (HandleRole::Publishes, 106),
+        let roles_expected = [(HandleRole::None, 239), (HandleRole::Uses, 212), (HandleRole::Publishes, 106),
             (HandleRole::Closes, 18)];
         assert_eq!(roles, roles_expected.into_iter().collect());
         // #1180: the four log natives are stdio (log_drain the one async stdio native); rfc3339_text and
@@ -299,9 +299,10 @@ mod tests {
         // #1858: the check of a header field, and a map of strings that nothing asked for went.
         // #1886: four natives of runtime/single_byte for the charsets with a table.
         // #1888: what the connections of a TLS policy share is made by three natives; one more asks of a session.
+        // #1889: a password is hashed and checked by two async natives of data.
         // #1854: five natives of runtime/percent, text in and text or bytes out.
         // #1837: seven steps of a regex fewer, whole texts are one call. #1840: one native of pairs fewer.
-        let effects_expected = [(Effect::Pure, 332), (Effect::Stdio, 7), (Effect::Host, 234)];
+        let effects_expected = [(Effect::Pure, 334), (Effect::Stdio, 7), (Effect::Host, 234)];
         assert_eq!(effects, effects_expected.into_iter().collect());
     }
 
@@ -319,12 +320,14 @@ mod tests {
             assert!(types(signature).all(|ty| !mentions(ty, &|ty| *ty == Type::Any)), "{}", contract.native.symbol());
             // log_drain (#1180) only waits for the log writer: output, allowed wherever stderr is.
             let stdio = contract.native.symbol() == "runtime/stdio@1::log_drain/0" && contract.effect == Effect::Stdio;
-            assert!(contract.admission().is_ok() && (contract.effect == Effect::Host || stdio), "{}", contract.native.symbol());
+            // A password (#1889) is hashed on another thread and reaches nothing but the processors.
+            let computed = contract.native.module() == "runtime/password" && contract.effect == Effect::Pure;
+            assert!(contract.admission().is_ok() && (contract.effect == Effect::Host || stdio || computed), "{}", contract.native.symbol());
             assert_ne!(contract.handle, HandleRole::Closes, "{}", contract.native.symbol());
             *modules.entry(contract.native.module()).or_insert(0) += 1;
         }
         let expected = [("runtime/application", 2), ("runtime/database", 15), ("runtime/fs", 1),
-            ("runtime/fs_root", 1), ("runtime/network", 13), ("runtime/process", 5), ("runtime/signal", 1), ("runtime/stdio", 1),
+            ("runtime/fs_root", 1), ("runtime/network", 13), ("runtime/password", 2), ("runtime/process", 5), ("runtime/signal", 1), ("runtime/stdio", 1),
             ("runtime/time", 1), ("runtime/tls_transport", 4)];
         assert_eq!(modules, expected.into_iter().collect());
     }

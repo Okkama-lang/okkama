@@ -8,6 +8,36 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## Second pass, `crypto/password`: #1889. Done 2027-01-01
+
+**What was wrong.** Argon2id ran on the thread of the program, some 14 ms for each hash and each check. While one user signed in, a server worker
+answered nobody else. `PasswordHash.string()` gave another text at every call and did slow work, which a `string()` must not.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `PasswordHash("…").string()` | `await PasswordHash("…").stored()` |
+| `PasswordCheck(stored, "…").matches()` | `await PasswordCheck(stored, "…").matches()` |
+
+`Argon2Policy`, `outdated()` and the errors are as before, and so are the stored texts.
+
+**Natives.** `runtime/password`: `hash` and `matches`, both async. The work is that of `argon2-phc` and `argon2-verify` in `okkama-native`, on Tokio's blocking
+pool (`host/blocking.rs`, shared with the DNS lookups). The playground has no threads and does it in place. No permission is needed.
+
+**Speed.** One server process, 12 processors, default cost; a client asks for a small page every 2 ms while others sign in.
+
+| Signing in at once | Sign-ins a second, before | now | The other request, median, before | now | 99 %, before | now |
+|---|---|---|---|---|---|---|
+| 1 | 71 | 70 | 11.2 ms | 0.15 ms | 12.4 ms | 0.31 ms |
+| 4 | 72 | 256 | 53 ms | 0.20 ms | 56 ms | 0.36 ms |
+| 16 | 75 | 518 | 223 ms | 1.7 ms | 834 ms | 8.1 ms |
+
+**Decided.**
+- There is only the async way: a sync one beside it would be the trap again.
+- As many run at once as the host has processors, in each process; the rest wait. That bounds the memory too, 19 MiB for each at the default cost.
+- One that has begun runs to its end although nobody waits for it any more. One that waits for its turn is dropped.
+
 ## Second pass, `net/tls`: #1888. Done 2027-01-01
 
 **What was wrong.** Every connection, of a client and of a server, made its own configuration, read the key of the server again, and for a client the

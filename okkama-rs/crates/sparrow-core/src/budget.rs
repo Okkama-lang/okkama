@@ -170,7 +170,7 @@ const PURE: &[&str] = &[
     "runtime/decimal", "runtime/diff", "runtime/digest", "runtime/hex", "runtime/host_crypto",
     "runtime/html",
     "runtime/hpack", "runtime/idna", "runtime/json",
-    "runtime/http", "runtime/layout", "runtime/math_aggregate", "runtime/net", "runtime/number_text", "runtime/pem", "runtime/percent", "runtime/postgres",
+    "runtime/http", "runtime/layout", "runtime/math_aggregate", "runtime/net", "runtime/number_text", "runtime/password", "runtime/pem", "runtime/percent", "runtime/postgres",
     "runtime/public_suffix", "runtime/quoted_printable", "runtime/random_distribution",
     "runtime/regex", "runtime/secret", "runtime/single_byte", "runtime/statistics",
     "runtime/template", "runtime/testing", "runtime/time_zone", "runtime/tls_settings",

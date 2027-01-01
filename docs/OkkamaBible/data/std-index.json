@@ -1021,6 +1021,10 @@
     "The low-level bulk ordering boundary used by collections/ordering."
    ],
    [
+    "runtime/password",
+    "The native layer under crypto/password: Argon2id on a thread of its own, so that other tasks go on meanwhile."
+   ],
+   [
     "runtime/pem",
     "The native layer under encoding/pem: the calls those modules make into the host runtime."
    ],

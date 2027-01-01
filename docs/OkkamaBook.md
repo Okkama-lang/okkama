@@ -5382,8 +5382,9 @@ implementations.
   `stored.matches(supplied)`. `SecretBytes(32)` is a new random key.
 - `Hmac(key, message)` answers `hex()`, `bytes()` and `matches(tag)`, in
   constant time.
-- `PasswordHash("…").string()` is what to store of a password, and
-  `PasswordCheck(stored, "…").matches()` checks an attempt.
+- `await PasswordHash("…").stored()` is what to store of a password, and
+  `await PasswordCheck(stored, "…").matches()` checks an attempt. Each takes some
+  15 ms on a thread of its own, so a server answers others meanwhile.
 - A cipher such as `XChaCha20Poly1305(key)` answers `sealed(text)` and
   `opened_text(sealed)`. It keeps a fresh nonce in front of every message, and
   opening throws `CryptoError.authentication_failed` on any change.
