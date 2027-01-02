@@ -1,5 +1,10 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## An unstable version names the build (the owner, 2027-01-02; #1971)
+
+`0.13-20270102-1`: the line, the day of the build, its number on that day. No `dev` and no `.0`. Nightlies and the builds of a machine are counted
+apart, and `--version` names the commit of each. A release keeps `X.Y.Z`, which a tag must match.
+
 ## A connection that broke off is no failure of the listener (#1940, #1941; 0.12.9)
 
 The runtime leaves such a connection out instead of reporting it: no caller of `accept` can do anything else, and one that forgets to

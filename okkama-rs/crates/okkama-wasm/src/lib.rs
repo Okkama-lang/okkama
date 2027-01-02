@@ -826,7 +826,7 @@ pub fn version() -> String {
     keep_panics();
     let bytes: usize = bundle::FILES.iter().map(|(_, text)| text.len()).sum();
     json!({
-        "version": env!("CARGO_PKG_VERSION"), "stdModules": bundle::FILES.len(), "stdBytes": bytes,
+        "version": okkama_build_info::VERSION, "stdModules": bundle::FILES.len(), "stdBytes": bytes,
         "passes": lowering::PASSES,
     })
     .to_string()

@@ -72,6 +72,9 @@ TARGET="$ROOT/okkama-rs/target/release"
 
 if [[ $BUILD -eq 1 ]]; then
     say "building (make build)"
+    # Its own version, of the unstable line the next of this day (#1971).
+    OKKAMA_BUILD_VERSION="${OKKAMA_BUILD_VERSION:-$(cat "$LIB/VERSION" 2>/dev/null | "$ROOT/tools/build-version.sh")}"
+    export OKKAMA_BUILD_VERSION
     make -C "$ROOT" build
 fi
 

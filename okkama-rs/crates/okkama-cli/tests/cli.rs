@@ -986,7 +986,7 @@ fn help_and_version() {
 /// #1500: `-v` is the version, `--version` (and `-V`) also what the binary was built from and its std.
 #[test]
 fn the_version_is_short_or_says_what_was_built() {
-    let short = format!("okkama {}\n", env!("CARGO_PKG_VERSION"));
+    let short = format!("okkama {}\n", okkama_build_info::VERSION);
     assert_eq!(stdout(&run(&["-v"])), short);
     let full = stdout(&run(&["--version"]));
     let std = full.strip_prefix(&okkama_build_info::full("okkama")).unwrap_or_else(|| panic!("{full}"));

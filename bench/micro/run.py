@@ -204,8 +204,11 @@ def version_check(revision, actual):
     expected = revision_version(revision)
     if expected is None:
         return {'status': 'UNVERIFIED', 'reason': 'revision manifest unavailable locally'}
+    # A build of the unstable line, 0.13.0 in the manifest, is named by its day: 0.13-20270102-1 (#1971).
+    unstable = re.fullmatch(r'(\d+\.\d*[13579])\.0', expected)
+    named = re.escape(unstable[1]) + r'(-\d{8}(-\d+)?)?' if unstable else re.escape(expected)
     # The version is the first line; since 0.10.0 the lines after it say what the binary was built from (#1500, #1547).
-    return {'status': 'MATCH' if actual.split('\n', 1)[0].rstrip() == 'okkama ' + expected else 'MISMATCH',
+    return {'status': 'MATCH' if re.fullmatch('okkama ' + named, actual.split('\n', 1)[0].rstrip()) else 'MISMATCH',
             'expected': 'okkama ' + expected, 'actual': actual}
 
 

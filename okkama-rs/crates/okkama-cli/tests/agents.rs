@@ -24,7 +24,7 @@ fn help_points_agents_to_the_agents_command() {
 fn the_entry_page_names_the_workflow_std_and_every_section() {
     let (code, page, _) = agents(&[]);
     assert_eq!(code, Some(0));
-    assert!(page.starts_with(&format!("# Okkama for AI agents (okkama {})", env!("CARGO_PKG_VERSION"))), "{page}");
+    assert!(page.starts_with(&format!("# Okkama for AI agents (okkama {})", okkama_build_info::VERSION)), "{page}");
     for needle in ["okkama check", "okkama fmt -w", "okkama lint", "okkama run -t", "okkama man -k"] {
         assert!(page.contains(needle), "{needle}: {page}");
     }
@@ -34,7 +34,7 @@ fn the_entry_page_names_the_workflow_std_and_every_section() {
     }
     let (code, json, _) = agents(&["--format", "json"]);
     assert_eq!(code, Some(0));
-    assert!(json.starts_with(&format!("{{\"okkama\":\"{}\"", env!("CARGO_PKG_VERSION"))), "{json}");
+    assert!(json.starts_with(&format!("{{\"okkama\":\"{}\"", okkama_build_info::VERSION)), "{json}");
     let json: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(json["sections"], serde_json::json!(["language", "style", "workflow", "std", "design", "layout", "idioms", "evaluate"]));
     assert_eq!(json["checklists"]["design"], serde_json::json!(ids("AD", 9)));
@@ -315,7 +315,7 @@ fn init_writes_once_refuses_to_overwrite_and_checks_its_version() {
     let (code, out, _) = agents(&["init", path, "--claude"]);
     assert_eq!(code, Some(0), "{out}");
     let written = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
-    assert!(written.starts_with(&format!("<!-- written by `okkama agents init`, okkama {} -->", env!("CARGO_PKG_VERSION"))));
+    assert!(written.starts_with(&format!("<!-- written by `okkama agents init`, okkama {} -->", okkama_build_info::LINE)));
     for route in [
         "okkama man -k QUERY",
         "okkama agents language",
@@ -1027,7 +1027,8 @@ fn a_reader_with_a_clipping_tool_reaches_every_guide() {
     let mut seen = std::collections::BTreeSet::new();
     let mut whole = std::collections::BTreeSet::new();
     while let Some(command) = waiting.pop() {
-        if !seen.insert(command.clone()) {
+        // `init` shows nothing, it writes into the directory it runs in.
+        if command == "okkama agents init" || !seen.insert(command.clone()) {
             continue;
         }
         let args: Vec<&str> = command.split(' ').skip(2).collect();

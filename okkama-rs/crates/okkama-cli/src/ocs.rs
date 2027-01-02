@@ -134,7 +134,7 @@ impl Reply {
         let _ = writeln!(
             out,
             "  \"adapter\": {{\"name\": \"okkama-rs\", \"version\": {}}},",
-            quote(env!("CARGO_PKG_VERSION"))
+            quote(okkama_build_info::VERSION)
         );
         let _ = writeln!(out, "  \"mode\": {},", quote(&self.mode));
         let _ = writeln!(out, "  \"outcome\": {},", quote(self.outcome));

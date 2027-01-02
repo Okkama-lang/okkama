@@ -178,7 +178,7 @@ fn repl(limits: sparrow_core::budget::Limits) -> ExitCode {
     crate::provide_icu();
     let mut input = Input::new(".okkama_history");
     if input.is_terminal() {
-        println!("okkama {} REPL (Sparrow) — :help for commands", env!("CARGO_PKG_VERSION"));
+        println!("okkama {} REPL (Sparrow) — :help for commands", okkama_build_info::VERSION);
     }
     let mut session = Session { limits, ..Session::default() };
     let mut text = String::new();

@@ -1,13 +1,17 @@
 //! What a toolchain binary was built from (#1500): the commit, whether its sources were as committed, the cargo
 //! profile and the compiler. `build.rs` records the facts when the binary is built; a fact it cannot find is
-//! `unknown`. No build time, user name or path of the build machine is recorded.
+//! `unknown`. No user name or path of the build machine is recorded, and no time but the day in the version of an
+//! unstable build (#1971).
 
 pub mod arguments;
 #[cfg(test)]
 mod probe;
 
-/// The version of every crate of the workspace.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// A stable release is `0.12.9`. An unstable build is named by its day and its number on that day, `0.13-20270102-1`
+/// (#1971); one that nobody numbered has the day of its commit, `0.13-20270102`.
+pub const VERSION: &str = env!("OKKAMA_BUILD_VERSION");
+/// What `VERSION` is a build of, for a text that holds for all of them: `0.12.9`, or `0.13`.
+pub const LINE: &str = env!("OKKAMA_BUILD_LINE");
 /// The full commit hash, or empty when the sources had no Git metadata.
 pub const COMMIT: &str = env!("OKKAMA_BUILD_COMMIT");
 /// `clean`, `modified` or `unknown`.
@@ -33,7 +37,7 @@ pub fn full(program: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::probe::{Source, compiler, head_files, profile, source, sources};
+    use super::probe::{Source, compiler, day, head_files, line, profile, source, sources, version};
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
@@ -121,6 +125,37 @@ mod tests {
         outer.git(&["commit", "-qm", "another project"]);
         outer.tree();
         assert_eq!(outer.source(), unknown);
+    }
+
+    #[test]
+    fn an_unstable_build_is_named_by_its_day() {
+        let (given, day) = ("0.13-20270102-3", Some("20270101"));
+        assert_eq!(version("0.13.0", given, day).unwrap(), given);
+        assert_eq!(version("0.13.0", "", day).unwrap(), "0.13-20270101");
+        assert_eq!(version("0.13.0", "", None).unwrap(), "0.13");
+        assert_eq!(line("0.13.0"), "0.13");
+        // A release is its number, and so is a pre-release that has a name of its own.
+        for package in ["0.12.9", "0.14.0", "1.0.0", "0.13.0-alpha.1"] {
+            assert_eq!(version(package, "", day).unwrap(), package);
+            assert_eq!(version(package, package, day).unwrap(), package);
+            assert_eq!(line(package), package);
+        }
+        // A name left over from another build.
+        assert!(version("0.14.0", given, day).is_err());
+        assert!(version("0.15.0", given, day).is_err());
+        assert!(super::VERSION.starts_with(super::LINE));
+    }
+
+    #[test]
+    fn the_day_of_a_commit_is_that_of_utc() {
+        let repo = Scratch::new("day");
+        repo.tree();
+        repo.git(&["init", "-q"]);
+        repo.git(&["add", "."]);
+        let commit = Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"])
+            .arg("-C").arg(&repo.0).args(["commit", "-qm", "one"]).env("GIT_COMMITTER_DATE", "2027-01-02T01:30:00+0300").status();
+        assert!(commit.unwrap().success());
+        assert_eq!(day(&repo.0).as_deref(), Some("20270101"));
     }
 
     #[test]

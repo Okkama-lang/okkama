@@ -2088,7 +2088,7 @@ fn env_command(args: &[String]) -> Outcome {
         .and_then(|exe| std::fs::canonicalize(exe).ok());
     let mut text = format!(
         "okkama {}\nplatform  {platform}\nbinary    {}\nstd       {}\nicu       {}\n",
-        env!("CARGO_PKG_VERSION"),
+        okkama_build_info::VERSION,
         found(exe),
         found(Some(stdlib)),
         found(icu),

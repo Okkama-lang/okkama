@@ -1,8 +1,8 @@
 # Пакеты Okkama: tar.gz для всех платформ, .pkg (macOS) и .deb (Linux); VSIX расширения VS Code (vscode.yml, #1398).
 #
-# - push в develop (слияние в песочницу): ночная сборка — пакеты версии
-#   `<версия>-nightly.<дата>.<sha>`, пре-релиз `okkama-nightly-ГГГГ-ММ-ДД`;
-#   повторное слияние в тот же день заменяет сборку дня, хранятся 14 последних;
+# - push в develop (слияние в песочницу): ночная сборка — пакеты версии 0.13-ГГГГММДД-N
+#   (N — номер сборки за день, tools/build-version.sh, #1971), пре-релиз
+#   `okkama-nightly-ГГГГММДД-N`; хранятся 14 последних;
 # - тег vX.Y.Z: релиз X.Y.Z (тег обязан совпадать с версией в Cargo.toml);
 # - вручную (workflow_dispatch): только артефакты сборки.
 #
@@ -27,8 +27,39 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # One name for everything this run builds (#1971): X.Y.Z of a tag, the next number of the day otherwise.
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Version
+        id: version
+        run: |
+          base="$(sed -n 's/^version = "\(.*\)"/\1/p' okkama-rs/Cargo.toml | head -1)"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            if [[ "${GITHUB_REF_NAME#v}" != "$base" ]]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match version $base in okkama-rs/Cargo.toml"
+              exit 1
+            fi
+            version="$base"
+          else
+            taken="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName')"
+            version="$(tools/build-version.sh <<< "$taken")"
+          fi
+          echo "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   build:
     name: ${{ matrix.platform }}
+    needs: version
+    env:
+      OKKAMA_BUILD_VERSION: ${{ needs.version.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
@@ -75,19 +106,6 @@ jobs:
             okkama-rs/target
           key: packages-${{ matrix.target }}-${{ hashFiles('okkama-rs/Cargo.lock') }}
           restore-keys: packages-${{ matrix.target }}-
-      - name: Version
-        id: version
-        run: |
-          base="$(sed -n 's/^version = "\(.*\)"/\1/p' okkama-rs/Cargo.toml | head -1)"
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            if [[ "${GITHUB_REF_NAME#v}" != "$base" ]]; then
-              echo "::error::tag $GITHUB_REF_NAME does not match version $base in okkama-rs/Cargo.toml"
-              exit 1
-            fi
-            echo "version=$base" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=$base-nightly.$(date -u +%Y%m%d).$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
-          fi
       # The third-party inventory covers every crate linked into the release binaries and the committed
       # THIRD-PARTY-NOTICES is current; a new dependency without a known licence or text fails here (#1341).
       - name: Third-party notices
@@ -101,7 +119,7 @@ jobs:
       - name: Build against glibc 2.17
         if: matrix.manylinux
         run: |
-          docker run --rm -v "$PWD:/w" -w /w -v "$HOME/.cargo/registry:/root/.cargo/registry" \
+          docker run --rm -e OKKAMA_BUILD_VERSION -v "$PWD:/w" -w /w -v "$HOME/.cargo/registry:/root/.cargo/registry" \
             ${{ matrix.manylinux }} bash -euc '
               curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal \
                 --default-toolchain "$(cat tools/release-toolchain.txt)"
@@ -119,7 +137,7 @@ jobs:
         run: >
           tools/package.sh
           ${{ matrix.manylinux && '--no-build' || format('--target {0}', matrix.target) }}
-          --installer --version ${{ steps.version.outputs.version }} --out dist
+          --installer --out dist
       # Every package installs the licence texts of tools/package-licenses.txt byte for byte (#1340): the tar.gz
       # in the archive and after install.sh --prefix into a clean prefix, the .pkg payload, the .deb's copyright,
       # the .rpm's %license files, the symbols archive beside its binaries (#1341).
@@ -142,17 +160,17 @@ jobs:
           # and budget polls in machine code.
           run env SPARROW_CORE_GC_STRESS=1 "$bin/okkama" run okkama-rs/examples/hello.ok
           run "$bin/okkama" run --max-steps 1000000000 okkama-rs/tools/pgo/workloads/02-calls/main.ok
-          # Each binary names the commit it was built from, as committed, and its profile (#1500).
+          # Each binary names its version and the commit it was built from, as committed, and its profile (#1500).
           for program in okkama sparrow blade; do
             run "$bin/$program" --version | tee version.txt
+            grep -qx "$program $OKKAMA_BUILD_VERSION" version.txt
             grep -qx "commit    $(git rev-parse HEAD)" version.txt
             grep -qx "tree      clean" version.txt
             grep -qx "profile   release" version.txt
           done
           # The language server as the VS Code extension starts it (#1398): the installation's own std, this
           # release's version, diagnostics without missing-docs (#1382), hover, symbols, formatting, clean exit.
-          version="${{ steps.version.outputs.version }}"
-          python3 tools/vscode/lsp-smoke.py --expect-version "${version%-nightly.*}" -- ${{ matrix.emulate }} "$bin/okkama"
+          python3 tools/vscode/lsp-smoke.py --expect-version "$OKKAMA_BUILD_VERSION" -- ${{ matrix.emulate }} "$bin/okkama"
       # Install the packages where v0.5.3's did not (glibc 2.26-2.34, #485)
       # and where they did, and run from /usr.
       - name: Install test
@@ -193,7 +211,10 @@ jobs:
   # One platform-independent VSIX of the VS Code extension and its checksum, published with the packages, and the
   # release notes' section about it (#1398).
   vscode:
+    needs: version
     uses: ./.github/workflows/vscode.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
 
   # F5 as a user presses it (#1871): this run's extension and package in the oldest VS Code the extension names
   # (`engines`), with the installation's own std.
@@ -224,7 +245,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: [build, gate, vscode, debugger]
+    needs: [version, build, gate, vscode, debugger]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -266,16 +287,18 @@ jobs:
           minor="$(cut -d. -f2 <<< "$version")"
           if (( minor % 2 != 0 )); then echo "$version is of the unstable line"; exit 0; fi
           gh workflow run marketplace.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f version="$version"
-      # Trunk-based flow (owner, 2026-11-27): a merge into develop is a nightly build, one pre-release per day,
-      # okkama-nightly-YYYY-MM-DD; a second merge the same day replaces that day's; the last 14 are kept.
+      # Trunk-based flow (owner, 2026-11-27): a merge into develop is a nightly build, the pre-release
+      # okkama-nightly-YYYYMMDD-N of its version (#1971); the last 14 are kept.
       - name: Nightly
         if: github.ref == 'refs/heads/develop'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          name="okkama-nightly-$(date -u +%Y-%m-%d)"
-          gh release delete nightly --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          name="okkama-nightly-${VERSION#*-}"
+          # What a failed attempt of this very run left.
           gh release delete "$name" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$name" dist/* --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
-            --target "$GITHUB_SHA" --title "$name" \
+            --target "$GITHUB_SHA" --title "Okkama $VERSION" \
             --notes "Nightly build of develop at $GITHUB_SHA. Unstable: use a tagged release for anything real. For action delegation, replace uses with by after the signature (#1794)."
           gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,createdAt \
             --jq '[.[] | select(.tagName | startswith("okkama-nightly-"))] | sort_by(.createdAt) | reverse | .[14:][] | .tagName' |

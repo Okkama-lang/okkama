@@ -14,6 +14,10 @@ on:
         description: Branch, tag or commit to build (default the calling run's)
         type: string
         default: ""
+      version:
+        description: The version of Okkama it is published with (default one of tools/build-version.sh)
+        type: string
+        default: ""
   workflow_dispatch:
 
 jobs:
@@ -29,11 +33,12 @@ jobs:
         with:
           node-version: 24.11.0
       # The release's version, as packages.yml names its packages: X.Y.Z on a tag (which must match Cargo.toml),
-      # X.Y.Z-nightly.DATE.SHA otherwise.
+      # the caller's otherwise.
       - name: Version
         id: version
         env:
           INPUT_REF: ${{ inputs.ref }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           base="$(sed -n 's/^version = "\(.*\)"/\1/p' okkama-rs/Cargo.toml | head -1)"
           if [[ "$GITHUB_REF_TYPE" == "tag" && -z "$INPUT_REF" ]]; then
@@ -43,7 +48,7 @@ jobs:
             fi
             echo "version=$base" >> "$GITHUB_OUTPUT"
           else
-            echo "version=$base-nightly.$(date -u +%Y%m%d).$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+            echo "version=${INPUT_VERSION:-$(tools/build-version.sh < /dev/null)}" >> "$GITHUB_OUTPUT"
           fi
           echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "extension=$(node -p 'require("./vscode-okkama/package.json").version')" >> "$GITHUB_OUTPUT"

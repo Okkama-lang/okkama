@@ -2382,6 +2382,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- An unstable build has a version that names it: `0.13-20270102-1`, the line, the day and the number of the build on that day, instead of
+  `0.13.0-dev` (#1971). Nightly packages carry it, their pre-releases are `okkama-nightly-20270102-1`, and a second build of a day no longer
+  replaces the first. `make install` numbers the builds of your machine. A plain `cargo build` has the day of its commit and no number. Releases
+  are `0.12.9` as before.
 - **A debugger (#1859).** Press F5 in VS Code: a file, its tests or a Blade project runs with breakpoints, steps over, into and out of
   actions, the stack, and the variables of each action with their fields and items. A program that waits for a timer or a request can be
   paused, a web server too. It stops when it ends with an error that nothing caught, and on request where any error arises. An object is

@@ -288,7 +288,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/lsp/source_set.rs` 108 — The files `okkama lsp` and `okkama lint` analyse with a file as one module (#1399, #1640).
 - `okkama-cli/src/lsp/template.rs` 702 — Virtual template modules and the generator's scalar source map (#1624).
 
-## other — 105 files, 33935 lines
+## other — 105 files, 33985 lines
 
 - `blade/src/generate.rs` 464 — Trusted, incremental package code generators (#1621).
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
@@ -302,10 +302,10 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `blade/src/toolchain.rs` 578 — The toolchain behind a build (#1080, #1087): the `okkama` Blade runs, its
 - `blade/src/version.rs` 119 — Package versions and version requirements.
 - `blade-cli/src/main.rs` 7
-- `okkama-build-info/build.rs` 19 — Records what the binaries are built from (#1500); `src/probe.rs` says how each fact is found.
+- `okkama-build-info/build.rs` 24 — Records what the binaries are built from (#1500); `src/probe.rs` says how each fact is found.
 - `okkama-build-info/src/arguments.rs` 40 — The arguments of a toolchain command (#1692). The tool reads its own options and file names as text; what the
-- `okkama-build-info/src/lib.rs` 127 — What a toolchain binary was built from (#1500): the commit, whether its sources were as committed, the cargo
-- `okkama-build-info/src/probe.rs` 75 — How the facts of a build are found. The build script runs it, and the tests of this crate too.
+- `okkama-build-info/src/lib.rs` 155 — What a toolchain binary was built from (#1500): the commit, whether its sources were as committed, the cargo
+- `okkama-build-info/src/probe.rs` 92 — How the facts of a build are found. The build script runs it, and the tests of this crate too.
 - `okkama-ext/src/__private.rs` 353 — Macro support, not an independent extension API.
 - `okkama-ext/src/bytes.rs` 200 — #1300: large `@byte` values without a copy on the VM thread, over the extras' revision 2.
 - `okkama-ext/src/extras.rs` 96 — What a newer host offers beyond ABI 1 (#1321).

@@ -225,7 +225,7 @@ pub fn version() -> String {
     let groups: Vec<String> = PLAYGROUND.groups.iter().map(|group| format!("{group:?}")).collect();
     let line = |what: Exhausted| format!("{}\n", what.message());
     json!({
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": okkama_build_info::VERSION,
         "profile": {
             "name": PLAYGROUND.name, "groups": groups, "steps": PLAYGROUND.steps, "memory": PLAYGROUND.memory,
             "output": PLAYGROUND.output, "interrupted": line(Exhausted::Interrupted), "stopped": STOPPED,

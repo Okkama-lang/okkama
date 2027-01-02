@@ -194,6 +194,11 @@ class VersionTests(unittest.TestCase):
             self.assertEqual(result['status'], 'MISMATCH')
             self.assertEqual(result['expected'], 'okkama 0.6.3')
             self.assertEqual(result['actual'], 'okkama 0.6.2')
+        with patch.object(run, 'revision_version', return_value='0.13.0'):
+            self.assertEqual(run.version_check('commit', 'okkama 0.13-20270102-1\ncommit    abc')['status'], 'MATCH')
+            self.assertEqual(run.version_check('commit', 'okkama 0.13-20270102')['status'], 'MATCH')
+            self.assertEqual(run.version_check('commit', 'okkama 0.12.9')['status'], 'MISMATCH')
+            self.assertEqual(run.version_check('commit', 'okkama 0.15-20270102-1')['status'], 'MISMATCH')
         with patch.object(run, 'revision_version', return_value=None):
             self.assertEqual(run.version_check('missing', 'okkama 0.6.3')['status'], 'UNVERIFIED')
 

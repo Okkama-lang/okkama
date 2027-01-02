@@ -37,7 +37,7 @@ pub fn sources(root: &Path) -> Vec<String> {
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git").arg("--no-optional-locks").arg("-C").arg(root).args(args).output().ok()?;
+    let output = Command::new("git").env("TZ", "UTC").arg("--no-optional-locks").arg("-C").arg(root).args(args).output().ok()?;
     output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim_end().to_string())
 }
 
@@ -50,6 +50,30 @@ pub fn source(root: &Path, paths: &[String]) -> Source {
     status.extend(paths.iter().map(String::as_str));
     let modified = commit.as_ref().and_then(|_| git(root, &status)).map(|changes| !changes.is_empty());
     Source { commit, modified }
+}
+
+/// The day of the commit, `20270102`.
+pub fn day(root: &Path) -> Option<String> {
+    git(root, &["log", "-1", "--format=%cd", "--date=format-local:%Y%m%d"])
+}
+
+/// What all the builds of `package`, the version in Cargo.toml, have in common: `0.13` of an unstable 0.13.0 — an odd
+/// minor is unstable and has no releases — and otherwise the version itself.
+pub fn line(package: &str) -> &str {
+    let unstable = |line: &&str| line.split_once('.').and_then(|(_, minor)| minor.parse::<u32>().ok()).is_some_and(|minor| minor % 2 == 1);
+    package.strip_suffix(".0").filter(unstable).unwrap_or(package)
+}
+
+/// The version of a build: the one it was `given`, or a name without a number for an unstable one that has none.
+pub fn version(package: &str, given: &str, day: Option<&str>) -> Result<String, String> {
+    let line = line(package);
+    match (given, day) {
+        ("", _) if line == package => Ok(package.to_string()),
+        ("", Some(day)) => Ok(format!("{line}-{day}")),
+        ("", None) => Ok(line.to_string()),
+        _ if given == package || line != package && given.strip_prefix(line).is_some_and(|rest| rest.starts_with('-')) => Ok(given.to_string()),
+        _ => Err(format!("OKKAMA_BUILD_VERSION={given} is not a version of {package} (okkama-rs/Cargo.toml)")),
+    }
 }
 
 /// The files of Git that change when HEAD moves, so that the next build records the new commit.

@@ -33,6 +33,9 @@ all: build
 # RUSTFLAGS replaces okkama-rs/.cargo/config.toml, so a release build repeats its frame pointers (#930).
 RELEASE_CFG ?= --cfg okkama_release -C force-frame-pointers=yes
 
+# A build that is installed has a version of its own (#1971): of the unstable line the next of this day, 0.13-20270102-1.
+install install-pgo: export OKKAMA_BUILD_VERSION = $(shell cat "$(PREFIX)/lib/okkama/VERSION" 2>/dev/null | tools/build-version.sh)
+
 build:
 	cd $(RS) && RUSTFLAGS="$$RUSTFLAGS $(RELEASE_CFG)" $(CARGO) build --release -p okkama-cli -p sparrow-cli -p blade-cli
 

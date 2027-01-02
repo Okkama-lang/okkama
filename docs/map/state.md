@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## The version of an unstable build (2027-01-02; #1971)
+
+- `0.13-20270102-1`: made by `tools/build-version.sh` from `okkama-rs/Cargo.toml` (`0.13.0`; an odd minor with patch 0 is unstable) and the names already taken,
+  given to the build as `OKKAMA_BUILD_VERSION`, checked and recorded by `okkama-build-info` (`VERSION`, `LINE`). Callers: the job `version` of `packages.yml`,
+  `make install`, `make install-pgo`, `install.sh`, `tools/package.sh`. Without the variable: `0.13-DAY` with the day of the commit.
+- A program of the toolchain says `okkama_build_info::VERSION`, never `CARGO_PKG_VERSION`. A text for every build of a line uses `LINE` (the stamp of `okkama agents init`).
+
 ## 0.12.9 is released (2027-01-02)
 
 - v0.12.9: #1931, #1933, #1935, #1936, #1939, #1940, #1941. Released with seven tickets and not ten: #1940 and #1941 let a client stop a web server.

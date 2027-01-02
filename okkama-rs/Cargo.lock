@@ -177,7 +177,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
 name = "blade"
-version = "0.13.0-dev"
+version = "0.13.0"
 dependencies = [
  "okkama-build-info",
  "okkama-compiler",
@@ -190,7 +190,7 @@ dependencies = [
 
 [[package]]
 name = "blade-cli"
-version = "0.13.0-dev"
+version = "0.13.0"
 dependencies = [
  "blade",
  "okkama-build-info",
@@ -1206,11 +1206,11 @@ dependencies = [
 
 [[package]]
 name = "okkama-build-info"
-version = "0.13.0-dev"
+version = "0.13.0"
 
 [[package]]
 name = "okkama-cli"
-version = "0.13.0-dev"
+version = "0.13.0"
 dependencies = [
  "blade",
  "lsp-server",
@@ -1234,7 +1234,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-compiler"
-version = "0.13.0-dev"
+version = "0.13.0"
 dependencies = [
  "okkama-devtrace",
  "okkama-runtime-core",
@@ -1246,7 +1246,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-devtrace"
-version = "0.13.0-dev"
+version = "0.13.0"
 
 [[package]]
 name = "okkama-ext"
@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-native"
-version = "0.13.0-dev"
+version = "0.13.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -1303,11 +1303,11 @@ dependencies = [
 
 [[package]]
 name = "okkama-persistent"
-version = "0.13.0-dev"
+version = "0.13.0"
 
 [[package]]
 name = "okkama-port"
-version = "0.13.0-dev"
+version = "0.13.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1315,14 +1315,14 @@ dependencies = [
 
 [[package]]
 name = "okkama-runtime-abi"
-version = "0.13.0-dev"
+version = "0.13.0"
 dependencies = [
  "okkama-ext-abi",
 ]
 
 [[package]]
 name = "okkama-runtime-core"
-version = "0.13.0-dev"
+version = "0.13.0"
 dependencies = [
  "brotli",
  "crc32fast",
@@ -1346,15 +1346,16 @@ dependencies = [
 
 [[package]]
 name = "okkama-sparrow"
-version = "0.13.0-dev"
+version = "0.13.0"
 dependencies = [
  "okkama-runtime-abi",
 ]
 
 [[package]]
 name = "okkama-wasm"
-version = "0.13.0-dev"
+version = "0.13.0"
 dependencies = [
+ "okkama-build-info",
  "okkama-compiler",
  "okkama-runtime-core",
  "okkama-sparrow",
@@ -1921,7 +1922,7 @@ dependencies = [
 
 [[package]]
 name = "sparrow-cli"
-version = "0.13.0-dev"
+version = "0.13.0"
 dependencies = [
  "mimalloc",
  "okkama-allocation-counter",
@@ -1933,7 +1934,7 @@ dependencies = [
 
 [[package]]
 name = "sparrow-core"
-version = "0.13.0-dev"
+version = "0.13.0"
 dependencies = [
  "aliasable",
  "cranelift-codegen",
@@ -1971,8 +1972,9 @@ dependencies = [
 
 [[package]]
 name = "sparrow-wasm"
-version = "0.13.0-dev"
+version = "0.13.0"
 dependencies = [
+ "okkama-build-info",
  "okkama-runtime-core",
  "okkama-sparrow",
  "serde_json",

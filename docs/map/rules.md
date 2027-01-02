@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (169)
+## Tags in one layer (172)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BAD_VALUE — other: `host.rs`
@@ -28,7 +28,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - BLADE_OKKAMA — other: `project.rs`
 - CARGO_CFG_TARGET_ARCH — other: `okkama-wasm/build.rs`
 - CARGO_ENCODED_RUSTFLAGS — other: `okkama-build-info/build.rs`
-- CARGO_PKG_VERSION — other: `lib.rs`, `lib.rs`, `lib.rs`
+- CARGO_PKG_VERSION — other: `okkama-build-info/build.rs`
 - CHACHA20_POLY1305_SHA256 — sparrow: `host/native_tls.rs`
 - CHACHA20_POLY1305_SHA384 — sparrow: `host/native_tls.rs`
 - D04 — front: `analysis/thir.rs`
@@ -41,6 +41,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - EQUAL_EQUAL — front: `syntax/token.rs`
 - GH09_LOOKUP_N — sparrow: `heap.rs`
 - GIT_ALLOW_PROTOCOL — other: `install.rs`
+- GIT_COMMITTER_DATE — other: `lib.rs`
 - GIT_TERMINAL_PROMPT — other: `install.rs`
 - GREATER_EQUAL — front: `syntax/token.rs`
 - HOST_TEST_UNSET_SWITCH_1116 — compiler: `host.rs`
@@ -58,9 +59,11 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - NUMBER_OF_PROCESSORS — other: `native/host.rs`
 - OKKAMA_ARRAYS — other: `heap.rs`
 - OKKAMA_BUILD_COMMIT — other: `lib.rs`
+- OKKAMA_BUILD_LINE — other: `lib.rs`
 - OKKAMA_BUILD_PROFILE — other: `lib.rs`
 - OKKAMA_BUILD_RUSTC — other: `lib.rs`
 - OKKAMA_BUILD_TREE — other: `lib.rs`
+- OKKAMA_BUILD_VERSION — other: `okkama-build-info/build.rs`, `lib.rs`
 - OKKAMA_DEV — devtrace: `lib.rs`
 - OKKAMA_DEV_OUT — devtrace: `lib.rs`
 - OKKAMA_DUMP_INVALID_IR — lower: `lowering/mod.rs`

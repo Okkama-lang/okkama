@@ -4,11 +4,12 @@
 #
 #     tools/package.sh                                  # платформа этой машины
 #     tools/package.sh --target x86_64-apple-darwin     # кросс-сборка cargo
-#     tools/package.sh --no-build --out dist --version 0.1.0-nightly.20261029
+#     tools/package.sh --no-build --out dist --version 0.13-20270102-1
 #     tools/package.sh --man-pages                      # добавить страницы std(3ok)
 #     tools/package.sh --installer                      # ещё .pkg (macOS) или .deb и .rpm (Linux)
 #
-# Версия по умолчанию — из okkama-rs/Cargo.toml. Результат —
+# Версия по умолчанию — OKKAMA_BUILD_VERSION, иначе tools/build-version.sh: из okkama-rs/Cargo.toml, у нестабильной
+# линии — следующая за день после пакетов в dist (0.13-20270102-1). Её же получает сборка. Результат —
 # dist/okkama-<версия>-<платформа>.tar.gz (+ .pkg или .deb и .rpm, + -symbols.tar.gz
 # с бинарниками до strip, #1109) и .sha256 к
 # каждому. `.pkg` ставит в /usr/local, `.deb` и `.rpm` — в /usr; `.rpm`
@@ -70,14 +71,15 @@ else
     CARGO_TARGET=()
 fi
 
+VERSION="${VERSION:-${OKKAMA_BUILD_VERSION:-$(ls "$OUT" 2>/dev/null | "$ROOT/tools/build-version.sh")}}"
 if [[ $BUILD -eq 1 ]]; then
+    export OKKAMA_BUILD_VERSION="$VERSION"
     # Release builds compile the development instrumentation out (okkama-devtrace).
     # macOS /bin/bash 3.2 treats "${empty[@]}" as unset under `set -u`: expand CARGO_TARGET with `+` (#1448).
     (cd "$ROOT/okkama-rs" && RUSTFLAGS="${RUSTFLAGS:-} --cfg okkama_release -C force-frame-pointers=yes" cargo build --release --locked \
         ${CARGO_TARGET[@]+"${CARGO_TARGET[@]}"} -p okkama-cli -p sparrow-cli -p blade-cli)
 fi
 
-VERSION="${VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/okkama-rs/Cargo.toml" | head -1)}"
 NAME="okkama-$VERSION-$PLATFORM"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT

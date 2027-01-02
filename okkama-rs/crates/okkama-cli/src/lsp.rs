@@ -163,7 +163,7 @@ pub fn run() -> ExitCode {
         "capabilities": capabilities,
         "serverInfo": ServerInfo {
             name: "okkama".to_string(),
-            version: Some(env!("CARGO_PKG_VERSION").to_string()),
+            version: Some(okkama_build_info::VERSION.to_string()),
         },
     });
     if connection.initialize_finish(id, result).is_err() {

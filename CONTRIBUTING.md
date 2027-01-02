@@ -30,7 +30,7 @@ for `locale/sorting`; without it those natives report `unsupported`.
 GitHub Actions run the tests on Linux and macOS and the conformance suite on
 Sparrow for pushes to `main`, `develop`, `release/**` and for pull requests ([CI](.github/workflows/ci.yml)).
 [Packages](.github/workflows/packages.yml) are built for every platform on
-each push to `develop` (dated `okkama-nightly-YYYY-MM-DD` pre-releases) and published as a release
+each push to `develop` (dated `okkama-nightly-YYYYMMDD-N` pre-releases) and published as a release
 for each `vX.Y.Z` tag, which must match the version in `okkama-rs/Cargo.toml`.
 
 ```text

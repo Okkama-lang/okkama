@@ -389,8 +389,10 @@ fn fenced(text: &str) -> impl Iterator<Item = (usize, &str, bool)> {
     })
 }
 
-fn version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+/// What the files of `init` are stamped with: they are of a release, or of the whole unstable line, where every build
+/// has a version of its own.
+fn stamp() -> &'static str {
+    okkama_build_info::LINE
 }
 
 /// The first command of a guide and how much there is: `okkama agents language 0-2`, `step 1 of 6, 91 KB`.
@@ -466,7 +468,7 @@ Only for an explicit request to evaluate or compare designs; other work needs no
 
 std is in {std}.
 ",
-        version = version(),
+        version = okkama_build_info::VERSION,
         language = line("language", LANGUAGE, "syntax and semantics, an example per rule (sections 1-8)"),
         workflow = line("workflow", WORKFLOW, "the commands, Blade projects, how to run every test"),
         count = idioms::count(),
@@ -493,7 +495,7 @@ fn entry_json(stdlib: &Path) -> String {
         .join(",");
     format!(
         "{{\"okkama\":{},\"std\":{},\"sections\":[\"language\",\"style\",\"workflow\",\"std\",\"design\",\"layout\",\"idioms\",\"evaluate\"],\"entry\":{},\"checklists\":{{{checklist_ids}}},\"idioms\":{},\"evaluate\":{},\"reading\":{{{reading}}}}}\n",
-        quote(version()),
+        quote(okkama_build_info::VERSION),
         quote(&stdlib.display().to_string()),
         quote(&entry(stdlib)),
         idioms::discovery(),
@@ -515,7 +517,7 @@ files, processes, networking, HTTP and the web, databases, encodings, compressio
 std's own modules (`…/internal/…` and `runtime/…`) are left out: do not import them.
 
 {}",
-        version(),
+        okkama_build_info::VERSION,
         kilobytes(index.len()),
         stdlib.display(),
         // The index's own title is the page's.
@@ -585,14 +587,14 @@ A trivial edit needs only the workflow if it adds no custom helper and proposes 
 
 This file was written by okkama {version}; `okkama agents init --check` tells whether it is current.
 ",
-        version = version()
+        version = stamp()
     )
 }
 
 fn claude_md() -> String {
     format!(
         "{STAMP}{} -->\nRead AGENTS.md first: it says how to work on this Okkama project, and what a request for a review alone forbids.\nThe commands and the tests are in `okkama agents workflow`.\nBefore you propose a design or a verdict, read `okkama agents idioms` in full.\n",
-        version()
+        stamp()
     )
 }
 
@@ -642,7 +644,7 @@ fn init_check(dir: &Path, claude: bool) -> Outcome {
 }
 
 /// Whether `path` holds what `init` of this very build writes, `fresh`, perhaps with lines of the user's own after it.
-/// Two builds may carry one version, so an equal stamp is not enough (#1730).
+/// Two builds may carry one stamp, so an equal one is not enough (#1730).
 fn current(path: &Path, fresh: &str) -> Result<String, String> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Err(format!("{}: missing; run `okkama agents init`\n", path.display()));
@@ -650,16 +652,16 @@ fn current(path: &Path, fresh: &str) -> Result<String, String> {
     let refresh = if path.ends_with("CLAUDE.md") { "okkama agents init --claude --force" } else { "okkama agents init --force" };
     let written = text.lines().next().and_then(|line| line.strip_prefix(STAMP)).and_then(|rest| rest.strip_suffix(" -->"));
     match written {
-        Some(found) if found == version() && !text.replace("\r\n", "\n").starts_with(fresh) => Err(format!(
+        Some(found) if found == stamp() && !text.replace("\r\n", "\n").starts_with(fresh) => Err(format!(
             "{}: stamped okkama {found}, but its text is not what this build writes: an earlier build of {found} wrote it, or it \
              was edited; save lines of your own, then run `{refresh}`\n",
             path.display()
         )),
-        Some(found) if found == version() => Ok(format!("{}: current (okkama {found})\n", path.display())),
+        Some(found) if found == stamp() => Ok(format!("{}: current (okkama {found})\n", path.display())),
         Some(found) => Err(format!(
             "{}: written by okkama {found}, this is okkama {}; run `{refresh}`\n",
             path.display(),
-            version()
+            stamp()
         )),
         None => Err(format!("{}: not written by `okkama agents init`; leave it, or replace it with --force\n", path.display())),
     }

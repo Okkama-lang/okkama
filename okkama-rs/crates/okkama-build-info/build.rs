@@ -15,6 +15,12 @@ fn main() {
     let source = probe::source(&root, &sources);
     set("COMMIT", source.commit.as_deref().unwrap_or(""));
     set("TREE", source.tree());
+    // `tools/build-version.sh` names the builds that are installed or published (#1971).
+    println!("cargo:rerun-if-env-changed=OKKAMA_BUILD_VERSION");
+    let package = var("CARGO_PKG_VERSION");
+    let day = source.commit.as_ref().and_then(|_| probe::day(&root));
+    set("LINE", probe::line(&package));
+    set("VERSION", &probe::version(&package, &var("OKKAMA_BUILD_VERSION"), day.as_deref()).unwrap_or_else(|error| panic!("{error}")));
     for path in sources.iter().map(|path| root.join(path)).chain(probe::head_files(&root)) {
         println!("cargo:rerun-if-changed={}", path.display());
     }

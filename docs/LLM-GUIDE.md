@@ -809,9 +809,9 @@ Trunk-based (owner, 2026-11-27):
   merge commits only). It is the default branch.
 - `develop` is the shared sandbox for every change and does not decide a
   release. A merge into `develop` is a nightly build: `packages.yml` runs the
-  gate, builds the packages (`<version>-nightly.<date>.<sha>`) and publishes the
-  pre-release `okkama-nightly-YYYY-MM-DD` (a second merge the same day replaces
-  that day's; the last 14 are kept).
+  gate, builds the packages (`0.13-YYYYMMDD-N`, N the number of the build on that
+  day, #1971) and publishes the pre-release `okkama-nightly-YYYYMMDD-N` (the last
+  14 are kept).
 - A release branch `release/0XY` is cut from `main`; feature branches
   `feature/<ticket>` leave the release branch and merge back into it. To ship a
   nightly, the release branch (or a feature) is merged into `develop`; nothing
@@ -823,7 +823,7 @@ minor is unstable, and a patch is a fix:
 - **Stable, `main` (0.12.x):** fixes only, through `release/012N` as above. They
   ship as releases: tag, packages, image, Latest. The site, the README on
   `main` and the Bible link describe this line.
-- **Unstable, `develop` (version `0.13.0-dev`):** new features land here and only
+- **Unstable, `develop` (version `0.13-YYYYMMDD-N`; `0.13.0` in `okkama-rs/Cargo.toml`, where an odd minor means unstable):** new features land here and only
   here, on `feature/<ticket>` branches cut from `develop` and merged back. They
   ship only as nightlies: no release and no tag, unless the owner asks for a
   pre-release such as `v0.13.0-alpha.1` (not Latest). Docs in `develop` describe

@@ -405,8 +405,11 @@ fn an_interrupt_ends_a_debugger_without_a_terminal() {
     let shown = BufReader::new(child.stdout.as_mut().unwrap()).lines().nth(1).unwrap().unwrap();
     assert!(shown.contains("for"), "{shown}");
     let pid = nix::unistd::Pid::from_raw(child.id() as i32);
+    // `wait` closes the input it finds, and the end of the commands is an end of its own.
+    let commands = child.stdin.take();
     nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGINT).unwrap();
     assert_eq!(child.wait().unwrap().code(), Some(130));
+    drop(commands);
 }
 
 const WAITS: &str = "module main;

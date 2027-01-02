@@ -97,10 +97,12 @@ def builtins_table(language):
 
 
 def edition_version():
-    """The release this edition describes: OKKAMA_BIBLE_VERSION, else what OKKAMA reports."""
+    """The release this edition describes: OKKAMA_BIBLE_VERSION, else what OKKAMA reports; of a build of the unstable
+    line, 0.13-20270102-1, the line (#1971)."""
     if named := os.environ.get("OKKAMA_BIBLE_VERSION"):
         return named
-    return subprocess.run([OKKAMA, "--version"], capture_output=True, text=True, timeout=30).stdout.split()[1]
+    version = subprocess.run([OKKAMA, "--version"], capture_output=True, text=True, timeout=30).stdout.split()[1]
+    return re.sub(r"-\d{8}(-\d+)?$", "", version)
 
 
 def std_index_refresh():

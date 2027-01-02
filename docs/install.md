@@ -2,8 +2,9 @@
 
 Prebuilt packages for **macOS 12 Monterey or newer (Apple Silicon and Intel; since 0.7.10)** and **Linux x86_64 and
 arm64** are on the [Releases](https://github.com/Okkama-lang/okkama/releases) page:
-tagged versions and dated nightly pre-releases built from `develop`
-(`okkama-nightly-YYYY-MM-DD`). Each package
+tagged versions and nightly pre-releases built from `develop`
+(`okkama-nightly-20270102-1`, the first build of that day; its version is
+`0.13-20270102-1`). Each package
 contains `okkama`, `sparrow`, `blade`, the standard library and host
 cryptography built into Sparrow.
 

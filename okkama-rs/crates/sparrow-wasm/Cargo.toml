@@ -15,6 +15,7 @@ crate-type = ["cdylib", "rlib"]
 # No JIT, no host: the build #1124 made for wasm32-unknown-unknown.
 sparrow-core = { path = "../sparrow-core", default-features = false }
 okkama-runtime-core = { path = "../okkama-runtime-core", default-features = false }
+okkama-build-info = { path = "../okkama-build-info" }
 serde_json = "1"
 
 # Only the wasm build exports the API to JavaScript and reads the page's clocks; native code calls the Rust functions.
