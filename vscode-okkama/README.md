@@ -106,10 +106,16 @@ For arguments, variables or an input file, add a configuration to `.vscode/launc
 | `tests`, `filter` | `true` runs the tests of `program`; `filter` keeps those whose names contain one of its texts. |
 | `stopOnEntry` | `true` stops before the first statement. |
 
+**Edit Breakpoint** gives a breakpoint a condition (`n > 3`), a hit count (`5`, `>= 5`, `% 5` for each fifth time) or a log message:
+`n is {n}` is written to the Debug Console and the program goes on. **Add Function Breakpoint** takes an action by the name the stack
+gives it: `main`, `Order.total`, `Order.new` for the constructors. **Watch**, hovers and the Debug Console work out names, constants,
+fields, items, literals, operators, `size()`, `length()` and number conversions, and call no action of the program.
+
 The debugger is part of the Okkama CLI (`okkama debug`) and uses the same executable, standard library and import directories as the
 language server. Over Remote SSH and in a Dev Container it runs beside the program. **Breakpoints** has two filters for errors.
 Uncaught Errors, on at first, stops when the program or a test ends with one: the stack is the way the error took, and the variables are
-gone. Every Error stops where an error arises, with the variables, also when it is caught later. A program that only waits, for a timer or a
+gone. Every Error stops where an error arises, with the variables, also when it is caught later. The condition of
+a filter is the types of errors it is for: `Missing, NativeFailure`, or `!Missing` for all others. A program that only waits, for a timer or a
 request, can be paused too: it then has no line, and a step from there stops at the next statement that runs. Actions that run in another
 process are not debugged, and a debugged web server serves from one process (`Prefork` with more is refused).
 

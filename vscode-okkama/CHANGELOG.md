@@ -4,6 +4,8 @@
 
 - Debug Okkama programs (#1871): breakpoints, steps, the stack and the variables. F5 runs the file in the editor, its tests, or the
   Blade project it belongs to; **Run and Debug** lists the apps of a project. Needs an Okkama with `okkama debug`.
+- Breakpoints take conditions, hit counts, log messages and names of actions; Watch, hovers and the Debug Console work out expressions
+  without running the program (#1873, #1874).
 
 ## 0.15.6
 

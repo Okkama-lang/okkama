@@ -47,7 +47,8 @@ impl Editor {
         let input = child.stdin.take();
         let mut editor = Self { child, input, messages, sent: 0, events: VecDeque::new(), output: HashMap::new() };
         let capabilities = editor.ask("initialize", json!({ "adapterID": "okkama", "linesStartAt1": true, "columnsStartAt1": true }));
-        for able in ["supportsConfigurationDoneRequest", "supportsTerminateRequest", "supportsExceptionInfoRequest"] {
+        for able in ["supportsConfigurationDoneRequest", "supportsTerminateRequest", "supportsExceptionInfoRequest", "supportsConditionalBreakpoints", "supportsHitConditionalBreakpoints", "supportsLogPoints",
+            "supportsFunctionBreakpoints", "supportsEvaluateForHovers", "supportsExceptionFilterOptions"] {
             assert_eq!(capabilities[able], true, "{able}");
         }
         let filters: Vec<_> = capabilities["exceptionBreakpointFilters"].as_array().unwrap().iter().map(|filter| {
@@ -120,7 +121,10 @@ impl Editor {
     }
 
     fn stop(&mut self, reason: &str) {
-        let body = self.event("stopped");
+        let mut body = self.event("stopped");
+        // Only a stop at a breakpoint says which.
+        let met = body.as_object_mut().unwrap().remove("hitBreakpointIds");
+        assert_eq!(met.is_some_and(|met| !met.as_array().unwrap().is_empty()), reason.ends_with("breakpoint"));
         assert_eq!(body, json!({ "reason": reason, "threadId": 1, "allThreadsStopped": true }));
     }
 
@@ -138,6 +142,17 @@ impl Editor {
             true => Ok(breakpoint["line"].as_u64().unwrap()),
             false => Err(breakpoint["message"].as_str().unwrap().to_string()),
         }).collect()
+    }
+
+    /// Set breakpoints as they are, and the answer to each.
+    fn set(&mut self, file: &Path, asked: Value) -> Vec<Value> {
+        self.ask("setBreakpoints", json!({ "source": { "path": file }, "breakpoints": asked }))["breakpoints"].as_array().unwrap().clone()
+    }
+
+    /// What the innermost action makes of an expression: its value, or why it has none.
+    fn watch(&mut self, expression: &str) -> Result<String, String> {
+        let frame = self.frames()[0]["id"].clone();
+        self.tries("evaluate", json!({ "expression": expression, "frameId": frame, "context": "watch" })).map(|answer| answer["result"].as_str().unwrap().to_string())
     }
 
     fn start(&mut self) {
@@ -313,7 +328,8 @@ fn a_question_is_of_its_own_stop() {
             assert!(editor.tries(command, json!({ "frameId": number, "variablesReference": number })).is_err(), "{command} {number}");
         }
     }
-    assert!(editor.tries("evaluate", json!({ "expression": "1" })).unwrap_err().contains("evaluate"));
+    assert!(editor.tries("evaluate", json!({ "expression": "1", "frameId": first })).is_err());
+    assert!(editor.tries("launchPad", json!({})).unwrap_err().contains("launchPad"));
     editor.go("continue");
     editor.event("exited");
     editor.event("terminated");
@@ -944,4 +960,317 @@ fn only_an_editor_starts_it() {
     }
     let help = tree::okkama().args(["help", "debug"]).output().unwrap();
     assert!(help.status.success() && String::from_utf8_lossy(&help.stdout).contains("stopOnEntry"));
+}
+
+const COUNTS: &str = "module main;
+import \"io/stdout\" take Stdout;
+object Counter {
+    has count is int;
+    Counter(:count);
+    up(by is int) is Counter {
+        Counter(count: self.count + by);
+    }
+}
+object Same<T> {
+    has value is T;
+    Same(:value);
+    get() is T {
+        self.value;
+    }
+}
+main() is int {
+    for [1..=6] -> n {
+        let more = Counter(count: n).up(n);
+        Stdout().writeln(`n {n}`);
+    }
+    Same(value: 1).get() + Same(value: \"ab\").get().length() - 3;
+}
+";
+
+/// A breakpoint with a condition, a count or a message: where it stops, and what it writes, in the order of the output.
+#[test]
+fn a_breakpoint_waits_for_what_it_is_told() {
+    let folder = Folder::new("conditions");
+    let main = folder.file("main.ok", COUNTS);
+    let launched = || Editor::launched(json!({ "program": main }));
+    let n = |editor: &mut Editor| editor.watch("n").unwrap();
+
+    for (asked, stops) in [
+        (json!({ "condition": "n % 2 == 0" }), &["2", "4", "6"][..]),
+        (json!({ "hitCondition": "3" }), &["3"]),
+        (json!({ "hitCondition": ">= 5" }), &["5", "6"]),
+        (json!({ "hitCondition": "% 2", "condition": "n > 1" }), &["3", "5"]),
+        (json!({ "condition": " ", "hitCondition": "", "logMessage": "" }), &["1", "2", "3", "4", "5", "6"]),
+        (json!({ "condition": "n > 6" }), &[]),
+    ] {
+        let mut editor = launched();
+        let mut asked = asked;
+        asked["line"] = 20.into();
+        assert_eq!(editor.set(&main, json!([asked]))[0]["verified"], true);
+        editor.start();
+        for stop in stops {
+            editor.stop("breakpoint");
+            assert_eq!(n(&mut editor), *stop, "{asked}");
+            editor.go("continue");
+        }
+        editor.exits(0);
+    }
+
+    // A message stops nothing and stands where it was written; the count is of its own breakpoint.
+    let mut editor = launched();
+    let set = editor.set(&main, json!([
+        { "line": 20, "logMessage": "{{at}} {more.count} {more.count + 0.5} {\"}\"}", "hitCondition": "< 3" }, { "line": 20, "condition": "n == 2" },
+    ]));
+    editor.start();
+    editor.stop("breakpoint");
+    assert_eq!(editor.output("console"), "{at} 2 <`+` does not take int and float.> }\n{at} 4 <`+` does not take int and float.> }\n");
+    assert_eq!(editor.output("stdout"), "n 1\n");
+    // The same one again goes on counting; another begins.
+    let again = editor.set(&main, json!([{ "line": 20, "logMessage": "{n}", "hitCondition": "2" }, { "line": 20, "condition": "n == 2" }]));
+    assert_eq!(again[1]["id"], set[1]["id"]);
+    assert!(![&set[0]["id"], &set[1]["id"]].contains(&&again[0]["id"]));
+    editor.go("continue");
+    editor.exits(0);
+    assert!(editor.output("console").ends_with("}\n4\n"), "{}", editor.output("console"));
+}
+
+/// What a breakpoint cannot do is said when it is set, and a condition without an answer stops and says why.
+#[test]
+fn a_breakpoint_says_what_is_wrong() {
+    let folder = Folder::new("wrong");
+    let main = folder.file("main.ok", COUNTS);
+    let mut editor = Editor::launched(json!({ "program": main }));
+    for (asked, why) in [
+        (json!({ "condition": "n +" }), "`n +` is no expression"),
+        (json!({ "condition": "m == 1" }), "There is no `m` here."),
+        (json!({ "condition": "more.up(1).count == 1" }), "runs nothing of the program"),
+        (json!({ "hitCondition": "often" }), "`often` is no hit count"),
+        (json!({ "logMessage": "{n" }), "is not closed"),
+        (json!({ "logMessage": "{m}" }), "There is no `m` here."),
+    ] {
+        let mut asked = asked;
+        asked["line"] = 20.into();
+        let answer = editor.set(&main, json!([asked])).remove(0);
+        assert_eq!((&answer["verified"], &answer["line"]), (&json!(false), &json!(20)));
+        assert!(answer["message"].as_str().unwrap().contains(why), "{answer}");
+    }
+    editor.set(&main, json!([{ "line": 20, "condition": "n" }]));
+    editor.start();
+    editor.stop("breakpoint");
+    assert_eq!(editor.output("console"), "The condition `n` has no answer: This must be a bool, and it is int.\n");
+    editor.set(&main, json!([]));
+    editor.go("continue");
+    editor.exits(0);
+}
+
+/// An action by its name, in all the types of a generic object.
+#[test]
+fn a_breakpoint_is_on_an_action() {
+    let folder = Folder::new("actions");
+    let main = folder.file("main.ok", COUNTS);
+    let mut editor = Editor::launched(json!({ "program": main }));
+    let names = json!([
+        { "name": "Counter.up", "condition": "by == 2" }, { "name": "Same.get" }, { "name": "Counter.new", "hitCondition": "1" },
+        { "name": "Counter.down" }, { "name": "Stdout.writeln" }, { "name": "Counter.up", "condition": "n == 2" }, {},
+    ]);
+    let answers = editor.ask("setFunctionBreakpoints", json!({ "breakpoints": names }))["breakpoints"].as_array().unwrap().clone();
+    assert_eq!(answers.iter().map(|answer| answer["verified"] == true).collect::<Vec<_>>(), [true, true, true, false, false, false, false]);
+    assert_eq!((&answers[0]["line"], &answers[0]["source"]["name"], &answers[2]["line"]), (&json!(7), &json!("main.ok"), &json!(5)));
+    for (answer, why) in [(3, "has no action `Counter.down`"), (4, "is of std"), (5, "There is no `n` here.")] {
+        assert!(answers[answer]["message"].as_str().unwrap().contains(why), "{}", answers[answer]);
+    }
+    editor.start();
+    for line in ["Counter.new main.ok:5:5", "Counter.up main.ok:7:9", "Same<int>.get main.ok:14:9", "Same<string>.get main.ok:14:9"] {
+        editor.stop("function breakpoint");
+        assert_eq!(editor.stack()[0], line);
+        editor.go("continue");
+    }
+    editor.exits(0);
+}
+
+const SEES: &str = "module main;
+import \"time\" take Millisecond;
+const Limit = 2 * Half;
+const Half = 5;
+const Names = [\"a\", \"b\"];
+enum Status = (open, paid);
+enum Sent = (no, yes(by is int));
+role Named { name() is string; }
+object Line {
+    has price is rat;
+    has tags is %string:int;
+    Line(:price, :tags);
+}
+object Order does Named {
+    has lines is @Line;
+    has status is Status;
+    has sent is Sent;
+    has after is Maybe<int>;
+    Order(:lines, :status, :sent, :after);
+    name() is string { panic \"it ran\"; }
+    size() is int { panic \"it ran\"; }
+    shows Brief { title is int { lines.size(); } }
+}
+main() is int {
+    let order = Order(lines: [Line(price: 1 / 2, tags: [\"a\": 1, \"b c\": 2])], status: Status.paid, sent: Sent.yes(4), after: Maybe<int>.some(3));
+    let named is Named = order;
+    let n = 7;
+    let big = 9223372036854775807 * 4;
+    let x = 1.5;
+    let bytes = @byte(1, 255);
+    let text = \"жa\";
+    let c = 'c';
+    let squares = [1: 1, 2: 4];
+    let more = [Status.open, Status.paid];
+    let times = 1..4;
+    let n2 = n;
+    0;
+}
+";
+
+/// What can be worked out at a stop, with the rules of the language; the actions of the program never run.
+#[test]
+fn a_watched_expression_is_worked_out() {
+    let folder = Folder::new("watch");
+    let main = folder.file("main.ok", SEES);
+    let mut editor = Editor::launched(json!({ "program": main }));
+    let last = SEES.lines().position(|line| line == "    0;").unwrap() as u32 + 1;
+    assert_eq!(editor.breakpoints(&main, &[last]), [Ok(u64::from(last))]);
+    editor.start();
+    editor.stop("breakpoint");
+    let mut wrong = Vec::new();
+    for (expression, value) in [
+        ("n", "7"), ("-n + 2 * 3", "-1"), ("(n - 1) % 4", "2"), ("n / 2", "7/2"), ("n / 2 + rat(1, 2)", "4"), ("x * 2.0", "3.0"), ("n.float() + x", "8.5"),
+        ("big", "36893488147419103228"), ("big + 1", "36893488147419103229"), ("n & 3 | 8", "11"), ("1 << n", "128"), ("~n", "-8"), ("bytes[1] >> 4", "15"), ("bytes[0] + bytes[1]", "256"),
+        ("n == 7 && !(x > 2.0)", "true"), ("n > 7 || x < 2.0", "true"), ("n == 7 || nothing.at.all == 1", ""), ("0 < n <= 7", "true"), ("0 < n < 7 < 1 / 0", "false"), ("false && 1 / 0 == 1 / 1", "false"),
+        ("order.status", "Status.paid"), ("order.status == Status.paid", "true"), ("order.status != Status.open", "true"), ("Status.open", "Status.open"), ("order.status in more", "true"),
+        ("order.sent.by", "4"), ("order.sent == Sent.no", "false"), ("order.sent", "Sent.yes(4)"), ("order.sent == order.sent", "true"),
+        ("order.lines[0].price", "1/2"), ("order.lines[0].price == 1 / 2", "true"), ("order.lines[0].tags[\"b c\"]", "2"), ("order.lines[0] == order.lines[0]", "true"), ("order.lines.size()", "1"),
+        ("named.status == order.status", "true"), ("text.length()", "2"), ("text + \"!\"", "\"жa!\""), ("text < \"я\"", "true"), ("c == 'c'", "true"), ("c in ['a', 'b']", "false"),
+        ("squares[2]", "4"), ("2 in squares", "true"), ("3 in squares", "false"), ("3 in times", "true"), ("4 in times", "false"), ("n in 1..=7", "true"), ("text in qw/a жa/", "true"),
+        ("Limit", "10"), ("n < Limit", "true"), ("text in Names", "false"), ("Millisecond", "1000000"), ("x.int()", "1"), ("byte(3) == bytes[0]", "false"), ("bytes[1].int()", "255"), ("more.size()", "2"),
+    ] {
+        let found = editor.watch(expression);
+        if found.as_deref().unwrap_or("") != value {
+            wrong.push(format!("{expression}: {found:?}"));
+        }
+    }
+    const RUNS: &str = "The debugger runs nothing of the program";
+    for (expression, why) in [
+        ("m", "There is no `m` here."), ("order.size()", "Only an array and a map have a size() here, and this is Order."), ("order.name()", RUNS), ("order::Brief.title", RUNS), ("order.total", "Order has no field `total`."),
+        ("Line(price: 1 / 2, tags: [:])", RUNS), ("panic \"no\"", RUNS), ("await n", RUNS), ("n = 1", "is no expression"), ("n; n", "is no expression"), ("", "is no expression"), ("n +", "is no expression"),
+        ("n + x", "`+` does not take int and float."), ("n == x", "`==` takes two values of one type, and these are int and float."), ("n && true", "This must be a bool, and it is int."),
+        ("n / 0", "ivision by zero"), ("n % 0", "Modulo by zero"), ("order.lines[1]", "The index 1 is out of the bounds of an array of 1."), ("order.lines[-1]", "out of the bounds"), ("squares[3]", "The map has no such key."),
+        ("squares[\"a\"]", "`==` takes two values of one type"), ("order.sent == Sent.yes", "Sent.yes carries data: compare its fields."), ("order.status == Sent.no", "`==` takes two values"), ("Status.lost", "There is no `Status` here."),
+        ("[1, 2]", "A list can only stand after `in`."), ("n.sign", "int has no field `sign`."), ("1 << 70", ""), ("n in order", "`in` does not look into Order here."),
+    ] {
+        let found = editor.watch(expression);
+        if !found.as_ref().is_err_and(|said| said.contains(why)) {
+            wrong.push(format!("{expression}: {found:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(editor.watch(&format!("1{}", " + 1".repeat(5000))).unwrap_err().contains("too deep"));
+
+    // The parts of a result open as those of a variable, and each part has an expression that gives it again.
+    let frame = editor.frames()[0]["id"].clone();
+    let lines = editor.ask("evaluate", json!({ "expression": "order.lines", "frameId": frame, "context": "repl" }));
+    assert_eq!(lines["type"], "@Line");
+    let mut open = editor.seen(0);
+    let mut given = 0;
+    while let Some(variable) = open.pop() {
+        if variable["variablesReference"] != 0 {
+            open.extend(editor.variables(&variable["variablesReference"]));
+        }
+        if let Some(name) = variable["evaluateName"].as_str() {
+            assert_eq!(editor.watch(name).as_deref(), Ok(variable["value"].as_str().unwrap()), "{name}");
+            given += 1;
+        }
+    }
+    assert!(given > 30, "{given}");
+    let line = editor.variables(&lines["variablesReference"]).remove(0);
+    assert_eq!(line["evaluateName"], "order.lines[0]");
+    editor.go("continue");
+    editor.exits(0);
+}
+
+const MAKES: &str = "module main;
+object Box {
+    has size is int;
+    has name is string;
+    Box(size is int) {
+        self.size = size * 2;
+        self.name = \"b\";
+    }
+    grown(by is int) is ^Box {
+        ^size = self.size + by;
+    }
+    total() is int { self.size; }
+}
+main() is int {
+    let grown = Box(size: 2).grown(3);
+    grown.total() - 7;
+}
+";
+
+/// The object a constructor makes is read by its fields, and by no name once it has none.
+#[test]
+fn an_object_in_the_making_is_watched() {
+    let folder = Folder::new("making");
+    let main = folder.file("main.ok", MAKES);
+    let mut editor = Editor::launched(json!({ "program": main }));
+    editor.set(&main, json!([{ "line": 7, "condition": "self.size == 4 && size == 2" }]));
+    editor.start();
+    editor.stop("breakpoint");
+    assert_eq!(editor.watch("self.size + 1").as_deref(), Ok("5"));
+    assert_eq!(editor.watch("self.name").unwrap_err(), "`name` is not bound yet.");
+    assert_eq!(editor.watch("self").as_deref(), Ok("Box { size: 4, name: <not bound> }"));
+    assert!(editor.watch("self == self").is_err());
+    editor.go("continue");
+    editor.exits(0);
+}
+
+const CATCHES: &str = "module main;
+enum Small is Error = (low(by is int));
+enum Large is Error = (high);
+object Work {
+    Work();
+    low() is int { throw Small.low(1); }
+    high() is int { throw Large.high; }
+}
+main() is int {
+    let a = try? Work().low();
+    let b = try? Work().high();
+    Work().low();
+}
+";
+
+/// A filter may be for some types of errors, or for all but some.
+#[test]
+fn a_filter_has_types() {
+    let folder = Folder::new("types");
+    let main = folder.file("main.ok", CATCHES);
+    for (raised, uncaught, stops) in [
+        ("Large", "", &["Large", "Small"][..]), ("!Small", "Large", &["Large"]), ("Small, Large", "!Small", &["Small", "Large", "Small"]), ("RuntimeError", "Small", &["Small"]),
+    ] {
+        let mut editor = Editor::launched(json!({ "program": main }));
+        let answer = editor.ask("setExceptionBreakpoints", json!({
+            "filters": [], "filterOptions": [{ "filterId": "raised", "condition": raised }, { "filterId": "uncaught", "condition": uncaught }],
+        }));
+        assert_eq!(answer, json!({ "breakpoints": [{ "verified": true }, { "verified": true }] }));
+        editor.start();
+        for ty in stops {
+            assert_eq!(editor.event("stopped")["text"], *ty, "{raised} / {uncaught}");
+            editor.go("continue");
+        }
+        editor.exits(1);
+    }
+    let mut editor = Editor::launched(json!({ "program": main }));
+    let answer = editor.ask("setExceptionBreakpoints", json!({ "filters": ["uncaught"], "filterOptions": [{ "filterId": "raised", "condition": "Smal" }] }));
+    assert_eq!(answer["breakpoints"][1], json!({ "verified": false, "message": "The program has no error type `Smal`." }));
+    editor.start();
+    assert_eq!(editor.event("stopped")["text"], "Small");
+    assert_eq!(editor.tries("evaluate", json!({ "expression": "1" })).unwrap_err(), "No action is in progress here, so nothing has a value.");
+    editor.go("continue");
+    editor.exits(1);
 }

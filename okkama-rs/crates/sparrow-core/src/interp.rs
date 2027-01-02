@@ -947,7 +947,7 @@ fn held(ctx: *mut Ctx, interp: *mut Interp) -> bool {
     let Interp { activations, hold, .. } = unsafe { &mut *interp };
     let (runtime, _) = unsafe { parts(ctx) };
     let stopped: &Runtime = runtime;
-    let frames = || frames(activations, stopped);
+    let frames = |most| frames(activations, most, stopped);
     let at = activations.last().expect("an activation");
     let at = crate::debug::Frame { function: at.function, pc: at.pc };
     if hold.as_mut().expect("a debugger").arrive(at, activations.len(), frames, stopped) == crate::debug::After::Go {
@@ -957,10 +957,10 @@ fn held(ctx: *mut Ctx, interp: *mut Interp) -> bool {
     true
 }
 
-/// What the debugger sees of the activations, the innermost first.
+/// What the debugger sees of the `most` innermost activations, the innermost first.
 #[cfg(not(target_family = "wasm"))]
-fn frames<'r>(activations: &[Activation], runtime: &'r Runtime) -> Vec<(crate::debug::Frame, &'r [Word])> {
-    activations.iter().rev().map(|at| {
+fn frames<'r>(activations: &[Activation], most: usize, runtime: &'r Runtime) -> Vec<(crate::debug::Frame, &'r [Word])> {
+    activations.iter().rev().take(most).map(|at| {
         let count = runtime.loaded.program.functions[at.function as usize].registers.len();
         // SAFETY: the registers of an activation, and each is a root, so the collector leaves what they name. Nothing of the
         // program runs while the debugger looks at them.
@@ -986,7 +986,7 @@ fn raised(ctx: *mut Ctx, interp: *mut Interp, index: usize) -> bool {
     if stopped.host.as_ref().is_some_and(|host| host.test_skipped.is_some()) || !hold.meets(failure, at.function) {
         return false;
     }
-    if hold.raised(at, index + 1, frames(activations, stopped), failure, stopped) == crate::debug::After::Go {
+    if hold.raised(at, index + 1, frames(activations, usize::MAX, stopped), failure, stopped) == crate::debug::After::Go {
         return false;
     }
     runtime.exhaust(unsafe { &mut *ctx }, crate::budget::Exhausted::Interrupted);

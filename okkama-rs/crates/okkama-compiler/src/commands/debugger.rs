@@ -5,9 +5,10 @@
 
 use crate::ir::{self, BindingRole, FuncId, InstKind, Module};
 use crate::source::{SourceFile, Span};
+use crate::syntax::ast::{Expr, Item, Program};
 use crate::syntax::print::{Node, Value, program_node};
 use crate::syntax::{self, ParseOptions};
-use okkama_runtime_core::testing::display_name;
+use okkama_runtime_core::testing::{display_name, variant_name};
 use okkama_sparrow::stops::{Place, Stops};
 use std::collections::{HashMap, HashSet};
 
@@ -191,6 +192,94 @@ impl<'m> Debugged<'m> {
             Some(below) => at(below).unwrap_or(Breakpoint::Nowhere(Nowhere::Unreached)),
         }
     }
+}
+
+/// What an expression of a debugger can name besides the variables of an action (#1873).
+impl<'m> Debugged<'m> {
+    /// The source an action is in.
+    pub fn source_of(&self, function: u32) -> Option<&'m SourceFile> {
+        self.module.source_of(FuncId(function as usize))
+    }
+
+    /// The value of the constant that `name` is in `source`, or `namespace.name`, and the source that declares it.
+    pub fn constant(&self, source: &'m SourceFile, namespace: Option<&str>, name: &str) -> Option<(&'m SourceFile, Expr)> {
+        let program = parsed(source)?;
+        if namespace.is_none() && let Some(value) = declared(&program, name) {
+            return Some((source, value));
+        }
+        let module = module_path(&program);
+        let sources = || self.module.debug.sources.iter().flatten().map(|source| &**source);
+        let from = |path: &str| {
+            let file = format!("/{}.ok", path.strip_suffix(".ok").unwrap_or(path));
+            sources().filter(move |source| format!("/{}", source.name()).ends_with(&file)).find_map(|source| Some((source, declared(&parsed(source)?, name)?)))
+        };
+        let import = program.imports.iter().find(|import| match namespace {
+            Some(namespace) => import.namespace() == namespace,
+            None => import.take.iter().any(|taken| taken.text == name),
+        });
+        import.and_then(|import| from(&import.path.literal.value)).or_else(|| {
+            // Another file of the same module.
+            let mut others = sources().filter(|other| namespace.is_none() && other.name() != source.name());
+            others.find_map(|other| {
+                let program = parsed(other)?;
+                (module_path(&program) == module).then(|| declared(&program, name)).flatten().map(|value| (other, value))
+            })
+        })
+    }
+
+    /// Whether `name.case` is a case of an enum, and then whether it carries data.
+    pub fn case(&self, name: &str, case: &str) -> Option<bool> {
+        let is = |declared: &str| variant_name(declared, case) == format!("{name}.{case}");
+        let bare = self.module.enums.iter().any(|declared| is(&declared.name) && declared.cases.iter().any(|known| known == case));
+        let variants = self.module.variants.iter().filter(|declared| is(&declared.name));
+        let carries = || variants.flat_map(|declared| &declared.cases).find(|(known, _)| known == case).map(|(_, object)| !self.module.objects[object.0].fields.is_empty());
+        if bare { Some(false) } else { carries() }
+    }
+
+    /// Whether the program has a type that is called `name` in a debugger.
+    pub fn has_type(&self, name: &str) -> bool {
+        let objects = self.module.objects.iter().map(|object| &object.name);
+        let all = objects.chain(self.module.variants.iter().map(|variant| &variant.name)).chain(self.module.enums.iter().map(|declared| &declared.name));
+        all.into_iter().any(|declared| display_name(declared) == name)
+    }
+
+    /// The first statements of the actions called `name`, as [`Debugged::name`] calls them; for a generic object its name without
+    /// the types is enough, `Pair.key`. `None`: there is no such action.
+    pub fn action(&self, name: &str) -> Option<Vec<At>> {
+        let called = |function: u32| {
+            let own = self.name(function);
+            own == name || without_types(&own) == name
+        };
+        let named: Vec<u32> = (0..self.module.functions.len() as u32).filter(|&function| called(function)).collect();
+        let first = |&function: &u32| self.stops[function as usize].places.first().map(|place| (function, place.pc));
+        (!named.is_empty()).then(|| named.iter().filter_map(first).collect())
+    }
+}
+
+fn parsed(source: &SourceFile) -> Option<Program> {
+    syntax::parse(source, &ParseOptions::default()).ok()
+}
+
+fn declared(program: &Program, name: &str) -> Option<Expr> {
+    program.items.iter().find_map(|item| match item {
+        Item::Const(constant) if constant.name.text == name => Some(constant.value.clone()),
+        _ => None,
+    })
+}
+
+fn module_path(program: &Program) -> Vec<String> {
+    program.module.path.iter().map(|part| part.text.clone()).collect()
+}
+
+/// `Pair.key` of `Pair<string, int>.key`.
+fn without_types(name: &str) -> String {
+    let mut depth = 0;
+    name.chars().filter(|&c| {
+        depth += i32::from(c == '<');
+        let inside = depth > 0;
+        depth -= i32::from(c == '>');
+        !inside
+    }).collect()
 }
 
 /// The line of the first statement on `line` or below it in the same block.

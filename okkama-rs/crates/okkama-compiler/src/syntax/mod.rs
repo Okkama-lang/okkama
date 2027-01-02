@@ -130,6 +130,15 @@ pub fn parse(source: &SourceFile, options: &ParseOptions) -> Result<ast::Program
     parser::parse_tokens(source.text(), lexed.tokens, options.clone()).map_err(|error| vec![error])
 }
 
+/// Parses `text` as one expression and nothing else, for a debugger (#1873).
+pub fn parse_expression(text: &str) -> Result<ast::Expr, Diagnostic> {
+    let lexed = lexer::lex(text);
+    match lexed.diagnostics.into_iter().next() {
+        Some(error) => Err(error),
+        None => parser::parse_expression_tokens(text, lexed.tokens, ParseOptions::default()),
+    }
+}
+
 /// For editors (#47): every lexical and syntax error of `source` (syntax
 /// errors up to [`parser::MAX_RECOVERED_ERRORS`]) and the declarations that
 /// parsed without one. The CLI keeps [`parse`], which stops at the first.

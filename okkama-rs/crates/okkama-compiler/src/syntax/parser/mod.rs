@@ -95,6 +95,13 @@ pub fn parse_tokens(text: &str, tokens: Vec<Token>, options: ParseOptions) -> PR
     Ok(program)
 }
 
+/// The tree of `a + a + …` is as deep as it is long: who walks it counts the levels.
+pub fn parse_expression_tokens(text: &str, tokens: Vec<Token>, options: ParseOptions) -> PResult<crate::syntax::ast::Expr> {
+    let mut parser = Parser::new(text, tokens, options);
+    let expression = parser.expression()?;
+    if parser.is_at_end() { Ok(expression) } else { Err(parser.error_here("Expect the end of the expression.")) }
+}
+
 pub(crate) struct Parser<'s> {
     text: &'s str,
     tokens: Vec<Token>,

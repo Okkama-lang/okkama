@@ -61,6 +61,15 @@ every command, so the rest is lowered too and then dropped. A file without `main
 - An error that arises stops the run once (#1869): in the first action on its way that is shown, so an error of a file or a number stops at the call of std
   and one that std catches itself does not stop. `throw error` in a `catch` is another error. A cancelled task and a skipped test are none.
 - Its text is the value, `Bad.low(3)`: `Error.text` is an action of the program and does not run while it is stopped. At the end it has run, and its text is shown.
+- An expression of a debugger runs nothing of the program (#1873): `Term` has no form for an action, a view, a native or a constructor, so there is
+  nothing to check later. `size()`, `length()` and number conversions are the only calls, and an object with a `size()` of its own is refused. It makes
+  nothing in the program's heap and has no loop, so its work is bounded by the values it reads and it has no time limit.
+- Its operators keep the rules of the language: two operands of one type, `1 / 2` is a `rat`, a chain `0 < n < 9`, `&&` stops early. A name is what the
+  place sees; hidden fields are read, as the variables show them.
+- A breakpoint's condition comes before its count (#1874): only the times it is true are counted. A condition without an answer stops the program
+  and says why in the console, because a breakpoint that never stops would say nothing. In a message such an expression is `<why>`.
+- A breakpoint that cannot be read is unverified with the reason when it is set. One that a client sends again unchanged keeps its number and its count.
+- A breakpoint on an action goes by the name in the stack, in all types of a generic object; `Order.new` is every constructor.
 - An uncaught error stops the run after its end, when everything is destroyed: with the stack of the report, and no variables. Causes and failures of a
   cleanup are in the report, which comes with the exit, the same as of `okkama run`. On by default; the filter for every error is off.
 - P0 keeps the metadata in memory. Attach, several processes, JIT and recording are in the Backlog.

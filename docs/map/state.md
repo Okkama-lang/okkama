@@ -99,6 +99,12 @@
   tests, its Blade project) and has no VS Code in it; `extension.js` starts `okkama debug --dap` with the executable, std and import directories of the language
   server. Tests: `t/debug.cjs`; `tools/vscode/debug-smoke.py` installs a VSIX into a profile of its own and presses F5 in a real VS Code: by hand with the
   current one, in `packages.yml` (job `debugger`) with the package of the run and VS Code 1.91.1 on Linux.
+- #1874 and #1873, breakpoints that wait and expressions: `debug/breakpoints.rs` (CLI) has the breakpoints of a client, `Watch`, which the VM thread
+  asks at each of them (`Hold::on_breakpoint`): condition, then count, then message or stop. One that lets the program go on costs no message to the
+  other thread. `debug/terms.rs` reads an expression with the language's parser (`syntax::parse_expression`) and finds its names at one place:
+  variables, constants (`Debugged::constant`, from the sources) and cases; the result is a `sparrow_core::debug::Term`, which
+  `sparrow-core/src/debug/eval.rs` works out over the words of the stopped run with the operators of `okkama_runtime_core::ops`. Each variable
+  sent to the client has the expression that gives it again. Tests: `debug_adapter.rs`, from `a_breakpoint_waits_for_what_it_is_told` on.
 - Measured for #1865 (release, macOS arm64): `okkama` 25,609,120 → 25,661,152 bytes (+0.2%), the machine code of the ordinary loop is the same but
   for one `nop` after its end.
 

@@ -6352,6 +6352,16 @@ and the variables, and steps over, into and out of actions.
 - A breakpoint on a line where no statement begins moves to the next statement
   below it in the same block. One in code that the program does not use, or in
   std, stays grey and says why.
+- A breakpoint can have more than a place. With a condition, `n > 3`, it stops
+  only where that is true. With a hit count it stops the fifth time, `5`, from
+  then on, `>= 5`, or each fifth time, `% 5`. With a message it does not stop: it
+  writes the message, with the values of the expressions in braces, `n is {n}`.
+- A breakpoint can also be on an action, by the name the stack gives it:
+  `main`, `Order.total`, or `Order.new` for the constructors.
+- **Watch**, a hover and the Debug Console work out an expression by the rules
+  of the language: names, constants, fields, hidden ones too, items,
+  literals, operators, `size()`, `length()` and number conversions. They call
+  no action, so looking at a program never changes what it does.
 - Nothing of the program runs to show a value. An object is shown with the
   fields it stores, and a view with `<not evaluated>` for each of its fields. A
   field that a constructor has not bound yet is `<not bound>`.
@@ -6360,7 +6370,9 @@ and the variables, and steps over, into and out of actions.
   while a program is stopped.
 - An error that nothing catches stops the program after its end, with the way
   the error took and without variables. The filter **Every Error** stops where
-  an error arises, with the variables, also when it is caught later.
+  an error arises, with the variables, also when it is caught later. Either
+  filter can be for some types of errors, `Missing, NativeFailure`, or for all
+  but some, `!Missing`.
 
 The program runs on the interpreter without optimizations: loops and calls are
 20 to 190 times slower than in `okkama run`. A debugged web server serves from

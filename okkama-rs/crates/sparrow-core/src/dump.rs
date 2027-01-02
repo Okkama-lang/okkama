@@ -7,6 +7,8 @@ use crate::heap;
 use crate::ops::{AnyBox, MapValue, RangeValue, Rational, is_once_slot};
 use crate::program::Kind;
 use crate::word::{UNBOUND, Word, unbound};
+#[cfg(not(target_family = "wasm"))]
+use okkama_runtime_core::{IntValue, Value};
 use okkama_runtime_core::testing::{char_literal, display_name, literal, variant_name};
 use okkama_sparrow::{EnumRef, ObjectRef, Program, Type as T, TypeRef, VariantRef};
 
@@ -420,6 +422,57 @@ impl Values<'_> {
         }
     }
 
+    /// The value of a scalar that is no enum, for the operators of [`okkama_runtime_core::ops`].
+    pub fn plain(&self, word: Word, ty: TypeRef) -> Option<Value> {
+        Some(match self.node(word, ty).0 {
+            Node::Int(word) => Value::Int(match self.heap.integer(word) {
+                heap::Integer::Small(value) => IntValue::from_i64(value),
+                heap::Integer::Big(value) => IntValue::from_big(okkama_runtime_core::bignum::Big::from_bigint(value.clone())),
+            }),
+            Node::Float(value) => Value::Float(value),
+            Node::Rat(word) => Value::Rat(std::rc::Rc::new(self.heap.payload::<Rational>(word)?.0.clone())),
+            Node::Bool(value) => Value::Bool(value),
+            Node::Byte(value) => Value::Byte(value),
+            Node::Char(value) => Value::Char(value),
+            Node::Str(word) => Value::Str(std::rc::Rc::from(self.heap.text(word))),
+            _ => return None,
+        })
+    }
+
+    /// The case of an enum's value, `Status.paid`, and whether it carries data.
+    pub fn case_name(&self, word: Word, ty: TypeRef) -> Option<(String, bool)> {
+        match self.node(word, ty).0 {
+            node @ Node::Enum(..) => self.scalar(node).map(|name| (name, false)),
+            Node::Case(variant, case, _) => {
+                let declared = &self.program.variants[variant.0 as usize];
+                let (name, object) = &declared.cases[case];
+                Some((variant_name(&declared.name, name), self.fields(*object).next().is_some()))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn has_fields(&self, word: Word, ty: TypeRef) -> bool {
+        matches!(self.node(word, ty).0, Node::Object(..) | Node::Case(..))
+    }
+
+    /// The items of an array.
+    pub fn items(&self, word: Word, ty: TypeRef) -> Vec<(Word, TypeRef)> {
+        match self.node(word, ty).0 {
+            Node::Array(array, element) if self.heap.is_bytes(array) => self.heap.bytes(array).iter().map(|&byte| (Word::from(byte), element)).collect(),
+            Node::Array(array, element) => self.heap.elements(array).iter().map(|&item| (item, element)).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The map in a value, and the types of its keys and values.
+    pub fn map(&self, word: Word, ty: TypeRef) -> Option<(Word, TypeRef, TypeRef)> {
+        match self.node(word, ty).0 {
+            Node::Map(map, key, value) => Some((map, key, value)),
+            _ => None,
+        }
+    }
+
     /// The fields of a view; none of them is run.
     pub fn computed(&self, view: okkama_sparrow::CapRef) -> Vec<(String, Part)> {
         let fields = self.program.caps[view.0 as usize].fields.iter();
@@ -458,7 +511,7 @@ fn view_label(name: &str) -> &str {
 }
 
 /// A float always shows that it is one: `42.0`, `0.1`, `1e+20`, `NaN`.
-fn float_text(value: f64) -> String {
+pub(crate) fn float_text(value: f64) -> String {
     let mut text = crate::scalar::float_text(value);
     if value.is_finite() && !text.contains(['.', 'e']) {
         text.push_str(".0");

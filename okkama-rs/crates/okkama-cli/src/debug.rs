@@ -4,14 +4,17 @@
 //! One thread answers the client. Everything it waits for comes through one queue, [`Event`]: requests, what the program
 //! writes, its stops and its end. So what a program has written before it stops reaches the client before the stop does.
 
+mod breakpoints;
 mod launch;
 mod streams;
+mod terms;
 mod values;
 mod wire;
 
+use breakpoints::{Asked, Breakpoint, Filters, Said, Types, Wants, Watch};
 use crate::{EXIT_IO, EXIT_TEST_RUN, Outcome, core_described, with_trace};
 use launch::{Built, Launch, Run};
-use okkama_compiler::commands::debugger::{At, Breakpoint, Debugged, Nowhere};
+use okkama_compiler::commands::debugger::{self, At, Debugged, Nowhere};
 use okkama_compiler::ir::Module;
 use okkama_runtime_core::stdout::{self, Buffered};
 use serde_json::{Value, json};
@@ -56,11 +59,19 @@ LAUNCH ARGUMENTS (one of `program` and `project` is required):
     noDebug       true: run as `okkama run` does, without stops
 
 A breakpoint on a line where no statement begins moves to the next one below
-it in the same block. The debugger shows std in the stack and steps over it.
+it in the same block. A breakpoint may have a condition (`n > 3`), a hit count
+(`5`, `>= 5`, `% 5` for each fifth time) or a message (`n is {n}`), which is
+written without a stop, and it may be on an action by the name the stack gives
+it: main, Order.total, Order.new. Conditions, messages, watches and the
+console know names, constants, fields, items, literals, operators, size(),
+length() and number conversions. They run nothing of the program.
+
+The debugger shows std in the stack and steps over it.
 An error that nothing catches stops the program once more when it has ended:
 the stack shows the way the error took, without variables. The editor's filter
 Every Error stops where an error arises, with the variables, also when it is
-caught later.
+caught later. The condition of a filter is the types it is for: `Missing,
+NativeFailure`, or `!Missing` for all others.
 
 A pause also stops a program that waits for a timer, a socket or an answer;
 it then has no line, and a step from there ends at the next statement that
@@ -72,7 +83,14 @@ start worker processes (`Prefork`): it serves from one.
 /// The filters of errors: where one arises, and the end of the program with one.
 const RAISED: &str = "raised";
 const UNCAUGHT: &str = "uncaught";
+/// What the condition of a filter is.
+const TYPES: &str = "The types of errors to stop at: Missing, NativeFailure. All others: !Missing";
 const OVER: &str = "The program has ended, so its variables are gone. The stack is the way the error took.";
+
+const PLAIN: &str = "The program runs without a debugger.";
+const STD: &str = "The debugger does not stop in std.";
+/// What the breakpoints on actions are kept under. No file has this name.
+const ACTIONS: &str = "";
 
 /// How long a program may take to end when it is told to. One inside a native call may not hear it.
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -124,6 +142,8 @@ enum Event {
     /// No request follows; why, when the client did not just close its end.
     Closed(Option<String>),
     Output { category: &'static str, text: String },
+    /// A breakpoint has something to say.
+    Said(Said),
     Built(Result<Box<Built>, String>),
     /// The session has a stop.
     Stopped,
@@ -159,12 +179,20 @@ impl Adapter {
                         "supportsConfigurationDoneRequest": true,
                         "supportsTerminateRequest": true,
                         "supportsExceptionInfoRequest": true,
+                        "supportsConditionalBreakpoints": true,
+                        "supportsHitConditionalBreakpoints": true,
+                        "supportsLogPoints": true,
+                        "supportsFunctionBreakpoints": true,
+                        "supportsEvaluateForHovers": true,
+                        "supportsExceptionFilterOptions": true,
                         "exceptionBreakpointFilters": [{
                             "filter": RAISED, "label": "Every Error", "default": false,
                             "description": "Stops where an error arises, also one that is caught later, with the variables of each action.",
+                            "supportsCondition": true, "conditionDescription": TYPES,
                         }, {
                             "filter": UNCAUGHT, "label": "Uncaught Errors", "default": true,
                             "description": "Stops when the program or a test ends with an error. It is over then: the stack is there, and no variables.",
+                            "supportsCondition": true, "conditionDescription": TYPES,
                         }],
                     })),
                     "disconnect" => {
@@ -198,13 +226,22 @@ impl Adapter {
                     self.complain(why);
                     return None;
                 }
-                Event::Stopped | Event::Ended(_) => {}
+                Event::Said(_) | Event::Stopped | Event::Ended(_) => {}
             }
         }
     }
 
     fn output(&mut self, category: &str, text: &str) {
         self.client.event("output", json!({ "category": category, "output": text }));
+    }
+
+    fn say(&mut self, said: &Said) {
+        let mut body = json!({ "category": "console", "output": said.text });
+        if let Some((path, line)) = &said.source {
+            body["source"] = json!({ "name": file_name(path), "path": path });
+            body["line"] = (*line).into();
+        }
+        self.client.event("output", body);
     }
 
     fn complain(&mut self, why: Option<String>) {
@@ -269,7 +306,11 @@ struct Running<'a> {
     session: Option<Session>,
     /// Until the client has configured it.
     waiting: Option<(Run, Option<Hold>)>,
-    breakpoints: HashMap<String, Vec<At>>,
+    /// Of each file, and those on actions under no name.
+    breakpoints: HashMap<String, Vec<Arc<Breakpoint>>>,
+    /// How many breakpoints there have been.
+    numbered: u64,
+    watch: Arc<Watch>,
     /// Where it stands now.
     stop: Option<Stop>,
     values: Values,
@@ -290,6 +331,7 @@ impl<'a> Running<'a> {
     fn new(adapter: &'a mut Adapter, module: &'a Module, run: Run, paused: bool, plain: bool) -> Self {
         let files = Files::new(module);
         let debugged = Debugged::new(module, |source| files.shown.contains(source.name()));
+        let watch = Arc::new(Watch::default());
         let (session, hold) = if plain { (None, None) } else {
             let (session, hold) = session(debugged.stops(), paused);
             let (events, streams) = (adapter.events.clone(), adapter.streams.clone());
@@ -298,13 +340,22 @@ impl<'a> Running<'a> {
                 streams.drain(false);
                 let _ = events.send(Event::Stopped);
             });
+            let (looked, events, streams) = (watch.clone(), adapter.events.clone(), adapter.streams.clone());
+            let hold = hold.on_breakpoint(move |stopped| looked.stops(stopped, |said| {
+                // After what the program has written before it.
+                let _ = stdout::flush_with_logs();
+                streams.drain(false);
+                let _ = events.send(Event::Said(said));
+            }));
+            let looked = watch.clone();
+            let hold = hold.on_error(move |error, reason| looked.heeds(error, reason));
             // For a client that sends no filters.
             session.errors(false, true);
             (Some(session), Some(hold))
         };
         let interrupt = run.limits.interrupt.clone();
         Self {
-            adapter, module, debugged, files, session, waiting: Some((run, hold)), breakpoints: HashMap::new(), stop: None, values: Values::default(),
+            adapter, module, debugged, files, session, waiting: Some((run, hold)), breakpoints: HashMap::new(), numbered: 0, watch, stop: None, values: Values::default(),
             entry: paused, interrupt, ending: false, over: false, leaving: None, deadline: None,
         }
     }
@@ -322,6 +373,7 @@ impl<'a> Running<'a> {
             match self.adapter.next(self.deadline) {
                 Some(Event::Request(request)) => self.request(request),
                 Some(Event::Output { category, text }) => self.adapter.output(category, &text),
+                Some(Event::Said(said)) => self.adapter.say(&said),
                 Some(Event::Stopped) => self.stopped(),
                 Some(Event::Ended(ended)) => self.ended(ended),
                 Some(Event::Closed(why)) => {
@@ -340,12 +392,14 @@ impl<'a> Running<'a> {
         let answer = match request.command.as_str() {
             "configurationDone" => self.start(),
             "setBreakpoints" => self.set_breakpoints(&request.arguments),
+            "setFunctionBreakpoints" => self.set_actions(&request.arguments),
             "setExceptionBreakpoints" => self.set_errors(&request.arguments),
             "exceptionInfo" => self.error(),
             "threads" => Ok(json!({ "threads": [{ "id": 1, "name": "main" }] })),
             "stackTrace" => self.stack(&request.arguments),
             "scopes" => self.scopes(&request.arguments),
             "variables" => self.variables(&request.arguments),
+            "evaluate" => self.evaluate(&request.arguments),
             "source" => self.source(&request.arguments),
             "continue" => self.go(Way::On).map(|()| json!({ "allThreadsContinued": true })),
             "next" => self.go(Way::Over).map(|()| json!({})),
@@ -400,48 +454,116 @@ impl<'a> Running<'a> {
 
     fn set_breakpoints(&mut self, arguments: &Value) -> Answer {
         let path = arguments["source"]["path"].as_str().ok_or("setBreakpoints needs the path of a source.")?;
-        let asked: Vec<u32> = arguments["breakpoints"].as_array().into_iter().flatten()
-            .map(|breakpoint| breakpoint["line"].as_u64().and_then(|line| u32::try_from(line).ok()).unwrap_or(0))
-            .collect();
         let name = self.files.name(path).cloned();
-        let mut places = Vec::new();
-        let answers: Vec<Value> = asked.into_iter().map(|line| {
+        if let Some(name) = &name {
+            self.files.paths.insert(name.clone(), path.to_string());
+        }
+        let mut before = name.as_ref().and_then(|name| self.breakpoints.remove(name)).unwrap_or_default();
+        let (mut set, mut answers) = (Vec::new(), Vec::new());
+        for asked in arguments["breakpoints"].as_array().into_iter().flatten() {
+            let line = asked["line"].as_u64().and_then(|line| u32::try_from(line).ok()).unwrap_or(0);
             let found = match &name {
-                _ if self.session.is_none() => Err("The program runs without a debugger.".to_string()),
+                _ if self.session.is_none() => Err(PLAIN.to_string()),
                 None => Err(Nowhere::File.to_string()),
-                Some(name) if !self.files.shown.contains(name) => Err("The debugger does not stop in std.".to_string()),
+                Some(name) if !self.files.shown.contains(name) => Err(STD.to_string()),
                 Some(name) => match self.debugged.breakpoint(name, line) {
-                    Breakpoint::At { line, places: at } => {
-                        places.extend(at);
-                        Ok(line)
-                    }
-                    Breakpoint::Nowhere(why) => Err(why.to_string()),
+                    debugger::Breakpoint::At { line, places } => Ok((line, places)),
+                    debugger::Breakpoint::Nowhere(why) => Err(why.to_string()),
                 },
             };
-            match found {
-                Ok(line) => json!({ "verified": true, "line": line }),
+            let made = found.and_then(|(at, places)| Ok((at, self.breakpoint(&mut before, Asked::Line(line), asked, &places)?)));
+            answers.push(match made {
+                Ok((line, breakpoint)) => {
+                    let answer = json!({ "id": breakpoint.id, "verified": true, "line": line });
+                    set.push(breakpoint);
+                    answer
+                }
                 Err(why) => json!({ "verified": false, "line": line, "message": why }),
-            }
-        }).collect();
+            });
+        }
         if let Some(name) = name {
-            self.files.paths.insert(name.clone(), path.to_string());
-            self.breakpoints.insert(name, places);
+            self.breakpoints.insert(name, set);
         }
-        if let Some(session) = &self.session {
-            session.breakpoints(self.breakpoints.values().flatten().copied().collect());
-        }
+        self.watch();
         Ok(json!({ "breakpoints": answers }))
     }
 
+    /// The breakpoints on actions, each by the name the stack gives it.
+    fn set_actions(&mut self, arguments: &Value) -> Answer {
+        let mut before = self.breakpoints.remove(ACTIONS).unwrap_or_default();
+        let (mut set, mut answers) = (Vec::new(), Vec::new());
+        for asked in arguments["breakpoints"].as_array().ok_or("setFunctionBreakpoints needs breakpoints.")? {
+            let name = asked["name"].as_str().unwrap_or_default().trim();
+            let found = match self.debugged.action(name) {
+                _ if self.session.is_none() => Err(PLAIN.to_string()),
+                None => Err(format!("The program has no action `{name}`, or never calls it. An action is named as in the stack: main, Order.total, Order.new.")),
+                Some(places) if places.is_empty() => Err(format!("The debugger does not stop in `{name}`: it is of std or has no statement.")),
+                Some(places) => Ok(places),
+            };
+            answers.push(match found.and_then(|places| self.breakpoint(&mut before, Asked::Action(name.to_string()), asked, &places)) {
+                Ok(breakpoint) => {
+                    let mut answer = json!({ "id": breakpoint.id, "verified": true });
+                    if let Some((path, line)) = breakpoint.source() {
+                        answer["source"] = json!({ "name": file_name(path), "path": path });
+                        answer["line"] = (*line).into();
+                    }
+                    set.push(breakpoint);
+                    answer
+                }
+                Err(why) => json!({ "verified": false, "message": why }),
+            });
+        }
+        self.breakpoints.insert(ACTIONS.to_string(), set);
+        self.watch();
+        Ok(json!({ "breakpoints": answers }))
+    }
+
+    /// The breakpoint a client asks for. A client sends all of a file when one changes: one it has sent before goes on counting.
+    fn breakpoint(&mut self, before: &mut Vec<Arc<Breakpoint>>, asked: Asked, arguments: &Value, places: &[At]) -> Result<Arc<Breakpoint>, String> {
+        let wants = Wants::read(arguments)?;
+        if let Some(known) = before.iter().position(|breakpoint| breakpoint.is(&asked, &wants)) {
+            return Ok(before.remove(known));
+        }
+        let made = Breakpoint::new(self.numbered + 1, asked, wants, places, &self.debugged, |name| self.files.path(name))?;
+        self.numbered += 1;
+        Ok(Arc::new(made))
+    }
+
+    /// Tell the program where its breakpoints are.
+    fn watch(&self) {
+        let all = || self.breakpoints.values().flatten();
+        self.watch.set(all());
+        if let Some(session) = &self.session {
+            session.breakpoints(all().flat_map(|breakpoint| breakpoint.places()).collect());
+        }
+    }
+
+    /// The filters of errors: some are only named, others have the types they are for.
     fn set_errors(&self, arguments: &Value) -> Answer {
-        let filters = arguments["filters"].as_array().ok_or("setExceptionBreakpoints needs filters.")?;
-        if let Some(unknown) = filters.iter().find(|&filter| filter != RAISED && filter != UNCAUGHT) {
+        let named = arguments["filters"].as_array().ok_or("setExceptionBreakpoints needs filters.")?.iter().map(|filter| (filter, ""));
+        let options = arguments["filterOptions"].as_array().into_iter().flatten();
+        let all: Vec<_> = named.chain(options.map(|option| (&option["filterId"], option["condition"].as_str().unwrap_or_default()))).collect();
+        if let Some((unknown, _)) = all.iter().find(|(filter, _)| *filter != RAISED && *filter != UNCAUGHT) {
             return Err(format!("okkama debug has no filter {unknown}."));
         }
-        if let Some(session) = &self.session {
-            session.errors(filters.iter().any(|filter| filter == RAISED), filters.iter().any(|filter| filter == UNCAUGHT));
+        let known = |name: &str| ["RuntimeError", "Panic", "NativeFailure"].contains(&name) || self.debugged.has_type(name);
+        let (mut filters, mut answers) = (Filters::default(), Vec::new());
+        let (mut raised, mut uncaught) = (false, false);
+        for (filter, types) in all {
+            match Types::read(types, known) {
+                Ok(types) => {
+                    let (on, only) = if filter == RAISED { (&mut raised, &mut filters.raised) } else { (&mut uncaught, &mut filters.uncaught) };
+                    (*on, *only) = (true, types);
+                    answers.push(json!({ "verified": true }));
+                }
+                Err(why) => answers.push(json!({ "verified": false, "message": why })),
+            }
         }
-        Ok(json!({}))
+        self.watch.filter(filters);
+        if let Some(session) = &self.session {
+            session.errors(raised, uncaught);
+        }
+        Ok(json!({ "breakpoints": answers }))
     }
 
     /// The error the program has stopped at.
@@ -484,6 +606,13 @@ impl<'a> Running<'a> {
         };
         self.entry = false;
         let mut body = json!({ "reason": reason, "threadId": 1, "allThreadsStopped": true });
+        if stop.reason == Reason::Breakpoint {
+            let met = self.watch.met();
+            if met.iter().all(|breakpoint| matches!(breakpoint.asked, Asked::Action(_))) {
+                body["reason"] = "function breakpoint".into();
+            }
+            body["hitBreakpointIds"] = met.iter().map(|breakpoint| breakpoint.id).collect();
+        }
         if let Some(error) = &stop.error {
             body["description"] = if stop.reason == Reason::Uncaught { "Ended with an error" } else { "An error arose" }.into();
             body["text"] = error.ty.clone().into();

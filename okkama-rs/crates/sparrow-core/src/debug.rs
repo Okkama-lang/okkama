@@ -18,8 +18,13 @@
 //! there with its variables. Whether somebody will catch it nobody can tell then. An error that nobody caught stops the run once
 //! more ([`Reason::Uncaught`]): it is over, so there is only the way the error took.
 //!
+//! Who made the hold may look at a breakpoint first ([`Hold::on_breakpoint`], #1874): it counts, tests a condition or writes a line,
+//! on the VM thread, and the run goes on without a message when it says so. What it may ask the program is a [`Term`] (#1873).
+//!
 //! Each stop has a number. A question or an order to go on names it, so one that comes late is refused instead of
 //! meeting another stop.
+
+mod eval;
 
 use crate::Uncaught;
 use crate::dump::{Bounds, Part, Values};
@@ -33,6 +38,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
+
+pub use eval::{Arithmetic, Term};
+pub use okkama_runtime_core::ops::{Cmp, Scalar};
 
 /// One action in progress: the function and the instruction it is at, a call while it waits for the callee.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,7 +251,14 @@ pub struct Hold {
     signals: Arc<Signals>,
     number: u64,
     stopped: Option<Box<dyn Fn() + Send>>,
+    wanted: Option<Wanted>,
+    heeded: Option<Heeded>,
 }
+
+/// Whether the run stops at a breakpoint it has come to.
+type Wanted = Box<dyn Fn(&Stopped<'_>) -> bool + Send>;
+/// Whether it stops at this error.
+type Heeded = Box<dyn Fn(&Raised, Reason) -> bool + Send>;
 
 impl std::fmt::Debug for Hold {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -294,7 +309,7 @@ pub fn session(stops: &[Stops], paused: bool) -> (Session, Hold) {
     }).collect();
     (
         Session { orders, stops: at, signals: signals.clone(), at: Cell::new(0) },
-        Hold { functions, breakpoints: Vec::new(), step: None, orders: taken, stops: told, signals, number: 0, stopped: None },
+        Hold { functions, breakpoints: Vec::new(), step: None, orders: taken, stops: told, signals, number: 0, stopped: None, wanted: None, heeded: None },
     )
 }
 
@@ -427,6 +442,16 @@ impl Hold {
         Self { stopped: Some(Box::new(stopped)), ..self }
     }
 
+    /// The run asks `wanted` on its own thread at each breakpoint and goes on when it says no. It sees the innermost action only.
+    pub fn on_breakpoint(self, wanted: impl Fn(&Stopped<'_>) -> bool + Send + 'static) -> Self {
+        Self { wanted: Some(Box::new(wanted)), ..self }
+    }
+
+    /// The run asks `heeded` on its own thread about each error that [`Session::errors`] would stop it at.
+    pub fn on_error(self, heeded: impl Fn(&Raised, Reason) -> bool + Send + 'static) -> Self {
+        Self { heeded: Some(Box::new(heeded)), ..self }
+    }
+
     /// Whether the run looks at the debugger before this instruction: `depth` actions are in progress, and `task` is the
     /// frame of the innermost when it is a task's.
     #[inline(always)]
@@ -467,8 +492,8 @@ impl Hold {
     }
 
     /// The run is at `at`, an instruction [`Hold::looks`] named, with `depth` actions in progress; `frames` lists them with
-    /// their registers, the innermost first.
-    pub(crate) fn arrive<'r>(&mut self, at: Frame, depth: usize, frames: impl FnOnce() -> Vec<(Frame, &'r [Word])>, runtime: &'r Runtime) -> After {
+    /// their registers, the innermost first, and at most as many as it is asked for.
+    pub(crate) fn arrive<'r>(&mut self, at: Frame, depth: usize, frames: impl Fn(usize) -> Vec<(Frame, &'r [Word])>, runtime: &'r Runtime) -> After {
         if self.signals.end.load(Ordering::Acquire) {
             return After::End;
         }
@@ -484,7 +509,11 @@ impl Hold {
             false => stops.places.binary_search_by_key(&at.pc, |place| place.pc),
         };
         let place = stops.places[index.expect("a marked instruction")];
-        let reason = if mark & BREAKPOINT != 0 {
+        let wanted = || self.wanted.as_ref().is_none_or(|wanted| {
+            let (frames, registers): (Vec<Frame>, Vec<&[Word]>) = frames(1).into_iter().unzip();
+            wanted(&Stopped { frames: &frames, registers: &registers, runtime })
+        });
+        let reason = if mark & BREAKPOINT != 0 && wanted() {
             Reason::Breakpoint
         } else if returned || self.step.as_ref().is_some_and(|step| step.parked.is_none() && step.ends(place, depth)) {
             Reason::Step
@@ -493,7 +522,7 @@ impl Hold {
         } else {
             return After::Go;
         };
-        let (frames, registers): (Vec<Frame>, Vec<&[Word]>) = frames().into_iter().unzip();
+        let (frames, registers): (Vec<Frame>, Vec<&[Word]>) = frames(usize::MAX).into_iter().unzip();
         self.stands(reason, None, &Stopped { frames: &frames, registers: &registers, runtime }, Some(place), depth)
     }
 
@@ -516,6 +545,9 @@ impl Hold {
     pub(crate) fn raised<'r>(&mut self, at: Frame, depth: usize, frames: Vec<(Frame, &'r [Word])>, failure: &Failure, runtime: &'r Runtime) -> After {
         let (frames, registers): (Vec<Frame>, Vec<&[Word]>) = frames.into_iter().unzip();
         let error = Raised::of(failure, runtime);
+        if self.heeded.as_ref().is_some_and(|heeded| !heeded(&error, Reason::Raised)) {
+            return After::Go;
+        }
         let places = &self.functions[at.function as usize].stops.places;
         let statement = places[..places.partition_point(|place| place.pc <= at.pc)].last().copied();
         self.stands(Reason::Raised, Some(error), &Stopped { frames: &frames, registers: &registers, runtime }, statement, depth)
@@ -529,6 +561,9 @@ impl Hold {
         }
         let ty = uncaught.error_type.clone().unwrap_or_else(|| if uncaught.category == "panic" { PANIC } else { PROGRAM }.to_string());
         let error = Raised { ty, text: uncaught.message.clone() };
+        if self.heeded.as_ref().is_some_and(|heeded| !heeded(&error, Reason::Uncaught)) {
+            return;
+        }
         let frames: Vec<Frame> = uncaught.trace.iter().map(|site| Frame { function: site.function, pc: site.pc }).collect();
         self.stands(Reason::Uncaught, Some(error), &Stopped { frames: &frames, registers: &[], runtime }, None, 0);
     }
