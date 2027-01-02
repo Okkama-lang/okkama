@@ -6365,9 +6365,12 @@ and the variables, and steps over, into and out of actions.
 - Nothing of the program runs to show a value. An object is shown with the
   fields it stores, and a view with `<not evaluated>` for each of its fields. A
   field that a constructor has not bound yet is `<not bound>`.
-- A program that only waits, for a timer or a request, can be paused. It has no
-  line then, and a step ends at the next statement that runs. Time goes on
-  while a program is stopped.
+- Each task is a thread of the list (#1876): `main`, or `task 2: Shop.total`
+  with what it waits for. Its stack has the actions that wait for each other,
+  not who spawned it. All tasks stop together. A step stays in its task; past
+  the end of the task it goes on where the task is awaited.
+- A program that only waits, for a timer or a request, can be paused, and its
+  stack says where it waits. Time goes on while a program is stopped.
 - An error that nothing catches stops the program after its end, with the way
   the error took and without variables. The filter **Every Error** stops where
   an error arises, with the variables, also when it is caught later. Either
@@ -6401,7 +6404,8 @@ amount is int = 200
 
 `next`, `step` and `out` go on by lines, `where` shows the stack, `help` lists the
 rest, and one letter of each is enough. **Ctrl-C** pauses a program that runs; a
-second one ends it. The program does not read the terminal: `--input FILE` gives
+second one ends it. `tasks` lists the tasks and `task 2` looks at one. The
+program does not read the terminal: `--input FILE` gives
 it an input. `-t` debugs the tests of the file, and `--project DIR` a Blade
 project. Commands can also come from a pipe.
 

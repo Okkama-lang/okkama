@@ -83,7 +83,7 @@
   one publishes `pc` at each instruction, because a `destroy` runs inside an instruction that no call published. Not in the WASM build.
   Tests: `okkama-cli/tests/debugger_session.rs`.
 - #1867, a program that waits: when no task is ready, `schedule_until` (`tasks.rs`) asks the hold after each `wait_external` (`Runtime::idles`, `Hold::idles`);
-  a held run wakes every `INTERRUPT_LOOK` for it, as an interruptible one does. The stop has no frames, and the adapter shows one label in their place.
+  a held run wakes every `INTERRUPT_LOOK` for it, as an interruptible one does. The stop is in `main`, which then waits (#1876).
 - #1869, errors: `Session::errors(raised, uncaught)`. `interp::unwind` asks the hold at each activation an error reaches (`Hold::meets`, then `raised`), before
   any handler; `run_held` and `run_tests_held` call `Hold::ends` once the run is over, with the `Uncaught` the report is made of. `Stop::error` has the
   type and the text. The adapter offers the two as filters and answers `exceptionInfo`.
@@ -91,8 +91,7 @@
   a breakpoint on a line (`At`, or `Nowhere` with the reason), and names the actions and lines of a stack. `Session::breakpoints` replaces the whole
   set while the program runs; `Session::go(number, Way::{On, Into, Over, Out})`. The step itself lives in `Hold` (`looks`, `left`, `parks`, `arrive`), so the VM
   thread asks nobody on the way. `run_tests_held` is `run -t` under a debugger. Tests: `okkama-cli/tests/debugger.rs` runs the `.steps` files,
-  `debugger_session.rs` has steps on one line, destructors, failures, tasks. Left to #1876: a step out of a task that the scheduler
-  resumed ends at the next shown place, whichever task has it.
+  `debugger_session.rs` has steps on one line, destructors, failures, tasks.
 - #1868, values: `Debugged::variables(function, pc)` names what an action sees and its registers; `Stopped::value` and `Stopped::parts` (a question of
   `Session::ask`) read a value by a `Path`, a register of a frame and then places of parts, so nothing of the heap leaves the VM thread. The text is that of
   `debug.Dump`, `dump::Values`, cut at a limit; parts come in pages. Tests: the values of the `.steps` files, and `a_stop_shows_values_and_their_parts`.
@@ -115,6 +114,10 @@
 - #1875, the terminal: `okkama debug FILE` (`debug/terminal.rs`) starts `okkama debug --dap` as a process and is its client. One queue (`Heard`) brings
   messages and interrupts; a thread waits for SIGINT, which all threads block. Lines come from `repl::Input`, the same editor as the REPL's.
   Tests: `okkama-cli/tests/debug_terminal.rs` with commands from a pipe, `tests/terminal/interrupt.py` in a pseudo-terminal.
+- #1876, tasks: `sparrow-core/src/debug/tasks.rs` reads them from the runtime while it is stopped. A task is the program's entry, number 1, or a Future that
+  `spawn` made, numbered as made (`Hold::spawned`, called by `tasks::spawn`). Its stack is its actions in progress, cut at the one it began with, then the async
+  bodies that wait for them, with the registers of their heap frames. `Flow` is what a step follows: when the scheduler resumed the action that ends, the step goes on
+  in `heir`, who awaits it. `Session::go_in` steps in a chosen task. In the adapter a task is a thread. Tests: `a_task_is_a_thread`, `a_task_is_looked_at`.
 - Measured for #1865 (release, macOS arm64): `okkama` 25,609,120 → 25,661,152 bytes (+0.2%), the machine code of the ordinary loop is the same but
   for one `nop` after its end.
 

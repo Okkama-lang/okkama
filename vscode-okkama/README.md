@@ -115,8 +115,9 @@ The debugger is part of the Okkama CLI (`okkama debug`) and uses the same execut
 language server. Over Remote SSH and in a Dev Container it runs beside the program. **Breakpoints** has two filters for errors.
 Uncaught Errors, on at first, stops when the program or a test ends with one: the stack is the way the error took, and the variables are
 gone. Every Error stops where an error arises, with the variables, also when it is caught later. The condition of
-a filter is the types of errors it is for: `Missing, NativeFailure`, or `!Missing` for all others. A program that only waits, for a timer or a
-request, can be paused too: it then has no line, and a step from there stops at the next statement that runs. Actions that run in another
+a filter is the types of errors it is for: `Missing, NativeFailure`, or `!Missing` for all others. Each task of the
+program is a thread of **Call Stack**, `main` or `task 2: Shop.total`, with the actions that wait for each other. All of them stop together,
+and a step stays in its task. A program that only waits, for a timer or a request, can be paused too. Actions that run in another
 process are not debugged, and a debugged web server serves from one process (`Prefork` with more is refused).
 
 ## Typed HTML templates

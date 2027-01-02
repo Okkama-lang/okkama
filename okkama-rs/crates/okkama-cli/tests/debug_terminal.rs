@@ -379,6 +379,33 @@ fn the_help_names_the_commands() {
     assert!(commands.lines().count() > 10 && String::from_utf8_lossy(&help.stdout).contains(commands), "{commands}");
 }
 
+/// The tasks are listed, and the commands are about the one that is looked at.
+#[test]
+fn a_task_is_looked_at() {
+    let folder = Folder::with("tasks", "tasks.ok", TASKS);
+    folder.says(&["tasks.ok"], &["break 6", "continue", "tasks", "task 1", "vars", "task 2", "where", "next", "task 7", "task x"], 0, "\
+main, tasks.ok:14
+   14 >     let two = spawn Shop().total(2);
+Breakpoint 1 tasks.ok:6
+Breakpoint 1
+task 2: Shop.price, tasks.ok:6
+    6 >         base + 1;
+  1 main
+> 2 task 2: Shop.total
+main, tasks.ok:14
+   14 >     let two = spawn Shop().total(2);
+No variable has a value here.
+task 2: Shop.price, tasks.ok:6
+    6 >         base + 1;
+> 0 Shop.price  tasks.ok:6
+  1 Shop.total  tasks.ok:9
+task 2: Shop.total, tasks.ok:10
+   10 >         first + 1;
+The program has no such task.
+Name a task by its number: `tasks` lists them.
+");
+}
+
 /// Ctrl-C pauses a program that waits, and ends one that cannot be paused; at the prompt it is for the line.
 #[test]
 fn an_interrupt_is_for_the_program() {
@@ -411,6 +438,25 @@ fn an_interrupt_ends_a_debugger_without_a_terminal() {
     assert_eq!(child.wait().unwrap().code(), Some(130));
     drop(commands);
 }
+
+const TASKS: &str = "module main;
+object Shop {
+    Shop();
+    async price(id is int) is int {
+        let base = id * 10;
+        base + 1;
+    }
+    async total(count is int) is int {
+        let first = await self.price(count);
+        first + 1;
+    }
+}
+async main() is int {
+    let two = spawn Shop().total(2);
+    await two;
+    0;
+}
+";
 
 const WAITS: &str = "module main;
 import \"io/stdout\" take Stdout;

@@ -23,7 +23,7 @@ PROMPT = r"\(debug\) "
 # What the terminal shows, as a pattern, and then what is typed.
 SESSIONS = [
     # At the prompt the line is dropped. A program that waits is paused, or one that is about to.
-    ("waits.ok", [(PROMPT, "fly" + CTRL_C), (PROMPT, "c\r"), ("waits\r\n", CTRL_C), (r"The program waits for|main, waits\.ok:6", ""), (PROMPT, "where\r"), ("> 0 ", ""), (PROMPT, "q\r")], 0),
+    ("waits.ok", [(PROMPT, "fly" + CTRL_C), (PROMPT, "c\r"), ("waits\r\n", CTRL_C), (r"The program waits for|main, waits\.ok:6", ""), (PROMPT, "where\r"), (r"> \d main", ""), (PROMPT, "q\r")], 0),
     # A program in a call that cannot be interrupted is ended by the second, and can be started again.
     ("blocked.ok", [(PROMPT, "c\r"), ("blocked\r\n", BLOCKED), ("Ctrl-C ends the program.", CTRL_C), ("The program was ended.", ""), (PROMPT, "r\r"), ("blocked.ok:5", ""), (PROMPT, "q\r")], 0),
     ("blocked.ok", [(PROMPT, "c\r"), ("blocked\r\n", BLOCKED), ("Ctrl-C ends the program.", CTRL_C), ("The program was ended.", ""), (PROMPT, "q\r")], 130),

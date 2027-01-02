@@ -103,8 +103,8 @@ const MAKING: &str = "The object is still being made: only its fields can be rea
 
 impl Stopped<'_> {
     /// The value of `term` in frame `frame`, its text no longer than `limit`; where it is, when it has parts.
-    pub fn work_out(&self, frame: usize, term: &Term, limit: usize) -> Outcome<(Shown, Option<Path>)> {
-        let eval = Eval { stopped: self, frame, paths: true };
+    pub fn work_out(&self, task: Option<u64>, frame: usize, term: &Term, limit: usize) -> Outcome<(Shown, Option<Path>)> {
+        let eval = Eval { stopped: self, task, frame, paths: true };
         let plain = |text: String, ty: &str| Shown { text, ty: ty.to_string(), parts: 0, destroyed: false };
         Ok(match eval.term(term)? {
             Found::Held { word, ty, path } | Found::Case { word: Some((word, ty, path)), .. } => (self.shown(&Part::Value(word, ty), limit), path),
@@ -121,29 +121,30 @@ impl Stopped<'_> {
 
     /// Whether the condition `term` holds in the innermost frame.
     pub fn holds(&self, term: &Term) -> Outcome<bool> {
-        let eval = Eval { stopped: self, frame: 0, paths: false };
+        let eval = Eval { stopped: self, task: None, frame: 0, paths: false };
         eval.truth(term)
     }
 
     /// The value of `term` in the innermost frame as a message has it: a string without its quotes.
     pub fn says(&self, term: &Term, limit: usize) -> Outcome<String> {
-        let eval = Eval { stopped: self, frame: 0, paths: false };
+        let eval = Eval { stopped: self, task: None, frame: 0, paths: false };
         match eval.term(term)? {
             Found::Plain(Value::Str(text)) => Ok(cut(text.to_string(), limit)),
             Found::Plain(Value::Char(value)) => Ok(value.to_string()),
-            _ => self.work_out(0, term, limit).map(|(shown, _)| shown.text),
+            _ => self.work_out(None, 0, term, limit).map(|(shown, _)| shown.text),
         }
     }
 }
 
-struct Eval<'a> {
-    stopped: &'a Stopped<'a>,
+struct Eval<'a, 's> {
+    stopped: &'a Stopped<'s>,
+    task: Option<u64>,
     frame: usize,
     /// Somebody asks for the parts of the result, so where it is matters. An entry of a map is counted for it.
     paths: bool,
 }
 
-impl Eval<'_> {
+impl Eval<'_, '_> {
     fn term(&self, term: &Term) -> Outcome<Found> {
         let plain = |value| Ok(Found::Plain(value));
         match term {
@@ -208,7 +209,7 @@ impl Eval<'_> {
     }
 
     fn register(&self, register: u32) -> Outcome<Found> {
-        let path = Path { frame: self.frame, register, parts: Vec::new() };
+        let path = Path { task: self.task, frame: self.frame, register, parts: Vec::new() };
         match self.stopped.part(&path) {
             Some(Part::Value(word, ty)) => Ok(self.found(word, ty, Some(path))),
             _ => Err("It has no value here.".to_string()),
@@ -260,7 +261,7 @@ impl Eval<'_> {
             Found::Making(fields) => {
                 let (_, at) = fields.iter().find(|(field, _)| field == name).ok_or_else(|| format!("The object has no field `{name}`."))?;
                 return match at {
-                    Some((value, bound)) if self.stopped.is_true(self.frame, *bound) => self.register(*value),
+                    Some((value, bound)) if self.stopped.is_true(self.task, self.frame, *bound) => self.register(*value),
                     _ => Err(format!("`{name}` is not bound yet.")),
                 };
             }

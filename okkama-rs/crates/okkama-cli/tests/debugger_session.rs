@@ -8,7 +8,7 @@ use okkama_compiler::{SourceFile, commands};
 use okkama_sparrow::Instruction;
 use okkama_compiler::commands::debugger::{Breakpoint, Debugged, Held, Nowhere};
 use okkama_sparrow::stops::Stops;
-use sparrow_core::debug::{Frame, Gone, Hold, Path, Reason, Session, Stop, Way, session};
+use sparrow_core::debug::{Frame, Gone, Hold, MAIN, Path, Reason, Session, Stop, Way, session};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -59,6 +59,12 @@ impl Built {
         std::thread::spawn(move || {
             sparrow_core::run_held(bytes, Vec::new(), Vec::new(), Default::default(), hold).unwrap().map_err(|(error, _)| error.0)
         })
+    }
+
+    /// The lines of the actions of the program's own file.
+    fn stack(&self, frames: &[Frame]) -> Vec<u32> {
+        let own = |frame: &&Frame| self.module.source_of(ir::FuncId(frame.function as usize)).is_some_and(|source| source.name() == "main.ok");
+        frames.iter().filter(own).map(|&frame| self.line(frame)).collect()
     }
 
     /// The line a frame is at.
@@ -223,7 +229,7 @@ async main() is int {
 }
 ";
 
-/// Every task waits: the run stops without a frame, answers, goes on, and stops there again.
+/// Every task waits: the run stops in the program's own, with the actions that wait, answers, goes on, and stops there again.
 #[test]
 fn a_waiting_program_can_be_paused() {
     let built = Built::new(&WAITING.replace("1000 * Millisecond", "Hour"));
@@ -233,9 +239,13 @@ fn a_waiting_program_can_be_paused() {
     for number in first + 1..first + 4 {
         session.pause();
         let stop = session.stop().unwrap();
-        assert_eq!(stop, Stop { number, reason: Reason::Pause, frames: Vec::new(), error: None });
-        let nothing = Path { frame: 0, register: 0, parts: Vec::new() };
-        assert_eq!(session.ask(number, move |stopped| (stopped.frames.len(), stopped.value(&nothing, 10))), Ok((0, None)));
+        assert_eq!((stop.number, stop.reason, stop.task, stop.running, stop.error.as_ref()), (number, Reason::Pause, MAIN, 0, None));
+        assert_eq!(built.stack(&stop.frames), [16]);
+        let tasks = session.ask(number, |stopped| stopped.tasks()).unwrap();
+        assert_eq!(tasks.iter().map(|task| (task.number, task.waits_for, task.cancelled)).collect::<Vec<_>>(), [(MAIN, Some(2), false), (2, None, false)]);
+        assert_eq!((&tasks[0].frames, built.stack(&tasks[1].frames)), (&stop.frames, vec![9]));
+        let nothing = Path { task: Some(7), frame: 0, register: 0, parts: Vec::new() };
+        assert_eq!(session.ask(number, move |stopped| (stopped.frames.len(), stopped.value(&nothing, 10))), Ok((1, None)));
         session.go(number, Way::On).unwrap();
         assert_eq!(session.go(number, Way::On), Err(Gone), "it goes already");
     }
@@ -249,25 +259,25 @@ fn waits(session: &Session) -> Stop {
     loop {
         session.pause();
         let stop = session.stop().unwrap();
-        if stop.frames.is_empty() {
+        if stop.running == 0 {
             return stop;
         }
         session.go(stop.number, Way::On).unwrap();
     }
 }
 
-/// Whatever the step, it ends where a task goes on first. Time does not stop with the program.
+/// A step of a task that waits ends when it goes on, whatever the others do. Time does not stop with the program.
 #[test]
-fn a_step_from_a_waiting_program_ends_at_the_next_place() {
+fn a_step_from_a_waiting_program_stays_in_the_task() {
     let built = Built::new(WAITING);
     std::thread::scope(|scope| {
-        for way in [Way::Into, Way::Over, Way::Out] {
+        for (task, way, line) in [(MAIN, Way::Into, 17), (MAIN, Way::Over, 17), (2, Way::Into, 10), (2, Way::Over, 10), (2, Way::Out, 17)] {
             let built = &built;
             scope.spawn(move || {
                 let (session, run) = built.start(true, false);
-                session.go(waits(&session).number, way).unwrap();
+                session.go_in(waits(&session).number, task, way).unwrap();
                 let stop = session.stop().unwrap();
-                assert_eq!((stop.reason, built.line(stop.frames[0])), (Reason::Step, 10), "{way:?}");
+                assert_eq!((stop.reason, built.line(stop.frames[0])), (Reason::Step, line), "{task} {way:?}");
                 drop(session);
                 assert_eq!(run.join().unwrap(), Err("Execution interrupted".to_string()));
             });
@@ -486,14 +496,14 @@ fn errors(text: &str, raised: bool, uncaught: bool) -> (Vec<(Reason, String, Vec
 }
 
 /// An error stops once, where it arises or where std passes it on, whatever it unwinds on its way; `throw error` in a `catch`
-/// is another. A task begins where it is spawned, so main is below it. The one that ends the program stops at the end. The program ends as it does without a debugger.
+/// is another. A task has the actions of its own, not who spawned it. The one that ends the program stops at the end. The program ends as it does without a debugger.
 #[test]
 fn an_error_stops_where_it_arises_and_at_the_end() {
     let raised = vec![
         (Reason::Raised, "Bad: Bad.low(3)".to_string(), vec![13, 18, 27]),
         (Reason::Raised, "Bad: Bad.low(3)".to_string(), vec![19, 27]),
         (Reason::Raised, "StringsError: StringsError.not_int(\"x\")".to_string(), vec![28]),
-        (Reason::Raised, "Bad: Bad.low(4)".to_string(), vec![13, 23, 29]),
+        (Reason::Raised, "Bad: Bad.low(4)".to_string(), vec![13, 23]),
     ];
     let uncaught = vec![(Reason::Uncaught, "Bad: Bad.low(4)".to_string(), vec![13, 23, 30])];
     let (none, plain) = errors(ERRORS, false, false);
@@ -523,7 +533,7 @@ fn an_error_has_the_variables_of_its_actions() {
         let names = names(&debugged, &stop, 0);
         let by = names.iter().find(|(name, _)| name == "by").unwrap().1;
         let value = |frame, register| move |stopped: &sparrow_core::debug::Stopped<'_>| {
-            stopped.value(&Path { frame, register, parts: Vec::new() }, 100).map(|value| value.text)
+            stopped.value(&Path { task: None, frame, register, parts: Vec::new() }, 100).map(|value| value.text)
         };
         assert_eq!(session.ask(stop.number, value(0, by)), Ok(Some("3".to_string())));
         session.go(stop.number, way).unwrap();
@@ -745,13 +755,13 @@ fn a_stop_shows_values_and_their_parts() {
     let stop = session.stop().unwrap();
     let find = |frame: usize, name: &str| names(&debugged, &stop, frame).into_iter().find(|(found, _)| found == name).unwrap_or_else(|| panic!("no {name}")).1;
     let shown = |frame: usize, name: &str, parts: &[usize], limit: usize| {
-        let path = Path { frame, register: find(frame, name), parts: parts.to_vec() };
+        let path = Path { task: None, frame, register: find(frame, name), parts: parts.to_vec() };
         session.ask(stop.number, move |stopped| stopped.value(&path, limit)).unwrap()
     };
     let text = |name: &str, parts: &[usize]| shown(0, name, parts, 200).map(|shown| (shown.text, shown.ty, shown.parts));
     let is = |text: &str, ty: &str, parts: usize| Some((text.to_string(), ty.to_string(), parts));
     let parts = |name: &str, path: &[usize], from: usize, count: usize| {
-        let path = Path { frame: 0, register: find(0, name), parts: path.to_vec() };
+        let path = Path { task: None, frame: 0, register: find(0, name), parts: path.to_vec() };
         let found = session.ask(stop.number, move |stopped| stopped.parts(&path, from, count, 200)).unwrap();
         found.into_iter().map(|(name, shown)| format!("{name} = {}", shown.text)).collect::<Vec<_>>()
     };
@@ -793,7 +803,7 @@ fn a_stop_shows_values_and_their_parts() {
     assert!(!names(&debugged, &stop, 0).iter().any(|(name, _)| name == "span"), "not before its line");
     session.go(stop.number, Way::Over).unwrap();
     let stop = session.stop().unwrap();
-    let path = Path { frame: 0, register: names(&debugged, &stop, 0).into_iter().find(|(name, _)| name == "span").unwrap().1, parts: Vec::new() };
+    let path = Path { task: None, frame: 0, register: names(&debugged, &stop, 0).into_iter().find(|(name, _)| name == "span").unwrap().1, parts: Vec::new() };
     assert_eq!(session.ask(stop.number, move |stopped| stopped.value(&path, 200)).unwrap().unwrap().text, "1..=3");
     session.go(stop.number, Way::On).unwrap();
     assert_eq!(session.stop(), None);
@@ -828,7 +838,7 @@ fn a_destructor_shows_its_object() {
     let mut seen = Vec::new();
     while let Some(stop) = session.stop() {
         for (name, register) in names(&debugged, &stop, 0).into_iter().filter(|(name, _)| name == "conn" || name == "self") {
-            let path = Path { frame: 0, register, parts: Vec::new() };
+            let path = Path { task: None, frame: 0, register, parts: Vec::new() };
             let shown = session.ask(stop.number, move |stopped| stopped.value(&path, 200)).unwrap().unwrap();
             let line = debugged.line(stop.frames[0].function, stop.frames[0].pc, true).unwrap();
             seen.push((line, name, shown.text, shown.destroyed));

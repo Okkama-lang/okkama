@@ -12,7 +12,9 @@
 //! line begins, or in the middle of one that an action has come back to. The run keeps the step, so no stop of it is a message.
 //!
 //! A run that only waits, for a timer, a socket or a native answer, comes to no place. Its scheduler looks at the debugger
-//! meanwhile (#1867), and such a stop has no frames. What it waits for goes on outside; nothing of the program runs.
+//! meanwhile (#1867), and in such a stop no action is in progress. What it waits for goes on outside; nothing of the program runs.
+//!
+//! All tasks stop together (#1876), and the debugger can look at each ([`Stopped::tasks`]) and step in each ([`Session::go_in`]).
 //!
 //! An error stops it in two ways (#1869). Where one arises ([`Reason::Raised`]), before any handler runs, the whole stack is
 //! there with its variables. Whether somebody will catch it nobody can tell then. An error that nobody caught stops the run once
@@ -25,6 +27,7 @@
 //! meeting another stop.
 
 mod eval;
+mod tasks;
 
 use crate::Uncaught;
 use crate::dump::{Bounds, Part, Values};
@@ -33,13 +36,16 @@ use crate::runtime::{Failure, FailureKind, Runtime};
 use crate::word::Word;
 use okkama_sparrow::layout::Repr;
 use okkama_sparrow::stops::{Place, Stops};
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
+use tasks::{Flow, Numbers, Tasks};
 
 pub use eval::{Arithmetic, Term};
+pub use tasks::{MAIN, Task};
+pub(crate) use tasks::Active;
 pub use okkama_runtime_core::ops::{Cmp, Scalar};
 
 /// One action in progress: the function and the instruction it is at, a call while it waits for the callee.
@@ -55,9 +61,13 @@ pub struct Stop {
     /// Counts from 1.
     pub number: u64,
     pub reason: Reason,
-    /// The innermost first. None: every task waits, and a step from here ends at the next place of any. At an uncaught error
-    /// they are the actions it has left, and none of them has a value.
+    /// The task it has stopped in.
+    pub task: u64,
+    /// The actions of the task, the innermost first: those in progress, then those that wait for them. At an uncaught error they
+    /// are the actions it has left, and none of them has a value.
     pub frames: Vec<Frame>,
+    /// How many of `frames` are in progress. 0: every task waits.
+    pub running: usize,
     /// What [`Reason::Raised`] and [`Reason::Uncaught`] are about.
     pub error: Option<Raised>,
 }
@@ -106,16 +116,23 @@ pub enum Way {
 /// What a question sees of the stopped run (#1868). It reads the program's own words and runs nothing of the program, so what
 /// an object would have to work out is named and not known. What it gives holds no value of the program.
 pub struct Stopped<'a> {
+    /// Those of the task the run has stopped in.
     pub frames: &'a [Frame],
-    /// The registers of each frame.
-    pub(crate) registers: &'a [&'a [Word]],
+    active: &'a [Active<'a>],
     pub(crate) runtime: &'a Runtime,
+    /// All tasks, once a question is about them.
+    tasks: OnceCell<Vec<Flow<'a>>>,
+    numbers: Option<&'a Numbers>,
+    /// All actions in progress.
+    running: &'a [Active<'a>],
 }
 
 /// A value of a stopped run: what register `register` of frame `frame` holds (0 is the innermost), or a part of it, or a part of
 /// that. It names the value at this stop only.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Path {
+    /// The task of the frame; `None` is the one the run has stopped in.
+    pub task: Option<u64>,
     pub frame: usize,
     pub register: u32,
     /// The place of each part in the one before, as [`Stopped::parts`] counts them.
@@ -139,7 +156,27 @@ pub struct Shown {
 const DEPTH: usize = 3;
 const ITEMS: usize = 20;
 
-impl Stopped<'_> {
+impl<'a> Stopped<'a> {
+    fn new(frames: &'a [Frame], active: &'a [Active<'a>], runtime: &'a Runtime) -> Self {
+        Self { frames, active, runtime, tasks: OnceCell::new(), numbers: None, running: &[] }
+    }
+
+    /// The tasks that have not ended, in the order of their numbers. None where the run is over.
+    pub fn tasks(&self) -> Vec<Task> {
+        self.flows().iter().map(|flow| flow.task.clone()).collect()
+    }
+
+    fn flows(&self) -> &[Flow<'a>] {
+        self.tasks.get_or_init(|| self.numbers.map_or_else(Vec::new, |numbers| Tasks { runtime: self.runtime, numbers, active: self.running }.all()))
+    }
+
+    fn frame(&self, task: Option<u64>, frame: usize) -> Option<&Active<'a>> {
+        match task {
+            None => self.active.get(frame),
+            Some(task) => self.flows().iter().find(|flow| flow.task.number == task)?.active.get(frame),
+        }
+    }
+
     /// The value at `path`, its text no longer than `limit` bytes; `None` when there is none.
     pub fn value(&self, path: &Path, limit: usize) -> Option<Shown> {
         Some(self.shown(&self.part(path)?, limit))
@@ -152,8 +189,8 @@ impl Stopped<'_> {
     }
 
     /// Whether the bool in a register is true: a constructor keeps there whether it has bound a field.
-    pub fn is_true(&self, frame: usize, register: u32) -> bool {
-        matches!(self.part(&Path { frame, register, parts: Vec::new() }), Some(Part::Value(word, _)) if word != 0)
+    pub fn is_true(&self, task: Option<u64>, frame: usize, register: u32) -> bool {
+        matches!(self.part(&Path { task, frame, register, parts: Vec::new() }), Some(Part::Value(word, _)) if word != 0)
     }
 
     fn values(&self) -> Values<'_> {
@@ -162,9 +199,10 @@ impl Stopped<'_> {
 
     fn part(&self, path: &Path) -> Option<Part> {
         let values = self.values();
-        let function = &values.program.functions[self.frames.get(path.frame)?.function as usize];
+        let frame = self.frame(path.task, path.frame)?;
+        let function = &values.program.functions[frame.at.function as usize];
         let ty = *function.registers.get(path.register as usize)?;
-        let word = self.registers.get(path.frame)?[path.register as usize];
+        let word = frame.registers[path.register as usize];
         if word == 0 && Kind::of(values.program, ty).repr() == Repr::Ref {
             return None;
         }
@@ -214,7 +252,7 @@ type Question = Box<dyn FnOnce(&Stopped<'_>) + Send>;
 
 enum Order {
     Ask(Question),
-    Go(Way),
+    Go(Option<u64>, Way),
     End,
 }
 
@@ -250,6 +288,7 @@ pub struct Hold {
     stops: Sender<Stop>,
     signals: Arc<Signals>,
     number: u64,
+    tasks: Numbers,
     stopped: Option<Box<dyn Fn() + Send>>,
     wanted: Option<Wanted>,
     heeded: Option<Heeded>,
@@ -279,7 +318,7 @@ struct Function {
 }
 
 /// A step that has not ended.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 struct Step {
     way: Way,
     /// Where it began; `None` once its action was left, and then any place of the action below ends it.
@@ -309,7 +348,7 @@ pub fn session(stops: &[Stops], paused: bool) -> (Session, Hold) {
     }).collect();
     (
         Session { orders, stops: at, signals: signals.clone(), at: Cell::new(0) },
-        Hold { functions, breakpoints: Vec::new(), step: None, orders: taken, stops: told, signals, number: 0, stopped: None, wanted: None, heeded: None },
+        Hold { functions, breakpoints: Vec::new(), step: None, orders: taken, stops: told, signals, number: 0, tasks: Numbers::default(), stopped: None, wanted: None, heeded: None },
     )
 }
 
@@ -362,9 +401,19 @@ impl Session {
 
     /// Go on from stop `number`.
     pub fn go(&self, number: u64, way: Way) -> Result<(), Gone> {
+        self.goes(number, None, way)
+    }
+
+    /// The same, with the step in `task`. The others go on too. One that waits comes to the end of its step when it has what it waits
+    /// for. A task that is not there is that of the stop.
+    pub fn go_in(&self, number: u64, task: u64, way: Way) -> Result<(), Gone> {
+        self.goes(number, Some(task), way)
+    }
+
+    fn goes(&self, number: u64, task: Option<u64>, way: Way) -> Result<(), Gone> {
         self.stands_at(number)?;
         self.at.set(0);
-        self.orders.send(Order::Go(way)).map_err(|_| Gone)
+        self.orders.send(Order::Go(task, way)).map_err(|_| Gone)
     }
 
     /// End the run, as an interrupt does: at once when it is stopped, where [`Session::pause`] would stop it otherwise. [`Session::stop`] gives
@@ -461,6 +510,10 @@ impl Hold {
             if step.parked.is_some_and(|parked| parked == task) {
                 step.parked = None;
                 step.depth = depth;
+                // It is at its `await` again, which now has what it waited for: the instruction after it is where it goes on.
+                if step.returned {
+                    return mark & PLACE != 0;
+                }
             }
             if step.returned && step.depth == depth {
                 step.returned = mark & RETURN != 0;
@@ -471,15 +524,28 @@ impl Hold {
     }
 
     /// The innermost action has ended or failed: `depth` are in progress now, and `below` is the function of the innermost
-    /// of them. `back`: the instruction that called it goes on.
-    pub(crate) fn left(&mut self, depth: usize, below: Option<u32>, back: bool) {
+    /// of them. `back`: the instruction that called it goes on. `heir`: the function and the Future of the action that waits for it
+    /// and is not in progress.
+    pub(crate) fn left(&mut self, depth: usize, below: Option<u32>, back: bool, heir: Option<(u32, Word)>) {
         let Some(step) = &mut self.step else { return };
         if step.parked.is_none() && depth < step.depth {
+            if let Some((function, future)) = heir {
+                step.parked = Some(future);
+                step.from = None;
+                step.returned = back;
+                step.hidden = self.functions.get(function as usize).is_none_or(|function| function.stops.places.is_empty());
+                return;
+            }
             step.depth = depth;
             step.from = None;
             step.returned = back && depth != 0;
             step.hidden = below.is_some_and(|below| self.functions.get(below as usize).is_none_or(|function| function.stops.places.is_empty()));
         }
+    }
+
+    /// A Future has become a task.
+    pub(crate) fn spawned(&mut self, future: Word) {
+        self.tasks.spawned(future);
     }
 
     /// The task of `frame`, the innermost of `depth` actions, waits and leaves the stack.
@@ -491,9 +557,9 @@ impl Hold {
         }
     }
 
-    /// The run is at `at`, an instruction [`Hold::looks`] named, with `depth` actions in progress; `frames` lists them with
-    /// their registers, the innermost first, and at most as many as it is asked for.
-    pub(crate) fn arrive<'r>(&mut self, at: Frame, depth: usize, frames: impl Fn(usize) -> Vec<(Frame, &'r [Word])>, runtime: &'r Runtime) -> After {
+    /// The run is at `at`, an instruction [`Hold::looks`] named, with `depth` actions in progress; `frames` lists them, the
+    /// innermost first, and at most as many as it is asked for.
+    pub(crate) fn arrive<'r>(&mut self, at: Frame, depth: usize, frames: impl Fn(usize) -> Vec<Active<'r>>, runtime: &'r Runtime) -> After {
         if self.signals.end.load(Ordering::Acquire) {
             return After::End;
         }
@@ -510,8 +576,7 @@ impl Hold {
         };
         let place = stops.places[index.expect("a marked instruction")];
         let wanted = || self.wanted.as_ref().is_none_or(|wanted| {
-            let (frames, registers): (Vec<Frame>, Vec<&[Word]>) = frames(1).into_iter().unzip();
-            wanted(&Stopped { frames: &frames, registers: &registers, runtime })
+            wanted(&Stopped::new(&[at], &frames(1), runtime))
         });
         let reason = if mark & BREAKPOINT != 0 && wanted() {
             Reason::Breakpoint
@@ -522,8 +587,7 @@ impl Hold {
         } else {
             return After::Go;
         };
-        let (frames, registers): (Vec<Frame>, Vec<&[Word]>) = frames(usize::MAX).into_iter().unzip();
-        self.stands(reason, None, &Stopped { frames: &frames, registers: &registers, runtime }, Some(place), depth)
+        self.stands(reason, None, &frames(usize::MAX), runtime, Some(place), depth)
     }
 
     /// Whether an error that arises is a stop.
@@ -541,16 +605,19 @@ impl Hold {
         self.is_shown(function) && !matches!(failure.kind, FailureKind::Cancelled) && !failure.trace.iter().any(|&(before, _)| self.is_shown(before))
     }
 
-    /// The error has reached `at`, with `depth` actions in progress up to it; `frames` as for [`Hold::arrive`].
-    pub(crate) fn raised<'r>(&mut self, at: Frame, depth: usize, frames: Vec<(Frame, &'r [Word])>, failure: &Failure, runtime: &'r Runtime) -> After {
-        let (frames, registers): (Vec<Frame>, Vec<&[Word]>) = frames.into_iter().unzip();
+    /// The error has reached `at`, with `depth` actions in progress up to it; `frames` are all of them.
+    pub(crate) fn raised<'r>(&mut self, at: Frame, depth: usize, frames: &[Active<'r>], failure: &Failure, runtime: &'r Runtime) -> After {
         let error = Raised::of(failure, runtime);
         if self.heeded.as_ref().is_some_and(|heeded| !heeded(&error, Reason::Raised)) {
             return After::Go;
         }
-        let places = &self.functions[at.function as usize].stops.places;
-        let statement = places[..places.partition_point(|place| place.pc <= at.pc)].last().copied();
-        self.stands(Reason::Raised, Some(error), &Stopped { frames: &frames, registers: &registers, runtime }, statement, depth)
+        self.stands(Reason::Raised, Some(error), frames, runtime, self.statement(at), depth)
+    }
+
+    /// The statement that an action is in.
+    fn statement(&self, at: Frame) -> Option<Place> {
+        let places = &self.functions.get(at.function as usize)?.stops.places;
+        places[..places.partition_point(|place| place.pc <= at.pc)].last().copied()
     }
 
     /// The run has ended with an error, and nothing of it goes on.
@@ -565,7 +632,10 @@ impl Hold {
             return;
         }
         let frames: Vec<Frame> = uncaught.trace.iter().map(|site| Frame { function: site.function, pc: site.pc }).collect();
-        self.stands(Reason::Uncaught, Some(error), &Stopped { frames: &frames, registers: &[], runtime }, None, 0);
+        // No task is left, and an action that is over has no value.
+        let stop = Stop { number: 0, reason: Reason::Uncaught, task: MAIN, frames, running: 0, error: Some(error) };
+        let stopped = Stopped::new(&[], &[], runtime);
+        self.waits(stop, &stopped);
     }
 
     /// Nothing of the program can run before something outside happens (#1867).
@@ -576,28 +646,60 @@ impl Hold {
         if !self.signals.pause.load(Ordering::Acquire) {
             return After::Go;
         }
-        self.stands(Reason::Pause, None, &Stopped { frames: &[], registers: &[], runtime }, None, 0)
+        self.stands(Reason::Pause, None, &[], runtime, None, 0)
     }
 
-    /// The run is stopped until the debugger lets it go on; a step begins at `from`, with `depth` actions in progress.
-    fn stands(&mut self, reason: Reason, error: Option<Raised>, stopped: &Stopped<'_>, from: Option<Place>, depth: usize) -> After {
+    /// The run is stopped until the debugger lets it go on. `active` are the actions in progress, and a step begins at
+    /// `from` in the one with `depth` of them up to it: an error has others above it, which it has left.
+    fn stands(&mut self, reason: Reason, error: Option<Raised>, active: &[Active<'_>], runtime: &Runtime, from: Option<Place>, depth: usize) -> After {
+        let numbers = std::mem::take(&mut self.tasks);
+        let tasks = Tasks { runtime, numbers: &numbers, active };
+        let (frames, seen, number, running) = match tasks.current() {
+            Some(flow) => (flow.task.frames, flow.active, flow.task.number, flow.running),
+            None => (Vec::new(), Vec::new(), MAIN, 0),
+        };
+        let stop = Stop { number: 0, reason, task: number, frames: frames.clone(), running, error };
+        let stopped = Stopped { numbers: Some(&numbers), running: active, ..Stopped::new(&frames, &seen, runtime) };
+        let gone = self.waits(stop, &stopped);
+        let step = gone.map(|(task, way)| {
+            let other = task.filter(|&task| task != number).and_then(|task| stopped.flows().iter().find(|flow| flow.task.number == task));
+            let step = Step { way, from, depth, hidden: false, returned: false, parked: None };
+            let (active, running, depth) = match other {
+                Some(flow) => (&flow.active, flow.running, flow.depth),
+                None if running == 0 => (&seen, 0, 0),
+                None => return step,
+            };
+            // The step is one of the innermost action that is shown.
+            let index = active.iter().position(|active| self.is_shown(active.at.function)).unwrap_or(0);
+            let Some(action) = active.get(index) else { return step };
+            let waits = index >= running;
+            Step { from: self.statement(action.at), depth: if waits { 0 } else { depth - index }, parked: waits.then_some(action.future), ..step }
+        });
+        drop(stopped);
+        self.tasks = numbers;
+        match step {
+            Some(step) => {
+                self.step = (step.way != Way::On).then_some(step);
+                After::Go
+            }
+            None => After::End,
+        }
+    }
+
+    /// Tell the debugger of `stop` and answer its questions; the way the run goes on, in which task, or `None` when it ends.
+    fn waits(&mut self, stop: Stop, stopped: &Stopped<'_>) -> Option<(Option<u64>, Way)> {
         self.signals.pause.store(false, Ordering::Release);
         self.step = None;
         self.number += 1;
-        if self.stops.send(Stop { number: self.number, reason, frames: stopped.frames.to_vec(), error }).is_err() {
-            return After::End;
-        }
+        self.stops.send(Stop { number: self.number, ..stop }).ok()?;
         if let Some(told) = &self.stopped {
             told();
         }
         loop {
             match self.orders.recv() {
                 Ok(Order::Ask(question)) => question(stopped),
-                Ok(Order::Go(way)) => {
-                    self.step = (way != Way::On).then_some(Step { way, from, depth, hidden: false, returned: false, parked: None });
-                    return After::Go;
-                }
-                Ok(Order::End) | Err(_) => return After::End,
+                Ok(Order::Go(task, way)) => return Some((task, way)),
+                Ok(Order::End) | Err(_) => return None,
             }
         }
     }

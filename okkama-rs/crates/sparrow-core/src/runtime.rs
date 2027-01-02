@@ -214,6 +214,8 @@ pub struct Runtime {
     pub(crate) end_epoch: u64,
     /// #1396: the frames the program's end proved its own (`of_the_end`), with its switches and step count.
     pub(crate) end_memo: Box<crate::tasks::EndMemo>,
+    /// The Future the scheduler runs for, while it does: a debugger shows it as the program's own task (#1876).
+    pub(crate) main: Word,
 }
 
 /// Budget state of the current run.
@@ -374,6 +376,16 @@ impl Runtime {
     pub(crate) fn is_held(&self) -> bool {
         // SAFETY: as for `hold`, and this only reads.
         self.interp.as_ref().is_some_and(|interp| unsafe { (*interp.ptr()).hold.is_some() })
+    }
+
+    /// A debugger gives each task a number (#1876).
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn tell_spawned(&mut self, future: Word) {
+        let Some(interp) = &self.interp else { return };
+        // SAFETY: as for `hold`: the interpreter waits in the helper that spawns.
+        if let Some(hold) = unsafe { &mut (*interp.ptr()).hold } {
+            hold.spawned(future);
+        }
     }
 
     /// No task is ready (#1867): true when the debugger, if there is one, ended the run.
@@ -641,6 +653,7 @@ impl Runtime {
             uncaught: None,
             end_epoch: 0,
             end_memo: Box::new(crate::tasks::EndMemo::new()),
+            main: UNBOUND,
         })
     }
 
@@ -2045,10 +2058,11 @@ mod layout_tests {
 
     // #1404: +8 (5944 → 5952, 6296 → 6304) for the `dev_call` helper's id in `Helpers` (Phase A's jit-calls entries).
     // #1519: +8 for the `builder_copy` helper's id.
+    // #1876: +8 (6312 → 6320) for `main`, behind every other field.
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
     const PINNED_COLD: usize = 5960;
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_SIZE: usize = 6312;
+    const PINNED_SIZE: usize = 6320;
 }
 
 #[cfg(test)]

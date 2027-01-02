@@ -58,8 +58,11 @@ every command, so the rest is lowered too and then dropped. A file without `main
   app begins with runs as that app. A launch without a `project` gets the one its program lies in.
 - A program that is told to end has one second. Then the client is told it is over, and the process ends with it.
 - A breakpoint in std is refused: std is in the stack, and a debugger does not stop there. A launch whose program is a file of std shows that file.
-- A program whose tasks all wait stops without a frame (#1867), and no stack is made up for them: what each waits for is later work, as are names for tasks.
-  A step from there ends at the next place of any task. Time and sockets go on meanwhile, so a timer that was due fires when the program goes on.
+- A task is what `spawn` made, or the program itself (#1876). Who spawned it is not in its stack, even while it runs its beginning: nobody there waits for it. What
+  std runs in between (drivers in Rust) is left out. A program whose tasks all wait stops in `main`.
+- All tasks stop together, and one cannot be held while others go on: they share one thread of execution, so a held one would only change the order of
+  events. A step stays in its task; past the task's end it goes on where the task is awaited, and when nobody waits, at the next place of any task.
+- Time and sockets go on while a program is stopped, so a timer that was due fires when it goes on.
 - A pause of a program about to go on finds it at a place: the scheduler asks the debugger after its wait, not before. Inside a native call a pause stays
   pending, and no stop is reported before the call returns.
 - A debugged program has one process: `Prefork` with more is refused with that reason. Worker processes run as usual and are not debugged.

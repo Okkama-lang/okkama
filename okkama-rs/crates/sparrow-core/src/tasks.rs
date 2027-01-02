@@ -150,7 +150,7 @@ const AWAIT_SUSPENDED: u64 = 256;
 /// #587: the action of an async body has returned or failed; its outcome is reserved (in RESULT or FAILURE,
 /// owned by OWNED) and the Future settles once its unretained inputs are released. A re-entry only resumes that
 /// release, which may wait for async destroys.
-const COMPLETING: u64 = 512;
+pub(crate) const COMPLETING: u64 = 512;
 /// With COMPLETING: the action returned a result (RESULT), not a failure.
 const RESERVED: u64 = 1024;
 /// One atomic channel-selection request, possibly in several receiver queues.
@@ -292,8 +292,16 @@ impl Runtime {
         heap::payload(self.heap.header_of(frame)) as usize
     }
 
-    fn is_driver(&self, frame: Word) -> bool {
+    pub(crate) fn is_driver(&self, frame: Word) -> bool {
         self.loaded.functions[self.function_of(frame)].driver
+    }
+
+    /// The registers of an async body's frame, which nothing of the program writes while a debugger looks at them (#1876).
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn registers_of(&self, frame: Word) -> &[Word] {
+        let count = self.loaded.program.functions[self.function_of(frame)].registers.len();
+        // SAFETY: a live frame has the registers of its function behind its fixed words.
+        unsafe { std::slice::from_raw_parts((frame + REGISTERS) as *const Word, count) }
     }
 
     /// Offset of the state word of a driver frame (after its registers).
@@ -1002,7 +1010,7 @@ impl Runtime {
     }
 
     /// The frames listed as `frame`'s waiters (running or not).
-    fn waiters_of(&self, frame: Word) -> &[Word] {
+    pub(crate) fn waiters_of(&self, frame: Word) -> &[Word] {
         let waiters = get(frame, WAITER);
         if waiters == UNBOUND {
             &[]
@@ -1141,6 +1149,14 @@ impl Runtime {
     /// is ready, queues again those that have become its own, before it waits for timers and I/O or reports a stall.
     #[inline(always)]
     fn schedule_until<const CLEANUP: bool>(&mut self, ctx: *mut Ctx, root: Word, end: &End) {
+        let before = std::mem::replace(&mut self.main, root);
+        self.turns::<CLEANUP>(ctx, root, end);
+        self.main = before;
+    }
+
+    /// The turns of [`Runtime::schedule_until`].
+    #[inline(always)]
+    fn turns<const CLEANUP: bool>(&mut self, ctx: *mut Ctx, root: Word, end: &End) {
         let mut skipped: Vec<Word> = Vec::new();
         let mut looks = crate::io::Looks::new();
         while get(root, STATE) == RUNNING || get(root, STATE) == COLD {
@@ -1351,6 +1367,8 @@ impl Runtime {
             set(future, FLAGS, get(future, FLAGS) | SPAWNED);
             set(future, STATE, RUNNING);
             self.spawned.push(future);
+            #[cfg(not(target_family = "wasm"))]
+            self.tell_spawned(future);
             self.run_body(ctx, future);
         }
     }

@@ -19,7 +19,7 @@ use okkama_compiler::commands::debugger::{self, At, Debugged, Nowhere};
 use okkama_compiler::ir::Module;
 use okkama_runtime_core::stdout::{self, Buffered};
 use serde_json::{Value, json};
-use sparrow_core::debug::{Hold, Reason, Session, Stop, Way, session};
+use sparrow_core::debug::{Hold, Reason, Session, Stop, Task, Way, session};
 use sparrow_core::{Error, Uncaught, test_report::TestReport};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufReader, Write};
@@ -57,10 +57,11 @@ The program stops before its first statement and waits for commands:
   where               the stack                     frame N    look at action N
   vars                the variables of the action   list [N]   the source
   print EXPR          a value                       parts EXPR what it holds
+  tasks               all tasks                     task N     look at task N
   errors all|uncaught|none [TYPES]                  which errors stop it
   run                 start again                   quit       leave
-One letter is enough: b d c n s o w f v l p x e r q. An empty line repeats
-next and step. Ctrl-C stops a program that runs; a second one ends it.
+One letter is enough: b d c n s o w f v l p x t e r q. An empty line repeats
+next and step, which go on in the task you look at. Ctrl-C stops a program that runs; a second one ends it.
 
 What the program writes is printed between them. Commands can also come from a
 pipe. The debugger ends with the program's exit status.
@@ -101,10 +102,12 @@ Every Error stops where an error arises, with the variables, also when it is
 caught later. The condition of a filter is the types it is for: `Missing,
 NativeFailure`, or `!Missing` for all others.
 
-A pause also stops a program that waits for a timer, a socket or an answer;
-it then has no line, and a step from there ends at the next statement that
-runs. Inside a native call the program stops when the call returns. Actions
-that run in another process are not debugged, and a debugged server cannot
+Each task is a thread, with the actions that wait for each other as its
+stack. All of them stop together. A step stays in its task, and past the end
+of the task it goes on where the task is awaited.
+
+A pause also stops a program that waits for a timer, a socket or an answer.
+Inside a native call the program stops when the call returns. Actions that run in another process are not debugged, and a debugged server cannot
 start worker processes (`Prefork`): it serves from one.
 ";
 
@@ -341,6 +344,9 @@ struct Running<'a> {
     watch: Arc<Watch>,
     /// Where it stands now.
     stop: Option<Stop>,
+    /// All tasks there, once the client has asked about them, and as it knows them.
+    tasks: Option<Vec<Task>>,
+    threads: Vec<Value>,
     values: Values,
     /// The first stop is the one a launch with `stopOnEntry` asked for.
     entry: bool,
@@ -383,7 +389,7 @@ impl<'a> Running<'a> {
         };
         let interrupt = run.limits.interrupt.clone();
         Self {
-            adapter, module, debugged, files, session, waiting: Some((run, hold)), breakpoints: HashMap::new(), numbered: 0, watch, stop: None, values: Values::default(),
+            adapter, module, debugged, files, session, waiting: Some((run, hold)), breakpoints: HashMap::new(), numbered: 0, watch, stop: None, tasks: None, threads: Vec::new(), values: Values::default(),
             entry: paused, interrupt, ending: false, over: false, leaving: None, deadline: None,
         }
     }
@@ -423,16 +429,16 @@ impl<'a> Running<'a> {
             "setFunctionBreakpoints" => self.set_actions(&request.arguments),
             "setExceptionBreakpoints" => self.set_errors(&request.arguments),
             "exceptionInfo" => self.error(),
-            "threads" => Ok(json!({ "threads": [{ "id": 1, "name": "main" }] })),
+            "threads" => self.threads(),
             "stackTrace" => self.stack(&request.arguments),
             "scopes" => self.scopes(&request.arguments),
             "variables" => self.variables(&request.arguments),
             "evaluate" => self.evaluate(&request.arguments),
             "source" => self.source(&request.arguments),
-            "continue" => self.go(Way::On).map(|()| json!({ "allThreadsContinued": true })),
-            "next" => self.go(Way::Over).map(|()| json!({})),
-            "stepIn" => self.go(Way::Into).map(|()| json!({})),
-            "stepOut" => self.go(Way::Out).map(|()| json!({})),
+            "continue" => self.go(Way::On, &request.arguments).map(|()| json!({ "allThreadsContinued": true })),
+            "next" => self.go(Way::Over, &request.arguments).map(|()| json!({})),
+            "stepIn" => self.go(Way::Into, &request.arguments).map(|()| json!({})),
+            "stepOut" => self.go(Way::Out, &request.arguments).map(|()| json!({})),
             "pause" => match &self.session {
                 Some(session) if !self.over => {
                     // A program that stands still has nothing to do.
@@ -614,10 +620,12 @@ impl<'a> Running<'a> {
         source.map(|source| json!({ "content": source.text() })).ok_or_else(|| "The program does not use this file.".to_string())
     }
 
-    fn go(&mut self, way: Way) -> Result<(), String> {
+    /// A step is one of the task that the client names; the others go on too.
+    fn go(&mut self, way: Way, arguments: &Value) -> Result<(), String> {
         let (Some(session), Some(stop)) = (&self.session, self.stop.take()) else { return Err(values::RUNS.to_string()) };
         self.values.forget();
-        session.go(stop.number, way).map_err(|_| values::RUNS.to_string())
+        self.tasks = None;
+        session.go_in(stop.number, arguments["threadId"].as_u64().unwrap_or(stop.task), way).map_err(|_| values::RUNS.to_string())
     }
 
     fn stopped(&mut self) {
@@ -633,7 +641,10 @@ impl<'a> Running<'a> {
             Reason::Raised | Reason::Uncaught => "exception",
         };
         self.entry = false;
-        let mut body = json!({ "reason": reason, "threadId": 1, "allThreadsStopped": true });
+        let mut body = json!({ "reason": reason, "threadId": stop.task, "allThreadsStopped": true });
+        if stop.reason == Reason::Pause && stop.running == 0 {
+            body["description"] = "Every task waits".into();
+        }
         if stop.reason == Reason::Breakpoint {
             let met = self.watch.met();
             if met.iter().all(|breakpoint| matches!(breakpoint.asked, Asked::Action(_))) {

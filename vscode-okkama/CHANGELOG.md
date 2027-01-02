@@ -6,6 +6,7 @@
   Blade project it belongs to; **Run and Debug** lists the apps of a project. Needs an Okkama with `okkama debug`.
 - Breakpoints take conditions, hit counts, log messages and names of actions; Watch, hovers and the Debug Console work out expressions
   without running the program (#1873, #1874).
+- Call Stack shows each async task with the actions that wait for each other (#1876).
 
 ## 0.15.6
 

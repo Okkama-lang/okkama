@@ -140,14 +140,14 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-sparrow/src/typing.rs` 1378 — Instruction operand and result types for bytecode lowered from OIR-2
 - `okkama-sparrow/src/verify.rs` 822 — Проверка программы до исполнения: ссылки таблиц, регистры, переходы и
 
-## ownership-runtime — 4 files, 5898 lines
+## ownership-runtime — 4 files, 5911 lines
 
 - `sparrow-core/src/failures.rs` 3509 — Failures, resource regions and the text of a failure that reaches the top.
 - `sparrow-core/src/lent.rs` 593 — Lent values (#1252, design by Fable; owner's decision D3 keeps Bible §20.9): every owner a child task borrows
 - `sparrow-core/src/packets.rs` 348 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
-- `sparrow-core/src/tasks.rs` 1448 — Stackless async: the heap frame of an async call is also its Future.
+- `sparrow-core/src/tasks.rs` 1461 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 103 files, 52609 lines
+## sparrow — 104 files, 52853 lines
 
 - `sparrow-core/src/budget.rs` 483 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 873 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
@@ -155,13 +155,13 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/code_memory.rs` 253 — Memory for machine code: one reserved region per kind, filled in order.
 - `sparrow-core/src/contracts.rs` 578 — Load-time contracts of intrinsics: what the core assumes about the SPB
 - `sparrow-core/src/csv.rs` 425 — CSV (RFC 4180, #1714): a parser for whole texts and for streams, and the writer. `runtime/csv`'s natives
-- `sparrow-core/src/debug.rs` 445 — A debugger's hold on a run (#1865): the run stops at a place, answers questions, and goes on.
+- `sparrow-core/src/debug.rs` 520 — A debugger's hold on a run (#1865): the run stops at a place, answers questions, and goes on.
 - `sparrow-core/src/discarding.rs` 341 — `DiscardingFutureGroup` (#1291, owner's decision B, design by Fable): a group that lets go of a child when it
 - `sparrow-core/src/drivers.rs` 1428 — Drivers: the bodies of async natives and intrinsics (see `tasks`).
 - `sparrow-core/src/dump.rs` 636 — The text of a value for people (`runtime/debug`, #1717): one walk over the core's own words and their program
 - `sparrow-core/src/ext.rs` 369 — Trusted extension loading, descriptor validation and signature binding.
 - `sparrow-core/src/heap.rs` 4030 — Non-moving precise heap (decision R1). Every object starts with a header:
-- `sparrow-core/src/interp.rs` 1501 — Sparrow's interpreter (#1120; design `okkama-docs/runtime/sparrow-interpreter-1079.md`): the same runtime as
+- `sparrow-core/src/interp.rs` 1511 — Sparrow's interpreter (#1120; design `okkama-docs/runtime/sparrow-interpreter-1079.md`): the same runtime as
 - `sparrow-core/src/intrinsics.rs` 1337 — Runtime-provided functions (SPB `intrinsic`). Synchronous ones run here;
 - `sparrow-core/src/io.rs` 400 — External waits: native I/O requests (Rust futures of the providers) and
 - `sparrow-core/src/jit.rs` 4973 — Whole-function compilation to machine code (Cranelift), lazily on first call.
@@ -175,7 +175,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/primitives.rs` 484 — State of the async primitives (Atomic, Event and Cancellation, Lock and
 - `sparrow-core/src/program.rs` 408 — Static facts about a loaded SPB program: the machine representation of every
 - `sparrow-core/src/reach.rs` 276 — The functions a run of an SPB program can reach (#1135): what the playground warns about is what a run can cal
-- `sparrow-core/src/runtime.rs` 1796 — Runtime state shared with machine code, runtime helpers called from it, and
+- `sparrow-core/src/runtime.rs` 1805 — Runtime state shared with machine code, runtime helpers called from it, and
 - `sparrow-core/src/scalar.rs` 45 — Scalar text forms shared with the previous engine (byte-identical output).
 - `sparrow-core/src/spin.rs` 169 — The short spin of a thread that waits for another one's answer: the scheduler for a native reply (`io.rs`,
 - `sparrow-core/src/stack_shift.rs` 58 — `SPARROW_CORE_STACK_SHIFT` (#1549): run the program that many bytes deeper in the VM thread's stack.
@@ -188,7 +188,8 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/worker_emulated.rs` 125 — Process workers emulated in the same instance (#1127; owner's decision 8 of the design
 - `sparrow-core/src/worker_process.rs` 771 — One-shot and run-local reusable workers share Tokio process ownership and pipe I/O.
 - `sparrow-core/src/worker_wire.rs` 449 — The values that cross into a worker (OKW3 transfer values, #586): encoded by the static types of the entry's
-- `sparrow-core/src/debug/eval.rs` 462 — What a debugger works out in a stopped run (#1873): names, fields, items, literals and operators.
+- `sparrow-core/src/debug/eval.rs` 463 — What a debugger works out in a stopped run (#1873): names, fields, items, literals and operators.
+- `sparrow-core/src/debug/tasks.rs` 149 — The tasks of a stopped run (#1876). A task is what runs on its own: the program's entry, and each Future that 
 - `sparrow-core/src/host/arena.rs` 78 — Reusable typed storage with generational handles. No per-value ownership walk.
 - `sparrow-core/src/host/blocking.rs` 21 — Work that holds a thread, on Tokio's blocking pool and under shared admission. Work that has begun cannot be
 - `sparrow-core/src/host/file_lock.rs` 170 — Whole-file locks that belong to one open file description, not to the
@@ -259,11 +260,11 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-devtrace/src/instructions.rs` 61 — #1404: native process counters, never estimates from elapsed time. The process includes all threads;
 - `okkama-devtrace/src/lib.rs` 332 — Development instrumentation (owner, 2026-11-20): events, counters, timers and dumps at every step of the
 
-## cli — 26 files, 10419 lines
+## cli — 26 files, 10506 lines
 
 - `okkama-cli/src/agents.rs` 568 — `okkama agents` (#1190): the entry point for AI agents. Nobody but its authors knows Okkama, so the toolchain
 - `okkama-cli/src/core.rs` 98 — The Sparrow core (`sparrow-core`) behind `okkama exec`, `okkama run`
-- `okkama-cli/src/debug.rs` 609 — `okkama debug --dap` (#1870): a debug adapter, the program an editor starts to debug another. It speaks the De
+- `okkama-cli/src/debug.rs` 617 — `okkama debug --dap` (#1870): a debug adapter, the program an editor starts to debug another. It speaks the De
 - `okkama-cli/src/doctest.rs` 328 — Compile-first documentation tests (#514), using the compiler doc model.
 - `okkama-cli/src/ext.rs` 20 — Editable declarations from a validated native extension descriptor.
 - `okkama-cli/src/import_paths.rs` 181 — Подсказки путей зависимостей в `import "pkg/…"` (spec §5.2.2): `pkg/`,
@@ -281,9 +282,9 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/debug/breakpoints.rs` 220 — The breakpoints of a client (#1874) and the filters of errors: what each waits for, and what it does when the 
 - `okkama-cli/src/debug/launch.rs` 216 — What a client asks to run, and the program built from it.
 - `okkama-cli/src/debug/streams.rs` 117 — The program's standard streams, apart from the protocol's.
-- `okkama-cli/src/debug/terminal.rs` 614 — `okkama debug FILE` (#1875): the debugger in a terminal. It is a client of `okkama debug --dap`, which it star
+- `okkama-cli/src/debug/terminal.rs` 642 — `okkama debug FILE` (#1875): the debugger in a terminal. It is a client of `okkama debug --dap`, which it star
 - `okkama-cli/src/debug/terms.rs` 199 — What a client writes, a condition, a watched expression or a message, as a [`Term`] of one place of the progra
-- `okkama-cli/src/debug/values.rs` 229 — The stack of a stopped program and its values, as a client shows them.
+- `okkama-cli/src/debug/values.rs` 280 — The stack of a stopped program and its values, as a client shows them.
 - `okkama-cli/src/debug/wire.rs` 105 — Messages of the Debug Adapter Protocol: `Content-Length: N`, an empty line and N bytes of JSON.
 - `okkama-cli/src/lsp/source_set.rs` 108 — The files `okkama lsp` and `okkama lint` analyse with a file as one module (#1399, #1640).
 - `okkama-cli/src/lsp/template.rs` 702 — Virtual template modules and the generator's scalar source map (#1624).

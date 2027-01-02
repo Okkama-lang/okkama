@@ -35,7 +35,8 @@ stops at a statement, answers questions there, goes on and ends. #1866: breakpoi
 lists what a launch takes. #1871: F5 in VS Code, for a program, the tests of a file and a Blade project. #1867: a program
 that only waits can be paused, a web server of one process too. #1869: a stop where an error arises, and one when the program ends with it.
 #1874: breakpoints with a condition, a hit count or a message, breakpoints on actions, and filters for some types of errors. #1873: expressions in
-watches, hovers and the console. The two came together: a condition is such an expression. #1875: `okkama debug FILE`, the debugger in a terminal.
+watches, hovers and the console. The two came together: a condition is such an expression. #1875: `okkama debug FILE`, the debugger in a terminal. #1876:
+each task is a thread with the stack of its awaits, and steps stay in their task.
 
 **Acceptance (#1872, 2027-01-02; Apple M2 Max, plain release builds, `okkama-work/bin/debugger-gate.sh`).** Ordinary runs against the build before the
 first change, 7e5387a01: the 17 kernels of `bench/loops` retire the same instructions per step on the interpreter, and by default within 1% but for `alloc`, which

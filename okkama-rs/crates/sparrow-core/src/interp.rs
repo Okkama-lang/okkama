@@ -436,9 +436,9 @@ impl Interp {
 
     /// Tell the debugger, if there is one, that activations were left ([`crate::debug::Hold::left`]).
     #[cfg(not(target_family = "wasm"))]
-    fn left(&mut self, back: bool) {
+    fn left(&mut self, back: bool, heir: Option<(u32, Word)>) {
         if let Some(hold) = &mut self.hold {
-            hold.left(self.activations.len(), self.activations.last().map(|below| below.function), back);
+            hold.left(self.activations.len(), self.activations.last().map(|below| below.function), back, heir);
         }
     }
 
@@ -918,13 +918,15 @@ fn unwind(ctx: *mut Ctx, interp: *mut Interp, base: usize, pc: usize) -> bool {
             it!().activations[index].pc = target.pc;
             it!().activations[index].waiting = Waiting::No;
             #[cfg(not(target_family = "wasm"))]
-            it!().left(false);
+            it!().left(false, None);
             return true;
         }
     }
+    #[cfg(not(target_family = "wasm"))]
+    let heir = it!().hold.is_some().then(|| heir(unsafe { &*runtime }, it!().activations[base].frame)).flatten();
     it!().pop_to(base);
     #[cfg(not(target_family = "wasm"))]
-    it!().left(false);
+    it!().left(false, heir);
     false
 }
 
@@ -957,15 +959,23 @@ fn held(ctx: *mut Ctx, interp: *mut Interp) -> bool {
     true
 }
 
+/// The action that goes on when that of the Future `frame` is over, if it waits for it: its function and its Future.
+#[cfg(not(target_family = "wasm"))]
+#[cold]
+fn heir(runtime: &Runtime, frame: Word) -> Option<(u32, Word)> {
+    let heir = (frame != 0).then(|| runtime.heir(frame)).flatten()?;
+    Some((runtime.function_of(heir) as u32, heir))
+}
+
 /// What the debugger sees of the `most` innermost activations, the innermost first.
 #[cfg(not(target_family = "wasm"))]
-fn frames<'r>(activations: &[Activation], most: usize, runtime: &'r Runtime) -> Vec<(crate::debug::Frame, &'r [Word])> {
+fn frames<'r>(activations: &[Activation], most: usize, runtime: &'r Runtime) -> Vec<crate::debug::Active<'r>> {
     activations.iter().rev().take(most).map(|at| {
         let count = runtime.loaded.program.functions[at.function as usize].registers.len();
         // SAFETY: the registers of an activation, and each is a root, so the collector leaves what they name. Nothing of the
         // program runs while the debugger looks at them.
         let registers = unsafe { std::slice::from_raw_parts(at.regs.cast_const(), count) };
-        (crate::debug::Frame { function: at.function, pc: at.pc }, registers)
+        crate::debug::Active { at: crate::debug::Frame { function: at.function, pc: at.pc }, registers, future: at.frame }
     }).collect()
 }
 
@@ -986,7 +996,7 @@ fn raised(ctx: *mut Ctx, interp: *mut Interp, index: usize) -> bool {
     if stopped.host.as_ref().is_some_and(|host| host.test_skipped.is_some()) || !hold.meets(failure, at.function) {
         return false;
     }
-    if hold.raised(at, index + 1, frames(activations, usize::MAX, stopped), failure, stopped) == crate::debug::After::Go {
+    if hold.raised(at, index + 1, &frames(activations, usize::MAX, stopped), failure, stopped) == crate::debug::After::Go {
         return false;
     }
     runtime.exhaust(unsafe { &mut *ctx }, crate::budget::Exhausted::Interrupted);
@@ -1622,12 +1632,14 @@ fn run<const HELD: bool>(ctx: *mut Ctx, interp: *mut Interp, base: usize, start:
             I::Return { value } => {
                 let value = value.map_or(0, |register| get!(register));
                 if this != 0 {
+                    #[cfg(not(target_family = "wasm"))]
+                    let heir = if HELD { heir(rt!(), this) } else { None };
                     // An async body's outcome is reserved; `run_body` settles its Future (#587). It is the base.
                     crate::tasks::rt_complete(ctx, this, value);
                     it!().pop_to(base);
                     #[cfg(not(target_family = "wasm"))]
                     if HELD {
-                        it!().left(true);
+                        it!().left(true, heir);
                     }
                     return 0;
                 }
@@ -1635,7 +1647,7 @@ fn run<const HELD: bool>(ctx: *mut Ctx, interp: *mut Interp, base: usize, start:
                 it!().stack.pop(activation.mark, activation.count);
                 #[cfg(not(target_family = "wasm"))]
                 if HELD {
-                    it!().left(true);
+                    it!().left(true, None);
                 }
                 if it!().activations.len() == base {
                     return value;

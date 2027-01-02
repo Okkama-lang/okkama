@@ -24,6 +24,8 @@ struct Editor {
     events: VecDeque<Value>,
     /// What the program has written, by stream.
     output: HashMap<String, String>,
+    /// The task of the last stop.
+    task: Value,
 }
 
 impl Editor {
@@ -45,7 +47,7 @@ impl Editor {
             }
         });
         let input = child.stdin.take();
-        let mut editor = Self { child, input, messages, sent: 0, events: VecDeque::new(), output: HashMap::new() };
+        let mut editor = Self { child, input, messages, sent: 0, events: VecDeque::new(), output: HashMap::new(), task: 1.into() };
         let capabilities = editor.ask("initialize", json!({ "adapterID": "okkama", "linesStartAt1": true, "columnsStartAt1": true }));
         for able in ["supportsConfigurationDoneRequest", "supportsTerminateRequest", "supportsExceptionInfoRequest", "supportsConditionalBreakpoints", "supportsHitConditionalBreakpoints", "supportsLogPoints",
             "supportsFunctionBreakpoints", "supportsEvaluateForHovers", "supportsExceptionFilterOptions"] {
@@ -117,15 +119,23 @@ impl Editor {
             }
         };
         assert_eq!(event["event"], name, "{event}, output {:?}", self.output);
+        if name == "stopped" {
+            self.task = event["body"]["threadId"].clone();
+        }
         event["body"].clone()
     }
 
     fn stop(&mut self, reason: &str) {
+        self.stop_in(1, reason);
+    }
+
+    /// It stops in the task with this number.
+    fn stop_in(&mut self, task: u64, reason: &str) {
         let mut body = self.event("stopped");
         // Only a stop at a breakpoint says which.
         let met = body.as_object_mut().unwrap().remove("hitBreakpointIds");
         assert_eq!(met.is_some_and(|met| !met.as_array().unwrap().is_empty()), reason.ends_with("breakpoint"));
-        assert_eq!(body, json!({ "reason": reason, "threadId": 1, "allThreadsStopped": true }));
+        assert_eq!(body, json!({ "reason": reason, "threadId": task, "allThreadsStopped": true }));
     }
 
     /// It stops at an error of type `ty`.
@@ -160,11 +170,17 @@ impl Editor {
     }
 
     fn go(&mut self, way: &str) {
-        self.ask(way, json!({ "threadId": 1 }));
+        self.ask(way, json!({ "threadId": self.task }));
     }
 
     fn frames(&mut self) -> Vec<Value> {
-        self.ask("stackTrace", json!({ "threadId": 1 }))["stackFrames"].as_array().unwrap().clone()
+        self.ask("stackTrace", json!({ "threadId": self.task }))["stackFrames"].as_array().unwrap().clone()
+    }
+
+    /// The tasks as `number name`.
+    fn threads(&mut self) -> Vec<String> {
+        let threads = self.ask("threads", json!({}))["threads"].as_array().unwrap().clone();
+        threads.iter().map(|thread| format!("{} {}", thread["id"], thread["name"].as_str().unwrap())).collect()
     }
 
     /// The stack as `name file:line:column`, the innermost first.
@@ -426,43 +442,42 @@ const WAIT: &str = "module main;
 import \"io/stdout\" take Stdout;
 import \"time\" take Duration, Hour, SystemClock;
 async main() is int {
-    Stdout().writeln(\"begun\");
+    Stdout().writeln(\"begun\"); let before = 1;
     await SystemClock().wait(Duration(Hour));
     0;
 }
 ";
 
 impl Editor {
-    /// Pause the program until it only waits: after its last output it may still be on its way there. The stack.
-    fn waits(&mut self) -> Vec<Value> {
+    /// Pause the program until it only waits: after its last output it may still be on its way there.
+    fn waits(&mut self) {
         loop {
             self.go("pause");
-            self.stop("pause");
-            let frames = self.frames();
-            if frames[0]["presentationHint"] == "label" {
-                assert_eq!(frames.len(), 1);
-                return frames;
+            let body = self.event("stopped");
+            assert_eq!(body["reason"], "pause");
+            if body["description"] == "Every task waits" {
+                return;
             }
-            self.go("continue");
+            assert!(body["description"].is_null());
+            self.ask("continue", json!({ "threadId": body["threadId"] }));
         }
     }
 }
 
-/// A program whose tasks all wait stops too: it has no line, and says so.
+/// A program whose tasks all wait stops too, in the actions that wait.
 #[test]
 fn a_waiting_program_pauses() {
     let folder = Folder::new("waiting");
     let main = folder.file("main.ok", WAIT);
     let mut editor = Editor::running(&main, "begun");
     for _ in 0..2 {
-        let frames = editor.waits();
-        let id = frames[0]["id"].clone();
-        assert_eq!(frames[0], json!({
-            "id": id, "name": "waits for a timer, a socket or an answer", "line": 0, "column": 0, "presentationHint": "label",
-        }));
-        assert_eq!(editor.ask("scopes", json!({ "frameId": id })), json!({ "scopes": [] }));
-        assert_eq!(editor.variables(&id), [] as [Value; 0]);
-        assert_eq!(editor.ask("stackTrace", json!({ "threadId": 1, "startFrame": 1 }))["stackFrames"], json!([]));
+        editor.waits();
+        let frames = editor.frames();
+        // Std's action is there too, as one that is not the program's.
+        assert_eq!((&frames[0]["name"], &frames[0]["presentationHint"]), (&json!("SystemClock.wait"), &json!("subtle")));
+        assert_eq!(editor.stack()[1..], ["main main.ok:6:5"]);
+        assert_eq!(texts(&editor.seen(1)), ["before = 1"]);
+        let id = frames[1]["id"].clone();
         editor.go("continue");
         assert!(editor.tries("scopes", json!({ "frameId": id })).is_err(), "it goes on");
     }
@@ -488,7 +503,7 @@ async main() is int {
 }
 ";
 
-/// A server stands still between requests, a step from there ends in the next one, and a breakpoint stops a request.
+/// A server stands still between requests, and a breakpoint stops one.
 #[test]
 fn a_server_stops_between_requests_and_in_one() {
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
@@ -515,13 +530,13 @@ fn a_server_stops_between_requests_and_in_one() {
     };
     assert_eq!(ask("Ann").join().unwrap(), "Hello, Ann");
     editor.waits();
-    let waiting = ask("Bob");
-    editor.go("next");
-    editor.stop("step");
-    assert_eq!(editor.frames()[0]["line"], 9);
     assert_eq!(editor.breakpoints(&main, &[10]), [Ok(10)]);
+    let waiting = ask("Bob");
     editor.go("continue");
-    editor.stop("breakpoint");
+    let task = editor.event("stopped")["threadId"].clone();
+    let threads = editor.threads();
+    assert_eq!(threads[0], "1 main");
+    assert!(threads.contains(&format!("{task} task {task}: Greeter.hello")), "{threads:?}");
     assert!(texts(&editor.seen(0)).contains(&"name = \"Bob\"".to_string()));
     assert!(!waiting.is_finished(), "the answer comes after the stop");
     editor.go("continue");
@@ -1285,4 +1300,85 @@ fn a_filter_has_types() {
     assert_eq!(editor.tries("evaluate", json!({ "expression": "1" })).unwrap_err(), "No action is in progress here, so nothing has a value.");
     editor.go("continue");
     editor.exits(1);
+}
+
+const TASKS: &str = "module main;
+import \"time\" take Duration, Hour, Millisecond, SystemClock;
+object Shop {
+    Shop();
+    async price(id is int) is int {
+        let base = id * 10;
+        await self.pause(id);
+        base + 1;
+    }
+    async total(count is int) is int {
+        let first = await self.price(count);
+        first + await self.price(count + 1);
+    }
+    async pause(id is int) is void {
+        await SystemClock().wait(Duration(20 * Millisecond)) if id == 2;
+        await SystemClock().wait(Duration(Hour)) if id == 9;
+    }
+}
+async main() is int {
+    let two = spawn Shop().total(1);
+    let three = spawn Shop().total(9);
+    let first = await two;
+    three.cancel();
+    first;
+}
+";
+
+/// Each task is a thread with the actions that wait for each other, and each can be looked at and stepped in.
+#[test]
+fn a_task_is_a_thread() {
+    let folder = Folder::new("tasks");
+    let main = folder.file("main.ok", TASKS);
+    let mut editor = Editor::launched(json!({ "program": main }));
+    assert_eq!(editor.threads(), ["1 main"]);
+    editor.set(&main, json!([{ "line": 6, "condition": "id == 9" }, { "line": 8, "condition": "id == 1" }]));
+    editor.start();
+
+    // Who spawned a task runs its beginning; it is not in the stack of the task.
+    editor.stop_in(2, "breakpoint");
+    assert_eq!(editor.threads(), ["1 main", "2 task 2: Shop.total"]);
+    editor.go("continue");
+    editor.stop_in(3, "breakpoint");
+    assert_eq!(editor.threads(), ["1 main", "2 task 2: Shop.total", "3 task 3: Shop.total"]);
+    assert_eq!(editor.stack(), ["Shop.price main.ok:6:9", "Shop.total main.ok:11:21"]);
+    editor.task = 1.into();
+    assert_eq!(editor.stack(), ["main main.ok:21:17"]);
+    assert_eq!(texts(&editor.seen(0)), ["two = <future>"]);
+
+    // One that waits has its variables too, each action its own. An expression is one of the action it is asked in.
+    editor.task = 2.into();
+    assert_eq!(editor.stack()[1..], ["Shop.pause main.ok:15:9", "Shop.price main.ok:7:9", "Shop.total main.ok:12:17"]);
+    assert_eq!(texts(&editor.seen(2)), ["self = Shop {}", "id = 2", "base = 20"]);
+    assert_eq!(texts(&editor.seen(3)), ["self = Shop {}", "count = 1", "first = 11"]);
+    let frame = editor.frames()[2]["id"].clone();
+    assert_eq!(editor.ask("evaluate", json!({ "expression": "base + id", "frameId": frame, "context": "watch" }))["result"], "22");
+    editor.task = 9.into();
+    assert_eq!(editor.tries("stackTrace", json!({ "threadId": 9 })).unwrap_err(), "The program has no such task.");
+
+    // A step stays in the task it is asked for, while the others go on.
+    editor.task = 2.into();
+    editor.go("next");
+    editor.stop_in(2, "step");
+    assert_eq!(editor.stack()[0], "Shop.pause main.ok:16:9");
+    editor.go("next");
+    editor.stop_in(2, "step");
+    assert_eq!(editor.stack()[0], "Shop.price main.ok:8:9");
+    editor.go("stepOut");
+    editor.stop_in(2, "step");
+    assert_eq!(editor.stack()[0], "Shop.total main.ok:12:9");
+    assert_eq!(editor.threads()[0], "1 main, waits for task 2");
+
+    // Past the end of a task it goes on where the task is waited for.
+    editor.go("next");
+    editor.stop_in(1, "step");
+    assert_eq!(editor.stack(), ["main main.ok:23:5"]);
+    assert_eq!(editor.threads(), ["1 main", "3 task 3: Shop.total"]);
+    editor.go("next");
+    editor.stop_in(1, "step");
+    assert_eq!(editor.threads(), ["1 main", "3 task 3: Shop.total, cancelled"]);
 }

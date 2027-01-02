@@ -231,7 +231,7 @@ fn every_stop_finds_its_variables() {
 fn value(debugged: &Debugged, session: &Session, stop: &Stop, name: &str) -> Option<String> {
     let frame = stop.frames[0];
     let text = |register: u32| {
-        let path = At { frame: 0, register, parts: Vec::new() };
+        let path = At { task: None, frame: 0, register, parts: Vec::new() };
         session.ask(stop.number, move |stopped| stopped.value(&path, 1000)).unwrap().expect("a value").text
     };
     let seen = debugged.variables(frame.function, frame.pc).into_iter().find(|seen| seen.name == name)?;
@@ -239,7 +239,7 @@ fn value(debugged: &Debugged, session: &Session, stop: &Stop, name: &str) -> Opt
         Held::Register(register) => text(register),
         Held::Making { object, fields } => {
             let fields: Vec<String> = fields.into_iter().map(|field| {
-                let value = field.at.filter(|&(_, bound)| session.ask(stop.number, move |stopped| stopped.is_true(0, bound)).unwrap());
+                let value = field.at.filter(|&(_, bound)| session.ask(stop.number, move |stopped| stopped.is_true(None, 0, bound)).unwrap());
                 format!("{}: {}", field.name, value.map_or("<not bound>".to_string(), |(value, _)| text(value)))
             }).collect();
             format!("{object} {{ {} }}", fields.join(", "))

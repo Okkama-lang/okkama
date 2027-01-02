@@ -28,10 +28,11 @@ const COMMANDS: &str = "\
   where               the stack                     frame N    look at action N
   vars                the variables of the action   list [N]   the source
   print EXPR          a value                       parts EXPR what it holds
+  tasks               all tasks                     task N     look at task N
   errors all|uncaught|none [TYPES]                  which errors stop it
   run                 start again                   quit       leave
-One letter is enough: b d c n s o w f v l p x e r q. An empty line repeats
-next and step. Ctrl-C stops a program that runs; a second one ends it.
+One letter is enough: b d c n s o w f v l p x t e r q. An empty line repeats
+next and step, which go on in the task you look at. Ctrl-C stops a program that runs; a second one ends it.
 ";
 
 /// The lines around the one a stopped program is at.
@@ -163,6 +164,8 @@ enum Place {
 
 /// Where the program stands.
 struct Stopped {
+    /// The task that is looked at.
+    task: Value,
     frames: Vec<Value>,
     /// The action that is looked at.
     frame: usize,
@@ -237,6 +240,8 @@ impl Terminal {
                 "l" | "list" => self.source(rest),
                 "p" | "print" => self.print(rest),
                 "x" | "parts" => self.parts(rest),
+                "t" | "tasks" => self.tasks(),
+                "task" => self.task(rest),
                 "e" | "errors" => self.errors(rest),
                 "r" | "run" => self.start(),
                 "h" | "help" | "?" => {
@@ -382,8 +387,8 @@ impl Terminal {
     }
 
     fn go(&mut self, way: &str) -> Done<()> {
-        self.stop.as_ref().ok_or(ENDED)?;
-        self.ask(way, json!({ "threadId": 1 }))?;
+        let task = self.stop.as_ref().ok_or(ENDED)?.task.clone();
+        self.ask(way, json!({ "threadId": task }))?;
         self.stop = None;
         self.wait()
     }
@@ -436,14 +441,16 @@ impl Terminal {
     }
 
     fn stopped(&mut self, body: &Value) -> Done<()> {
-        let frames = self.ask("stackTrace", json!({ "threadId": 1 }))?["stackFrames"].as_array().cloned().unwrap_or_default();
-        self.stop = Some(Stopped { frames, frame: 0 });
+        self.look(&body["threadId"])?;
         if body["reason"] == "exception" {
-            let error = self.ask("exceptionInfo", json!({ "threadId": 1 }))?;
+            let error = self.ask("exceptionInfo", json!({ "threadId": body["threadId"] }))?;
             let (ty, text) = (error["exceptionId"].as_str().unwrap_or_default(), error["details"]["message"].as_str().unwrap_or_default());
             let what = body["description"].as_str().unwrap_or_default();
             // The value of an error names its type.
             self.say(&if text.starts_with(ty) { format!("{what}: {text}") } else { format!("{what}: {ty}: {text}") });
+        }
+        if body["reason"] == "pause" && let Some(what) = body["description"].as_str() {
+            self.say(&format!("{what}."));
         }
         for id in body["hitBreakpointIds"].as_array().into_iter().flatten() {
             if let Some(number) = self.breakpoints.iter().find(|breakpoint| breakpoint.id == *id).map(|breakpoint| breakpoint.number) {
@@ -453,15 +460,41 @@ impl Terminal {
         self.here()
     }
 
-    /// The action that is looked at, and its line.
+    /// Look at a task: at its innermost action that is the program's own, or else at the innermost.
+    fn look(&mut self, task: &Value) -> Done<()> {
+        let frames = self.ask("stackTrace", json!({ "threadId": task }))?["stackFrames"].as_array().cloned().unwrap_or_default();
+        let frame = frames.iter().position(|frame| frame["presentationHint"].is_null()).unwrap_or(0);
+        self.stop = Some(Stopped { task: task.clone(), frames, frame });
+        Ok(())
+    }
+
+    fn tasks(&mut self) -> Done<()> {
+        let looked = self.stop.as_ref().ok_or(ENDED)?.task.clone();
+        let threads = self.ask("threads", json!({}))?;
+        let lines: Vec<String> = threads["threads"].as_array().into_iter().flatten().map(|thread| {
+            format!("{} {} {}", if thread["id"] == looked { '>' } else { ' ' }, thread["id"], thread["name"].as_str().unwrap_or_default())
+        }).collect();
+        self.say(&lines.join("\n"));
+        Ok(())
+    }
+
+    fn task(&mut self, number: &str) -> Done<()> {
+        self.stop.as_ref().ok_or(ENDED)?;
+        let number: u64 = number.parse().map_err(|_| "Name a task by its number: `tasks` lists them.")?;
+        self.look(&number.into())?;
+        self.here()
+    }
+
+    /// The action that is looked at, and its line; the task too when it is not the first.
     fn here(&mut self) -> Done<()> {
         let frame = self.current()?.clone();
+        let task = self.stop.as_ref().filter(|stop| stop.task != 1).map_or_else(String::new, |stop| format!("task {}: ", stop.task));
         let (name, line) = (frame["name"].as_str().unwrap_or_default(), frame["line"].as_u64().unwrap_or(0) as usize);
         let Some(path) = frame["source"]["path"].as_str() else {
             self.say(&format!("The program {name}."));
             return Ok(());
         };
-        self.say(&format!("{name}, {}:{line}", short(path)));
+        self.say(&format!("{task}{name}, {}:{line}", short(path)));
         let text = self.lines(path)?.get(line.wrapping_sub(1)).cloned().unwrap_or_default();
         self.say(&format!("{line:>5} > {text}"));
         Ok(())
@@ -469,7 +502,7 @@ impl Terminal {
 
     fn current(&self) -> Done<&Value> {
         let stop = self.stop.as_ref().ok_or(ENDED)?;
-        stop.frames.get(stop.frame).ok_or_else(|| ENDED.to_string())
+        stop.frames.get(stop.frame).ok_or_else(|| "The task has no action in progress.".to_string())
     }
 
     fn lines(&mut self, path: &str) -> Done<Vec<String>> {

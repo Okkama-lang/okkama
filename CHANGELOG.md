@@ -2388,7 +2388,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   are `0.12.9` as before.
 - **A debugger (#1859).** Press F5 in VS Code: a file, its tests or a Blade project runs with breakpoints, steps over, into and out of
   actions, the stack, and the variables of each action with their fields and items. A program that waits for a timer or a request can be
-  paused, a web server too. It stops when it ends with an error that nothing caught, and on request where any error arises. An object is
+  paused, a web server too. Each async task is a thread with its own stack, the actions that wait for each other, and a step stays in
+  its task (#1876). It stops when it ends with an error that nothing caught, and on request where any error arises. An object is
   shown as it is stored: nothing of the program runs to show it, and a field of a view is `<not evaluated>`. A breakpoint can have a
   condition, a hit count or a message that is written without a stop, or stand on an action by its name, `Order.total` (#1874). Watches,
   hovers and the Debug Console work out names, fields, items, constants and operators (#1873). The program runs on the
