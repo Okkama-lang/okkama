@@ -267,7 +267,7 @@ impl Command for CommandAdd {
             }
         };
         match project_root() {
-            Ok(root) => finish(install::add(&root, name, git, min)),
+            Ok(root) => finish(&root, install::add(&root, name, git, min)),
             Err(e) => failure(&e),
         }
     }
@@ -280,7 +280,7 @@ impl Command for CommandSync {
             return ExitCode::from(2);
         }
         match project_root() {
-            Ok(root) => finish(install::sync(&root)),
+            Ok(root) => finish(&root, install::sync(&root)),
             Err(e) => failure(&e),
         }
     }
@@ -296,7 +296,7 @@ impl Command for CommandRemove {
             Ok(root) => root,
             Err(e) => return failure(&e),
         };
-        finish(install::remove(&root, name))
+        finish(&root, install::remove(&root, name))
     }
 }
 
@@ -306,7 +306,7 @@ impl Command for CommandUpdate {
             Ok(root) => root,
             Err(e) => return failure(&e),
         };
-        finish(install::update(&root, &self.args))
+        finish(&root, install::update(&root, &self.args))
     }
 }
 
@@ -322,7 +322,25 @@ fn failure(message: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
-fn finish(result: Result<Report, String>) -> ExitCode {
+/// Say which packages in `pkg/` have been changed by hand since Blade installed them (#1950).
+fn tell_changed(root: &std::path::Path) {
+    // What keeps them from being read is the command's own to say.
+    let Ok(changed) = install::changed(root) else { return };
+    for package in &changed {
+        eprintln!("blade: {package} is not as it was installed; it is used as it is");
+    }
+    if !changed.is_empty() {
+        eprintln!(
+            "blade: to keep a change, move the package out of pkg/ and declare it with path = \"DIR\"; to drop it, \
+             delete its directory in pkg/ and run `blade sync`"
+        );
+    }
+}
+
+fn finish(root: &std::path::Path, result: Result<Report, String>) -> ExitCode {
+    if result.is_ok() {
+        tell_changed(root);
+    }
     match result {
         Ok(report) if report.lines.is_empty() => {
             println!("dependencies are up to date");
@@ -372,6 +390,7 @@ impl Command for CommandTest {
             },
             _ => None,
         };
+        tell_changed(&apps.programs[0].root);
         match project::test(&apps, only) {
             Ok(Some(summary)) => {
                 print!("{}", summary.text());
@@ -395,6 +414,7 @@ impl Command for CommandCheck {
         let programs = match apps.select(&which) {
             Ok(programs) => programs, Err(error) => return failure(&error),
         };
+        tell_changed(&programs[0].root);
         for program in programs {
             if let Err(error) = project::check(program) { return failure(&error); }
         }
@@ -416,6 +436,7 @@ impl Command for CommandBuild {
             Ok(programs) => programs,
             Err(e) => return failure(&e),
         };
+        tell_changed(&programs[0].root);
         // Each app on its own: one that fails does not stop the others (#1406).
         let mut failed = false;
         for project in programs {
@@ -456,6 +477,7 @@ impl Command for CommandRun {
             Ok(apps) => apps,
             Err(e) => return failure(&e),
         };
+        tell_changed(&apps.programs[0].root);
         if which == project::Selection::All && apps.named {
             if !extra.is_empty() {
                 return failure("arguments after -- go to one app: `blade run APP -- ARGS`; give each app its own in \

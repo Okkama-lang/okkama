@@ -298,24 +298,159 @@ pub fn sync(root: &Path) -> Result<Report, String> {
 /// Requirements that the lock does not meet, one line each.
 fn disagreements(wants: &[Want], lock: &Lock, lines: &mut Vec<String>) {
     for want in wants {
-        let (name, by, min) = (&want.name, &want.by, want.requirement.min());
-        let line = match lock.packages.get(name) {
-            None => format!("{name}: {by} wants ≥ {min}, {LOCK} has none"),
-            Some(locked) if locked.source != want.source.id() => format!(
-                "{name}: {by} wants it from {}, {LOCK} has {}",
-                want.source.id(),
-                locked.source
-            ),
-            Some(locked) if !want.requirement.matches(&locked.version) => {
-                format!("{name}: {by} wants ≥ {min}, {LOCK} has {}", locked.version)
+        let source = Some(want.source.id());
+        add_line(lines, disagreement(&want.name, &want.by, source, &want.requirement, lock));
+    }
+}
+
+/// What the lock has against `by` wanting `name`; `None`: nothing. A `source` that is not known is not compared.
+fn disagreement(
+    name: &str,
+    by: &str,
+    source: Option<String>,
+    requirement: &Requirement,
+    lock: &Lock,
+) -> Option<String> {
+    let min = requirement.min();
+    let locked = lock.packages.get(name);
+    let line = match (locked, source) {
+        (None, _) => format!("{name}: {by} wants ≥ {min}, {LOCK} has none"),
+        (Some(locked), Some(source)) if locked.source != source => {
+            format!("{name}: {by} wants it from {source}, {LOCK} has {}", locked.source)
+        }
+        (Some(locked), _) if !requirement.matches(&locked.version) => {
+            format!("{name}: {by} wants ≥ {min}, {LOCK} has {}", locked.version)
+        }
+        (Some(_), _) => return None,
+    };
+    Some(format!("{line} — run `blade update {name}`"))
+}
+
+fn add_line(lines: &mut Vec<String>, line: Option<String>) {
+    lines.extend(line.filter(|line| !lines.contains(line)));
+}
+
+/// Whether what is installed is what the manifests ask for, before anything is made of it (#1949): every package
+/// that the dependencies `names` of the project lead to (all of the project's with `None`) is in `blade.lock` in a
+/// version they accept, and in `pkg/` in the version `blade.lock` has. Only reads the project: nothing is fetched,
+/// resolved or written. A package that nothing asks for any more changes no build, so it is left to `blade sync`.
+pub fn check_installed(root: &Path, names: Option<&[String]>) -> Result<(), String> {
+    settled(root)?;
+    let manifest = Manifest::read(root)?;
+    let needed = |name: &String| names.is_none_or(|names| names.contains(name));
+    let lock = Lock::read(root)?;
+    if !root.join(LOCK).exists()
+        && let Some(name) = manifest.dependencies.keys().find(|name| needed(name))
+    {
+        return Err(format!("dependency \"{name}\" is not installed (there is no {LOCK}); run `blade sync`"));
+    }
+    let project = canonical(root)?;
+    let installed = installed_lock(root, &lock)?;
+    let (mut stale, mut absent) = (Vec::new(), Vec::new());
+    let mut seen = BTreeSet::new();
+    // Whose manifest, the directory its local paths start from, and its name in messages.
+    let mut queue = vec![(manifest, Some(project.clone()), MANIFEST.to_string())];
+    while let Some((declaring, base, by)) = queue.pop() {
+        let whole = by != MANIFEST;
+        for (name, dependency) in declaring.dependencies.iter().filter(|(name, _)| whole || needed(name)) {
+            let requirement = requirement_of(name, dependency, &by)?;
+            // A project that carries its pkg/ builds without the local directories its packages came from.
+            let gone = dependency.path.as_ref().zip(base.as_ref()).is_some_and(|(path, base)| !base.join(path).exists());
+            let source = if gone {
+                None
+            } else {
+                let source = Source::of(name, dependency, base.as_deref(), &project);
+                Some(source.map_err(|error| format!("{by}: {error}"))?.id())
+            };
+            let line = disagreement(name, &by, source, &requirement, &lock);
+            let Some(locked) = lock.packages.get(name).filter(|_| line.is_none()) else {
+                add_line(&mut stale, line);
+                continue;
+            };
+            if !seen.insert(name.clone()) {
+                continue;
             }
-            Some(_) => continue,
-        };
-        let line = format!("{line} — run `blade update {name}`");
-        if !lines.contains(&line) {
-            lines.push(line);
+            let dir = root.join(PKG).join(name);
+            if !dir.is_dir() {
+                absent.push(format!("{name}: {by} wants it, {PKG}/{name} is missing — run `blade sync`"));
+                continue;
+            }
+            let own = Manifest::read_package(&dir)?;
+            if let Some(other) = other_version(root, name, locked, &installed, &own, &lock)? {
+                absent.push(format!("{name}: {PKG}/{name} is {other}, {LOCK} has {} — run `blade sync`", locked.version));
+                continue;
+            }
+            let base = locked.source.strip_prefix("path+").map(|spelled| project.join(spelled));
+            queue.push((own, base, format!("{name} {}", locked.version)));
         }
     }
+    if !stale.is_empty() {
+        return Err(disagree(&stale));
+    }
+    if !absent.is_empty() {
+        return Err(format!("{PKG}/ does not match {LOCK}:\n  {}", absent.join("\n  ")));
+    }
+    Ok(())
+}
+
+/// What `pkg/<name>` is when it is not what `locked` says: its version by Blade's record of what it installed
+/// (`installed`), or by its manifest. Files that have the locked checksum are right whatever the record says.
+fn other_version(
+    root: &Path,
+    name: &str,
+    locked: &Locked,
+    installed: &Lock,
+    own: &Manifest,
+    lock: &Lock,
+) -> Result<Option<String>, String> {
+    let recorded = installed.packages.get(name);
+    let same = recorded.is_some_and(|recorded| {
+        (recorded.version, &recorded.source, &recorded.commit, &recorded.checksum)
+            == (locked.version, &locked.source, &locked.commit, &locked.checksum)
+    });
+    let declared = own.version.as_deref().and_then(Version::parse);
+    if same && declared.is_none_or(|version| version == locked.version)
+        || installed_matches(root, name, lock, &locked.checksum)? == Some(true)
+    {
+        return Ok(None);
+    }
+    let version = if same { declared } else { recorded.map(|recorded| recorded.version).or(declared) };
+    Ok(Some(match version {
+        Some(version) if version != locked.version => version.to_string(),
+        _ => "another copy".to_string(),
+    }))
+}
+
+/// The packages in `pkg/` whose files are not those Blade installed, each with the first file that differs (#1950).
+/// Builds use them as they are: a change tried out in `pkg/` is work, and Blade neither loses nor hides it.
+pub fn changed(root: &Path) -> Result<Vec<String>, String> {
+    let lock = Lock::read(root)?;
+    let installed = installed_lock(root, &lock)?;
+    let drifted = |name: &String, locked: &Locked| -> Result<Option<String>, String> {
+        if locked.checksum.is_empty() || installed_matches(root, name, &installed, &locked.checksum)? != Some(false) {
+            return Ok(None);
+        }
+        let detail = Files::read(root)?.difference(root, name, &installed)?;
+        Ok(Some(detail.map_or_else(|| format!("{PKG}/{name}"), |detail| format!("{PKG}/{name} ({detail})"))))
+    };
+    // Every file of pkg/ is read, before every build: as many packages at a time as there are processors.
+    let packages: Vec<_> = installed.packages.iter().collect();
+    let (next, found) = (std::sync::atomic::AtomicUsize::new(0), std::sync::Mutex::new(BTreeMap::new()));
+    let look = || {
+        while let Some((name, locked)) = packages.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            let answer = drifted(name, locked);
+            found.lock().expect("changed packages").insert(*name, answer);
+        }
+    };
+    let workers = std::thread::available_parallelism().map_or(1, usize::from).min(packages.len());
+    std::thread::scope(|scope| {
+        for _ in 1..workers {
+            scope.spawn(look);
+        }
+        look();
+    });
+    let found = found.into_inner().expect("changed packages");
+    found.into_values().filter_map(Result::transpose).collect()
 }
 
 /// Locked packages that nothing requires any more.
@@ -500,11 +635,7 @@ fn wants_of(
         .dependencies
         .iter()
         .map(|(name, dependency)| {
-            let version = dependency.version.as_deref().ok_or_else(|| {
-                format!("dependency \"{name}\" of {by} has no version: add version = \"MAJOR.MINOR.PATCH\", the lowest that works")
-            })?;
-            let requirement =
-                Requirement::parse(version).map_err(|error| format!("dependency \"{name}\" of {by}: {error}"))?;
+            let requirement = requirement_of(name, dependency, by)?;
             let source = Source::of(name, dependency, base, project).map_err(|error| format!("{by}: {error}"))?;
             Ok(Want { name: name.clone(), source, requirement, by: by.to_string() })
         })
@@ -517,6 +648,30 @@ fn lowest(available: &BTreeMap<Version, Option<String>>, min: Version) -> Option
         .keys()
         .copied()
         .find(|version| version.major == min.major && *version >= min)
+}
+
+/// The minimum that `by` declares of its dependency `name`.
+fn requirement_of(name: &str, dependency: &Dependency, by: &str) -> Result<Requirement, String> {
+    let version = dependency.version.as_deref().ok_or_else(|| {
+        format!("dependency \"{name}\" of {by} has no version: add version = \"MAJOR.MINOR.PATCH\", the lowest that works")
+    })?;
+    Requirement::parse(version).map_err(|error| format!("dependency \"{name}\" of {by}: {error}"))
+}
+
+/// `lowest`, or the error that no version of `name` meets the minimum `by` wants.
+fn met(
+    available: &BTreeMap<Version, Option<String>>,
+    min: Version,
+    name: &str,
+    by: &str,
+) -> Result<Version, String> {
+    lowest(available, min).ok_or_else(|| {
+        format!(
+            "no version of \"{name}\" is ≥ {min} within major {}: wanted by {by}; available: {}",
+            min.major,
+            list(available.keys())
+        )
+    })
 }
 
 /// A package, its source and the major a requirement is in.
@@ -536,17 +691,23 @@ fn key_of(want: &Want) -> Key {
 /// Pass 1 walks the requirement graph: from the project, every requirement
 /// leads to the lowest version that meets that requirement, whose manifest
 /// gives more. It keeps, per package, source and major, the largest minimum
-/// seen. Every requirement is followed, not only the largest, so what is
-/// visited does not depend on the order of the manifests; versions are
-/// finite and none is expanded twice, so cycles end. A locked version of a
-/// package that is not being updated counts as one more minimum.
+/// seen that some version meets: one that none meets leads nowhere and raises
+/// nothing (#1948). Every requirement is followed, not only the largest, so
+/// what is visited does not depend on the order of the manifests. Versions
+/// are finite and none is expanded twice, so the pass ends on any input,
+/// cycles included; the second expands one version per package. A locked
+/// version of a package that is not being updated counts as one more minimum,
+/// whether or not it is still there to be had.
 ///
 /// Pass 2 walks again from the project, through the selected versions only
 /// (the lowest that meets the largest minimum). The packages it reaches are
 /// installed. A package reached with two majors or two sources is a
 /// conflict, reported with both chains. A version that pass 1 visited but
 /// pass 2 does not select (a superseded one) never causes an error: a bad
-/// package or a missing minimum matters only on the way pass 2 takes.
+/// package or a minimum no version meets matters only on the way pass 2
+/// takes, and every requirement there is looked at. A minimum of a superseded
+/// version that can be met stays raised (#347): the answer is then the same
+/// whatever the order, and never lower than a selected version needs.
 fn resolve(
     root: &Path,
     manifest: &Manifest,
@@ -571,16 +732,19 @@ fn resolve(
         if !mins.contains_key(&key) {
             minimums.extend(floor(lock, unlock, &want).map(|locked| (locked, LOCK.to_string())));
         }
+        // An unreachable source matters only if pass 2 goes there.
+        let Ok(available) = work.versions(&want.source) else {
+            continue;
+        };
         for (min, by) in minimums {
-            let largest = mins.entry(key.clone()).or_insert((min, by.clone()));
-            if largest.0 < min {
-                *largest = (min, by);
+            let found = lowest(&available, min);
+            if found.is_some() || by == LOCK {
+                let largest = mins.entry(key.clone()).or_insert((min, by.clone()));
+                if largest.0 < min {
+                    *largest = (min, by);
+                }
             }
-            // An unreachable source matters only if pass 2 goes there.
-            let Ok(available) = work.versions(&want.source) else {
-                break;
-            };
-            let Some(version) = lowest(&available, min) else {
+            let Some(version) = found else {
                 continue;
             };
             let node = (want.name.clone(), want.source.id(), version);
@@ -626,18 +790,14 @@ fn resolve(
                     want.requirement
                 ));
             }
+            let available = work.versions(&want.source)?;
+            met(&available, want.requirement.min(), &want.name, &want.by)?;
             continue;
         }
-        let (min, by) = mins[&key].clone();
         let available = work.versions(&want.source)?;
-        let version = lowest(&available, min).ok_or_else(|| {
-            format!(
-                "no version of \"{}\" is ≥ {min} within major {}: wanted by {by}; available: {}",
-                want.name,
-                min.major,
-                list(available.keys())
-            )
-        })?;
+        met(&available, want.requirement.min(), &want.name, &want.by)?;
+        let (min, by) = &mins[&key];
+        let version = met(&available, *min, &want.name, by)?;
         let package = nodes
             .get(&(want.name.clone(), want.source.id(), version))
             .cloned()
@@ -1128,15 +1288,7 @@ fn installed_matches(
     if !dir.is_dir() {
         return Ok(None);
     }
-    let nested = nested_in(name, lock);
-    let own: Vec<String> = files(&dir)?
-        .into_iter()
-        .filter(|file| {
-            !nested
-                .iter()
-                .any(|inner| file.starts_with(&format!("{inner}/")))
-        })
-        .collect();
+    let own = own_files(&dir, &nested_in(name, lock))?;
     if checksum_of(&dir, &own)? == checksum {
         return Ok(Some(true));
     }
@@ -1144,6 +1296,12 @@ fn installed_matches(
     Ok(Some(
         without.len() != own.len() && checksum_of(&dir, &without)? == checksum,
     ))
+}
+
+/// The files of the package in `dir` apart from the packages `nested` in it.
+fn own_files(dir: &Path, nested: &[String]) -> Result<Vec<String>, String> {
+    let inside = |file: &String| nested.iter().any(|inner| file.starts_with(&format!("{inner}/")));
+    Ok(files(dir)?.into_iter().filter(|file| !inside(file)).collect())
 }
 
 /// A file an operating system leaves in the folders it shows (#353):
@@ -1268,6 +1426,84 @@ fn top(name: &str) -> &str {
     name.split('/').next().unwrap_or(name)
 }
 
+/// What begins a package's part of the record after the lock.
+const FILES: &str = "\n[files.";
+
+/// The digest of each file Blade installed, by package, kept in its record after the lock (#1950): what says which
+/// file of `pkg/` has changed without fetching the package again.
+#[derive(Default)]
+struct Files(BTreeMap<String, BTreeMap<String, String>>);
+
+impl Files {
+    /// Those of the packages `chosen`, from the checked copies they are installed from.
+    fn of(chosen: &BTreeMap<String, Package>, lock: &Lock) -> Result<Files, String> {
+        let mut found = Files::default();
+        for (name, package) in chosen {
+            let nested = nested_in(name, lock);
+            let mut own = own_files(&package.dir, &nested)?;
+            // A copy kept from pkg/ may have files of the operating system beside its own.
+            if checksum_of(&package.dir, &own)? != package.checksum {
+                own.retain(|file| !os_file(file));
+            }
+            let digests = own.into_iter().map(|file| {
+                let digest = checksum_of(&package.dir, std::slice::from_ref(&file))?;
+                Ok((file, digest))
+            });
+            found.0.insert(name.clone(), digests.collect::<Result<_, String>>()?);
+        }
+        Ok(found)
+    }
+
+    fn text(&self) -> String {
+        let quote = |text: &str| toml::Value::String(text.to_string()).to_string();
+        let mut out = String::new();
+        for (name, files) in &self.0 {
+            out.push_str(&format!("{FILES}{}]\n", quote(name)));
+            for (file, digest) in files {
+                out.push_str(&format!("{} = {}\n", quote(file), quote(digest)));
+            }
+        }
+        out
+    }
+
+    /// Those of the record in `pkg/`; empty without one, or with one of an earlier Blade.
+    fn read(root: &Path) -> Result<Files, String> {
+        let file = root.join(PKG).join(INSTALLED);
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            return Ok(Files::default());
+        };
+        let table: toml::Table =
+            text.parse().map_err(|error: toml::de::Error| format!("{}: {}", file.display(), error.message()))?;
+        let packages = table.get("files").and_then(toml::Value::as_table).into_iter().flatten();
+        let files = packages.filter_map(|(name, files)| {
+            let digest = |(file, digest): (&String, &toml::Value)| Some((file.clone(), digest.as_str()?.to_string()));
+            Some((name.clone(), files.as_table()?.iter().filter_map(digest).collect()))
+        });
+        Ok(Files(files.collect()))
+    }
+
+    /// The first file, in order, of `pkg/<name>` that is not as it was installed.
+    fn difference(&self, root: &Path, name: &str, lock: &Lock) -> Result<Option<String>, String> {
+        let Some(then) = self.0.get(name) else {
+            return Ok(None);
+        };
+        let dir = root.join(PKG).join(name);
+        let now: BTreeSet<String> = own_files(&dir, &nested_in(name, lock))?.into_iter().collect();
+        for file in now.iter().chain(then.keys()).collect::<BTreeSet<_>>() {
+            match then.get(file) {
+                None if os_file(file) => {}
+                None => return Ok(Some(format!("{file} was added"))),
+                Some(_) if !now.contains(file) => return Ok(Some(format!("{file} was removed"))),
+                Some(digest) if checksum_of(&dir, std::slice::from_ref(file))? != *digest => {
+                    return Ok(Some(format!("{file} was changed")));
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(None)
+    }
+}
+
 /// What `pkg/` holds by Blade's record of it, or by `blade.lock` when there
 /// is no record (a `pkg/` of Blade 0.5.1).
 fn installed_lock(root: &Path, lock: &Lock) -> Result<Lock, String> {
@@ -1276,7 +1512,9 @@ fn installed_lock(root: &Path, lock: &Lock) -> Result<Lock, String> {
         return Ok(lock.clone());
     }
     let text = std::fs::read_to_string(&file).map_err(io(&file))?;
-    Lock::parse(&text).map_err(|error| format!("{}: {error}", file.display()))
+    // The digests after the lock are many and are read only for a package that has changed.
+    let lock = text.find(FILES).map_or(text.as_str(), |end| &text[..end]);
+    Lock::parse(lock).map_err(|error| format!("{}: {error}", file.display()))
 }
 
 /// What going from what is installed to `new` does to `pkg/`, refusing to
@@ -1417,19 +1655,7 @@ fn local_changes(root: &Path, name: &str, locked: &Locked, lock: &Lock, work: &m
 /// The first file, in order, that differs between an installed package and
 /// the locked original, apart from the packages nested in it.
 fn first_difference(installed: &Path, original: &Path, nested: &[String]) -> Option<String> {
-    let own = |dir: &Path| -> Option<BTreeSet<String>> {
-        Some(
-            files(dir)
-                .ok()?
-                .into_iter()
-                .filter(|file| {
-                    !nested
-                        .iter()
-                        .any(|inner| file.starts_with(&format!("{inner}/")))
-                })
-                .collect(),
-        )
-    };
+    let own = |dir: &Path| Some(own_files(dir, nested).ok()?.into_iter().collect::<BTreeSet<String>>());
     let (now, then) = (own(installed)?, own(original)?);
     now.union(&then)
         .find_map(|file| match (now.contains(file), then.contains(file)) {
@@ -1458,7 +1684,8 @@ fn commit(
     let mut plan = plan(root, old, new, strict, work)?;
     let record = root.join(PKG).join(INSTALLED);
     let recorded = std::fs::read_to_string(&record).ok();
-    let settled = recorded.as_deref() == Some(new.text().as_str())
+    let now = format!("{}{}", new.text(), Files::of(chosen, new)?.text());
+    let settled = recorded.as_deref() == Some(now.as_str())
         || (recorded.is_none() && !root.join(PKG).exists() && new.packages.is_empty());
     if plan.is_empty() && old == new && root.join(LOCK).exists() && settled {
         return Ok(false);
@@ -1499,7 +1726,7 @@ fn commit(
             }
         }
     }
-    write_synced(&staged.join(INSTALLED), &new.text())?;
+    write_synced(&staged.join(INSTALLED), &now)?;
     plan.replace.push(INSTALLED.to_string());
     step("staged")?;
     write_synced(&root.join(STAGED_LOCK), &new.text())?;

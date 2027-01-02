@@ -53,7 +53,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/syntax/print/tree.rs` 95 — The `tree` format: an indented tree with node kinds and labelled fields.
 - `okkama-compiler/src/syntax/regex/explain.rs` 415 — Why a pattern or a replacement is refused, in words, and the text that mends it (#1546). The runtime's parser 
 
-## lower — 18 files, 14620 lines
+## lower — 18 files, 14627 lines
 
 - `okkama-compiler/src/lowering/builder.rs` 273 — Построение тела функции OIR.
 - `okkama-compiler/src/lowering/ctx.rs` 1663 — Контекст lowering из THIR: специализации, функции, объявления OIR.
@@ -61,7 +61,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/lowering/futures.rs` 204 — Conservative unique-cache proofs, independent of optional OIR passes (#581).
 - `okkama-compiler/src/lowering/intrinsics.rs` 413 — Intrinsics std `async/*` (OIR-1 §14.2): действия и конструкторы объектов,
 - `okkama-compiler/src/lowering/mod.rs` 1290 — Lowering: проверенная программа (THIR анализа, `lower_analyzed`) → модуль OIR-2.
-- `okkama-compiler/src/lowering/modules.rs` 357 — Загрузка импортов и связывание модулей программы (OIR-1 §2).
+- `okkama-compiler/src/lowering/modules.rs` 364 — Загрузка импортов и связывание модулей программы (OIR-1 §2).
 - `okkama-compiler/src/lowering/natives.rs` 97 — A native declaration against the runtime's native table (#1098): a
 - `okkama-compiler/src/lowering/sort_keys.rs` 123 — The fields an object is ordered by, read from the body of its `order` (#1932).
 - `okkama-compiler/src/lowering/std_paths.rs` 586 — Пути `std.…`: объявление стандартной библиотеки без импорта, как `std::`
@@ -100,7 +100,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/codegen/sparrow/mod.rs` 852 — Проверенный IR → программа Sparrow (SPB).
 - `okkama-compiler/src/codegen/sparrow/registers.rs` 279 — Регистры Sparrow: значения IR, которые никогда не живут одновременно,
 
-## compiler — 24 files, 9099 lines
+## compiler — 24 files, 9100 lines
 
 - `okkama-compiler/src/commands.rs` 506 — What the read-only commands report, as values (#1078): `okkama check`, `fmt`, `tokens`, `ast`, `ir` and
 - `okkama-compiler/src/host.rs` 125 — What the compiler asks of the machine it runs on besides the sources and the loader its caller hands it
@@ -112,7 +112,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/diagnostics/mod.rs` 240 — Structured diagnostics.
 - `okkama-compiler/src/doc/coverage.rs` 41 — Public declaration coverage and the incremental std gate (#514).
 - `okkama-compiler/src/doc/examples.rs` 102 — Documentation examples (#514): CommonMark blocks and original byte spans.
-- `okkama-compiler/src/doc/links.rs` 234 — Symbol links, documentation lookup and search (#513), shared by man and IDE.
+- `okkama-compiler/src/doc/links.rs` 235 — Symbol links, documentation lookup and search (#513), shared by man and IDE.
 - `okkama-compiler/src/doc/mod.rs` 643 — The documentation model (#512): what a module says about itself in its
 - `okkama-compiler/src/doc/publish.rs` 222 — Publishing from the canonical public doc model (#515): man(7), standalone
 - `okkama-compiler/src/doc/render.rs` 674 — Reference pages from the documentation model (#512): terminal text and
@@ -264,7 +264,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-devtrace/src/instructions.rs` 61 — #1404: native process counters, never estimates from elapsed time. The process includes all threads;
 - `okkama-devtrace/src/lib.rs` 332 — Development instrumentation (owner, 2026-11-20): events, counters, timers and dumps at every step of the
 
-## cli — 27 files, 11077 lines
+## cli — 27 files, 11103 lines
 
 - `okkama-cli/src/agents.rs` 568 — `okkama agents` (#1190): the entry point for AI agents. Nobody but its authors knows Okkama, so the toolchain
 - `okkama-cli/src/core.rs` 98 — The Sparrow core (`sparrow-core`) behind `okkama exec`, `okkama run`
@@ -273,7 +273,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/ext.rs` 20 — Editable declarations from a validated native extension descriptor.
 - `okkama-cli/src/import_paths.rs` 181 — Подсказки путей зависимостей в `import "pkg/…"` (spec §5.2.2): `pkg/`,
 - `okkama-cli/src/lsp.rs` 1345 — `okkama lsp` — сервер языка (Language Server Protocol, stdio).
-- `okkama-cli/src/main.rs` 1943 — `okkama` — command-line front end for the Okkama compiler library.
+- `okkama-cli/src/main.rs` 1969 — `okkama` — command-line front end for the Okkama compiler library.
 - `okkama-cli/src/man.rs` 541 — `okkama man` (#512): reference pages from the doc comments of modules, read
 - `okkama-cli/src/ocs.rs` 619 — Native endpoint протокола `ocs-adapter/2` (`conformance/adapters/PROTOCOL.md`).
 - `okkama-cli/src/repl.rs` 565 — `okkama repl` on Sparrow (#588): one long-lived session, one heap.
@@ -294,15 +294,15 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/lsp/source_set.rs` 108 — The files `okkama lsp` and `okkama lint` analyse with a file as one module (#1399, #1640).
 - `okkama-cli/src/lsp/template.rs` 702 — Virtual template modules and the generator's scalar source map (#1624).
 
-## other — 105 files, 33985 lines
+## other — 105 files, 34181 lines
 
 - `blade/src/generate.rs` 464 — Trusted, incremental package code generators (#1621).
-- `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
-- `blade/src/lib.rs` 478 — Core library for the Blade command-line tool.
+- `blade/src/install.rs` 1605 — Installing the dependencies of a project into its `pkg/`.
+- `blade/src/lib.rs` 497 — Core library for the Blade command-line tool.
 - `blade/src/lock.rs` 149 — `blade.lock` — the exact versions a project was installed with.
-- `blade/src/manifest.rs` 477 — `blade.toml` — the manifest of a Blade project or package, and the project
+- `blade/src/manifest.rs` 485 — `blade.toml` — the manifest of a Blade project or package, and the project
 - `blade/src/native.rs` 180 — Root consent and source builds for native packages. Installation never runs Cargo.
-- `blade/src/project.rs` 885 — `blade build` and `blade run`: the `[build]` and `[run]` sections of
+- `blade/src/project.rs` 870 — `blade build` and `blade run`: the `[build]` and `[run]` sections of
 - `blade/src/suite.rs` 234 — `blade test` (#1676): the tests of a whole project, without a list of files to keep.
 - `blade/src/supervise.rs` 253 — `blade run --all` (#1406): one process per app, started together and watched until they end.
 - `blade/src/toolchain.rs` 578 — The toolchain behind a build (#1080, #1087): the `okkama` Blade runs, its

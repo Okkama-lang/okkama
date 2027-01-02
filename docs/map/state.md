@@ -1,5 +1,16 @@
 # State (update at the end of every task)
 
+## Packages in Blade: P0 of the milestone (2027-01-02; #1947–#1952, #2033)
+
+- `blade/tests/packages.rs` is the baseline of #1946: packages that say their name and version, run through the real `blade` and `okkama`. Resolver cases
+  that `install.rs` had stay there.
+- `install::check_installed` walks manifests, lock and `pkg/` without the network before check, build, run, test and the debugger (`project.rs`).
+  `install::changed` finds packages changed by hand; the commands of `lib.rs` print them. `.blade-installed` has the digest of every file after the lock
+  (`Files`), so the changed file is named without the repository; an earlier Blade reads such a record.
+- The loader asks twice about an import: `check_import` by its path, before the file is looked for, and `check_found` by the file (#1951).
+- `manifest::installed_in` gives the project and the name of an installed package. Names with a slash are looked up in `blade.lock`.
+- A `blade run` with nothing to build costs 1 ms more with 4 small packages (33 files), 15 ms with 24 packages (1009 files, 12 MB).
+
 ## The version of an unstable build (2027-01-02; #1971)
 
 - `0.13-20270102-1`: made by `tools/build-version.sh` from `okkama-rs/Cargo.toml` (`0.13.0`; an odd minor with patch 0 is unstable) and the names already taken,

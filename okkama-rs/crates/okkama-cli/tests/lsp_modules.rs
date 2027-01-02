@@ -651,3 +651,28 @@ fn lsp_third_review_shadowed_edits_variadic_snippets_and_internal_names() {
     drop(client);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// #1951: the editor says of a package the project does not declare what the build says, however the path is written.
+#[test]
+fn lsp_an_undeclared_package_is_told_for_every_spelling_of_its_path() {
+    let dir = scratch("undeclared");
+    write(&dir, "blade.toml", "[module]\nname = \"app\"\n\n[build]\nentry = \"src/main.ok\"\n");
+    write(&dir, "pkg/money/blade.toml", "[module]\nname = \"money\"\nversion = \"1.0.0\"\n");
+    write(&dir, "pkg/money/src/api.ok", "module money/api;\nobject Money { Money(); n() is int { 1; } }\n");
+    let text = |path: &str| format!("module app;\nimport \"{path}\" take Money;\nmain() is int {{ Money().n(); }}\n");
+    let main = write(&dir, "src/main.ok", &text("pkg/money/src/api"));
+    let mut client = Lsp::new();
+    client.open(&main, &text("pkg/money/src/api"));
+    for (version, path) in [(2, "pkg/money/src/api"), (3, "../pkg/money/src/api"), (4, "./../src/../pkg/money/src/api")] {
+        client.change(&main, version, &text(path));
+        client.settle(&main);
+        let found = errors(&client.diagnostics(&main).unwrap());
+        assert!(found.iter().any(|(line, message)| *line == 1 && message.contains("\"money\" is not a dependency")), "{path}: {found:?}");
+    }
+    write(&dir, "blade.toml", "[module]\nname = \"app\"\n\n[build]\nentry = \"src/main.ok\"\n\n[dependencies]\nmoney = \"1.0.0\"\n");
+    client.change(&main, 5, &text("../pkg/money/src/api"));
+    client.settle(&main);
+    assert_eq!(errors(&client.diagnostics(&main).unwrap()), []);
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}

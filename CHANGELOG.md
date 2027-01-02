@@ -2386,6 +2386,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- **Blade checks what is installed before it builds (#1949).** `blade check`, `build`, `run` and `test` stop when `blade.toml`, `blade.lock`
+  and `pkg/` disagree about a package the program needs, and name the command that helps. Before, a raised minimum or a pulled `blade.lock`
+  was ignored until the next `blade sync`, and the old version ran. An app is not stopped by what only another app needs.
+- Blade says that a package in `pkg/` was changed by hand, and in which file, each time it builds with it (#1950). The change is used and
+  stays, as before.
 - An unstable build has a version that names it: `0.13-20270102-1`, the line, the day and the number of the build on that day, instead of
   `0.13.0-dev` (#1971). Nightly packages carry it, their pre-releases are `okkama-nightly-20270102-1`, and a second build of a day no longer
   replaces the first. `make install` numbers the builds of your machine. A plain `cargo build` has the day of its commit and no number. Releases
@@ -2495,6 +2500,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - Blade runs `[[generate]]` code generators before build, run, test and check, and with `blade generate`: each input file becomes an Okkama module under `target/generated/`, regenerated only when its input, generator or toolchain changes. New `blade test` and `blade check` (#1621).
 
 ### Fixed
+- A package that the project does not declare cannot be imported by another way of writing its path, such as `"../pkg/json/src/api"`; that
+  compiled, and broke when the package it came with no longer needed it (#1951). The editor says the same.
+- A package whose name has a slash, `acme/web`, can import its own dependencies (#2033).
+- Blade no longer refuses a project because of a version of a package that it does not choose: when that version asked for a release that
+  does not exist, nothing could be installed (#1948).
 - `run` and `build` no longer look for a module that only the tests of a file import, so a program runs where the modules of its tests are absent
   (#1934). `check` and `run -t` still load it, and an import that nothing uses is loaded as before.
 

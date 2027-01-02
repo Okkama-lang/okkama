@@ -391,19 +391,31 @@ pub fn package_root(file: &Path) -> Option<PathBuf> {
 /// `<project>/pkg/<name>` belongs to `<project>`, otherwise it is the project.
 pub fn project_root(package: &Path) -> PathBuf {
     let mut root = package.to_path_buf();
-    loop {
-        let Some(pkg) = root.parent() else {
-            return root;
-        };
-        let Some(project) = pkg.parent() else {
-            return root;
-        };
-        if pkg.file_name().is_some_and(|name| name == PKG) && project.join(MANIFEST).is_file() {
-            root = project.to_path_buf();
-        } else {
-            return root;
-        }
+    while let Some((project, _)) = installed_in(&root) {
+        root = project;
     }
+    root
+}
+
+/// The project whose `pkg/` holds the package root `package`, and the package's name there. A name may have
+/// several parts (`acme/web`, #2033); a project deeper inside a package, such as an example with its own
+/// `blade.toml`, looks the same, so then `blade.lock` tells whether it is a package.
+pub fn installed_in(package: &Path) -> Option<(PathBuf, String)> {
+    let mut parts = vec![package.file_name()?.to_str()?];
+    for dir in package.ancestors().skip(1) {
+        let name = dir.file_name()?.to_str()?;
+        let project = dir.parent()?;
+        if name != PKG || !project.join(MANIFEST).is_file() {
+            parts.push(name);
+            continue;
+        }
+        parts.reverse();
+        let name = parts.join("/");
+        let installed = parts.len() == 1
+            || crate::lock::Lock::read(project).is_ok_and(|lock| lock.packages.contains_key(&name));
+        return installed.then(|| (project.to_path_buf(), name));
+    }
+    None
 }
 
 /// A dependencies table (`[dependencies]` or an app's): each name a version string or a table.

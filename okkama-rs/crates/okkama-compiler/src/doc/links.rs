@@ -234,6 +234,7 @@ fn resolve_link(
     let other = external.entry(key).or_insert_with(|| {
         loader.check_import(path, &docs[module].file).ok()?;
         let loaded = if std_only { loader.load_std(path, &docs[module].file) } else { loader.load(path, &docs[module].file) }.ok()??;
+        loader.check_found(&loaded.id, &docs[module].file).ok()?;
         external_doc(loaded)
     }).as_ref()?;
     public_target(&[other], tail)

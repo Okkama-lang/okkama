@@ -28,7 +28,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::lock::{LOCK, Lock};
+use crate::lock::LOCK;
 use crate::manifest::{MANIFEST, Manifest, PKG};
 use crate::toolchain::{self, Toolchain};
 
@@ -324,25 +324,10 @@ pub fn okkama() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(name))
 }
 
-/// Every declared dependency is installed as `blade.lock` says.
+/// What the program depends on is installed as `blade.toml` and `blade.lock` say. An app needs `[dependencies]` and
+/// its own, not another app's (#1406).
 fn check_installed(project: &Project) -> Result<(), String> {
-    crate::install::settled(&project.root)?;
-    let manifest = Manifest::read(&project.root)?;
-    let lock = Lock::read(&project.root)?;
-    // An app needs [dependencies] and its own, not another app's (#1406).
-    let needed: Vec<&String> = match &project.dependencies {
-        Some(names) => names.iter().collect(),
-        None => manifest.dependencies.keys().collect(),
-    };
-    let missing = needed
-        .into_iter()
-        .find(|name| !lock.packages.contains_key(*name) || !project.root.join(PKG).join(name).is_dir());
-    match missing {
-        Some(name) => Err(format!(
-            "dependency \"{name}\" is not installed (no {LOCK} entry or {PKG}/{name}); run `blade sync`"
-        )),
-        None => Ok(()),
-    }
+    crate::install::check_installed(&project.root, project.dependencies.as_deref())
 }
 
 /// The files Blade builds from, relative to the root with `/` separators and

@@ -1,5 +1,23 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## What Blade does when `pkg/` is not what it installed (#1949, #1950, 2027-01-02)
+
+- Another version than the lock has, or none: no build. What would run is not what the project says, and nobody chose that.
+- Changed by hand: the build goes on and says it, every time. Patching a dependency to look at something is ordinary work (Bible 19.7), and a refusal
+  would only teach people to delete the record. The strict form is for CI and belongs to #1957.
+- A package in the lock that nothing asks for any more changes no build: only `blade sync` speaks of it.
+- A `path` dependency whose directory is not there is not compared with the lock: a project that carries its `pkg/` must build without it.
+
+## Minimums of versions that are not selected (#1948, 2027-01-02; extends #347)
+
+One that some release meets stays raised, as decided in #347: dropping it would make the answer depend on the order of the walk. One that no release meets leads
+to no version, so it raises nothing. A minimum from `blade.lock` always counts: a locked version whose tag is gone is an error, not a quiet step down.
+
+## Who may import a file is decided by the file (#1951, 2027-01-02)
+
+The owner of a file is its nearest `blade.toml`. A file in `pkg/` may be imported by its own package and by one that declares it, whatever the path looks
+like: `..`, a folder import, a link, an import directory. Files outside `pkg/` are not asked about.
+
 ## An unstable version names the build (the owner, 2027-01-02; #1971)
 
 `0.13-20270102-1`: the line, the day of the build, its number on that day. No `dev` and no `.0`. Nightlies and the builds of a machine are counted

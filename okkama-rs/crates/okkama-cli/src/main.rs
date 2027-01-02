@@ -1373,12 +1373,39 @@ impl ModuleLoader for FileLoader {
         let found = manifest::Manifest::read(&package)?;
         if found.dependency_of(path).is_none() {
             let name = path.split('/').nth(1).unwrap_or_default();
-            return Err(format!(
-                "\"{name}\" is not a dependency: add it to [dependencies] in {}",
-                package.join(manifest::MANIFEST).display()
-            ));
+            return Err(not_a_dependency(name, &package));
         }
         Ok(())
+    }
+
+    /// The same rule for the file an import found, whatever its path was written as (#1951): `"../pkg/json/src/api"`
+    /// is that file too. A package's own files and those outside `pkg/` are free to import.
+    fn check_found(&mut self, id: &str, importer: &str) -> Result<(), String> {
+        let (found, importer) = (Path::new(id), self.importer(importer));
+        if self.in_std(found) || self.in_std(&importer) {
+            return Ok(());
+        }
+        let Some(package) = self.package_root(&importer) else {
+            return Ok(());
+        };
+        let installed = manifest::project_root(&package).join(manifest::PKG);
+        let Ok(inside) = found.strip_prefix(&installed) else {
+            return Ok(());
+        };
+        let owner = self.package_root(found);
+        if owner.as_ref() == Some(&package) && package.starts_with(&installed) {
+            return Ok(());
+        }
+        let wanted = manifest::Manifest::read(&package)?;
+        let path = |path: &Path| path.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/");
+        let name = match owner.as_deref().and_then(|owner| owner.strip_prefix(&installed).ok()) {
+            Some(name) if wanted.dependencies.contains_key(&path(name)) => return Ok(()),
+            Some(name) => path(name),
+            // A package put there by hand, without a manifest of its own.
+            None if wanted.dependency_of(&format!("{}/{}", manifest::PKG, path(inside))).is_some() => return Ok(()),
+            None => inside.iter().next().unwrap_or_default().to_string_lossy().into_owned(),
+        };
+        Err(not_a_dependency(&name, &package))
     }
 
     fn in_project(&mut self, file: &str) -> bool {
@@ -1396,6 +1423,11 @@ impl ModuleLoader for FileLoader {
     fn identity(&mut self, file: &str) -> String {
         self.canonical_path(Path::new(file)).display().to_string()
     }
+}
+
+/// The package rooted at `package` imports from `name`, which its manifest does not declare.
+fn not_a_dependency(name: &str, package: &Path) -> String {
+    format!("\"{name}\" is not a dependency: add it to [dependencies] in {}", package.join(manifest::MANIFEST).display())
 }
 
 /// The current directory, canonical, as found files are named (#1119).

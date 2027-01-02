@@ -69,6 +69,12 @@ pub trait ModuleLoader {
         Ok(())
     }
 
+    /// Whether the file `importer` may import the module with id `id`, now that it is found: one file has one
+    /// answer however its path is written (#1951); `Err` is the text of the error at the import.
+    fn check_found(&mut self, _id: &str, _importer: &str) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Файл принадлежит blade-проекту: версия модуля задаётся в `blade.toml`,
     /// а не в объявлении `module`.
     fn in_project(&mut self, _file: &str) -> bool {
@@ -335,6 +341,10 @@ impl Walk<'_> {
             }
             .map_err(LinkError::Load)?;
             if let Some(id) = resolved {
+                if std_module.is_none()
+                    && let Err(message) = self.loader.check_found(&id, &name) {
+                        return Err(fail(&stack, path_span, message));
+                    }
                 if self.on_path.contains(&id) {
                     return Err(fail(&stack, span, self.cycle(&id, path)));
                 }

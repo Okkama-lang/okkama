@@ -426,7 +426,7 @@ fn errors_name_the_problem_and_fail() {
         ("[apps.\"cmd/web\"]\n", "[apps.\"cmd/web\"] entry \"src/cmd/web.ok\" does not exist"),
         ("[apps.\"cli\"]\nentry = [\"main.ok\", \"gone.ok\"]\n", "[apps.\"cli\"] entry \"gone.ok\" does not exist"),
         ("[build]\nentry = \"bad.ok\"\n", "build failed"),
-        ("[build]\nentry = \"main.ok\"\n[dependencies]\nweb = { path = \"../web\" }\n", "dependency \"web\" is not installed"),
+        ("[build]\nentry = \"main.ok\"\n[dependencies]\nweb = { path = \"../web\", version = \"1.0.0\" }\n", "dependency \"web\" is not installed"),
     ];
     tree.write("e/main.ok", "module e;\n");
     tree.write("e/bad.ok", "module e; FAIL\n");
@@ -444,7 +444,7 @@ fn errors_name_the_problem_and_fail() {
     // Installed (locked and in pkg/), the dependency builds with the project.
     tree.write(
         "e/blade.lock",
-        "version = 1\n\n[[package]]\nname = \"web\"\nversion = \"1.0.0\"\nsource = \"path+/web\"\nchecksum = \"sha256:00\"\n",
+        "version = 1\n\n[[package]]\nname = \"web\"\nversion = \"1.0.0\"\nsource = \"path+../web\"\nchecksum = \"sha256:00\"\n",
     );
     tree.write("e/pkg/web/router.ok", "module web/router;\n");
     let built = tree.blade("e", &["build"]);

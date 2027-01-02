@@ -733,7 +733,8 @@ only. It must name a dependency declared in the `[dependencies]` of the
 importing file's own package. Transitive dependencies are not importable:
 if `web` depends on `json`, the project cannot `import "pkg/json/…"` until
 it declares `json` itself. This is 19.4's no-re-export rule at the scale of
-packages. What a program uses, it lists.
+packages. What a program uses, it lists. The rule is about the file, not the
+spelling: `"../pkg/json/…"` reaches the same module and gets the same answer.
 
 ### The lowest version that satisfies everyone
 
@@ -745,7 +746,7 @@ rule. It is Go's *minimal version selection* [@cox2018], and it has three
 consequences that the other common rule, "the highest version that
 satisfies all requirements", does not have.
 
-Minimal version selection has three consequences. An upstream release does not by itself change an installed selection. Each selection is the lowest available version that meets the greatest required minimum (including locked versions retained during a partial update); it may exceed a minimum for which no tag exists. Only dependencies reachable through the selected versions are installed; dependencies unique to a version not selected cannot cause an error.
+Minimal version selection has three consequences. An upstream release does not by itself change an installed selection. Each selection is the lowest available version that meets the greatest required minimum (including locked versions retained during a partial update); it may exceed a minimum for which no tag exists. Only dependencies reachable through the selected versions are installed; dependencies unique to a version not selected cannot cause an error, and neither can a minimum of such a version that no release meets.
 
 The price is the one Go pays. An upgrade is a decision somebody makes:
 `blade add json URL 1.5.0` raises the minimum, and `blade update json`
@@ -798,8 +799,18 @@ blade.lock does not match blade.toml:
   util: no longer required — run `blade update`
 ```
 
-`blade build` and `blade run` do not fetch package repositories or resolve
-new versions: a dependency that is not installed points to `blade sync`.
+`blade check`, `build`, `run` and `test` do not fetch package repositories or
+resolve new versions. They first compare the manifests, the lock and `pkg/`
+for everything the program depends on, and stop when these disagree, even if
+an earlier build is still there to run: a minimum the lock does not meet
+points to `blade update NAME`, a package that is missing from `pkg/` or is
+there in another version than the lock has to `blade sync`:
+
+```
+pkg/ does not match blade.lock:
+  json: pkg/json is 1.4.2, blade.lock has 1.5.0 — run `blade sync`
+```
+
 Building a native extension may separately fetch its Cargo dependencies
 (Section 21.5.4). The commands that fetch
 new versions are the ones that say so, `add` and `update`, and even they stop
@@ -836,6 +847,17 @@ in `pkg/.blade-installed` and compares before it touches anything:
 
 - an entry of `pkg/` that blade did not install (`pkg/notes`) is never
   deleted: every install stops and names it.
+
+Until then the change is used. `blade check`, `build`, `run` and `test` take
+the files of `pkg/` as they are and say so each time, as do the commands that
+install something else:
+
+```
+blade: pkg/json (src/parser.ok was changed) is not as it was installed; it is used as it is
+```
+
+To keep the change, move the package out of `pkg/` and declare it with
+`path = "DIR"`.
 
 There is no `--force`. Deleting `pkg/json` is how one accepts a reinstall,
 and that is a decision the programmer makes with the file in front of them.

@@ -4891,6 +4891,9 @@ without `blade.toml` is installed with a generated one (`[module] name` and
 - `blade build` compiles the project and `blade run` runs it (`blade run --
   ARGS` passes arguments).
 
+A build stops when `blade.toml`, `blade.lock` and `pkg/` disagree about a
+package the program needs, and names the command that brings them together.
+
 A local directory is a dependency too, declared by hand as
 `NAME = { path = "DIR", version = "MIN" }` and versioned by its own
 `blade.toml`; `blade.lock` records `DIR` relative to the project.
