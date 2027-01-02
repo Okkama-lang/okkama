@@ -294,7 +294,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/lsp/source_set.rs` 108 — The files `okkama lsp` and `okkama lint` analyse with a file as one module (#1399, #1640).
 - `okkama-cli/src/lsp/template.rs` 702 — Virtual template modules and the generator's scalar source map (#1624).
 
-## other — 105 files, 34181 lines
+## other — 105 files, 34207 lines
 
 - `blade/src/generate.rs` 464 — Trusted, incremental package code generators (#1621).
 - `blade/src/install.rs` 1605 — Installing the dependencies of a project into its `pkg/`.
@@ -321,7 +321,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-ext-macros/src/lib.rs` 591 — ABI-1 descriptors and non-unwinding shims for ordinary Rust functions.
 - `okkama-native/src/lib.rs` 9 — Хостовая криптография Okkama: проверенные реализации RustCrypto и aws-lc
 - `okkama-native/src/ops.rs` 1115 — Операции хостовой криптографии над байтами (без unsafe; исключение — один
-- `okkama-native/src/roots.rs` 54 — The root certificates macOS trusts, from its Security framework (#1713). `/etc/ssl/cert.pem` is a copy for com
+- `okkama-native/src/roots.rs` 80 — The root certificates macOS trusts, from its Security framework (#1713). `/etc/ssl/cert.pem` is a copy for com
 - `okkama-native/src/rsa_public.rs` 84 — Открытые операции RSA через низкоуровневый API aws-lc: проверка подписей
 - `okkama-native/src/secure.rs` 31 — Криптостойкие случайные байты от генератора платформы (#195).
 - `okkama-native/src/x509.rs` 326 — Подписи сертификатов X.509: проверка `signatureValue` над `tbsCertificate`

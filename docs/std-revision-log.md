@@ -8,6 +8,42 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## The whole std before and after the revision: #1894, #1896, #1897, #1914. Done 2027-01-02
+
+**What was asked.** Whether the two passes made std faster, and what they made slower. Compared: `75cb1f142`, the last commit before the first pass, with
+`9aa720fee`, each with its own std and its own programs of `bench/micro`, native release builds without PGO on macOS arm64. Programs are compared when they get the
+same numbers of rounds and give the same checksums; the other 113 measure another work now and say nothing.
+
+**Result.** Of 477 such programs 284 are more than 10 % faster, 26 more than 10 % slower; the geometric mean of time is 0.52. Of whole scenarios:
+
+| One round | Before | After |
+|---|---|---|
+| two sets of 100 numbers, 50 questions, a union | 141 µs | 22 µs |
+| 200 rows of CSV read by column | 161 µs | 95 µs |
+| ten prices times a quantity, summed and written | 21.8 µs | 2.9 µs |
+| a UUID read, compared and written | 1.78 µs | 0.43 µs |
+| 100 draws from 8 weighted values | 15.1 µs | 9.1 µs |
+| `application/json` or `text/html; charset=utf-8` read and written | 1.27 µs | 0.70 µs |
+
+**Made slower by mistake, corrected.**
+
+| | Before | After the passes | Now |
+|---|---|---|---|
+| start of an empty program on macOS | 4.6 ms | 6.0 ms | 4.8 ms |
+| a parallel map of 4 tiny items, 2 workers | 5.0 ms | 6.0 ms | 4.7 ms |
+| `Joined` of 100 parts with limits | 5.4 µs | 10.6 µs | 8.0 µs |
+| 200 bytes sealed by `AesGcm` with a `CounterNonce` | 1.90 µs | 2.40 µs | 2.31 µs |
+
+The start: #1713 linked CoreFoundation and Security to the program for the roots of the system. They are loaded when the roots are asked for now.
+
+**Slower and meant so; do not reopen.**
+- `Uuid.bytes()` 28 → 126 ns and `Decimal.string()` 27 → 89: a UUID keeps its text and a decimal two integers. Everything else about them is 3 to 8 times faster.
+- `OrderedSet` of three values, one record of CSV, one draw of `WeightedChoices`: a map, a table and the sums are made first, and pay from a dozen values on.
+- `ArchivePath` taken apart (600 → 770 ns): it keeps the text, because archives write it.
+- `PasswordHash` with 8 KiB of memory 29 → 55 µs: it does not hold up the other tasks any more. With the usual policy there is no difference (13.7 ms).
+- `AesGcm` is two objects more than it was: the one that makes the nonces and the one that all ciphers share.
+- `Cancellation` and `Barrier`, +20 % in time with fewer instructions than before: the place of the code in the binary, not work.
+
 ## `http/server`, 1024 connections and a place for who comes: #1942. Done 2027-01-01
 
 **What was wrong.** A server served 64 connections and did not look at the next client until one of them ended; 64 open event streams closed it to everybody.

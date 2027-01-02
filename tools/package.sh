@@ -103,6 +103,11 @@ for tool in okkama sparrow blade; do
                 echo "package.sh: $tool requires chained fixups and minos 12.0; rebuild it" >&2
                 exit 1
             fi
+            # A framework costs every start about a millisecond (#1914); what needs one opens it with dlopen.
+            if grep -q 'name /System/Library/Frameworks/' <<< "$loads"; then
+                echo "package.sh: $tool is linked to a framework of macOS; open it with dlopen instead" >&2
+                exit 1
+            fi
             ;;
     esac
     install -m 755 "$RELEASE/$tool" "$DEST/bin/$tool"

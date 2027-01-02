@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## The std revision measured (2027-01-02; #1894)
+
+- The table and what is meant to be slower: `docs/std-revision-log.md`, its first entry. `okkama-native/src/roots.rs` opens the two frameworks of macOS with `dlopen`:
+  linked, they cost every start 1.2 ms, and `ParallelMap` starts a process for each worker.
+
 ## Packages in Blade: P0 of the milestone (2027-01-02; #1947–#1952, #2033)
 
 - `blade/tests/packages.rs` is the baseline of #1946: packages that say their name and version, run through the real `blade` and `okkama`. Resolver cases

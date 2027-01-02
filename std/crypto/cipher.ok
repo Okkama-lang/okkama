@@ -61,10 +61,11 @@ object AesGcm does Cipher {
 
     // Seals any number of messages with key, 16 or 32 bytes, each under a new nonce that stands in front of it.
     AesGcm(key is SecretBytes, entropy is Entropy = SystemEntropy()) {
-        confirm key.size() == 16 || key.size() == 32
+        let size = key.size();
+        confirm size == 16 || size == 32
             else throw InvalidArgument.because("a key of AesGcm has 16 or 32 bytes");
         work = HostCipher(
-            "aes-" + (key.size() * 8).string() + "-gcm",
+            if size == 16: "aes-128-gcm" else: "aes-256-gcm",
             key,
             FreshNonce(entropy, 12)
         );
@@ -72,11 +73,12 @@ object AesGcm does Cipher {
 
     // Seals one message with key under a nonce of 12 bytes that the caller chose and keeps.
     AesGcm(key is SecretBytes, nonce is @byte) {
-        confirm key.size() == 16 || key.size() == 32
+        let size = key.size();
+        confirm size == 16 || size == 32
             else throw InvalidArgument.because("a key of AesGcm has 16 or 32 bytes");
         confirm nonce.size() == 12
             else throw InvalidArgument.because("a nonce of AesGcm has 12 bytes");
-        work = HostCipher("aes-" + (key.size() * 8).string() + "-gcm", key, GivenNonce(nonce));
+        work = HostCipher(if size == 16: "aes-128-gcm" else: "aes-256-gcm", key, GivenNonce(nonce));
     }
 
     // The message, encrypted.
@@ -250,10 +252,13 @@ object CounterNonce {
 
     // The nonce.
     bytes() is @byte {
-        let width = size - prefix.size();
-        prefix + (0..width).map() -> index {
-            let shift = 8 * (width - 1 - index);
-            if shift >= 64 {
+        let start = prefix.size();
+        (0..size).map() -> index {
+            let shift = 8 * (size - 1 - index);
+            if index < start {
+                prefix[index];
+            }
+            else if shift >= 64 {
                 0.byte();
             }
             else {

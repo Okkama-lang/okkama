@@ -1,5 +1,9 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## The program is linked to libSystem and libiconv only on macOS (#1914, 2027-01-02)
+
+A framework costs every start, also of programs that never use it. What needs one opens it with `dlopen` at the first use: `collation.rs`, `roots.rs`.
+
 ## What Blade does when `pkg/` is not what it installed (#1949, #1950, 2027-01-02)
 
 - Another version than the lock has, or none: no build. What would run is not what the project says, and nobody chose that.

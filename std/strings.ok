@@ -312,18 +312,16 @@ hidden object JoinMaximum {
     }
 
     joined(values is Iterating<string>, separator is string) is string {
-        let taken = Atomic(0);
-        let used = Atomic(0);
-        let text = TextBuffer();
-        for values -> value {
-            confirm taken.value() < items else throw StringsError.too_many(items);
-            let gap = if taken.value() == 0: "" else: separator;
-            used.replace(used.value() + gap.length() + value.length());
-            confirm used.value() <= length else throw StringsError.too_long(length);
-            text.write(gap, value);
-            taken.replace(taken.value() + 1);
-        }
-        text.string();
+        let gap = separator.length();
+        // The gaps are one fewer than the values.
+        let used = Atomic(-gap);
+        values.reduce(@string()) -> taken, value {
+            confirm taken.size() < items else throw StringsError.too_many(items);
+            let size = used.value() + gap + value.length();
+            confirm size <= length else throw StringsError.too_long(length);
+            used.replace(size);
+            taken + [value];
+        }.join(separator);
     }
 }
 
