@@ -2263,3 +2263,89 @@ entry f5
         assert_eq!(visited, expected);
     }
 }
+
+/// #1878: under a debugger a hot function that cannot come to a place of it is compiled, its callers and the others are not, and
+/// while errors stop the run where they arise nothing is. What the run gives is the same, and a variable that its action no longer
+/// needs is there at a stop.
+#[cfg(all(feature = "jit", not(target_family = "wasm")))]
+#[test]
+fn what_a_debugger_cannot_see_is_compiled() {
+    use okkama_sparrow::stops::{Place, Stops};
+    let source = program("type t5 array t1", "", r#"
+function f4 "twice: std" {
+    registers [t1, t1]
+    params [r0]
+    result t1
+    0: str.concat r1, r0, r0
+    1: ret r1
+}
+function f5 "through: std that calls the program" {
+    registers [t0, t0, t1]
+    params [r0]
+    result t0
+    0: cvt r2, r0
+    1: call r1, f6, [r0]
+    2: ret r1
+}
+function f6 "shown" {
+    registers [t0, t1, t1, t0]
+    params [r0]
+    result t0
+    0: cvt r1, r0
+    1: call r2, f4, [r1]
+    2: str.len r3, r2
+    3: ret r3
+}
+function f7 "main" {
+    registers [t0, t0, t0, t4, t0, t0]
+    params []
+    result t0
+    0: const r0, int 0
+    1: const r1, int 1
+    2: const r2, int 100
+    3: const r5, int 0
+    4: call r4, f5, [r0]
+    5: int.add r5, r5, r4
+    6: int.add r0, r0, r1
+    7: int.cmp lt, r3, r0, r2
+    8: br r3, @4, @9
+    9: ret r5
+}
+entry f7
+"#);
+    let place = |pc: u32| Place { pc, line: pc, first: true, inlined: 0 };
+    for (raised, stress) in [(false, false), (false, true), (true, false)] {
+        let mut stops = vec![Stops::default(); 8];
+        // Before the call of std, and after it, when nobody reads r1 and r2 any more.
+        stops[6].places = vec![place(1), place(3)];
+        stops[7].places = vec![place(9)];
+        let (session, hold) = crate::debug::session(&stops, false);
+        session.errors(raised, false);
+        session.breakpoints(vec![(6, 3)]);
+        let source = source.clone();
+        let run = std::thread::spawn(move || {
+            let mut runtime = Box::new(Runtime::new(Loaded::verified(okkama_sparrow::assemble(&source).unwrap()).unwrap()).unwrap());
+            runtime.use_engine(crate::Engine::Interpreter);
+            runtime.hold(Box::new(hold));
+            runtime.tier_unseen(crate::Tier { calls: 2, edges: 2 });
+            runtime.heap.set_stress(stress);
+            let result = runtime.run_function(7, STACK);
+            (result.map(|word| crate::word::small_value(word).unwrap()), (0..8).filter(|&f| runtime.invocations[f].code != 0).collect::<Vec<_>>())
+        });
+        let mut seen = 0;
+        while let Some(stop) = session.stop() {
+            assert_eq!(stop.frames.iter().map(|frame| (frame.function, frame.pc)).collect::<Vec<_>>(), [(6, 3), (5, 1), (7, 4)]);
+            // The last is of an action that waits.
+            let texts = session.ask(stop.number, |stopped| [(0, 1), (0, 2), (1, 2)].map(|(frame, register)| {
+                stopped.value(&crate::debug::Path { task: None, frame, register, parts: Vec::new() }, 99).unwrap().text
+            })).unwrap();
+            assert_eq!(texts, [format!("\"{seen}\""), format!("\"{seen}{seen}\""), format!("\"{seen}\"")]);
+            seen += 1;
+            session.go(stop.number, crate::debug::Way::On).unwrap();
+        }
+        let (result, compiled) = run.join().unwrap();
+        assert_eq!(seen, 100);
+        assert_eq!(result.unwrap(), 2 * (10 + 2 * 90));
+        assert_eq!(compiled, if raised { vec![] } else { vec![4] }, "errors stop it: {raised}");
+    }
+}

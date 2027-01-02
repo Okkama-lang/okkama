@@ -32,7 +32,9 @@ every command, so the rest is lowered too and then dropped. A file without `main
 
 - The accepted plan stands at the top of `docs/debugger/roadmap.md`: lines and variables, then VS Code, then async, errors and the gate. The owner started it on
   the same day: a ticket moves to the milestone v0.13 when the one before it is done.
-- A debug build turns off the passes and the sharing of registers, and runs on the interpreter without tiers. A normal run has no check for the debugger.
+- A debug build turns off the passes and the sharing of registers, and runs on the interpreter. A normal run has no check for the debugger.
+- Under a debugger only what it cannot show is compiled (#1878): functions from which no way leads to a shown action. Machine code is never turned back into an interpreted
+  action; what that would take, and when to look at it again, is in `docs/debugger/optimized.md`. While `Every Error` is on nothing is compiled: such a stop shows std too.
 - A statement is a place to stop, an expression is not yet (#1863). The line of a constructor without statements is one, and so is `by field`. A
   constructor nobody wrote, a field's default, a parameter's default and the guard of a `case` have none.
 - A place to stop is an instruction of its own. Two statements never share one, even when the first computes nothing (`let b = a;`).

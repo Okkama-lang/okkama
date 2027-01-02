@@ -122,6 +122,9 @@
   asks for the other side's user. The program says one line of JSON, which `--list` reads, then speaks DAP itself: `Running::listen` is its loop, `part` what
   happens when a client leaves. The `okkama debug --dap` an editor starts only passes messages on (`Adapter::relay`), so an editor and the terminal attach the same way.
   `Running::compare` tells a client of a file that is newer than the program. Tests: `okkama-cli/tests/debug_attach.rs`; the client they share is `tests/editor/mod.rs`.
+- #1878, compiled std: `debug/closed.rs` finds the functions that lead to no shown one, `Runtime::tier_unseen` lets the tier compile those (`Interp::tier_only` refuses the
+  others), by `SPARROW_CORE_TIER` as in any run. `Interp::forgets` keeps every register of a waiting activation under a debugger. Tests: `what_a_debugger_cannot_see_is_compiled`,
+  `debug::closed::tests`; the Wave runs the debugger's tests with `2,2` too, since `cargo test` itself has the tier off.
 - Measured for #1865 (release, macOS arm64): `okkama` 25,609,120 → 25,661,152 bytes (+0.2%), the machine code of the ordinary loop is the same but
   for one `nop` after its end.
 

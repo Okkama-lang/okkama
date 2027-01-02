@@ -368,6 +368,25 @@ impl Interp {
         self.edges[function] = REFUSED;
     }
 
+    /// #1878: compile hot code of the functions that `may` names, and none of the others.
+    #[cfg(all(feature = "jit", not(target_family = "wasm")))]
+    pub(crate) fn tier_only(&mut self, tier: Tier, may: &[bool]) {
+        self.tier = Some(tier);
+        for (index, _) in may.iter().enumerate().filter(|(_, may)| !**may) {
+            self.calls[index] = REFUSED;
+            self.edges[index] = REFUSED;
+        }
+    }
+
+    /// An activation that waits keeps only what it needs afterwards. Under a debugger it keeps everything: who looks at it may.
+    fn forgets(&self) -> bool {
+        #[cfg(not(target_family = "wasm"))]
+        if self.hold.is_some() {
+            return false;
+        }
+        self.tier.is_some()
+    }
+
     /// Count a back edge of `function`: is it time to enter compiled code at the loop's header?
     #[cfg(feature = "jit")]
     fn hot_edge(&mut self, function: usize) -> bool {
@@ -415,7 +434,7 @@ impl Interp {
     pub(crate) fn roots(&self, functions: &[okkama_sparrow::Function], visit: &mut dyn FnMut(Word, Repr)) {
         for activation in &self.activations {
             let Some(plan) = &self.plans[activation.function as usize] else { continue };
-            if activation.waiting != Waiting::No && self.tier.is_some() {
+            if activation.waiting != Waiting::No && self.forgets() {
                 let wait = plan.wait(&functions[activation.function as usize], activation.pc, activation.waiting);
                 for &register in wait.dead.iter() {
                     // SAFETY: as below; the activation reads none of them before it writes them.
@@ -1044,6 +1063,17 @@ fn run<const HELD: bool>(ctx: *mut Ctx, interp: *mut Interp, base: usize, start:
         }};
     }
     load!();
+    // #1878: a debugger that stops where errors arise shows the whole way there, and machine code is not in it.
+    #[cfg(feature = "jit")]
+    macro_rules! interprets {
+        () => {{
+            #[cfg(not(target_family = "wasm"))]
+            let interprets = HELD && it!().hold.as_ref().is_some_and(|hold| hold.heeds());
+            #[cfg(target_family = "wasm")]
+            let interprets = false;
+            interprets
+        }};
+    }
     macro_rules! get {
         ($register:expr) => {
             unsafe { *regs.add($register.0 as usize) }
@@ -1090,7 +1120,7 @@ fn run<const HELD: bool>(ctx: *mut Ctx, interp: *mut Interp, base: usize, start:
     macro_rules! suspend_unless_ready {
         ($outcome:expr, $dst:expr) => {{
             if $outcome == crate::tasks::AWAIT_PENDING {
-                if it!().tier.is_some() {
+                if it!().forgets() {
                     // #1520: a suspended body keeps what its continuation reads, as the JIT's does.
                     let source = &rt!().loaded.program.functions[function];
                     let plan = it!().plans[function].as_ref().expect("a plan");
@@ -1162,7 +1192,7 @@ fn run<const HELD: bool>(ctx: *mut Ctx, interp: *mut Interp, base: usize, start:
                 }
             }
             #[cfg(feature = "jit")]
-            if (target.pc as usize) <= pc && this == 0 && it!().hot_edge(function) {
+            if (target.pc as usize) <= pc && this == 0 && !interprets!() && it!().hot_edge(function) {
                 // A collection while it compiles sees this activation's registers.
                 let entry = match crate::jit::promote_loop(rt!(), function, target.pc as usize) {
                     Ok(crate::jit::Promotion::Code(entry)) => Some(entry),
@@ -1206,7 +1236,7 @@ fn run<const HELD: bool>(ctx: *mut Ctx, interp: *mut Interp, base: usize, start:
         ($callee:expr, $words:expr) => {{
             it!().activations.last_mut().expect("an activation").pc = pc as u32;
             #[cfg(feature = "jit")]
-            if it!().tier.is_some() && let Some(entry) = rt!().promoted($callee) {
+            if it!().tier.is_some() && !interprets!() && let Some(entry) = rt!().promoted($callee) {
                 call_code!(entry, $words);
             }
             call_frame!($callee, $words)
@@ -1601,7 +1631,7 @@ fn run<const HELD: bool>(ctx: *mut Ctx, interp: *mut Interp, base: usize, start:
                 #[cfg(feature = "jit")]
                 let mut interpret = false;
                 #[cfg(feature = "jit")]
-                if it!().tier.is_some() && !entry.is_async {
+                if it!().tier.is_some() && !interprets!() && !entry.is_async {
                     it!().activations.last_mut().expect("an activation").pc = pc as u32;
                     match rt!().closure_target(closure, target, captured) {
                         runtime::ClosureTarget::Entry(code) => {

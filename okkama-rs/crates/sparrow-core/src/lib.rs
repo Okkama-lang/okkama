@@ -227,6 +227,10 @@ pub fn run_held(
         let mut runtime = configured_runtime(program, arguments, false, worker_command, limits)?;
         runtime.use_engine(Engine::Interpreter);
         runtime.hold(Box::new(hold));
+        #[cfg(feature = "jit")]
+        if let Some(tier) = Tier::from_env().map_err(Error)? {
+            runtime.tier_unseen(tier);
+        }
         let result = execute(&mut runtime);
         if let (Err(failure), Some(mut hold)) = (&result, runtime.release())
             && let (_, Some(uncaught)) = &**failure
@@ -841,6 +845,10 @@ fn test_program(
         #[cfg(not(target_family = "wasm"))]
         if let Some(hold) = setup.hold.take() {
             runtime.hold(hold);
+            #[cfg(feature = "jit")]
+            if let Some(tier) = Tier::from_env().map_err(Error)? {
+                runtime.tier_unseen(tier);
+            }
         }
         let outcome = runtime.run_function(function.0 as usize, stack_bytes());
         #[cfg(not(target_family = "wasm"))]

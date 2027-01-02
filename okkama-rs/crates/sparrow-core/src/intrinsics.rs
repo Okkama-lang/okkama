@@ -100,7 +100,22 @@ pub enum Intrinsic {
     ClosureReady,
 }
 
+/// The elements of `function`'s array are put in order by what they are or hold, without an action of theirs.
+#[cfg(all(feature = "jit", not(target_family = "wasm")))]
+pub(crate) fn sorts_alone(program: &okkama_sparrow::Program, function: &okkama_sparrow::Function) -> bool {
+    let array = function.params.first().and_then(|first| program.ty(function.registers[first.0 as usize]));
+    matches!(array, Some(&Type::Array(element)) if natural_order(program, element).is_some() || key_parts(program, element).is_some())
+}
+
 impl Intrinsic {
+    /// Runs nothing of the program and lets no task go on.
+    #[cfg(all(feature = "jit", not(target_family = "wasm")))]
+    pub(crate) fn is_alone(self) -> bool {
+        use Intrinsic::*;
+        matches!(self, FloatFunction(_) | FloatAtan2 | FloatMin | FloatMax | FloatClamp | FloatFinite | FloatNan | IntMin | IntMax | IntClamp | ObjectReady | ClosureReady
+            | AtomicNew | AtomicValue | AtomicClosed | EventReady | LockLocked | SemaphorePermits | TokenRequested | BarrierRead(_))
+    }
+
     pub fn resolve(name: &str) -> Option<Self> {
         use Intrinsic::*;
         Some(match name {

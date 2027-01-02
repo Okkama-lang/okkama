@@ -84,9 +84,10 @@ be attached to: `okkama run` is not prepared for a debugger.
 
 With --dap it speaks the Debug Adapter Protocol on standard input and output: an editor
 starts it, launches one program in it, sets breakpoints, steps, and shows the
-stack and the variables. The program runs on the interpreter without
-optimizations: loops and calls are 20 to 190 times slower than in
-`okkama run`. What it prints comes to the editor as output.
+stack and the variables. The program's own code runs on the interpreter
+without optimizations: its loops and calls are 20 to 190 times slower than in
+`okkama run`. Most of std is compiled as there, but not while errors stop the
+program where they arise. What it prints comes to the editor as output.
 
 LAUNCH ARGUMENTS (one of `program` and `project` is required):
     program       The file to run, or a list: the files of one module

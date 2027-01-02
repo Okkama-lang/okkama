@@ -2392,8 +2392,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   its task (#1876). It stops when it ends with an error that nothing caught, and on request where any error arises. An object is
   shown as it is stored: nothing of the program runs to show it, and a field of a view is `<not evaluated>`. A breakpoint can have a
   condition, a hit count or a message that is written without a stop, or stand on an action by its name, `Order.total` (#1874). Watches,
-  hovers and the Debug Console work out names, fields, items, constants and operators (#1873). The program runs on the
-  interpreter without optimizations, so loops and calls are 20 to 190 times slower than in `okkama run`, whose own speed is unchanged.
+  hovers and the Debug Console work out names, fields, items, constants and operators (#1873). The program's own code runs on the
+  interpreter without optimizations, so its loops and calls are 20 to 190 times slower than in `okkama run`, whose own speed is unchanged.
+  Most of std, which the debugger does not stop in, is compiled as in an ordinary run (#1878).
   `okkama debug FILE` is the same debugger in a terminal (#1875): `break`, `next`, `vars`, `print` and others, one letter each or in
   full, typed or from a pipe; Ctrl-C pauses the program. A program started with `okkama debug --listen` runs in its own terminal, and
   debuggers come to it and leave it: `okkama debug --attach`, or an `attach` configuration in VS Code (#1877). Only its own user on the same

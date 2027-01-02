@@ -6377,8 +6377,9 @@ and the variables, and steps over, into and out of actions.
   filter can be for some types of errors, `Missing, NativeFailure`, or for all
   but some, `!Missing`.
 
-The program runs on the interpreter without optimizations: loops and calls are
-20 to 190 times slower than in `okkama run`. A debugged web server serves from
+The program's own code runs on the interpreter without optimizations: its loops
+and calls are 20 to 190 times slower than in `okkama run`. Most of std is as fast
+as there, except with **Every Error** on. A debugged web server serves from
 one process. Other editors start `okkama debug --dap`, which speaks the Debug
 Adapter Protocol; `okkama help debug` lists what a launch takes.
 

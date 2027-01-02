@@ -23,9 +23,13 @@
 //! Who made the hold may look at a breakpoint first ([`Hold::on_breakpoint`], #1874): it counts, tests a condition or writes a line,
 //! on the VM thread, and the run goes on without a message when it says so. What it may ask the program is a [`Term`] (#1873).
 //!
+//! A function that no way leads from to a place runs as machine code once it is hot, in any run (#1878, [`closed`]): most of std does.
+//!
 //! Each stop has a number. A question or an order to go on names it, so one that comes late is refused instead of
 //! meeting another stop.
 
+#[cfg(feature = "jit")]
+mod closed;
 mod eval;
 mod tasks;
 
@@ -294,6 +298,9 @@ pub struct Hold {
     stopped: Option<Box<dyn Fn() + Send>>,
     wanted: Option<Wanted>,
     heeded: Option<Heeded>,
+    /// The functions that may be machine code, once a runtime has asked. One program has the same in each of its runs.
+    #[cfg(feature = "jit")]
+    closed: Option<Arc<[bool]>>,
 }
 
 /// Whether the run stops at a breakpoint it has come to.
@@ -350,7 +357,7 @@ pub fn session(stops: &[Stops], paused: bool) -> (Session, Hold) {
     }).collect();
     (
         Session { orders, stops: at, signals: signals.clone(), at: Cell::new(0) },
-        Hold { functions, breakpoints: Vec::new(), step: None, orders: taken, stops: told, signals, number: 0, tasks: Numbers::default(), stopped: None, wanted: None, heeded: None },
+        Hold { functions, breakpoints: Vec::new(), step: None, orders: taken, stops: told, signals, number: 0, tasks: Numbers::default(), stopped: None, wanted: None, heeded: None, #[cfg(feature = "jit")] closed: None },
     )
 }
 
@@ -605,6 +612,14 @@ impl Hold {
     /// Whether an error that arises is a stop.
     pub(crate) fn heeds(&self) -> bool {
         self.signals.raised.load(Ordering::Acquire)
+    }
+
+    /// For each function of `program`, whether nobody can tell that it is machine code.
+    #[cfg(feature = "jit")]
+    pub(crate) fn closed(&mut self, program: &okkama_sparrow::Program) -> Arc<[bool]> {
+        let functions = &self.functions;
+        let shown = |function: usize| functions.get(function).is_some_and(|function| !function.stops.places.is_empty());
+        self.closed.get_or_insert_with(|| closed::closed(program, shown).into()).clone()
     }
 
     fn is_shown(&self, function: u32) -> bool {

@@ -356,12 +356,23 @@ impl Runtime {
         };
     }
 
-    /// #1865: a debugger holds this run, which is on the interpreter without tiers.
+    /// #1865: a debugger holds this run, which is on the interpreter.
     #[cfg(not(target_family = "wasm"))]
     pub(crate) fn hold(&mut self, hold: Box<crate::debug::Hold>) {
         let interp = self.interp.as_ref().expect("the interpreter").ptr();
         // SAFETY: a live interpreter, and nothing of it runs: before the run, or while its scheduler waits.
         unsafe { (*interp).hold = Some(hold) };
+    }
+
+    /// #1878: what the debugger of this run cannot see is compiled when it is hot, as in any run.
+    #[cfg(all(feature = "jit", not(target_family = "wasm")))]
+    pub(crate) fn tier_unseen(&mut self, tier: crate::Tier) {
+        let interp = self.interp.as_ref().expect("the interpreter").ptr();
+        // SAFETY: as for `hold`.
+        let interp = unsafe { &mut *interp };
+        let closed = interp.hold.as_mut().expect("a debugger").closed(&self.loaded.program);
+        interp.tier_only(tier, &closed);
+        self.jit.cold.tiered = true;
     }
 
     /// The debugger's hold, for another run or for [`Runtime::idles`].
