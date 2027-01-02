@@ -2389,6 +2389,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - **Blade checks what is installed before it builds (#1949).** `blade check`, `build`, `run` and `test` stop when `blade.toml`, `blade.lock`
   and `pkg/` disagree about a package the program needs, and name the command that helps. Before, a raised minimum or a pulled `blade.lock`
   was ignored until the next `blade sync`, and the old version ran. An app is not stopped by what only another app needs.
+- A package from a directory (`path = "../util"`) is copied without what tools made there: `target/` apart from `target/generated/`, the
+  `target/` of a native crate, its `blade.lock` and `.DS_Store` (#1953, #1954). Before, each build of the library changed `blade.lock` of the
+  project that uses it. The next `blade sync` may report such a package as changed once.
+- When the directory of such a package has changed since it was installed, a build says so and names the file; `blade sync` takes the change
+  over (#1955). Before, the old copy ran in silence.
 - Blade says that a package in `pkg/` was changed by hand, and in which file, each time it builds with it (#1950). The change is used and
   stays, as before.
 - An unstable build has a version that names it: `0.13-20270102-1`, the line, the day and the number of the build on that day, instead of

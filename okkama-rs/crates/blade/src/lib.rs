@@ -322,8 +322,14 @@ fn failure(message: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
-/// Say which packages in `pkg/` have been changed by hand since Blade installed them (#1950).
+/// Say which packages in `pkg/` have been changed by hand since Blade installed them (#1950), and which packages from a directory
+/// have changed there since (#1955).
 fn tell_changed(root: &std::path::Path) {
+    if let Ok(outdated) = install::outdated(root) {
+        for package in outdated {
+            eprintln!("blade: {package}; run `blade sync` to take it over");
+        }
+    }
     // What keeps them from being read is the command's own to say.
     let Ok(changed) = install::changed(root) else { return };
     for package in &changed {

@@ -872,6 +872,24 @@ Installation is all or nothing. The packages that change are assembled in
 checked; an interrupted blade is finished or undone by the next one, and
 packages that do not change keep their files untouched.
 
+### What a package consists of
+
+A package from git is its commit, with every file in it. A package from a
+directory is what somebody works in, so blade leaves out what the tools have
+made there: `target/`, its own `pkg/` and `blade.lock`, the `target/` of its
+native crate, and the files an operating system leaves in folders. The modules
+that its `[[generate]]` steps wrote to `target/generated/` belong to it, because
+other modules import them. Everything else counts, a licence and a data file as
+much as a source, and a change in any of them is a change of the package.
+
+A package from a directory is copied like any other, so that what runs is what
+the lock records. When the directory has changed since, a build goes on with the
+copy and says so:
+
+```
+blade: ../util (src/util.ok was changed) is not what pkg/util was made from; run `blade sync` to take it over
+```
+
 ### What blade does not do
 
 - **No registry.** Packages come from git URLs and paths, and there is no

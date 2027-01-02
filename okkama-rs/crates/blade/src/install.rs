@@ -453,6 +453,36 @@ pub fn changed(root: &Path) -> Result<Vec<String>, String> {
     found.into_values().filter_map(Result::transpose).collect()
 }
 
+/// The packages from directories that have changed since they were installed, as `../util (src/util.ok was changed) is not
+/// what pkg/util was made from` (#1955). A directory that is not there says nothing: the project has its copy.
+pub fn outdated(root: &Path) -> Result<Vec<String>, String> {
+    let installed = installed_lock(root, &Lock::read(root)?)?;
+    let paths: Vec<_> = installed.packages.iter()
+        .filter_map(|(name, locked)| Some((name, locked.source.strip_prefix("path+")?))).collect();
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut record = Files::read(root)?;
+    let mut found = Vec::new();
+    for (name, spelled) in paths {
+        let dir = root.join(spelled);
+        if !dir.is_dir() {
+            continue;
+        }
+        // The manifest of a package that has none is Blade's.
+        if !dir.join(MANIFEST).exists()
+            && let Some(files) = record.0.get_mut(name)
+        {
+            files.remove(MANIFEST);
+        }
+        let now = package_files(&dir, &made_by_tools(&dir))?;
+        if let Some(detail) = record.difference_of(name, &dir, now)? {
+            found.push(format!("{spelled} ({detail}) is not what {PKG}/{name} was made from"));
+        }
+    }
+    Ok(found)
+}
+
 /// Locked packages that nothing requires any more.
 fn unrequired(lock: &Lock, required: &BTreeSet<String>, lines: &mut Vec<String>) {
     for name in lock
@@ -987,7 +1017,7 @@ impl Work {
         let dir = self.dir.join(format!("package-{}", self.count));
         match source {
             Source::Path { dir: origin, .. } => {
-                copy_package(origin, &dir).map_err(|error| format!("{label}: {error}"))?;
+                copy_package(origin, &dir, &made_by_tools(origin)).map_err(|error| format!("{label}: {error}"))?;
             }
             Source::Git(url) => {
                 let commit = commit.as_deref().unwrap_or_default();
@@ -1001,7 +1031,7 @@ impl Work {
                     "--force",
                     commit,
                 ])?;
-                copy_package(&clone, &dir).map_err(|error| format!("{label}: {error}"))?;
+                copy_package(&clone, &dir, &|_| false).map_err(|error| format!("{label}: {error}"))?;
             }
         }
         let manifest = Manifest::read_package(&dir).map_err(|error| format!("{label}: {error}"))?;
@@ -1138,38 +1168,95 @@ fn remote_tags(url: &str) -> Result<BTreeMap<Version, String>, String> {
 /// The directory of a package's modules.
 const SRC: &str = "src";
 
-/// Copy a package tree without `.git`, its own `pkg/` and blade scratch
-/// directories. Links are refused: a package is plain files.
-fn copy_package(from: &Path, to: &Path) -> Result<(), String> {
-    copy_tree(from, to, true)
+/// What a directory holds beside the package's own files, once it has been worked in (#1953). A commit has none of it, or has it
+/// on purpose, so this is asked only of a package from a directory.
+enum Made {
+    /// A file or a directory of this path.
+    At(String),
+    /// Whatever is in this directory but for one entry, which belongs to the package.
+    Inside(String, &'static str),
+    /// A file that the system leaves in folders it shows.
+    System,
 }
 
-fn copy_tree(from: &Path, to: &Path, top: bool) -> Result<(), String> {
-    std::fs::create_dir_all(to).map_err(|error| format!("{}: {error}", to.display()))?;
-    let entries =
-        std::fs::read_dir(from).map_err(|error| format!("{}: {error}", from.display()))?;
-    for entry in entries {
-        let entry = entry.map_err(|error| format!("{}: {error}", from.display()))?;
-        let name = entry.file_name();
-        let text = name.to_string_lossy();
-        if text == ".git" || (top && (text == PKG || text.starts_with("pkg.blade-"))) {
-            continue;
+impl Made {
+    fn is(&self, path: &str) -> bool {
+        match self {
+            Made::At(made) => path == made,
+            Made::Inside(dir, kept) => path
+                .strip_prefix(dir.as_str())
+                .and_then(|rest| rest.strip_prefix('/'))
+                .is_some_and(|rest| rest != *kept && !rest.starts_with(&format!("{kept}/"))),
+            Made::System => os_file(path),
         }
-        let kind = entry
-            .file_type()
-            .map_err(|error| format!("{}: {error}", entry.path().display()))?;
-        let target = to.join(&name);
-        if kind.is_symlink() {
-            return Err(format!(
-                "{} is a symbolic link; a package must contain plain files only",
-                entry.path().display()
-            ));
-        } else if kind.is_dir() {
-            copy_tree(&entry.path(), &target, false)?;
-        } else if kind.is_file() {
-            std::fs::copy(entry.path(), &target)
-                .map_err(|error| format!("{}: {error}", entry.path().display()))?;
+    }
+}
+
+/// What Blade, Cargo and the system make in `dir`. The modules that the package's `[[generate]]` made stay: its users import them.
+fn made_by_tools(dir: &Path) -> impl Fn(&str) -> bool + use<> {
+    let target = match dir.join("target/generated").is_dir() {
+        true => Made::Inside("target".into(), "generated"),
+        false => Made::At("target".into()),
+    };
+    let mut made = vec![target, Made::At(LOCK.into()), Made::System];
+    // A manifest that cannot be read is refused after the copy, with its message.
+    if let Ok(Manifest { native: Some(native), .. }) = Manifest::read_package(dir) {
+        made.push(Made::At(format!("{}/target", native.trim_end_matches('/'))));
+    }
+    move |path| made.iter().any(|made| made.is(path))
+}
+
+/// Copy the files of a package, apart from what `skip` says of a relative path.
+fn copy_package(from: &Path, to: &Path, skip: &dyn Fn(&str) -> bool) -> Result<(), String> {
+    copy_files(from, to, &package_files(from, skip)?)
+}
+
+/// The files of a package in `dir`: without `.git`, its own `pkg/`, blade's scratch directories and what `skip` says of a relative
+/// path. Links are refused: a package is plain files.
+fn package_files(dir: &Path, skip: &dyn Fn(&str) -> bool) -> Result<Vec<String>, String> {
+    let mut found = files_but(dir, &|path| {
+        path == PKG || path.starts_with("pkg.blade-") || path.rsplit('/').next() == Some(".git") || skip(path)
+    })?;
+    found.sort();
+    Ok(found)
+}
+
+fn files_but(dir: &Path, skip: &dyn Fn(&str) -> bool) -> Result<Vec<String>, String> {
+    let (mut found, mut next) = (Vec::new(), vec![String::new()]);
+    while let Some(inside) = next.pop() {
+        let here = dir.join(&inside);
+        for entry in std::fs::read_dir(&here).map_err(io(&here))? {
+            let entry = entry.map_err(io(&here))?;
+            let name = entry.file_name();
+            let text = name.to_string_lossy();
+            let path = if inside.is_empty() { text.into_owned() } else { format!("{inside}/{text}") };
+            if skip(&path) {
+                continue;
+            }
+            let kind = entry.file_type().map_err(io(&entry.path()))?;
+            if kind.is_symlink() {
+                return Err(format!(
+                    "{} is a symbolic link; a package must contain plain files only",
+                    entry.path().display()
+                ));
+            } else if kind.is_dir() {
+                next.push(path);
+            } else if kind.is_file() {
+                found.push(path);
+            }
         }
+    }
+    Ok(found)
+}
+
+fn copy_files(from: &Path, to: &Path, files: &[String]) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(io(to))?;
+    for file in files {
+        let (source, target) = (from.join(file), to.join(file));
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(io(parent))?;
+        }
+        std::fs::copy(&source, &target).map_err(io(&source))?;
     }
     Ok(())
 }
@@ -1484,17 +1571,22 @@ impl Files {
 
     /// The first file, in order, of `pkg/<name>` that is not as it was installed.
     fn difference(&self, root: &Path, name: &str, lock: &Lock) -> Result<Option<String>, String> {
+        let dir = root.join(PKG).join(name);
+        self.difference_of(name, &dir, own_files(&dir, &nested_in(name, lock))?)
+    }
+
+    /// The first of the files `now` of `dir`, in order, that the package `name` was not installed with.
+    fn difference_of(&self, name: &str, dir: &Path, now: Vec<String>) -> Result<Option<String>, String> {
         let Some(then) = self.0.get(name) else {
             return Ok(None);
         };
-        let dir = root.join(PKG).join(name);
-        let now: BTreeSet<String> = own_files(&dir, &nested_in(name, lock))?.into_iter().collect();
+        let now: BTreeSet<String> = now.into_iter().collect();
         for file in now.iter().chain(then.keys()).collect::<BTreeSet<_>>() {
             match then.get(file) {
                 None if os_file(file) => {}
                 None => return Ok(Some(format!("{file} was added"))),
                 Some(_) if !now.contains(file) => return Ok(Some(format!("{file} was removed"))),
-                Some(digest) if checksum_of(&dir, std::slice::from_ref(file))? != *digest => {
+                Some(digest) if checksum_of(dir, std::slice::from_ref(file))? != *digest => {
                     return Ok(Some(format!("{file} was changed")));
                 }
                 Some(_) => {}
@@ -1715,7 +1807,7 @@ fn commit(
             ));
         }
         let package = &chosen[name];
-        copy_tree(&package.dir, &target, false)?;
+        copy_files(&package.dir, &target, &files_but(&package.dir, &|_| false)?)?;
         // A package kept from pkg/ comes without the packages nested in it.
         if package.dir.starts_with(&pkg) {
             for inner in nested_in(name, new) {

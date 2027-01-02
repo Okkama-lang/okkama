@@ -14,6 +14,7 @@
   (`Files`), so the changed file is named without the repository; an earlier Blade reads such a record.
 - The loader asks twice about an import: `check_import` by its path, before the file is looked for, and `check_found` by the file (#1951).
 - `manifest::installed_in` gives the project and the name of an installed package. Names with a slash are looked up in `blade.lock`.
+- Files of a package: `package_files` with `made_by_tools` for a directory (#1953); `install::outdated` compares a directory with the record (#1955).
 - A `blade run` with nothing to build costs 1 ms more with 4 small packages (33 files), 15 ms with 24 packages (1009 files, 12 MB).
 
 ## The version of an unstable build (2027-01-02; #1971)

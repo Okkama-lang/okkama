@@ -4896,7 +4896,9 @@ package the program needs, and names the command that brings them together.
 
 A local directory is a dependency too, declared by hand as
 `NAME = { path = "DIR", version = "MIN" }` and versioned by its own
-`blade.toml`; `blade.lock` records `DIR` relative to the project.
+`blade.toml`; `blade.lock` records `DIR` relative to the project. It is copied
+into `pkg/` without what tools made in it, such as `target/`; when it has changed
+since, a build says so and `blade sync` copies it again.
 
 A dependency's `version` is a minimum: `"1.2.0"` means 1.2.0 or a later 1.x.
 Blade installs the lowest version that meets every minimum in the project and

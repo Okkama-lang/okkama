@@ -1,5 +1,24 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## What files a package has (#1953, #1954, 2027-01-02)
+
+| | From git | From a directory |
+|---|---|---|
+| sources, resources, licences, `blade.toml`, tests, examples, hidden files, `Cargo.toml` and `Cargo.lock` of a native crate | yes | yes |
+| `.git`, its own `pkg/`, `pkg.blade-*` | no | no |
+| `target/generated/` | yes | yes |
+| the rest of `target/`, `target/` of the native crate, `blade.lock`, `.DS_Store` and the like | as committed | no |
+| a symbolic link | an error | an error |
+
+- A commit is taken whole: no lock of a git package changes its checksum, and what is in a commit was put there on purpose.
+- `.gitignore` is not asked. It says what an author does not commit, often what a program needs (generated data), and a directory need not be a repository.
+- No key in `blade.toml` for more or less. The list is short because it holds only what the tools themselves make.
+
+## A package from a directory stays a copy (#1955, 2027-01-02)
+
+A build with an outdated copy goes on and says which file changed. It does not copy by itself: that would change `blade.lock` in a `blade run`, and
+a broken edit in the library would stop the app before its author asked for it. The strict form is #1957.
+
 ## The program is linked to libSystem and libiconv only on macOS (#1914, 2027-01-02)
 
 A framework costs every start, also of programs that never use it. What needs one opens it with `dlopen` at the first use: `collation.rs`, `roots.rs`.

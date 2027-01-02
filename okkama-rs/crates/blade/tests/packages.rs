@@ -664,3 +664,106 @@ fn without_its_repositories_a_project_runs_and_says_what_it_cannot_restore() {
     assert_eq!(said(&lab.blade("store", &["sync"])), "+ money 1.2.0");
     assert_eq!(lab.run("store"), "cart-1.0.0/tax-1.0.0/money-1.2.0 | ledger-1.0.0/money-1.2.0");
 }
+
+// ----- packages from a directory (#1953, #1954, #1955) -----
+
+/// `facade` → `corelib` in directories beside the project `local`, which uses `facade`.
+fn neighbours(name: &str) -> Lab {
+    let lab = Lab::new(name);
+    lab.write("corelib/blade.toml", &manifest("corelib", "1.0.0", ""));
+    lab.write("corelib/src/api.ok", &Lab::module("corelib", "1.0.0", &[]));
+    lab.write("facade/blade.toml", &manifest("facade", "1.0.0", "corelib = { path = \"../corelib\", version = \"1.0.0\" }\n"));
+    lab.write("facade/src/api.ok", &Lab::module("facade", "1.0.0", &[("corelib", "1.0.0")]));
+    lab.project("local", "facade = { path = \"../facade\", version = \"1.0.0\" }\n", &["facade"]);
+    said(&lab.blade("local", &["sync"]));
+    lab
+}
+
+#[test]
+fn what_tools_make_in_a_directory_is_no_part_of_the_package() {
+    let lab = neighbours("made");
+    let before = lab.state("local");
+    for made in ["target/test.bin", "target/generated.txt", "pkg/left/src/a.ok", "blade.lock", ".DS_Store", "src/.DS_Store", ".git/HEAD"] {
+        lab.write(&format!("corelib/{made}"), "made");
+        assert_eq!(text(&lab.blade("local", &["build"]).stderr), "", "{made}");
+        assert_eq!(said(&lab.blade("local", &["sync"])), "dependencies are up to date", "{made}");
+        assert_eq!(lab.state("local"), before, "{made}");
+    }
+
+    // Everything else is: what a program reads, what a licence says, what the tools of its author read.
+    for own in ["resources/words.txt", "LICENSE", ".editorconfig", "docs/target/page.md", "target/generated/corelib/page.ok"] {
+        lab.write(&format!("corelib/{own}"), "module corelib/page;\n");
+        let told = text(&lab.blade("local", &["build"]).stderr);
+        assert_eq!(told, format!("blade: ../corelib ({own} was added) is not what pkg/corelib was made from; run `blade sync` to take it over\n"));
+        assert_eq!(said(&lab.blade("local", &["sync"])), "~ corelib 1.0.0 (files changed)", "{own}");
+        assert!(lab.0.join("local/pkg/corelib").join(own).is_file(), "{own}");
+    }
+    assert!(!lab.0.join("local/pkg/corelib/target/test.bin").exists());
+}
+
+/// A commit is the package, with a `target/` that somebody put there on purpose, and its checksum does not change.
+#[test]
+fn a_commit_is_taken_whole() {
+    let lab = Lab::new("whole");
+    lab.write("money/target/table.txt", "one");
+    lab.write("money/blade.lock", "");
+    lab.release("money", "1.0.0", &[]);
+    lab.project("app", &lab.git_needs(&[("money", "1.0.0")]), &["money"]);
+    said(&lab.blade("app", &["sync"]));
+    assert_eq!(lab.read("app/pkg/money/target/table.txt"), "one");
+    assert!(lab.0.join("app/pkg/money/blade.lock").is_file());
+}
+
+/// A lock and a `pkg/` of a Blade that took everything are put right by one sync, and lose nothing of the user's.
+#[test]
+fn a_copy_with_build_output_is_replaced_by_one_sync() {
+    let lab = neighbours("older");
+    let clean = lab.state("local");
+    lab.write("corelib/target/test.bin", "made");
+    lab.write("local/pkg/corelib/target/test.bin", "made");
+    let (lock, record) = (lab.read("local/blade.lock"), lab.read("local/pkg/.blade-installed"));
+    let corelib = Lock::read(&lab.0.join("local")).unwrap().packages["corelib"].checksum.clone();
+    // The checksum of the whole tree, which a commit still has.
+    for file in ["blade.toml", "src/api.ok", "target/test.bin"] {
+        lab.write(&format!("whole/corelib/{file}"), &lab.read(&format!("local/pkg/corelib/{file}")));
+    }
+    lab.tag("whole/corelib", "1.0.0");
+    lab.project("donor", &format!("corelib = {{ git = \"{}\", version = \"1.0.0\" }}\n", lab.0.join("whole/corelib").display()), &["corelib"]);
+    said(&lab.blade("donor", &["sync"]));
+    let all = Lock::read(&lab.0.join("donor")).unwrap().packages["corelib"].checksum.clone();
+    assert_ne!(all, corelib);
+    lab.write("local/blade.lock", &lock.replace(&corelib, &all));
+    lab.write("local/pkg/.blade-installed", &record[..record.find("\n[files.").unwrap()].replace(&corelib, &all));
+    assert_eq!(text(&lab.blade("local", &["build"]).stderr), "");
+    assert_eq!(said(&lab.blade("local", &["sync"])), "~ corelib 1.0.0 (files changed)");
+    assert_eq!(lab.state("local"), clean);
+}
+
+/// The next build after a change in the package's directory says that it still uses the copy, however deep the package is.
+#[test]
+fn a_change_in_a_packages_directory_is_told_until_it_is_taken_over() {
+    let lab = neighbours("joint");
+    lab.replace("corelib/src/api.ok", "1.0.0", "JOINT");
+    let told = "blade: ../corelib (src/api.ok was changed) is not what pkg/corelib was made from; run `blade sync` to take it over\n";
+    for command in ["check", "build", "run"] {
+        let output = lab.blade("local", &[command]);
+        assert!(output.status.success());
+        assert_eq!(text(&output.stderr), told, "blade {command}");
+    }
+    assert_eq!(lab.run("local"), "facade-1.0.0/corelib-1.0.0");
+    assert_eq!(said(&lab.blade("local", &["sync"])), "~ corelib 1.0.0 (files changed)");
+    let quiet = lab.blade("local", &["run"]);
+    assert_eq!((text(&quiet.stderr), said(&quiet)), (String::new(), "facade-1.0.0/corelib-JOINT".to_string()));
+
+    // Moved together, the project finds its neighbours; without them it has its copy and nothing to say.
+    std::fs::create_dir(lab.0.join("moved")).unwrap();
+    for name in ["local", "facade", "corelib"] {
+        std::fs::rename(lab.0.join(name), lab.0.join("moved").join(name)).unwrap();
+    }
+    assert_eq!(text(&lab.blade("moved/local", &["run"]).stderr), "");
+    std::fs::remove_file(lab.0.join("moved/corelib/src/api.ok")).unwrap();
+    assert!(text(&lab.blade("moved/local", &["build"]).stderr).contains("../corelib (src/api.ok was removed)"));
+    std::fs::remove_dir_all(lab.0.join("moved/corelib")).unwrap();
+    std::fs::remove_dir_all(lab.0.join("moved/facade")).unwrap();
+    assert_eq!(text(&lab.blade("moved/local", &["run"]).stderr), "");
+}
