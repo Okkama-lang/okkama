@@ -124,7 +124,7 @@ async function check(root) {
     assert(await vscode.debug.startDebugging(undefined, { type: "okkama", request: "attach", name: "Attach", process: program.pid }));
     assert.strictEqual((await stopped("breakpoint", 6)).count, "2");
     assert.strictEqual(output, "");
-    await vscode.commands.executeCommand("workbench.action.debug.stop");
+    await vscode.commands.executeCommand("workbench.action.debug.disconnect");
     assert.strictEqual(await ended, 0, errors);
     assert.strictEqual(output, "500 two\n");
   } finally {

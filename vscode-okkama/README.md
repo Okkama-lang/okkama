@@ -118,7 +118,7 @@ To debug a program that runs in a terminal of its own, or serves already, start 
 
 The editor offers the programs that wait for a debugger when there are several; `process` names one by its number, and `"stopOnAttach": true`
 stops it at once. Its input and output stay in its terminal. **Disconnect** leaves the program, which goes on without breakpoints, and another
-debugger may come. `okkama debug --listen --wait FILE` starts the program when the debugger has come. Only programs of your own user on
+debugger may come; **Stop** ends it. `okkama debug --listen --wait FILE` starts the program when the debugger has come. Only programs of your own user on
 the same machine can be attached to.
 
 **Edit Breakpoint** gives a breakpoint a condition (`n > 3`), a hit count (`5`, `>= 5`, `% 5` for each fifth time) or a log message:
