@@ -36,6 +36,15 @@ class Messages {
 const messages = new Messages();
 const event = name => messages.next(name, message => message.type === "event" && message.event === name);
 
+/** The program prints `text`, in as many events as it comes. */
+async function printed(text) {
+  let output = "";
+  while (output.length < text.length) {
+    output += (await messages.next(`output after ${JSON.stringify(output)}`, message => message.event === "output" && message.body.category === "stdout")).body.output;
+  }
+  assert.strictEqual(output, text);
+}
+
 async function open(file) {
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
 }
@@ -86,7 +95,7 @@ async function check(root) {
     await stopped("step", 8);
     await shown(main, 8);
     await vscode.commands.executeCommand("workbench.action.debug.continue");
-    assert.strictEqual((await messages.next("output", message => message.event === "output" && message.body.category === "stdout")).body.output, "500 one\n");
+    await printed("500 one\n");
     assert.strictEqual((await event("exited")).body.exitCode, 0);
     await event("terminated");
     await new Promise(resolve => setTimeout(resolve, 500));
