@@ -4,7 +4,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { launchOf, projectLaunches, appsOf } = require("../debug");
+const { launchOf, projectLaunches, appsOf, programsOf } = require("../debug");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "okkama-debug-"));
 function file(name, text = "") {
@@ -45,6 +45,8 @@ try {
   assert.deepStrictEqual(projectLaunches(path.join(root, "one")), [{ ...base, name: "Debug one", project: path.join(root, "one") }]);
   assert.deepStrictEqual(projectLaunches(cwd), []);
   assert.deepStrictEqual(appsOf("[apps]\n[appsx.a]\n"), []);
+  assert.deepStrictEqual(programsOf("12 /a b/shop.ok\n7 /x.ok\n"), [{ process: 12, program: "/a b/shop.ok" }, { process: 7, program: "/x.ok" }]);
+  assert.deepStrictEqual(programsOf(""), []);
   console.log("debug: ok");
 } finally {
   fs.rmSync(root, { recursive: true, force: true });

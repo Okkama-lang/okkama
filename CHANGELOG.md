@@ -2395,7 +2395,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   hovers and the Debug Console work out names, fields, items, constants and operators (#1873). The program runs on the
   interpreter without optimizations, so loops and calls are 20 to 190 times slower than in `okkama run`, whose own speed is unchanged.
   `okkama debug FILE` is the same debugger in a terminal (#1875): `break`, `next`, `vars`, `print` and others, one letter each or in
-  full, typed or from a pipe; Ctrl-C pauses the program. Other editors start
+  full, typed or from a pipe; Ctrl-C pauses the program. A program started with `okkama debug --listen` runs in its own terminal, and
+  debuggers come to it and leave it: `okkama debug --attach`, or an `attach` configuration in VS Code (#1877). Only its own user on the same
+  machine can, one debugger at a time, and nothing listens on a network. Other editors start
   `okkama debug --dap`, a debug adapter on standard input and output; `okkama help debug` lists what a launch takes. Linux and macOS. Needs the extension 0.16.
 - **Breaking (#1676)** `blade test` runs every test of the project, not only those of the entry module: each module with a
   `test` or a checked documentation example once, the imported ones and those that nothing imports too. The files of one

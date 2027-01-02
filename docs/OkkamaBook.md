@@ -6409,6 +6409,23 @@ program does not read the terminal: `--input FILE` gives
 it an input. `-t` debugs the tests of the file, and `--project DIR` a Blade
 project. Commands can also come from a pipe.
 
+A program that reads its terminal, or a server that is to go on afterwards, can
+run on its own and be debugged from outside (#1877):
+
+```text
+$ okkama debug --listen shop.ok
+okkama debug: process 4711 can be debugged: okkama debug --attach 4711
+```
+
+`okkama debug --attach 4711` in another terminal stops it and takes commands, and
+without a number it takes the only program that listens; `--list` shows them
+all. In VS Code a configuration with `"request": "attach"` does the same. `quit`
+or **Disconnect** leaves the program: it goes on without breakpoints, and the
+next debugger can come. With `--wait` the program does not start before the first
+one has come. One debugger at a time can be attached, and only by the user the
+program runs as, on the same machine: nothing listens on a network. A program
+started with `okkama run` cannot be attached to.
+
 ## Chapter 29. What Okkama Deliberately Leaves Out
 
 Explicitly not part of Okkama 1.0 — these are decisions, not gaps:

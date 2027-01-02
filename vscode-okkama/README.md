@@ -106,6 +106,21 @@ For arguments, variables or an input file, add a configuration to `.vscode/launc
 | `tests`, `filter` | `true` runs the tests of `program`; `filter` keeps those whose names contain one of its texts. |
 | `stopOnEntry` | `true` stops before the first statement. |
 
+To debug a program that runs in a terminal of its own, or serves already, start it with `okkama debug --listen FILE` and attach to it:
+
+```json
+{
+  "type": "okkama",
+  "request": "attach",
+  "name": "Attach to Okkama Program"
+}
+```
+
+The editor offers the programs that wait for a debugger when there are several; `process` names one by its number, and `"stopOnAttach": true`
+stops it at once. Its input and output stay in its terminal. **Disconnect** leaves the program, which goes on without breakpoints, and another
+debugger may come. `okkama debug --listen --wait FILE` starts the program when the debugger has come. Only programs of your own user on
+the same machine can be attached to.
+
 **Edit Breakpoint** gives a breakpoint a condition (`n > 3`), a hit count (`5`, `>= 5`, `% 5` for each fifth time) or a log message:
 `n is {n}` is written to the Debug Console and the program goes on. **Add Function Breakpoint** takes an action by the name the stack
 gives it: `main`, `Order.total`, `Order.new` for the constructors. **Watch**, hovers and the Debug Console work out names, constants,

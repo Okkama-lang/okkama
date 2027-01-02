@@ -118,6 +118,10 @@
   `spawn` made, numbered as made (`Hold::spawned`, called by `tasks::spawn`). Its stack is its actions in progress, cut at the one it began with, then the async
   bodies that wait for them, with the registers of their heap frames. `Flow` is what a step follows: when the scheduler resumed the action that ends, the step goes on
   in `heir`, who awaits it. `Session::go_in` steps in a chosen task. In the adapter a task is a thread. Tests: `a_task_is_a_thread`, `a_task_is_looked_at`.
+- #1877, attach: `debug/endpoint.rs` has both ends. `Endpoint::open` listens at `PID.sock` in `$XDG_RUNTIME_DIR/okkama-debug` or `$TMPDIR/okkama-debug-UID`; `sparrow_core::peer`
+  asks for the other side's user. The program says one line of JSON, which `--list` reads, then speaks DAP itself: `Running::listen` is its loop, `part` what
+  happens when a client leaves. The `okkama debug --dap` an editor starts only passes messages on (`Adapter::relay`), so an editor and the terminal attach the same way.
+  `Running::compare` tells a client of a file that is newer than the program. Tests: `okkama-cli/tests/debug_attach.rs`; the client they share is `tests/editor/mod.rs`.
 - Measured for #1865 (release, macOS arm64): `okkama` 25,609,120 → 25,661,152 bytes (+0.2%), the machine code of the ordinary loop is the same but
   for one `nop` after its end.
 

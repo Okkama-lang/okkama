@@ -47,7 +47,10 @@
       }
     ],
     "snippets": [
-      { "language": "okkama", "path": "./capabilities.code-snippets" }
+      {
+        "language": "okkama",
+        "path": "./capabilities.code-snippets"
+      }
     ],
     "grammars": [
       {
@@ -200,6 +203,22 @@
                 "description": "Stop before the first statement."
               }
             }
+          },
+          "attach": {
+            "properties": {
+              "process": {
+                "type": [
+                  "number",
+                  "string"
+                ],
+                "description": "The process of a program that was started with `okkama debug --listen`. Without it the editor offers those that run."
+              },
+              "stopOnAttach": {
+                "type": "boolean",
+                "default": false,
+                "description": "Stop the program when the debugger has come."
+              }
+            }
           }
         },
         "initialConfigurations": [
@@ -240,6 +259,15 @@
               "request": "launch",
               "name": "Debug Blade Project",
               "project": "^\"\\${workspaceFolder}\""
+            }
+          },
+          {
+            "label": "Okkama: Attach",
+            "description": "Debug a program that was started with okkama debug --listen",
+            "body": {
+              "type": "okkama",
+              "request": "attach",
+              "name": "Attach to Okkama Program"
             }
           }
         ]

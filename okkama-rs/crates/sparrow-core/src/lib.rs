@@ -102,6 +102,8 @@ mod worker_emulated;
 mod worker_process;
 #[cfg(all(feature = "host", unix))]
 pub mod prefork;
+#[cfg(all(feature = "host", unix))]
+pub use host::peer;
 
 /// Machine stack of the VM thread (R2): deep recursion is bounded by this
 /// reservation; physical memory is committed only as frames are used. 1 GiB on

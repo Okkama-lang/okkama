@@ -1,7 +1,6 @@
 //! Messages of the Debug Adapter Protocol: `Content-Length: N`, an empty line and N bytes of JSON.
 
 use serde_json::{Value, json};
-use std::fs::File;
 use std::io::{BufRead, Read, Write};
 
 /// No client sends this much: a length above it, or headers above theirs, are not the protocol.
@@ -56,18 +55,37 @@ impl Request {
         }
         Some(Self { seq: message["seq"].as_i64()?, command: message["command"].as_str()?.to_string(), arguments: message["arguments"].take() })
     }
+
+    /// The request again, for another adapter.
+    pub fn message(&self) -> Value {
+        json!({ "seq": self.seq, "type": "request", "command": self.command, "arguments": self.arguments })
+    }
+}
+
+/// `body` with its header.
+pub fn framed(body: &Value) -> Vec<u8> {
+    let body = body.to_string();
+    format!("Content-Length: {}\r\n\r\n{body}", body.len()).into_bytes()
 }
 
 /// The client's end. What it does not take is lost: a client that is gone closes its requests too.
-#[derive(Debug)]
 pub struct Client {
-    output: File,
+    output: Option<Box<dyn Write + Send>>,
     sent: i64,
 }
 
 impl Client {
-    pub fn new(output: File) -> Self {
-        Self { output, sent: 0 }
+    pub fn new(output: impl Write + Send + 'static) -> Self {
+        Self { output: Some(Box::new(output)), sent: 0 }
+    }
+
+    /// What a program that runs without a debugger says goes nowhere.
+    pub fn nobody() -> Self {
+        Self { output: None, sent: 0 }
+    }
+
+    pub fn is_there(&self) -> bool {
+        self.output.is_some()
     }
 
     pub fn event(&mut self, name: &str, body: Value) {
@@ -85,11 +103,13 @@ impl Client {
         }));
     }
 
-    fn send(&mut self, mut message: Value) {
+    /// A message, as the next of this connection.
+    pub fn send(&mut self, mut message: Value) {
         self.sent += 1;
         message["seq"] = self.sent.into();
-        let body = message.to_string();
-        let _ = self.output.write_all(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+        if let Some(output) = &mut self.output {
+            let _ = output.write_all(&framed(&message));
+        }
     }
 }
 

@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (172)
+## Tags in one layer (173)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BAD_VALUE — other: `host.rs`
@@ -194,3 +194,4 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - TLS_TEST_CERTIFICATE — sparrow: `host/native_tls.rs`
 - TLS_TEST_KEY — sparrow: `host/native_tls.rs`
 - WORD_LIST — front: `syntax/token.rs`
+- XDG_RUNTIME_DIR — cli: `debug/endpoint.rs`

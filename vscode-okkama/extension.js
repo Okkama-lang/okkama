@@ -4,9 +4,10 @@ const childProcess = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const util = require("util");
 const vscode = require("vscode");
 const { LanguageClient } = require("vscode-languageclient/node");
-const { launchOf, projectLaunches, projectOf } = require("./debug");
+const { launchOf, programsOf, projectLaunches, projectOf } = require("./debug");
 
 let client;
 
@@ -131,6 +132,27 @@ function startDebugging(what, options) {
   };
 }
 
+/** The process of a program that waits for a debugger: the only one, or the one the user picks. */
+async function pickProcess() {
+  const command = serverPath(vscode.workspace.getConfiguration("okkama"));
+  let list;
+  try {
+    list = (await util.promisify(childProcess.execFile)(command, ["debug", "--list"], { timeout: 30000 })).stdout;
+  } catch (error) {
+    throw new Error(`${command} cannot attach to a program: update Okkama.`);
+  }
+  const programs = programsOf(list);
+  if (programs.length === 0) {
+    throw new Error("No program can be debugged now. Start one with: okkama debug --listen FILE");
+  }
+  if (programs.length === 1) {
+    return programs[0].process;
+  }
+  const items = programs.map(({ process, program }) => ({ label: path.basename(program), description: `${process}`, detail: program, process }));
+  const picked = await vscode.window.showQuickPick(items, { placeHolder: "Which program?", matchOnDescription: true });
+  return picked && picked.process;
+}
+
 const configurations = {
   /** F5 without a launch.json comes with an empty configuration. */
   resolveDebugConfiguration(folder, configuration) {
@@ -145,8 +167,17 @@ const configurations = {
     }
   },
 
-  /** What a launch leaves out: the project of its program, where it runs, and which app of several. */
+  /** What a launch leaves out: the project of its program, where it runs, and which app of several. And which program to attach to. */
   async resolveDebugConfigurationWithSubstitutedVariables(folder, configuration) {
+    if (configuration.request === "attach") {
+      try {
+        configuration.process = configuration.process || (await pickProcess());
+        return configuration.process ? configuration : undefined;
+      } catch (error) {
+        vscode.window.showErrorMessage(`Okkama: ${error.message}`);
+        return undefined;
+      }
+    }
     const program = [configuration.program].flat()[0];
     if (!configuration.project && typeof program === "string" && path.isAbsolute(program)) {
       configuration.project = projectOf(path.dirname(program));

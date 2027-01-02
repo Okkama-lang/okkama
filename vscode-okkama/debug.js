@@ -71,4 +71,10 @@ function projectLaunches(folder) {
   return apps.map(app => ({ ...BASE, name: `Debug ${app}`, project: folder, app }));
 }
 
-module.exports = { launchOf, projectLaunches, projectOf, appsOf };
+/** The programs that `okkama debug --list` names, one on a line: its process and its path. */
+function programsOf(list) {
+  const lines = list.split("\n").map(line => /^(\d+) (.*)$/.exec(line));
+  return lines.filter(Boolean).map(([, process, program]) => ({ process: Number(process), program }));
+}
+
+module.exports = { launchOf, projectLaunches, projectOf, appsOf, programsOf };

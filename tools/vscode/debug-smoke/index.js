@@ -1,6 +1,7 @@
 // Runs inside VS Code (tools/vscode/debug-smoke.py) against the installed extension: what a user does with F5.
 
 const assert = require("assert");
+const childProcess = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const vscode = require("vscode");
@@ -104,6 +105,31 @@ async function check(root) {
   await open(main);
   await vscode.commands.executeCommand("okkama.runFile");
   assert.strictEqual((await event("exited")).body.exitCode, 0);
+  await event("terminated");
+
+  // A program of its own terminal (#1877): it waits for the editor, stops for it, and goes on when the editor leaves.
+  await new Promise(resolve => setTimeout(resolve, 500));
+  const config = vscode.workspace.getConfiguration("okkama");
+  const env = config.get("stdlibPath") ? { ...process.env, OKKAMA_STDLIB_DIR: config.get("stdlibPath") } : process.env;
+  const program = childProcess.spawn(config.get("serverPath"), ["debug", "--listen", "--wait", main, "two"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    let [output, errors] = ["", ""];
+    program.stdout.on("data", text => (output += text));
+    const waits = new Promise((resolve, reject) => {
+      program.stderr.on("data", text => (errors += text).includes("waits for a debugger") && resolve());
+      program.on("exit", () => reject(new Error(`the program does not wait: ${errors}`)));
+    });
+    const ended = new Promise(resolve => program.on("close", resolve));
+    await waits;
+    assert(await vscode.debug.startDebugging(undefined, { type: "okkama", request: "attach", name: "Attach", process: program.pid }));
+    assert.strictEqual((await stopped("breakpoint", 6)).count, "2");
+    assert.strictEqual(output, "");
+    await vscode.commands.executeCommand("workbench.action.debug.stop");
+    assert.strictEqual(await ended, 0, errors);
+    assert.strictEqual(output, "500 two\n");
+  } finally {
+    program.kill();
+  }
 }
 
 exports.run = async () => {

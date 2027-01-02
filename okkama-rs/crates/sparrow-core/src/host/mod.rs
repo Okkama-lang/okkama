@@ -83,6 +83,8 @@ pub(crate) mod native_udp;
 pub(crate) mod native_unix;
 #[cfg(all(unix, feature = "host"))]
 pub(crate) mod native_watch;
+#[cfg(all(unix, feature = "host"))]
+pub mod peer;
 #[cfg(feature = "host")]
 pub(crate) mod path_syntax;
 #[cfg(all(unix, feature = "host"))]

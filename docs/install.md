@@ -146,7 +146,8 @@ The [`vscode-okkama`](../vscode-okkama/) extension (VS Code 1.91+)
 provides highlighting and the
 `okkama lsp` language server — diagnostics, completion, signatures,
 references, rename and formatting — and a debugger: **F5** runs a program, its
-tests or a Blade project with breakpoints, steps and variables. Install it from the
+tests or a Blade project with breakpoints, steps and variables, and can attach
+to a program started with `okkama debug --listen`. Install it from the
 [Marketplace](https://marketplace.visualstudio.com/items?itemName=Okkama-lang.okkama-vscode)
 (`code --install-extension Okkama-lang.okkama-vscode`). Each GitHub release also
 carries it as `okkama-vscode-<version>.vsix` (**Extensions: Install from

@@ -83,7 +83,7 @@ USAGE:
     okkama lint <FILE>...
     okkama man [MODULE [NAME | NAME.ACTION] | -k QUERY | --all] [--format FORMAT]
     okkama lsp
-    okkama debug [-t] <FILE> [FILE.ok...] [ARGS...] | okkama debug --dap
+    okkama debug [-t] <FILE> [FILE.ok...] [ARGS...] | okkama debug --attach [PROCESS] | okkama debug --dap
     okkama repl
     okkama env
     okkama ext declare LIB

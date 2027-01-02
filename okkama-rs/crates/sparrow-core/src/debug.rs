@@ -277,6 +277,8 @@ struct Signals {
     /// `breakpoints` has a set the run has not taken.
     changed: AtomicBool,
     breakpoints: Mutex<Vec<(u32, u32)>>,
+    /// A step that has not ended is nobody's. Seen with `changed`.
+    forget: AtomicBool,
 }
 
 /// The run's end, for `run_held`.
@@ -375,6 +377,13 @@ impl Session {
     /// Stop at the next place, or where the program only waits. Inside a native call nothing happens until it returns.
     pub fn pause(&self) {
         self.signals.pause.store(true, Ordering::Release);
+    }
+
+    /// Nobody waits any more for a pause or a step that was asked for.
+    pub fn forget(&self) {
+        self.signals.pause.store(false, Ordering::Release);
+        self.signals.forget.store(true, Ordering::Release);
+        self.signals.changed.store(true, Ordering::Release);
     }
 
     /// The run stops before these instructions, each a function and a place of it, and no longer at those of the last call. It
@@ -564,6 +573,9 @@ impl Hold {
             return After::End;
         }
         if self.signals.changed.swap(false, Ordering::AcqRel) {
+            if self.signals.forget.swap(false, Ordering::AcqRel) {
+                self.step = None;
+            }
             self.take_breakpoints();
         }
         let Function { marks, stops } = &self.functions[at.function as usize];
@@ -689,6 +701,7 @@ impl Hold {
     /// Tell the debugger of `stop` and answer its questions; the way the run goes on, in which task, or `None` when it ends.
     fn waits(&mut self, stop: Stop, stopped: &Stopped<'_>) -> Option<(Option<u64>, Way)> {
         self.signals.pause.store(false, Ordering::Release);
+        self.signals.forget.store(false, Ordering::Release);
         self.step = None;
         self.number += 1;
         self.stops.send(Stop { number: self.number, ..stop }).ok()?;

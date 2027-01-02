@@ -130,6 +130,12 @@ impl Launch {
         Ok(launch)
     }
 
+    /// What a list of programs calls it: its first file, or its project.
+    pub fn name(&self) -> String {
+        let named = self.files.first().map(Path::new).or(self.project.as_deref()).unwrap_or(Path::new(""));
+        std::path::absolute(named).unwrap_or_else(|_| named.to_path_buf()).to_string_lossy().into_owned()
+    }
+
     /// The program, built for a debugger. The process goes to its directory and has its input; what the work prints goes where the
     /// program's own output does.
     pub fn build(mut self) -> Result<Built, String> {

@@ -7,6 +7,7 @@
 - Breakpoints take conditions, hit counts, log messages and names of actions; Watch, hovers and the Debug Console work out expressions
   without running the program (#1873, #1874).
 - Call Stack shows each async task with the actions that wait for each other (#1876).
+- Attach to a program that runs: start it with `okkama debug --listen`, and use an `attach` configuration (#1877).
 
 ## 0.15.6
 

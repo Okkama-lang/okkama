@@ -86,7 +86,7 @@ def main():
     if answer != "ok":
         print(f"debug-smoke: {answer}", file=sys.stderr)
         return 1
-    print("debug-smoke: F5 works")
+    print("debug-smoke: F5 and attach work")
     return 0
 
 

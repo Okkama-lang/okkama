@@ -60,6 +60,10 @@ every command, so the rest is lowered too and then dropped. A file without `main
 - A breakpoint in std is refused: std is in the stack, and a debugger does not stop there. A launch whose program is a file of std shows that file.
 - A task is what `spawn` made, or the program itself (#1876). Who spawned it is not in its stack, even while it runs its beginning: nobody there waits for it. What
   std runs in between (drivers in Rust) is left out. A program whose tasks all wait stops in `main`.
+- Only a program that was started with `okkama debug --listen` can be attached to (#1877): code of `okkama run` has no stops. It is found by a Unix socket in a directory
+  only its user may enter, and each side asks the system who the other is. There is no network socket and no option for one: from another machine, `ssh`.
+- A debugger that leaves, or is gone, lets the program go on without breakpoints; only `terminateDebuggee` or `terminate` ends it. One debugger at a time. One that does not
+  read for 5 seconds has left. What the program writes stays in its own terminal.
 - All tasks stop together, and one cannot be held while others go on: they share one thread of execution, so a held one would only change the order of
   events. A step stays in its task; past the task's end it goes on where the task is awaited, and when nobody waits, at the next place of any task.
 - Time and sockets go on while a program is stopped, so a timer that was due fires when it goes on.

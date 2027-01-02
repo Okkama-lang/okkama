@@ -5,7 +5,7 @@
 //! interrupt is for the debugger too. The adapter is in a process group of its own and does not hear it; here every thread blocks the
 //! signal and one waits for it.
 
-use super::{RAISED, UNCAUGHT, wire};
+use super::{RAISED, UNCAUGHT, endpoint, launch::Launch, wire};
 use crate::repl::Input;
 use nix::sys::signal::{SigSet, Signal};
 use serde_json::{Value, json};
@@ -51,14 +51,33 @@ enum Heard {
 
 /// `okkama debug ARGS`; the error is about the arguments.
 pub fn run(args: &[String]) -> Result<ExitCode, String> {
-    let launch = launch(args)?;
-    super::launch::Launch::read(&launch).map_err(|why| why.replace('`', ""))?;
+    let (launch, attached) = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["--list"] => {
+            let lines: Vec<String> = endpoint::all().iter().map(|found| format!("{} {}\n", found.process, found.program)).collect();
+            let _ = std::io::stdout().write_all(lines.concat().as_bytes());
+            return Ok(ExitCode::SUCCESS);
+        }
+        ["--attach"] => (json!({ "stopOnAttach": true }), true),
+        ["--attach", process] if process.parse::<u32>().is_ok() => (json!({ "stopOnAttach": true, "process": process }), true),
+        ["--attach", ..] => return Err("--attach takes the number of one process: `okkama debug --list` shows those that can be debugged".to_string()),
+        ["--list", ..] => return Err("--list takes nothing".to_string()),
+        _ => (launch(args)?, false),
+    };
+    if !attached {
+        let read = Launch::read(&launch).map_err(|why| why.replace('`', ""))?;
+        if launch["listen"] == true {
+            return Ok(super::listen(read, launch["wait"] == true));
+        }
+        if launch["wait"] == true {
+            return Err("--wait goes with --listen".to_string());
+        }
+    }
     let (sender, heard) = channel();
     let busy = Arc::new(AtomicBool::new(true));
     let input = Input::new(".okkama_debug_history");
     listen(sender.clone(), busy.clone(), input.is_terminal()).map_err(|error| format!("cannot wait for an interrupt: {error}"))?;
     let mut terminal = Terminal {
-        launch, sender, heard, busy, adapter: None, started: 0, late: VecDeque::new(), stop: None, breakpoints: Vec::new(), numbered: 0,
+        launch, attached, sender, heard, busy, adapter: None, started: 0, late: VecDeque::new(), stop: None, breakpoints: Vec::new(), numbered: 0,
         filters: json!({ "filters": [UNCAUGHT] }), sources: HashMap::new(), open: false, told: false, code: 0,
     };
     Ok(ExitCode::from(terminal.serve(input)))
@@ -74,6 +93,11 @@ fn launch(args: &[String]) -> Result<Value, String> {
         match option.as_str() {
             "-t" | "--tests" => {
                 launch["tests"] = true.into();
+                rest = tail;
+                continue;
+            }
+            "--listen" | "--wait" => {
+                launch[&option[2..]] = true.into();
                 rest = tail;
                 continue;
             }
@@ -172,7 +196,10 @@ struct Stopped {
 }
 
 struct Terminal {
+    /// The arguments of `launch`, or of `attach`.
     launch: Value,
+    /// The program is not the debugger's own: it was there before, and goes on after.
+    attached: bool,
     sender: Sender<Heard>,
     heard: Receiver<Heard>,
     /// A command is being carried out.
@@ -198,6 +225,7 @@ type Done<T> = Result<T, String>;
 
 const ENDED: &str = "The program does not run: `run` starts it.";
 const GONE: &str = "The debugger has ended.";
+const LEFT: &str = "The program goes on without the debugger.";
 
 impl Terminal {
     fn serve(&mut self, mut input: Input) -> u8 {
@@ -243,6 +271,7 @@ impl Terminal {
                 "t" | "tasks" => self.tasks(),
                 "task" => self.task(rest),
                 "e" | "errors" => self.errors(rest),
+                "r" | "run" if self.attached => Err("Only a program that the debugger has started can be started again.".to_string()),
                 "r" | "run" => self.start(),
                 "h" | "help" | "?" => {
                     self.say(COMMANDS.trim_end());
@@ -254,8 +283,15 @@ impl Terminal {
             if let Err(why) = done {
                 self.say(&why);
             }
+            if self.attached && self.adapter.is_none() {
+                input.save();
+                return self.code;
+            }
         }
         input.save();
+        if self.attached {
+            self.say(LEFT);
+        }
         self.leave();
         self.code
     }
@@ -289,11 +325,11 @@ impl Terminal {
             let _ = sender.send(Heard::Gone(number));
         });
         self.ask("initialize", json!({ "adapterID": "okkama" }))?;
-        if let Err(why) = self.ask("launch", self.launch.clone()) {
+        if let Err(why) = self.ask(if self.attached { "attach" } else { "launch" }, self.launch.clone()) {
             self.leave();
             self.code = 1;
             // The report of what does not compile has been printed, and this is its first line.
-            return Err(if self.told { "The program cannot be debugged.".to_string() } else { why });
+            return Err(if self.told && !self.attached { "The program cannot be debugged.".to_string() } else { why });
         }
         let filters = self.filters.clone();
         self.ask("setExceptionBreakpoints", filters)?;
@@ -309,7 +345,8 @@ impl Terminal {
             }
         }
         self.ask("configurationDone", json!({}))?;
-        self.wait()
+        // One that runs is asked to stop.
+        self.wait(self.attached.then_some(false))
     }
 
     fn leave(&mut self) {
@@ -362,8 +399,8 @@ impl Terminal {
     fn send(&mut self, command: &str, arguments: Value) -> Done<i64> {
         let adapter = self.adapter.as_mut().ok_or(ENDED)?;
         adapter.sent += 1;
-        let body = json!({ "seq": adapter.sent, "type": "request", "command": command, "arguments": arguments }).to_string();
-        adapter.input.write_all(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).map_err(|_| GONE)?;
+        let message = json!({ "seq": adapter.sent, "type": "request", "command": command, "arguments": arguments });
+        adapter.input.write_all(&wire::framed(&message)).map_err(|_| GONE)?;
         Ok(adapter.sent)
     }
 
@@ -390,13 +427,11 @@ impl Terminal {
         let task = self.stop.as_ref().ok_or(ENDED)?.task.clone();
         self.ask(way, json!({ "threadId": task }))?;
         self.stop = None;
-        self.wait()
+        self.wait(None)
     }
 
-    /// Until the program stops or ends.
-    fn wait(&mut self) -> Done<()> {
-        // Whether the user has been told that it takes long.
-        let mut pausing = None;
+    /// Until the program stops or ends. `pausing`: it has been asked to stop, and whether the user has been told that it takes long.
+    fn wait(&mut self, mut pausing: Option<bool>) -> Done<()> {
         loop {
             while let Some(event) = self.late.pop_front() {
                 match event["event"].as_str() {
@@ -422,7 +457,8 @@ impl Terminal {
                     Ok(heard) => heard,
                     Err(_) => {
                         pausing = Some(true);
-                        self.say("The program is in a call that cannot be interrupted, and stops after it. Ctrl-C ends the program.");
+                        let then = if self.attached { "leaves" } else { "ends" };
+                        self.say(&format!("The program is in a call that cannot be interrupted, and stops after it. Ctrl-C {then} the program."));
                         continue;
                     }
                 },
@@ -431,7 +467,7 @@ impl Terminal {
                 if pausing.is_some() {
                     self.leave();
                     self.code = INTERRUPTED;
-                    self.say("The program was ended.");
+                    self.say(if self.attached { LEFT } else { "The program was ended." });
                     return Ok(());
                 }
                 pausing = Some(false);
