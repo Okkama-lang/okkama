@@ -2398,6 +2398,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   nothing (#1957). For CI, and for a project that commits `pkg/`.
 - `blade tree` shows what the project, or one app of it, depends on, and `blade why NAME` who asks for a package, for which version, and
   whether `blade.lock` keeps a higher one (#1961, #1962).
+- `blade outdated` asks the repositories which packages have newer versions and changes nothing (#1963). `blade update` still chooses the
+  lowest versions that meet every minimum, and its help says so.
 - A package that does not parse is refused with the compiler's message: the file, the line, the column and what to write instead, and the
   way the project came to the package (#1958). Before, the message was `src/bad.ok has syntax errors`.
 - Blade says that a package in `pkg/` was changed by hand, and in which file, each time it builds with it (#1950). The change is used and

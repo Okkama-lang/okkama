@@ -4887,7 +4887,9 @@ without `blade.toml` is installed with a generated one (`[module] name` and
   already matches it, otherwise by the locked commits); without `blade.lock`
   it resolves the dependencies and writes one; `blade sync --check` only says
   whether everything is as `blade sync` leaves it, for CI;
-- `blade update [NAME…]` resolves the named packages again, or all of them;
+- `blade update [NAME…]` resolves the named packages again, or all of them, to
+  the lowest versions that meet every minimum; `blade outdated` asks the
+  repositories for newer ones, and `blade add` with another `MIN` takes one;
 - `blade remove NAME` drops a dependency and what only it needed;
 - `blade tree [APP]` shows what the project, or one app of it, depends on, and
   `blade why NAME` who asks for a package and for which version;

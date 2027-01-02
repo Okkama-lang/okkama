@@ -525,6 +525,38 @@ pub fn verify(root: &Path) -> Result<(), String> {
     if lines.is_empty() { Ok(()) } else { Err(format!("{PKG}/ does not match {LOCK}:\n  {}", lines.join("\n  "))) }
 }
 
+/// `blade outdated` (#1963): the releases of the installed packages that are newer than what is installed, one line a package, and
+/// the sources that did not answer. Only asks the repositories for their tags. A package from a directory has the one version it has.
+pub fn newer(root: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+    check_installed(root, None)?;
+    let lock = Lock::read(root)?;
+    let packages: Vec<_> = lock.packages.iter().filter_map(|(name, locked)| Some((name, locked.version, locked.source.strip_prefix("git+")?))).collect();
+    let (next, found) = (std::sync::atomic::AtomicUsize::new(0), std::sync::Mutex::new(BTreeMap::new()));
+    let ask = || {
+        while let Some((name, version, url)) = packages.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            let tags = check_git_url(url).and_then(|()| remote_tags(url));
+            found.lock().expect("newer versions").insert(*name, (*version, tags));
+        }
+    };
+    // Waiting for a server, not work: a few at a time whatever the processors are.
+    std::thread::scope(|scope| (0..packages.len().min(8)).for_each(|_| drop(scope.spawn(ask))));
+    let (mut lines, mut silent) = (Vec::new(), Vec::new());
+    for (name, (version, tags)) in found.into_inner().expect("newer versions") {
+        match tags {
+            Err(error) => silent.push(format!("{name}: {error}")),
+            Ok(tags) => {
+                let same = tags.keys().filter(|tag| tag.major == version.major && **tag > version).max();
+                let other = tags.keys().filter(|tag| tag.major > version.major).max();
+                let newer: Vec<String> = same.map(Version::to_string).into_iter().chain(other.map(|tag| format!("{tag} (another major)"))).collect();
+                if !newer.is_empty() {
+                    lines.push(format!("{name} {version} → {}", newer.join(", ")));
+                }
+            }
+        }
+    }
+    Ok((lines, silent))
+}
+
 /// Locked packages that nothing requires any more.
 fn unrequired(lock: &Lock, required: &BTreeSet<String>, lines: &mut Vec<String>) {
     for name in lock

@@ -35,8 +35,13 @@ USAGE:
                                      blade sync leaves them, and if not, what
                                      differs (exit code 2); writes, fetches and
                                      runs nothing
-    blade update [NAME...]           resolve NAMEs again, the others staying where
-                                     they are; without NAME, everything
+    blade update [NAME...]           choose the versions of NAMEs again, the others
+                                     staying where they are; without NAME, of
+                                     everything: the lowest that meet every
+                                     minimum, not the newest
+    blade outdated                   ask the repositories which packages have newer
+                                     versions; changes nothing (to take one:
+                                     blade add NAME GIT MIN)
     blade remove NAME                drop a dependency (from [dependencies] and
                                      every app) and what only it needed
     blade tree [APP]                 show what the project, or one app of it,
@@ -139,6 +144,10 @@ struct CommandNew {
 
 struct CommandAdd {
     args: Vec<String>,
+}
+
+struct CommandOutdated {
+    args: Vec<String>
 }
 
 struct CommandTree {
@@ -299,6 +308,25 @@ fn show(lines: Result<Vec<String>, String>) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(error) => failure(&error),
+    }
+}
+
+impl Command for CommandOutdated {
+    fn execute(&self) -> ExitCode {
+        if !self.args.is_empty() {
+            return failure("usage: blade outdated");
+        }
+        match project_root().and_then(|root| install::newer(&root)) {
+            Ok((lines, silent)) => {
+                if !lines.is_empty() {
+                    println!("{}", lines.join("\n"));
+                } else if silent.is_empty() {
+                    println!("no newer versions");
+                }
+                if silent.is_empty() { ExitCode::SUCCESS } else { failure(&silent.join("\nblade: ")) }
+            }
+            Err(error) => failure(&error),
+        }
     }
 }
 
@@ -617,6 +645,7 @@ impl Cli {
             Some("new")                           => Box::new(CommandNew::new(args)),
             Some("add")                           => Box::new(CommandAdd { args }),
             Some("sync")                          => Box::new(CommandSync { args }),
+            Some("outdated")                      => Box::new(CommandOutdated { args }),
             Some("tree")                          => Box::new(CommandTree { args }),
             Some("why")                           => Box::new(CommandWhy { args }),
             Some("remove")                        => Box::new(CommandRemove { args }),

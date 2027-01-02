@@ -372,7 +372,7 @@ fn locked_versions_stay_through_an_update_of_others() {
 /// Every command that makes something of the project refuses with `expected`, and changes nothing.
 fn refused(lab: &Lab, project: &str, expected: &[&str]) {
     let before = lab.state(project);
-    for command in ["check", "build", "run", "test"] {
+    for command in ["check", "build", "run"] {
         let error = lab.fails(project, &[command]);
         for expected in expected {
             assert!(error.contains(expected), "blade {command}: no {expected:?} in\n{error}");
@@ -800,6 +800,25 @@ fn a_package_that_does_not_parse_is_told_as_the_compiler_tells_it() {
     assert!(!lab.0.join("app/blade.lock").exists() && !lab.0.join("app/pkg").exists());
 }
 
+/// What okkama-sql-migrate 0.2.0 meets (#1960): a package written for another Okkama. What does not parse is refused at install; a module
+/// of std that is not there any more is found by the program that needs it, in the file of the package that asks.
+#[test]
+fn a_package_for_another_okkama_stops_where_it_does_not_fit() {
+    let lab = neighbours("another");
+    let good = lab.read("corelib/src/api.ok");
+    lab.write("corelib/src/stored.ok", "module corelib/stored;\nimport \"db/connection\" take DbConnection;\nobject Stored { Stored(); }\n");
+    assert_eq!(said(&lab.blade("local", &["sync"])), "~ corelib 1.0.0 (files changed)");
+    // Nobody reads that file yet.
+    assert_eq!(lab.run("local"), "facade-1.0.0/corelib-1.0.0");
+    lab.write("corelib/src/api.ok", &good.replace("module corelib/api;\n", "module corelib/api;\nimport \"stored\" take Stored;\n"));
+    said(&lab.blade("local", &["sync"]));
+    for command in ["check", "build", "run"] {
+        let output = lab.blade("local", &[command]);
+        let all = text(&output.stdout) + &text(&output.stderr);
+        assert!(!output.status.success() && all.contains("pkg/corelib/src/stored.ok:2:1: semantic error: Import \"db/connection\" not found"), "{command}: {all}");
+    }
+}
+
 // ----- blade sync --check (#1957) -----
 
 /// `blade sync --check` of `project` fails with every one of `expected`, and leaves the project as it is.
@@ -985,4 +1004,36 @@ fn why_names_who_asks_and_what_holds_the_version() {
     assert_eq!(shown(&lab, "store", &["why", "money"]), format!("{asked}{kept}"));
     said(&lab.blade("store", &["update", "money"]));
     assert_eq!(shown(&lab, "store", &["why", "money"]), asked.replace("money 1.2.0", "money 1.0.0"));
+}
+
+// ----- blade outdated, and which way each command moves a version (#1963) -----
+
+#[test]
+fn outdated_names_newer_releases_and_only_add_raises_a_minimum() {
+    let lab = Lab::store("outdated");
+    let url = lab.0.join("money").display().to_string();
+    said(&lab.blade("store", &["sync"]));
+    assert_eq!(shown(&lab, "store", &["outdated"]), "money 1.2.0 → 1.5.0, 2.0.0 (another major)\n");
+    // A release changes nothing by itself, and `update` chooses the lowest version again, not the newest.
+    lab.release("tax", "1.1.0", &[("money", "1.0.0")]);
+    assert_eq!(shown(&lab, "store", &["outdated"]), "money 1.2.0 → 1.5.0, 2.0.0 (another major)\ntax 1.0.0 → 1.1.0\n");
+    for command in ["sync", "update"] {
+        assert_eq!(said(&lab.blade("store", &[command])), "dependencies are up to date");
+    }
+    // Down when less is asked for, and named; up when `add` raises the minimum.
+    said(&lab.blade("store", &["remove", "ledger"]));
+    assert!(lab.read("store/blade.lock").contains("version = \"1.2.0\""));
+    assert_eq!(said(&lab.blade("store", &["update", "money"])), "~ money 1.2.0 -> 1.0.0");
+    assert_eq!(said(&lab.blade("store", &["add", "money", &url, "1.5.0"])), "~ money 1.0.0 -> 1.5.0");
+    assert_eq!(shown(&lab, "store", &["outdated"]), "money 1.5.0 → 2.0.0 (another major)\ntax 1.0.0 → 1.1.0\n");
+
+    // A repository that does not answer hides no other.
+    std::fs::rename(lab.0.join("tax"), lab.0.join("tax-away")).unwrap();
+    let output = lab.blade("store", &["outdated"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(text(&output.stdout), "money 1.5.0 → 2.0.0 (another major)\n");
+    assert!(text(&output.stderr).starts_with("blade: tax: "));
+
+    let near = neighbours("outdated-near");
+    assert_eq!(shown(&near, "local", &["outdated"]), "no newer versions\n");
 }

@@ -19386,6 +19386,17 @@ Here `ledger` is what holds `money` at 1.2.0. When nothing holds it there any
 more, `blade why` says that too: the lock keeps the version until
 `blade update money`.
 
+That is the way down. The way up starts with what there is: `blade outdated`
+asks the repositories for their tags and changes nothing.
+
+```
+$ blade outdated
+money 1.2.0 → 1.5.0, 2.0.0 (another major)
+```
+
+`blade update` takes none of these, because 1.2.0 still meets every minimum;
+`blade add money URL 1.5.0` raises the minimum and does.
+
 ### The lock and sync
 
 `blade.lock` records each installed package: version, source, the git commit

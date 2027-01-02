@@ -1,5 +1,12 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## No Okkama version in `blade.toml` for now (#1959, #1960, 2027-01-02; settled by me)
+
+- okkama-sql-migrate 0.2.0 works with Okkama 0.12.9 and not with develop: `cap` is `shows`, `db/connection` is in `db`. A lowest version in its manifest would not have
+  said so: an author knows the Okkama a package was tried with, not the one that will break it. An upper bound would refuse packages that work.
+- So nothing is declared. What does not parse is refused at install with the compiler's message and the chain to the package (#1958); a missing module of std is
+  named in the package's file by `blade check`. A lowest version comes up again when std is stable and packages start to need something new in it.
+
 ## `blade tree` and `blade why` show what is installed (#1961, #1962, 2027-01-02; settled by me)
 
 - They answer only for a project whose `blade.toml`, `blade.lock` and `pkg/` agree, and otherwise say what to run, as a build does: a tree of a stale lock would
@@ -8,6 +15,8 @@
   bounded by the number of dependencies, and packages that ask for each other end.
 - `why` does not guess how the lock came to a version above what is asked: it names the two ways there are. The lock keeps no history for it.
 - No JSON, filters or depth limit until somebody needs them.
+- `blade outdated` (#1963) is the one command that asks the network and changes nothing. `update` keeps its meaning, the lowest versions that fit; only `add` raises
+  a minimum. Packages from directories have one version and are not listed.
 
 ## What files a package has (#1953, #1954, 2027-01-02)
 
