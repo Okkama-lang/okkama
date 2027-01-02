@@ -84,11 +84,25 @@ impl Editor {
 
     pub fn message(&mut self) -> Value {
         let message = self.messages.recv_timeout(LIMIT).unwrap_or_else(|error| panic!("no message: {error}, output {:?}", self.output));
+        self.keep_output(&message);
+        message
+    }
+
+    /// Takes what has come already, without waiting.
+    pub fn heard(&mut self) {
+        while let Ok(message) = self.messages.try_recv() {
+            self.keep_output(&message);
+            if message["event"] != "output" {
+                self.events.push_back(message);
+            }
+        }
+    }
+
+    fn keep_output(&mut self, message: &Value) {
         if message["event"] == "output" {
             let body = &message["body"];
             self.output.entry(body["category"].as_str().unwrap().to_string()).or_default().push_str(body["output"].as_str().unwrap());
         }
-        message
     }
 
     pub fn answer(&mut self, request: i64) -> Result<Value, String> {

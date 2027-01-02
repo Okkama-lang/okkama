@@ -344,7 +344,10 @@ fn a_pause_in_a_native_call_comes_after_it() {
     let (main, pipe) = folder.blocking();
     let (mut editor, mut writer) = Editor::blocked(&main, &pipe);
     editor.go("pause");
-    assert!(editor.messages.recv_timeout(Duration::from_millis(200)).is_err(), "it is not stopped");
+    // The end of the line it has written may still come.
+    std::thread::sleep(Duration::from_millis(200));
+    editor.heard();
+    assert!(editor.events.is_empty(), "it is not stopped: {:?}", editor.events);
     assert!(editor.tries("stackTrace", json!({ "threadId": 1 })).is_err());
     writer.write_all(b"told").unwrap();
     drop(writer);
