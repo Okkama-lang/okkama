@@ -58,6 +58,11 @@ every command, so the rest is lowered too and then dropped. A file without `main
 - A pause of a program about to go on finds it at a place: the scheduler asks the debugger after its wait, not before. Inside a native call a pause stays
   pending, and no stop is reported before the call returns.
 - A debugged program has one process: `Prefork` with more is refused with that reason. Worker processes run as usual and are not debugged.
+- An error that arises stops the run once (#1869): in the first action on its way that is shown, so an error of a file or a number stops at the call of std
+  and one that std catches itself does not stop. `throw error` in a `catch` is another error. A cancelled task and a skipped test are none.
+- Its text is the value, `Bad.low(3)`: `Error.text` is an action of the program and does not run while it is stopped. At the end it has run, and its text is shown.
+- An uncaught error stops the run after its end, when everything is destroyed: with the stack of the report, and no variables. Causes and failures of a
+  cleanup are in the report, which comes with the exit, the same as of `okkama run`. On by default; the filter for every error is off.
 - P0 keeps the metadata in memory. Attach, several processes, JIT and recording are in the Backlog.
 
 ## `run` and `build` leave out the imports of tests (#1934, 2027-01-01)

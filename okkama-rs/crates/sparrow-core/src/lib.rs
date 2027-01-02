@@ -225,7 +225,13 @@ pub fn run_held(
         let mut runtime = configured_runtime(program, arguments, false, worker_command, limits)?;
         runtime.use_engine(Engine::Interpreter);
         runtime.hold(Box::new(hold));
-        Ok(execute(&mut runtime).map_err(|failure| *failure))
+        let result = execute(&mut runtime);
+        if let (Err(failure), Some(mut hold)) = (&result, runtime.release())
+            && let (_, Some(uncaught)) = &**failure
+        {
+            hold.ends(uncaught, &runtime);
+        }
+        Ok(result.map_err(|failure| *failure))
     })
 }
 
@@ -836,7 +842,14 @@ fn test_program(
         }
         let outcome = runtime.run_function(function.0 as usize, stack_bytes());
         #[cfg(not(target_family = "wasm"))]
-        setup.hold.replace(runtime.release());
+        {
+            let mut hold = runtime.release();
+            let skipped = runtime.host.as_ref().is_some_and(|host| host.test_skipped.is_some());
+            if let (Err(_), false, Some(hold), Some(uncaught)) = (&outcome, skipped, &mut hold, &runtime.uncaught) {
+                hold.ends(uncaught, &runtime);
+            }
+            setup.hold.replace(hold);
+        }
         // `SPARROW_CORE_STATS` counts each test's runtime as well (#555).
         if let Some(report) = runtime.stats_report() {
             eprint!("{report}");

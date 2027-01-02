@@ -56,7 +56,7 @@
 
 ## #1859 — the debugger: the plan and the expected stops (2027-01-01)
 
-- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. Next ticket: #1869.
+- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. Next ticket: #1872.
 - #1862: `okkama-cli/tests/debugger/`, a program with named lines and a `.steps` file for each case: what a user does, where the program stops, the stack
   and the variables. The format stands in `tests/debugger.rs`, which keeps the files sound and runs the programs with and without passes. The
   speed before any change is in `okkama-docs/benchmarks/debugger-baseline-2027-01-01.json`.
@@ -77,6 +77,9 @@
   Tests: `okkama-cli/tests/debugger_session.rs`.
 - #1867, a program that waits: when no task is ready, `schedule_until` (`tasks.rs`) asks the hold after each `wait_external` (`Runtime::idles`, `Hold::idles`);
   a held run wakes every `INTERRUPT_LOOK` for it, as an interruptible one does. The stop has no frames, and the adapter shows one label in their place.
+- #1869, errors: `Session::errors(raised, uncaught)`. `interp::unwind` asks the hold at each activation an error reaches (`Hold::meets`, then `raised`), before
+  any handler; `run_held` and `run_tests_held` call `Hold::ends` once the run is over, with the `Uncaught` the report is made of. `Stop::error` has the
+  type and the text. The adapter offers the two as filters and answers `exceptionInfo`.
 - #1866, breakpoints and steps: `commands::debugger::Debugged` (compiler) works out for each shown function its `okkama_sparrow::stops::Stops`, resolves
   a breakpoint on a line (`At`, or `Nowhere` with the reason), and names the actions and lines of a stack. `Session::breakpoints` replaces the whole
   set while the program runs; `Session::go(number, Way::{On, Into, Over, Out})`. The step itself lives in `Hold` (`looks`, `left`, `parks`, `arrive`), so the VM

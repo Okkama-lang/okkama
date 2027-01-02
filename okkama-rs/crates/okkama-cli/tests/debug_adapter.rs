@@ -47,7 +47,13 @@ impl Editor {
         let input = child.stdin.take();
         let mut editor = Self { child, input, messages, sent: 0, events: VecDeque::new(), output: HashMap::new() };
         let capabilities = editor.ask("initialize", json!({ "adapterID": "okkama", "linesStartAt1": true, "columnsStartAt1": true }));
-        assert_eq!(capabilities, json!({ "supportsConfigurationDoneRequest": true, "supportsTerminateRequest": true }));
+        for able in ["supportsConfigurationDoneRequest", "supportsTerminateRequest", "supportsExceptionInfoRequest"] {
+            assert_eq!(capabilities[able], true, "{able}");
+        }
+        let filters: Vec<_> = capabilities["exceptionBreakpointFilters"].as_array().unwrap().iter().map(|filter| {
+            (filter["filter"].as_str().unwrap(), filter["default"] == true)
+        }).collect();
+        assert_eq!(filters, [("raised", false), ("uncaught", true)]);
         editor
     }
 
@@ -116,6 +122,12 @@ impl Editor {
     fn stop(&mut self, reason: &str) {
         let body = self.event("stopped");
         assert_eq!(body, json!({ "reason": reason, "threadId": 1, "allThreadsStopped": true }));
+    }
+
+    /// It stops at an error of type `ty`.
+    fn fails(&mut self, what: &str, ty: &str) {
+        let body = self.event("stopped");
+        assert_eq!(body, json!({ "reason": "exception", "description": what, "text": ty, "threadId": 1, "allThreadsStopped": true }));
     }
 
     /// Set breakpoints: for each line, the one it is on, or why it is nowhere.
@@ -404,6 +416,22 @@ async main() is int {
 }
 ";
 
+impl Editor {
+    /// Pause the program until it only waits: after its last output it may still be on its way there. The stack.
+    fn waits(&mut self) -> Vec<Value> {
+        loop {
+            self.go("pause");
+            self.stop("pause");
+            let frames = self.frames();
+            if frames[0]["presentationHint"] == "label" {
+                assert_eq!(frames.len(), 1);
+                return frames;
+            }
+            self.go("continue");
+        }
+    }
+}
+
 /// A program whose tasks all wait stops too: it has no line, and says so.
 #[test]
 fn a_waiting_program_pauses() {
@@ -411,10 +439,7 @@ fn a_waiting_program_pauses() {
     let main = folder.file("main.ok", WAIT);
     let mut editor = Editor::running(&main, "begun");
     for _ in 0..2 {
-        editor.go("pause");
-        editor.stop("pause");
-        let frames = editor.frames();
-        assert_eq!(frames.len(), 1);
+        let frames = editor.waits();
         let id = frames[0]["id"].clone();
         assert_eq!(frames[0], json!({
             "id": id, "name": "waits for a timer, a socket or an answer", "line": 0, "column": 0, "presentationHint": "label",
@@ -473,9 +498,7 @@ fn a_server_stops_between_requests_and_in_one() {
         })
     };
     assert_eq!(ask("Ann").join().unwrap(), "Hello, Ann");
-    editor.go("pause");
-    editor.stop("pause");
-    assert_eq!(editor.frames()[0]["presentationHint"], "label");
+    editor.waits();
     let waiting = ask("Bob");
     editor.go("next");
     editor.stop("step");
@@ -496,6 +519,8 @@ fn a_debugged_server_starts_no_processes() {
     let main = folder.file("main.ok", &SERVER.replace("PROCESSES", "2").replace("PORT", "0"));
     let mut editor = Editor::launched(json!({ "program": main }));
     editor.start();
+    editor.fails("Ended with an error", "WebError");
+    editor.go("continue");
     editor.event("exited");
     editor.event("terminated");
     assert!(editor.output("stderr").contains("a debugged one runs in one process"), "{}", editor.output("stderr"));
@@ -708,11 +733,78 @@ fn a_failure_is_reported_as_run_reports_it() {
     let folder = Folder::new("failure");
     let main = folder.file("main.ok", FAILS);
     let run = tree::okkama().arg("run").arg(&main).output().unwrap();
-    let mut editor = Editor::launched(json!({ "program": main }));
+    for filters in [Some(json!([])), Some(json!(["raised"])), Some(json!(["raised", "uncaught"])), None] {
+        let mut editor = Editor::launched(json!({ "program": main }));
+        let at = |name: &str| filters.as_ref().map_or(name == "uncaught", |filters| filters.as_array().unwrap().contains(&json!(name)));
+        if let Some(filters) = &filters {
+            editor.ask("setExceptionBreakpoints", json!({ "filters": filters }));
+        }
+        editor.start();
+        if at("raised") {
+            editor.fails("An error arose", "Bad");
+            assert_eq!(editor.stack(), ["Work.go main.ok:6:9", "main main.ok:11:5"]);
+            assert!(texts(&editor.seen(0)).contains(&"by = 3".to_string()));
+            assert_eq!(editor.ask("exceptionInfo", json!({ "threadId": 1 })), json!({
+                "exceptionId": "Bad", "description": "Bad.low(3)", "breakMode": "always", "details": { "typeName": "Bad", "message": "Bad.low(3)" },
+            }));
+            editor.go("continue");
+        }
+        if at("uncaught") {
+            editor.fails("Ended with an error", "Bad");
+            assert_eq!(editor.stack(), ["Work.go main.ok:6:9", "main main.ok:11:5"]);
+            let id = editor.frames()[0]["id"].clone();
+            assert_eq!(editor.ask("scopes", json!({ "frameId": id })), json!({ "scopes": [] }));
+            let error = editor.ask("exceptionInfo", json!({ "threadId": 1 }));
+            assert_eq!(error["breakMode"], "unhandled");
+            assert!(error["description"].as_str().unwrap().ends_with("its variables are gone. The stack is the way the error took."), "{error}");
+            assert_eq!(editor.output("stderr"), "", "the report comes with the exit");
+            editor.go("continue");
+        }
+        editor.exits(1);
+        assert_eq!(editor.output("stderr"), String::from_utf8(run.stderr.clone()).unwrap());
+        assert!(editor.output("stderr").contains("main.ok:6"), "{}", editor.output("stderr"));
+    }
+    let mut editor = Editor::launched(json!({ "program": main, "stopOnEntry": true }));
+    assert!(editor.tries("setExceptionBreakpoints", json!({ "filters": ["other"] })).unwrap_err().contains("other"));
     editor.start();
+    editor.stop("entry");
+    assert!(editor.tries("exceptionInfo", json!({ "threadId": 1 })).is_err(), "it is no error");
+    editor.leaves();
+}
+
+const FAILING_TESTS: &str = "module main;
+import \"strings\" take Number, StringsError;
+main() is int { 0; }
+test \"skipped\" { test.skip(\"later\"); }
+test \"wrong\" { test.is(1, 2); }
+test \"throws\" { test.throws(StringsError) { Number(\"x\").int(); }; }
+test \"fails\" {
+    let text = \"y\";
+    Number(text).int();
+}
+";
+
+/// A test that ends with an error stops, and the tests after it run; a skipped one and a wrong one do not.
+#[test]
+fn a_test_that_fails_stops() {
+    let folder = Folder::new("failing");
+    let main = folder.file("main.ok", FAILING_TESTS);
+    let mut editor = Editor::launched(json!({ "program": main, "tests": true }));
+    editor.start();
+    editor.fails("Ended with an error", "StringsError");
+    assert!(editor.stack().last().unwrap().starts_with("test \"fails\" main.ok:9:"), "{:?}", editor.stack());
+    editor.go("continue");
     editor.exits(1);
-    assert_eq!(editor.output("stderr"), String::from_utf8(run.stderr).unwrap());
-    assert!(editor.output("stderr").contains("main.ok:6"), "{}", editor.output("stderr"));
+    let mut editor = Editor::launched(json!({ "program": main, "tests": true }));
+    editor.ask("setExceptionBreakpoints", json!({ "filters": ["raised"] }));
+    editor.start();
+    for line in [6, 9] {
+        editor.fails("An error arose", "StringsError");
+        let own = editor.frames().into_iter().find(|frame| frame["source"]["name"] == "main.ok").unwrap();
+        assert_eq!(own["line"], line);
+        editor.go("continue");
+    }
+    editor.exits(1);
 }
 
 const TESTS: &str = "module main;

@@ -404,6 +404,22 @@ impl Values<'_> {
         }
     }
 
+    /// The type and the text of a thrown value. What throws it knows its type, and a failure keeps the value only.
+    pub fn thrown(&self, word: Word, bounds: Bounds) -> (String, String) {
+        let object = heap::payload(self.heap.header_of(word));
+        let holds = |ty: &T| match ty {
+            // A role's value shows the object it holds, whatever the role.
+            T::Role(_) => true,
+            T::Object(of) => of.0 == object,
+            T::Variant(variant) => self.case(word, Some(*variant)).is_some(),
+            _ => false,
+        };
+        match self.program.types.iter().position(holds) {
+            Some(ty) => (self.type_name(word, TypeRef(ty as u32)), self.alone(word, TypeRef(ty as u32), bounds)),
+            None => ("value".to_string(), String::new()),
+        }
+    }
+
     /// The fields of a view; none of them is run.
     pub fn computed(&self, view: okkama_sparrow::CapRef) -> Vec<(String, Part)> {
         let fields = self.program.caps[view.0 as usize].fields.iter();

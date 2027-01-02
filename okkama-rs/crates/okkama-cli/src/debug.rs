@@ -56,12 +56,22 @@ LAUNCH ARGUMENTS (one of `program` and `project` is required):
 
 A breakpoint on a line where no statement begins moves to the next one below
 it in the same block. The debugger shows std in the stack and steps over it.
+An error that nothing catches stops the program once more when it has ended:
+the stack shows the way the error took, without variables. The editor's filter
+Every Error stops where an error arises, with the variables, also when it is
+caught later.
+
 A pause also stops a program that waits for a timer, a socket or an answer;
 it then has no line, and a step from there ends at the next statement that
 runs. Inside a native call the program stops when the call returns. Actions
 that run in another process are not debugged, and a debugged server cannot
 start worker processes (`Prefork`): it serves from one.
 ";
+
+/// The filters of errors: where one arises, and the end of the program with one.
+const RAISED: &str = "raised";
+const UNCAUGHT: &str = "uncaught";
+const OVER: &str = "The program has ended, so its variables are gone. The stack is the way the error took.";
 
 /// How long a program may take to end when it is told to. One inside a native call may not hear it.
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -147,6 +157,14 @@ impl Adapter {
                     "initialize" => self.client.answer(&request, json!({
                         "supportsConfigurationDoneRequest": true,
                         "supportsTerminateRequest": true,
+                        "supportsExceptionInfoRequest": true,
+                        "exceptionBreakpointFilters": [{
+                            "filter": RAISED, "label": "Every Error", "default": false,
+                            "description": "Stops where an error arises, also one that is caught later, with the variables of each action.",
+                        }, {
+                            "filter": UNCAUGHT, "label": "Uncaught Errors", "default": true,
+                            "description": "Stops when the program or a test ends with an error. It is over then: the stack is there, and no variables.",
+                        }],
                     })),
                     "disconnect" => {
                         self.client.answer(&request, json!({}));
@@ -279,6 +297,8 @@ impl<'a> Running<'a> {
                 streams.drain(false);
                 let _ = events.send(Event::Stopped);
             });
+            // For a client that sends no filters.
+            session.errors(false, true);
             (Some(session), Some(hold))
         };
         let interrupt = run.limits.interrupt.clone();
@@ -319,8 +339,8 @@ impl<'a> Running<'a> {
         let answer = match request.command.as_str() {
             "configurationDone" => self.start(),
             "setBreakpoints" => self.set_breakpoints(&request.arguments),
-            // There is no filter to choose.
-            "setExceptionBreakpoints" => Ok(json!({})),
+            "setExceptionBreakpoints" => self.set_errors(&request.arguments),
+            "exceptionInfo" => self.error(),
             "threads" => Ok(json!({ "threads": [{ "id": 1, "name": "main" }] })),
             "stackTrace" => self.stack(&request.arguments),
             "scopes" => self.scopes(&request.arguments),
@@ -412,6 +432,30 @@ impl<'a> Running<'a> {
         Ok(json!({ "breakpoints": answers }))
     }
 
+    fn set_errors(&self, arguments: &Value) -> Answer {
+        let filters = arguments["filters"].as_array().ok_or("setExceptionBreakpoints needs filters.")?;
+        if let Some(unknown) = filters.iter().find(|&filter| filter != RAISED && filter != UNCAUGHT) {
+            return Err(format!("okkama debug has no filter {unknown}."));
+        }
+        if let Some(session) = &self.session {
+            session.errors(filters.iter().any(|filter| filter == RAISED), filters.iter().any(|filter| filter == UNCAUGHT));
+        }
+        Ok(json!({}))
+    }
+
+    /// The error the program has stopped at.
+    fn error(&self) -> Answer {
+        let stop = self.stop.as_ref().ok_or(values::RUNS)?;
+        let error = stop.error.as_ref().ok_or("The program has not stopped at an error.")?;
+        let uncaught = stop.reason == Reason::Uncaught;
+        let end = if uncaught { format!("\n\n{OVER}") } else { String::new() };
+        Ok(json!({
+            "exceptionId": error.ty, "description": format!("{}{end}", error.text),
+            "breakMode": if uncaught { "unhandled" } else { "always" },
+            "details": { "typeName": error.ty, "message": error.text },
+        }))
+    }
+
     /// The text of a file as it was built: it may have changed since.
     fn source(&self, arguments: &Value) -> Answer {
         let name = arguments["source"]["path"].as_str().and_then(|path| self.files.name(path)).ok_or("The program does not use this file.")?;
@@ -435,10 +479,16 @@ impl<'a> Running<'a> {
             Reason::Step => "step",
             Reason::Pause if self.entry => "entry",
             Reason::Pause => "pause",
+            Reason::Raised | Reason::Uncaught => "exception",
         };
         self.entry = false;
+        let mut body = json!({ "reason": reason, "threadId": 1, "allThreadsStopped": true });
+        if let Some(error) = &stop.error {
+            body["description"] = if stop.reason == Reason::Uncaught { "Ended with an error" } else { "An error arose" }.into();
+            body["text"] = error.ty.clone().into();
+        }
         self.stop = Some(stop);
-        self.adapter.client.event("stopped", json!({ "reason": reason, "threadId": 1, "allThreadsStopped": true }));
+        self.adapter.client.event("stopped", body);
     }
 
     /// Tell the program to end.

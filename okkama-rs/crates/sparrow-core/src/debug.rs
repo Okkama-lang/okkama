@@ -14,12 +14,17 @@
 //! A run that only waits, for a timer, a socket or a native answer, comes to no place. Its scheduler looks at the debugger
 //! meanwhile (#1867), and such a stop has no frames. What it waits for goes on outside; nothing of the program runs.
 //!
+//! An error stops it in two ways (#1869). Where one arises ([`Reason::Raised`]), before any handler runs, the whole stack is
+//! there with its variables. Whether somebody will catch it nobody can tell then. An error that nobody caught stops the run once
+//! more ([`Reason::Uncaught`]): it is over, so there is only the way the error took.
+//!
 //! Each stop has a number. A question or an order to go on names it, so one that comes late is refused instead of
 //! meeting another stop.
 
+use crate::Uncaught;
 use crate::dump::{Bounds, Part, Values};
 use crate::program::Kind;
-use crate::runtime::Runtime;
+use crate::runtime::{Failure, FailureKind, Runtime};
 use crate::word::Word;
 use okkama_sparrow::layout::Repr;
 use okkama_sparrow::stops::{Place, Stops};
@@ -42,8 +47,11 @@ pub struct Stop {
     /// Counts from 1.
     pub number: u64,
     pub reason: Reason,
-    /// The innermost first. None: every task waits, and a step from here ends at the next place of any.
+    /// The innermost first. None: every task waits, and a step from here ends at the next place of any. At an uncaught error
+    /// they are the actions it has left, and none of them has a value.
     pub frames: Vec<Frame>,
+    /// What [`Reason::Raised`] and [`Reason::Uncaught`] are about.
+    pub error: Option<Raised>,
 }
 
 /// Why a run has stopped. A breakpoint on the way of a step is the reason, and so it is where a pause was asked for too.
@@ -52,6 +60,26 @@ pub enum Reason {
     Breakpoint,
     Step,
     Pause,
+    /// An error has come to an action that is shown; nothing has handled it there yet.
+    Raised,
+    /// The program, or a test of it, has ended with an error.
+    Uncaught,
+}
+
+impl Reason {
+    /// The innermost action is inside a statement, not before one.
+    pub fn is_error(self) -> bool {
+        matches!(self, Self::Raised | Self::Uncaught)
+    }
+}
+
+/// An error as a debugger shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Raised {
+    /// Its type, without the module: `Missing`, `NativeFailure`; `RuntimeError` and `Panic` are the machine's own.
+    pub ty: String,
+    /// The message, and where that is the program's own action to work out and the error has only arisen, the value.
+    pub text: String,
 }
 
 /// How a run goes on.
@@ -128,7 +156,7 @@ impl Stopped<'_> {
         let values = self.values();
         let function = &values.program.functions[self.frames.get(path.frame)?.function as usize];
         let ty = *function.registers.get(path.register as usize)?;
-        let word = self.registers[path.frame][path.register as usize];
+        let word = self.registers.get(path.frame)?[path.register as usize];
         if word == 0 && Kind::of(values.program, ty).repr() == Repr::Ref {
             return None;
         }
@@ -197,6 +225,9 @@ pub struct Session {
 struct Signals {
     pause: AtomicBool,
     end: AtomicBool,
+    /// Which errors it stops at.
+    raised: AtomicBool,
+    uncaught: AtomicBool,
     /// `breakpoints` has a set the run has not taken.
     changed: AtomicBool,
     breakpoints: Mutex<Vec<(u32, u32)>>,
@@ -299,6 +330,12 @@ impl Session {
         self.signals.changed.store(true, Ordering::Release);
     }
 
+    /// The run stops where an error arises, if `raised`, and when it ends with one, if `uncaught`. Neither at first.
+    pub fn errors(&self, raised: bool, uncaught: bool) {
+        self.signals.raised.store(raised, Ordering::Release);
+        self.signals.uncaught.store(uncaught, Ordering::Release);
+    }
+
     /// Ask about stop `number`. The VM thread runs `question` and the run stays where it is.
     pub fn ask<T: Send + 'static>(&self, number: u64, question: impl FnOnce(&Stopped<'_>) -> T + Send + 'static) -> Result<T, Gone> {
         self.stands_at(number)?;
@@ -340,6 +377,29 @@ impl Drop for Session {
 pub(crate) enum After {
     Go,
     End,
+}
+
+const PROGRAM: &str = "RuntimeError";
+const PANIC: &str = "Panic";
+/// The longest text of an error that has arisen.
+const MESSAGE: usize = 1 << 10;
+
+impl Raised {
+    /// The message of an error that an object is would be an action of the program, which does not run while it is stopped.
+    fn of(failure: &Failure, runtime: &Runtime) -> Self {
+        let values = Values { heap: &runtime.heap, program: &runtime.loaded.program };
+        let machine = |ty: &str, text: &str| Self { ty: ty.to_string(), text: text.to_string() };
+        match &failure.kind {
+            FailureKind::Cancelled => machine(PROGRAM, "Operation was cancelled"),
+            FailureKind::Program(message) => machine(PROGRAM, message),
+            FailureKind::Panic(message) => machine(PANIC, message),
+            FailureKind::Native(object) => machine("NativeFailure", runtime.heap.text(runtime.heap.field(*object, 3))),
+            FailureKind::Thrown(object) => {
+                let (ty, text) = values.thrown(*object, Bounds { depth: DEPTH, items: ITEMS, lines: false, limit: MESSAGE });
+                Self { ty, text }
+            }
+        }
+    }
 }
 
 impl Step {
@@ -434,7 +494,43 @@ impl Hold {
             return After::Go;
         };
         let (frames, registers): (Vec<Frame>, Vec<&[Word]>) = frames().into_iter().unzip();
-        self.stands(reason, &Stopped { frames: &frames, registers: &registers, runtime }, Some(place), depth)
+        self.stands(reason, None, &Stopped { frames: &frames, registers: &registers, runtime }, Some(place), depth)
+    }
+
+    /// Whether an error that arises is a stop.
+    pub(crate) fn heeds(&self) -> bool {
+        self.signals.raised.load(Ordering::Acquire)
+    }
+
+    fn is_shown(&self, function: u32) -> bool {
+        self.functions.get(function as usize).is_some_and(|function| !function.stops.places.is_empty())
+    }
+
+    /// An error is about to reach the action of `function`. It stops the run there when it has come from outside what is
+    /// shown or has arisen there, and not again on its way. One that only ends a task or a test is no error.
+    pub(crate) fn meets(&self, failure: &Failure, function: u32) -> bool {
+        self.is_shown(function) && !matches!(failure.kind, FailureKind::Cancelled) && !failure.trace.iter().any(|&(before, _)| self.is_shown(before))
+    }
+
+    /// The error has reached `at`, with `depth` actions in progress up to it; `frames` as for [`Hold::arrive`].
+    pub(crate) fn raised<'r>(&mut self, at: Frame, depth: usize, frames: Vec<(Frame, &'r [Word])>, failure: &Failure, runtime: &'r Runtime) -> After {
+        let (frames, registers): (Vec<Frame>, Vec<&[Word]>) = frames.into_iter().unzip();
+        let error = Raised::of(failure, runtime);
+        let places = &self.functions[at.function as usize].stops.places;
+        let statement = places[..places.partition_point(|place| place.pc <= at.pc)].last().copied();
+        self.stands(Reason::Raised, Some(error), &Stopped { frames: &frames, registers: &registers, runtime }, statement, depth)
+    }
+
+    /// The run has ended with an error, and nothing of it goes on.
+    pub(crate) fn ends(&mut self, uncaught: &Uncaught, runtime: &Runtime) {
+        // An interrupt and an exhausted budget are no errors of the program.
+        if self.signals.end.load(Ordering::Acquire) || !self.signals.uncaught.load(Ordering::Acquire) || uncaught.category == "exhausted" {
+            return;
+        }
+        let ty = uncaught.error_type.clone().unwrap_or_else(|| if uncaught.category == "panic" { PANIC } else { PROGRAM }.to_string());
+        let error = Raised { ty, text: uncaught.message.clone() };
+        let frames: Vec<Frame> = uncaught.trace.iter().map(|site| Frame { function: site.function, pc: site.pc }).collect();
+        self.stands(Reason::Uncaught, Some(error), &Stopped { frames: &frames, registers: &[], runtime }, None, 0);
     }
 
     /// Nothing of the program can run before something outside happens (#1867).
@@ -445,15 +541,15 @@ impl Hold {
         if !self.signals.pause.load(Ordering::Acquire) {
             return After::Go;
         }
-        self.stands(Reason::Pause, &Stopped { frames: &[], registers: &[], runtime }, None, 0)
+        self.stands(Reason::Pause, None, &Stopped { frames: &[], registers: &[], runtime }, None, 0)
     }
 
     /// The run is stopped until the debugger lets it go on; a step begins at `from`, with `depth` actions in progress.
-    fn stands(&mut self, reason: Reason, stopped: &Stopped<'_>, from: Option<Place>, depth: usize) -> After {
+    fn stands(&mut self, reason: Reason, error: Option<Raised>, stopped: &Stopped<'_>, from: Option<Place>, depth: usize) -> After {
         self.signals.pause.store(false, Ordering::Release);
         self.step = None;
         self.number += 1;
-        if self.stops.send(Stop { number: self.number, reason, frames: stopped.frames.to_vec() }).is_err() {
+        if self.stops.send(Stop { number: self.number, reason, frames: stopped.frames.to_vec(), error }).is_err() {
             return After::End;
         }
         if let Some(told) = &self.stopped {

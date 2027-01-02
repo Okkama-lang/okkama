@@ -886,10 +886,16 @@ fn unwind(ctx: *mut Ctx, interp: *mut Interp, base: usize, pc: usize) -> bool {
     if unsafe { (*ctx).status } == FAILED {
         let top = it!().activations.len() - 1;
         it!().activations[top].pc = pc as u32;
+        #[cfg(not(target_family = "wasm"))]
+        let heeded = it!().hold.as_ref().is_some_and(|hold| hold.heeds());
         for index in (base..=top).rev() {
             let Activation { function, pc, regs, frame, .. } = it!().activations[index];
             // #1515: an async body may go on in compiled code at its next resumption: both name it by its heap frame.
             let activation = if frame != 0 { frame } else { regs as u64 };
+            #[cfg(not(target_family = "wasm"))]
+            if heeded && raised(ctx, interp, index) {
+                break;
+            }
             runtime::rt_trace(ctx, u64::from(function), u64::from(pc), activation);
             let source: *const okkama_sparrow::Function = unsafe { &(&(*runtime).loaded.program.functions)[function as usize] };
             // SAFETY: the code and handlers are never mutated while they run (as for `rt_exec`).
@@ -941,17 +947,46 @@ fn held(ctx: *mut Ctx, interp: *mut Interp) -> bool {
     let Interp { activations, hold, .. } = unsafe { &mut *interp };
     let (runtime, _) = unsafe { parts(ctx) };
     let stopped: &Runtime = runtime;
-    let frame = |at: &Activation| {
-        let count = stopped.loaded.program.functions[at.function as usize].registers.len();
+    let frames = || frames(activations, stopped);
+    let at = activations.last().expect("an activation");
+    let at = crate::debug::Frame { function: at.function, pc: at.pc };
+    if hold.as_mut().expect("a debugger").arrive(at, activations.len(), frames, stopped) == crate::debug::After::Go {
+        return false;
+    }
+    runtime.exhaust(unsafe { &mut *ctx }, crate::budget::Exhausted::Interrupted);
+    true
+}
+
+/// What the debugger sees of the activations, the innermost first.
+#[cfg(not(target_family = "wasm"))]
+fn frames<'r>(activations: &[Activation], runtime: &'r Runtime) -> Vec<(crate::debug::Frame, &'r [Word])> {
+    activations.iter().rev().map(|at| {
+        let count = runtime.loaded.program.functions[at.function as usize].registers.len();
         // SAFETY: the registers of an activation, and each is a root, so the collector leaves what they name. Nothing of the
         // program runs while the debugger looks at them.
         let registers = unsafe { std::slice::from_raw_parts(at.regs.cast_const(), count) };
         (crate::debug::Frame { function: at.function, pc: at.pc }, registers)
-    };
-    let frames = || activations.iter().rev().map(frame).collect();
-    let at = activations.last().expect("an activation");
-    let at = crate::debug::Frame { function: at.function, pc: at.pc };
-    if hold.as_mut().expect("a debugger").arrive(at, activations.len(), frames, stopped) == crate::debug::After::Go {
+    }).collect()
+}
+
+/// The failure of `ctx` is about to reach the activation `index` (#1869), and every one above is still there: true when the
+/// debugger stopped the run at it and ended it.
+#[cfg(not(target_family = "wasm"))]
+#[cold]
+#[inline(never)]
+fn raised(ctx: *mut Ctx, interp: *mut Interp, index: usize) -> bool {
+    // SAFETY: as for `held`.
+    let Interp { activations, hold, .. } = unsafe { &mut *interp };
+    let (runtime, _) = unsafe { parts(ctx) };
+    let hold = hold.as_mut().expect("a debugger");
+    let at = crate::debug::Frame { function: activations[index].function, pc: activations[index].pc };
+    let stopped: &Runtime = runtime;
+    let Some(failure) = stopped.failure(unsafe { (*ctx).failure }) else { return false };
+    // `test.skip` ends its test with a failure that says so.
+    if stopped.host.as_ref().is_some_and(|host| host.test_skipped.is_some()) || !hold.meets(failure, at.function) {
+        return false;
+    }
+    if hold.raised(at, index + 1, frames(activations, stopped), failure, stopped) == crate::debug::After::Go {
         return false;
     }
     runtime.exhaust(unsafe { &mut *ctx }, crate::budget::Exhausted::Interrupted);

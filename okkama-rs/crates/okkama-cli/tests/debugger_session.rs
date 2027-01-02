@@ -228,11 +228,12 @@ async main() is int {
 fn a_waiting_program_can_be_paused() {
     let built = Built::new(&WAITING.replace("1000 * Millisecond", "Hour"));
     let (session, run) = built.start(true, false);
-    assert!(session.stop_within(Duration::from_millis(50)).is_err(), "it waits");
-    for number in 1..=3 {
+    let first = waits(&session).number;
+    session.go(first, Way::On).unwrap();
+    for number in first + 1..first + 4 {
         session.pause();
         let stop = session.stop().unwrap();
-        assert_eq!(stop, Stop { number, reason: Reason::Pause, frames: Vec::new() });
+        assert_eq!(stop, Stop { number, reason: Reason::Pause, frames: Vec::new(), error: None });
         let nothing = Path { frame: 0, register: 0, parts: Vec::new() };
         assert_eq!(session.ask(number, move |stopped| (stopped.frames.len(), stopped.value(&nothing, 10))), Ok((0, None)));
         session.go(number, Way::On).unwrap();
@@ -432,6 +433,124 @@ fn a_step_passes_destructors_and_follows_a_failure() {
     assert_eq!(lines(CALLED_BACK, 9, &[Into, Into]), [9, 8, 9]);
     assert_eq!(lines(CALLED_BACK, 20, &[Over]), [20, 28]);
     assert_eq!(lines(CALLED_BACK, 20, &[Out]), [20, 28]);
+}
+
+const ERRORS: &str = "module main;
+import \"strings\" take Number;
+enum Bad is Error = (low(by is int));
+object Guard {
+    Guard();
+    destroy { let gone = 1; gone; }
+}
+object Work {
+    Work();
+
+    checked(by is int) is int {
+        let guard = Guard();
+        throw Bad.low(by) if by > 2;
+        by;
+    }
+
+    passed(by is int) is int {
+        try { self.checked(by); }
+        catch error is Bad { throw error; }
+    }
+
+    async later(by is int) is int {
+        self.checked(by);
+    }
+}
+async main() is int {
+    let tried = try? Work().passed(3);
+    let read = try? Number(\"x\").int();
+    let task = spawn Work().later(4);
+    await task;
+}
+";
+
+/// What a run stops at with these filters: the reason, the type and text of the error, and the lines of the stack.
+fn errors(text: &str, raised: bool, uncaught: bool) -> (Vec<(Reason, String, Vec<u32>)>, Outcome) {
+    let built = Built::new(text);
+    let debugged = Debugged::new(&built.module, |source| source.name() == "main.ok");
+    let (session, hold) = session(debugged.stops(), false);
+    session.errors(raised, uncaught);
+    let run = built.run(hold);
+    let mut found = Vec::new();
+    while let Some(stop) = session.stop() {
+        let error = stop.error.unwrap();
+        let own = |frame: &&Frame| built.module.source_of(ir::FuncId(frame.function as usize)).is_some_and(|source| source.name() == "main.ok");
+        found.push((stop.reason, format!("{}: {}", error.ty, error.text), stop.frames.iter().filter(own).map(|&frame| built.line(frame)).collect()));
+        session.go(stop.number, Way::On).unwrap();
+    }
+    (found, run.join().unwrap())
+}
+
+/// An error stops once, where it arises or where std passes it on, whatever it unwinds on its way; `throw error` in a `catch`
+/// is another. A task begins where it is spawned, so main is below it. The one that ends the program stops at the end. The program ends as it does without a debugger.
+#[test]
+fn an_error_stops_where_it_arises_and_at_the_end() {
+    let raised = vec![
+        (Reason::Raised, "Bad: Bad.low(3)".to_string(), vec![13, 18, 27]),
+        (Reason::Raised, "Bad: Bad.low(3)".to_string(), vec![19, 27]),
+        (Reason::Raised, "StringsError: StringsError.not_int(\"x\")".to_string(), vec![28]),
+        (Reason::Raised, "Bad: Bad.low(4)".to_string(), vec![13, 23, 29]),
+    ];
+    let uncaught = vec![(Reason::Uncaught, "Bad: Bad.low(4)".to_string(), vec![13, 23, 30])];
+    let (none, plain) = errors(ERRORS, false, false);
+    assert_eq!(none, []);
+    assert!(plain.is_err());
+    assert_eq!(errors(ERRORS, true, false), (raised.clone(), plain.clone()));
+    assert_eq!(errors(ERRORS, false, true), (uncaught.clone(), plain.clone()));
+    assert_eq!(errors(ERRORS, true, true), ([raised, uncaught].concat(), plain));
+
+    let machine = "module main;\nmain() is int {\n    let all = [1, 2];\n    all[7];\n}\n";
+    let told = "RuntimeError: Array index out of bounds: index 7, length 2".to_string();
+    let (found, end) = errors(machine, true, true);
+    assert_eq!(found, [(Reason::Raised, told.clone(), vec![4]), (Reason::Uncaught, told.clone(), vec![4])]);
+    assert_eq!(end, Err(told));
+}
+
+/// Where an error arises every action still has its variables, and a step goes to who catches it. At the end there are none.
+#[test]
+fn an_error_has_the_variables_of_its_actions() {
+    let built = Built::new(ERRORS);
+    let debugged = Debugged::new(&built.module, |source| source.name() == "main.ok");
+    for (way, line) in [(Way::Into, 6), (Way::Over, 19), (Way::Out, 19)] {
+        let (session, hold) = session(debugged.stops(), false);
+        session.errors(true, true);
+        let run = built.run(hold);
+        let stop = session.stop().unwrap();
+        let names = names(&debugged, &stop, 0);
+        let by = names.iter().find(|(name, _)| name == "by").unwrap().1;
+        let value = |frame, register| move |stopped: &sparrow_core::debug::Stopped<'_>| {
+            stopped.value(&Path { frame, register, parts: Vec::new() }, 100).map(|value| value.text)
+        };
+        assert_eq!(session.ask(stop.number, value(0, by)), Ok(Some("3".to_string())));
+        session.go(stop.number, way).unwrap();
+        let stop = session.stop().unwrap();
+        assert_eq!((stop.reason, built.line(stop.frames[0])), (Reason::Step, line), "{way:?}");
+        session.errors(false, true);
+        session.go(stop.number, Way::On).unwrap();
+        let stop = session.stop().unwrap();
+        assert_eq!(stop.reason, Reason::Uncaught);
+        assert_eq!(session.ask(stop.number, value(0, by)), Ok(None));
+        session.go(stop.number, Way::Over).unwrap();
+        assert_eq!(session.stop(), None);
+        assert!(run.join().unwrap().is_err());
+    }
+}
+
+/// Ended at an error, a program ends as at any stop; one that is interrupted has no error.
+#[test]
+fn a_program_can_be_ended_at_an_error() {
+    let built = Built::new(ERRORS);
+    let (session, hold) = session(&built.stops(true), false);
+    session.errors(true, true);
+    let run = built.run(hold);
+    assert_eq!(session.stop().unwrap().reason, Reason::Raised);
+    session.end();
+    assert_eq!(session.stop(), None);
+    assert_eq!(run.join().unwrap(), Err("Execution interrupted".to_string()));
 }
 
 /// A step over an `await` stays in its task while the others run.

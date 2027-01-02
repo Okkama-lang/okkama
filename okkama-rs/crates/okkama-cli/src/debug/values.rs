@@ -3,12 +3,13 @@
 use super::{Answer, Running, file_name};
 use okkama_compiler::commands::debugger::{Field, Held};
 use serde_json::{Value, json};
-use sparrow_core::debug::{Path, Shown};
+use sparrow_core::debug::{Path, Reason, Shown};
 
 pub const RUNS: &str = "The program is not stopped.";
 
-/// The stack of a program whose tasks all wait.
+/// The stack of a program whose tasks all wait, and of one that ended outside every action.
 const WAITS: &str = "waits for a timer, a socket or an answer";
+const ENDED: &str = "has ended";
 
 /// The longest text of one value: a client shows it on a line, and its parts below it.
 const TEXT: usize = 1 << 10;
@@ -25,8 +26,8 @@ pub struct Values {
 
 #[derive(Debug, Clone)]
 enum Holder {
-    /// No action: every task waits.
-    Waiting,
+    /// No action, or one that is over.
+    Nothing,
     /// An action in progress, 0 the innermost: what it sees.
     Action(usize),
     /// The object that the constructor of an action makes.
@@ -65,16 +66,17 @@ impl Running<'_> {
         if stop.frames.is_empty() {
             if from == 0 {
                 frames.push(json!({
-                    "id": self.values.give(Holder::Waiting), "name": WAITS, "line": 0, "column": 0, "presentationHint": "label",
+                    "id": self.values.give(Holder::Nothing), "name": if stop.reason == Reason::Uncaught { ENDED } else { WAITS }, "line": 0, "column": 0, "presentationHint": "label",
                 }));
             }
             return Ok(json!({ "stackFrames": frames, "totalFrames": 1 }));
         }
         for (index, frame) in stop.frames.iter().enumerate().skip(from).take(levels) {
+            let holder = if stop.reason == Reason::Uncaught { Holder::Nothing } else { Holder::Action(index) };
             let mut shown = json!({
-                "id": self.values.give(Holder::Action(index)), "name": self.debugged.name(frame.function), "line": 0, "column": 0,
+                "id": self.values.give(holder), "name": self.debugged.name(frame.function), "line": 0, "column": 0,
             });
-            if let Some((source, span)) = self.debugged.place(frame.function, frame.pc, index == 0) {
+            if let Some((source, span)) = self.debugged.place(frame.function, frame.pc, index == 0 && !stop.reason.is_error()) {
                 let path = self.files.path(source.name());
                 let line = source.location(span.start).line;
                 let before = &source.text()[source.line_start(line) as usize..span.start as usize];
@@ -97,7 +99,7 @@ impl Running<'_> {
             Holder::Action(_) => Ok(json!({ "scopes": [{
                 "name": "Variables", "presentationHint": "locals", "variablesReference": number, "expensive": false,
             }] })),
-            Holder::Waiting => Ok(json!({ "scopes": [] })),
+            Holder::Nothing => Ok(json!({ "scopes": [] })),
             _ => Err(RUNS.to_string()),
         }
     }
@@ -126,7 +128,7 @@ impl Running<'_> {
                     }
                 }
             }
-            Holder::Waiting => {}
+            Holder::Nothing => {}
             Holder::Making { frame, fields } => shown = self.fields(frame, &fields)?,
             Holder::Value(path) => {
                 let from = count(&arguments["start"]).unwrap_or(0);

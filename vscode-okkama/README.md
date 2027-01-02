@@ -107,7 +107,9 @@ For arguments, variables or an input file, add a configuration to `.vscode/launc
 | `stopOnEntry` | `true` stops before the first statement. |
 
 The debugger is part of the Okkama CLI (`okkama debug`) and uses the same executable, standard library and import directories as the
-language server. Over Remote SSH and in a Dev Container it runs beside the program. A program that only waits, for a timer or a
+language server. Over Remote SSH and in a Dev Container it runs beside the program. **Breakpoints** has two filters for errors.
+Uncaught Errors, on at first, stops when the program or a test ends with one: the stack is the way the error took, and the variables are
+gone. Every Error stops where an error arises, with the variables, also when it is caught later. A program that only waits, for a timer or a
 request, can be paused too: it then has no line, and a step from there stops at the next statement that runs. Actions that run in another
 process are not debugged, and a debugged web server serves from one process (`Prefork` with more is refused).
 

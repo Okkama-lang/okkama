@@ -33,7 +33,7 @@ variables: for each instruction the names it sees, their types and their registe
 stops at a statement, answers questions there, goes on and ends. #1866: breakpoints on lines, and steps into, over and out.
 #1868: the variables of each action on the stack, and the parts of their values. #1870: `okkama debug --dap`, which an editor starts; `okkama help debug`
 lists what a launch takes. #1871: F5 in VS Code, for a program, the tests of a file and a Blade project. #1867: a program
-that only waits can be paused, a web server of one process too.
+that only waits can be paused, a web server of one process too. #1869: a stop where an error arises, and one when the program ends with it.
 
 **Answers to the questions of [Architecture](architecture.md) §8.** Two specialized interpreter paths and a debug profile. Source launch only. All tasks of
 one runtime stop together. Private fields are shown; a computed projection is not run and shows "not evaluated". Input comes from a file or is
