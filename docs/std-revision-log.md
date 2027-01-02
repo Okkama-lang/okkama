@@ -44,6 +44,21 @@ The start: #1713 linked CoreFoundation and Security to the program for the roots
 - `AesGcm` is two objects more than it was: the one that makes the nonces and the one that all ciphers share.
 - `Cancellation` and `Barrier`, +20 % in time with fewer instructions than before: the place of the code in the binary, not work.
 
+**On Linux** (arm64 in Docker on the same machine, the protocol of `bench/micro`, two layouts of each binary, in the order before, after, after, before), `75cb1f142`
+against `fc20dd04f`, 70 programs: all that were slower above, and examples of what was faster. The geometric mean of time is 0.63; 36 are faster, 18 the same, 16
+slower. `Cancellation`, `Barrier` and the parallel map are the same there. Slower are the kinds named above, and these, a fifth to a third for one small value:
+
+| One round | Before | After |
+|---|---|---|
+| `AuthenticationChallenges` of one challenge, its `items()` | 2.30 µs | 3.04 µs |
+| the lines of a tiny `ByteInput` (100 lines: +3 %) | 1.73 µs | 2.24 µs |
+| `ContentDisposition` read and written | 2.14 µs | 2.54 µs |
+| a `ByteBuffer` written, read and flushed | 0.56 µs | 0.68 µs |
+| a `ServerEvent` with its `retry` as a `Duration` | 0.33 µs | 0.42 µs |
+| `XChaCha20Poly1305`: three texts sealed and opened | 7.9 µs | 9.1 µs |
+
+They were left: no program does them often enough to notice. A `PasswordHash` with 8 KiB is 31 → 111 µs on Linux, for the reason above.
+
 ## `http/server`, 1024 connections and a place for who comes: #1942. Done 2027-01-01
 
 **What was wrong.** A server served 64 connections and did not look at the next client until one of them ended; 64 open event streams closed it to everybody.
