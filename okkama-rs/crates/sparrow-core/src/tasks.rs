@@ -1166,6 +1166,15 @@ impl Runtime {
                     return;
                 }
             self.poll_io();
+            // #1943: failures of tasks that nothing awaits.
+            if self.lost.has_news() {
+                let text = self.next_lost(ctx);
+                if unsafe { (*ctx).status } != OK {
+                    return;
+                }
+                crate::lost::write(&text);
+                continue;
+            }
             // #1291: members discarding groups let go, between turns.
             if !self.resources.discarded.is_empty() {
                 self.drain_discarded(ctx);
@@ -1495,6 +1504,7 @@ impl Runtime {
         }
         let failure = self.shutdown_report();
         self.spawned.clear();
+        self.lost.clear();
         self.forget_failed_tasks();
         failure
     }

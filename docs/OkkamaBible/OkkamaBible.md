@@ -21943,6 +21943,25 @@ asked for, unless a cleanup failed on the way. When `main` has failed as well, i
 task's failure comes first, and `main`'s own failure, with the failures of
 its cleanup, follows it as a secondary (Section 11.14).
 
+A program that runs for weeks should not keep such a failure to itself until
+its end. As soon as it is certain that nothing can await a failed task any
+more, because nothing in the program reaches its future, its failure is
+written to stderr with its stack, and the program goes on:
+
+```text
+A task failed and nothing awaits it:
+Refused: Refused.because("card expired")
+```
+
+The collector finds this out, and the message is written when the scheduler
+turns to the next task, so it may come some time after the failure, and a
+program that ends soon does not write it. An error of the same type from the
+same place is written in full once. After that only its count is, at 10, at
+100, at 1000 and so on, so that one broken client does not fill the log. Such
+a task is let go of with all that it held. The end of the program is the same
+with and without these messages: the run still fails with the first failure
+that reached no one (#1943).
+
 The rule is the asynchronous form of the one in Chapter 10: a failure is
 either handled or reported, never lost on the way. A program that really does
 not care whether a background task failed says so where it starts it, with a
@@ -22030,7 +22049,7 @@ cannot come, and the process hangs.
 | Cancelling a waiter cancels what it waits for | its own, unshared future (#147) | no | no | yes | dropping a future | yes (scope) | no |
 | Children outlive their scope | spawned only | yes | yes | without TaskGroup | yes (`spawn`) | no | yes |
 | Parallelism | process workers | threads | workers | processes, threads | threads | threads | threads |
-| Lost failure | fails the run | unobserved-task event | `unhandledrejection`; Node.js exits | "never retrieved" log | `#[must_use]` warning | cancels the scope | a panic ends the program |
+| Lost failure | written to stderr, fails the run at its end | unobserved-task event | `unhandledrejection`; Node.js exits | "never retrieved" log | `#[must_use]` warning | cancels the scope | a panic ends the program |
 
 Two columns stand out. JavaScript and asyncio make the same promise as Okkama
 about interleaving, and pay the same price, a colour on every function that

@@ -44,6 +44,12 @@
 - #1941: `HttpServerPeer.serve` (`std/http/server.ok`) waits 50 ms and lets the next peer try. `TcpListener.connection()` still throws.
 - Tests: `a_connection_reset_at_once_*`, `a_server_out_of_files_*` in `okkama-cli/tests/signals.rs`.
 
+## Lost failures (2027-01-02; #1943)
+
+- `sparrow-core/src/lost.rs`. `spawned` is no root for a failed task (`Lost::may_hold`); when a collection has marked all else, `Search::look` takes the
+  failed ones left. `Runtime::lose` lets go of them, `turns` writes one at a time (`next_lost`). `sparrow_core::draw_stacks` gives a process the
+  stacks with source lines; `okkama run` sets it, `OKKAMA_TRACE=off` does not. Tests: `okkama-cli/tests/lost_failures.rs`.
+
 ## Finished tasks leave the root (2027-01-01; #1939)
 
 - `Runtime::prune_root` (`sparrow-core/src/discarding.rs`) runs on every collection beside `prune_spawned`, and before the root closes. It

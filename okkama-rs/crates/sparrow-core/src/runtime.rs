@@ -186,6 +186,8 @@ pub struct Runtime {
     /// #1317: (member, failure) of the result destroys that failed when a discarding group let go of a member, in
     /// order, to report at the end of the run unless someone awaited the member since (roots).
     pub(crate) let_go_failures: Vec<(Word, Word)>,
+    /// #1943: the failures of tasks that nothing awaits.
+    pub(crate) lost: Box<crate::lost::Lost>,
     /// #1346: finished children whose result pins (`pin_result_borrows`) a closing region keeps until its destroys,
     /// async ones included, have all run: (that region, the child). Cold: only closes with such children touch it.
     pub(crate) result_pins: Vec<(Word, Word)>,
@@ -630,6 +632,7 @@ impl Runtime {
             spawned: Vec::new(),
             running: Vec::new(),
             let_go_failures: Vec::new(),
+            lost: Box::default(),
             result_pins: Vec::new(),
             channel_packets: Default::default(),
             failed_tasks: Default::default(),
@@ -717,6 +720,10 @@ impl Runtime {
         kept.extend(self.resources.discarded.iter().copied());
         // #1317: let-go failures still to report.
         kept.extend(self.let_go_failures.iter().flat_map(|&(frame, failure)| [frame, failure]));
+        // #1943: failures still to write.
+        kept.extend(self.lost.records());
+        let mut search = self.lost.search(&self.spawned);
+        let may_be_lost = |task: &&Word| self.lost.may_hold(**task);
         // #588: the session region and the values the REPL keeps.
         kept.extend(self.session.0.into_iter().chain(self.session.1));
         // #915: the pinned identities, their holders and pins waiting for a taker.
@@ -764,20 +771,32 @@ impl Runtime {
             for &record in &kept {
                 visit(record, Repr::Ref);
             }
-            let tasks = ready.iter().chain(spawned).chain(running);
+            let tasks = ready.iter().chain(spawned.iter().filter(|task| !may_be_lost(task))).chain(running);
             for &task in tasks.chain(timers.iter().map(|(_, frame)| frame)).chain(requests.keys()) {
                 visit(task, Repr::Ref);
             }
         }, |marked, visit| {
+            let mut found = false;
+            let keep = &mut |word: Word, repr: Repr| {
+                found |= repr.pointer(word).is_some_and(|object| !marked(object));
+                visit(word, repr);
+            };
             for (&object, state) in states.iter() {
                 if matches!(state, crate::primitives::State::Group(_)) && marked(object) {
-                    state.trace(visit);
+                    state.trace(keep);
                 }
             }
             if !packets.is_empty() {
-                Runtime::packet_ephemerons(packets, marked, visit);
+                Runtime::packet_ephemerons(packets, marked, keep);
+            }
+            // #1943: once nothing else is found, what the program does not reach is lost.
+            if !found {
+                search.look(marked, visit);
             }
         });
+        if search.has_found() {
+            self.lose(search);
+        }
         let released = self.heap.take_released();
         self.discarding_released(&released);
         self.resources.forget(&released);
@@ -2090,10 +2109,11 @@ mod layout_tests {
     // #1404: +8 (5944 → 5952, 6296 → 6304) for the `dev_call` helper's id in `Helpers` (Phase A's jit-calls entries).
     // #1519: +8 for the `builder_copy` helper's id.
     // #1876: +8 (6312 → 6320) for `main`, behind every other field.
+    // #1943: +8 for `lost`, in the cold part.
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
     const PINNED_COLD: usize = 5960;
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_SIZE: usize = 6320;
+    const PINNED_SIZE: usize = 6328;
 }
 
 #[cfg(test)]

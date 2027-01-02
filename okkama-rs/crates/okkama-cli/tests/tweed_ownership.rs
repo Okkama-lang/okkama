@@ -2515,11 +2515,14 @@ fn a_cancelled_discarding_child_that_fails_stays_with_the_root_and_is_reported()
 
 /// #1309: a cancelled member whose cleanup fails while it unwinds (a secondary failure) is not let go either.
 #[test]
-fn a_cancelled_discarding_child_whose_cleanup_fails_stays_with_the_root() {
-    let (_, stdout, _, summary) = lingering("failing", "close");
+fn a_cancelled_discarding_child_whose_cleanup_fails_is_reported() {
+    let (status, stdout, stderr, summary) = lingering("failing", "close");
+    assert_eq!(status, 1, "{stdout}");
+    assert!(stderr.contains("Secondary cleanup failure:"), "{stderr}");
     assert!(stdout.ends_with("main ends\n"), "{stdout}");
     assert_eq!(devtrace_count(&summary, "discarding group: member let go after its close"), 0, "{summary}");
-    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 1, "{summary}");
+    // #1943: the list of spawned tasks keeps it for the report; the root has nothing of it to close.
+    assert_eq!(devtrace_count(&summary, "root entries at shutdown"), 0, "{summary}");
 }
 
 /// #1309, §20.9: what a cancelled member borrows from the closing scope stays with the root: the member is let go

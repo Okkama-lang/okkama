@@ -58,6 +58,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   direct method before ordinary argument checking, without a hidden key argument.
   Formatting, documentation and editor tools show flat signatures (#1629).
 - A default value that calls its own action, directly or through another action, is a compile error at the default instead of a compiler crash (#1638).
+- **A failure of a task that nothing awaits is written to stderr while the program runs (#1943).** Until now a server said nothing of it
+  before its end, and kept each such task in memory. Now, once nothing can await the task any more, the error is written with its stack, the
+  program goes on, and the task is let go of. The same error from the same place is written once and then counted, at 10, 100, 1000. How
+  the program ends is as before: with the first such failure and status 1. A task whose failure is expected catches it itself.
 
 ### Standard library
 

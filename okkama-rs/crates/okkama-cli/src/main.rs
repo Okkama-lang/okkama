@@ -479,6 +479,14 @@ fn with_trace(
     outcome
 }
 
+/// A failure that the program reports while it runs (#1943) has the stack that [`with_trace`] would give it.
+fn draw_stacks(module: &std::sync::Arc<ir::Module>) {
+    if crate::env_switch::enabled_or("OKKAMA_TRACE", true) {
+        let (module, cwd) = (module.clone(), current_dir());
+        sparrow_core::draw_stacks(move |sites| okkama_compiler::commands::trace::render_trace(&module, sites, cwd.as_deref()));
+    }
+}
+
 /// A finished command: what to print and how to exit.
 struct Outcome {
     stdout: String,
@@ -1949,6 +1957,8 @@ fn run_command(args: &[String]) -> Outcome {
     if let Some(flag) = &limits.interrupt {
         watchdog(flag.clone());
     }
+    let module = std::sync::Arc::new(module);
+    draw_stacks(&module);
     // Номера функций и инструкций ядра совпадают с OIR: место — по исходнику.
     let (outcome, trace) = core_described(sparrow_core::run_described(bytes, arguments, false, command, limits));
     with_trace(outcome, trace, |sites| okkama_compiler::commands::trace::render_trace(&module, sites, current_dir().as_deref()))

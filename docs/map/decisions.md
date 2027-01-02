@@ -11,6 +11,14 @@ The runtime leaves such a connection out instead of reporting it: no caller of `
 ends with it. Running out of files is reported, because a program may want to close something; the HTTP server waits and tries again, as
 nginx and Go's server do.
 
+## A lost failure is told while the program runs (#1943, the owner, 2027-01-02)
+
+- The program goes on and its exit status stays 1. Ending it at once was refused: one browser that leaves would stop a server.
+- Lost is a failed task that no object of the program reaches, when no other failure that is reached carries its own (#1320). Only a collection knows that.
+- It is written between two turns of the scheduler, because the text of an error is an action of the program.
+- The first lost task in spawn order is kept, so how a run ends does not depend on when the collector ran. What was lost later than the last turn is not written.
+- One kind is the type of the error and the eight innermost actions. A test says nothing of this: it ends soon, with the first.
+
 ## The root keeps a finished task only for what its close still does (#1939, 2027-01-01)
 
 A task that outlived its scope belongs to the root (#817). Once it has ended, the root has two things left to do with it: report a failure

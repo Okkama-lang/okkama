@@ -326,7 +326,8 @@ impl Runtime {
         }
         let ended = match tasks::get(entry, tasks::STATE) {
             tasks::DONE | tasks::CONSUMED => true,
-            tasks::FAILURE_STATE => !self.undelivered(entry),
+            // `spawned` keeps a task whose failure reached no one while it may be awaited (#1943).
+            tasks::FAILURE_STATE => !self.undelivered(entry) || tasks::get(entry, tasks::FLAGS) & tasks::SPAWNED != 0,
             _ => false,
         };
         ended

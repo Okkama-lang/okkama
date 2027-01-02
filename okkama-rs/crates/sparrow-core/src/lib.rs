@@ -64,6 +64,8 @@ pub mod intrinsics;
 mod interp;
 pub use interp::Tier;
 mod literals;
+mod lost;
+pub use lost::draw_stacks;
 #[cfg(feature = "jit")]
 pub mod jit;
 pub mod natives;
@@ -678,6 +680,7 @@ fn warn_unimplemented(program: &okkama_sparrow::Program) {
 fn execute(runtime: &mut Box<runtime::Runtime>) -> Result<i64, Box<(Error, Option<Uncaught>)>> {
     let _instructions = okkama_devtrace::instruction_span!("execute inclusive");
     warn_unimplemented(&runtime.loaded.program);
+    runtime.lost.told = true;
     let result = runtime.run_entry(stack_bytes());
     if let Some(report) = runtime.stats_report() {
         // The program's buffered output goes first (#132).
