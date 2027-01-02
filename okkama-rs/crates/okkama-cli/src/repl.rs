@@ -85,14 +85,29 @@ struct Session {
 }
 
 /// Lines from a terminal (edited, with history) or from a pipe.
-enum Input {
+pub(crate) enum Input {
     Terminal(Box<rustyline::DefaultEditor>, Option<std::path::PathBuf>),
     Pipe(io::Stdin),
 }
 
 impl Input {
+    /// The input of this process; on a terminal with the history in `history` of the home directory.
+    pub(crate) fn new(history: &str) -> Self {
+        let editor = if io::stdin().is_terminal() { rustyline::DefaultEditor::new().ok() } else { None };
+        let Some(mut editor) = editor else { return Input::Pipe(io::stdin()) };
+        let history = std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(history));
+        if let Some(path) = &history {
+            let _ = editor.load_history(path);
+        }
+        Input::Terminal(Box::new(editor), history)
+    }
+
+    pub(crate) fn is_terminal(&self) -> bool {
+        matches!(self, Input::Terminal(..))
+    }
+
     /// The next line with its newline; `None` at the end of input.
-    fn line(&mut self, prompt: &str) -> Option<String> {
+    pub(crate) fn line(&mut self, prompt: &str) -> Option<String> {
         match self {
             Input::Terminal(editor, _) => loop {
                 match editor.readline(prompt) {
@@ -112,13 +127,13 @@ impl Input {
         }
     }
 
-    fn remember(&mut self, entry: &str) {
+    pub(crate) fn remember(&mut self, entry: &str) {
         if let Input::Terminal(editor, _) = self {
             let _ = editor.add_history_entry(entry.trim_end());
         }
     }
 
-    fn save(&mut self) {
+    pub(crate) fn save(&mut self) {
         if let Input::Terminal(editor, Some(path)) = self {
             let _ = editor.save_history(path);
         }
@@ -161,21 +176,10 @@ pub(crate) fn run(limits: sparrow_core::budget::Limits) -> ExitCode {
 
 fn repl(limits: sparrow_core::budget::Limits) -> ExitCode {
     crate::provide_icu();
-    let mut input = if io::stdin().is_terminal() {
-        match rustyline::DefaultEditor::new() {
-            Ok(mut editor) => {
-                let history = std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".okkama_history"));
-                if let Some(path) = &history {
-                    let _ = editor.load_history(path);
-                }
-                println!("okkama {} REPL (Sparrow) — :help for commands", env!("CARGO_PKG_VERSION"));
-                Input::Terminal(Box::new(editor), history)
-            }
-            Err(_) => Input::Pipe(io::stdin()),
-        }
-    } else {
-        Input::Pipe(io::stdin())
-    };
+    let mut input = Input::new(".okkama_history");
+    if input.is_terminal() {
+        println!("okkama {} REPL (Sparrow) — :help for commands", env!("CARGO_PKG_VERSION"));
+    }
     let mut session = Session { limits, ..Session::default() };
     let mut text = String::new();
     loop {

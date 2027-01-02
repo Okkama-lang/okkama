@@ -1,6 +1,6 @@
 //! What a client writes, a condition, a watched expression or a message, as a [`Term`] of one place of the program (#1873).
 //!
-//! It is read by the parser of the language. A name is a variable the place sees, a constant or a case of an enum. All that would run
+//! It is read by the parser of the language. A name is a variable the place sees, a field of its `self`, a constant or a case of an enum. All that would run
 //! something of the program is refused here, so no later check is needed.
 
 use okkama_compiler::SourceFile;
@@ -54,11 +54,12 @@ pub fn pieces(message: &str) -> Result<Vec<Piece<String>>, String> {
 pub fn term(debugged: &Debugged<'_>, at: At, text: &str) -> Result<Term, String> {
     let expression = parse_expression(text).map_err(|error| format!("`{}` is no expression: {}", text.trim(), error.message))?;
     let seen = debugged.variables(at.0, at.1);
-    Names { debugged, seen: &seen, source: debugged.source_of(at.0) }.term(&expression, 0)
+    Names { debugged, function: at.0, seen: &seen, source: debugged.source_of(at.0) }.term(&expression, 0)
 }
 
 struct Names<'a, 'm> {
     debugged: &'a Debugged<'m>,
+    function: u32,
     /// The variables; none where a constant is declared.
     seen: &'a [Seen],
     source: Option<&'m SourceFile>,
@@ -118,13 +119,24 @@ impl Names<'_, '_> {
         })
     }
 
+    /// A field of `self`, which the language lets an action call by its name alone.
+    fn field(&self, name: &str) -> Option<Term> {
+        let object = self.variable("self")?;
+        let has = match &object {
+            Term::Register(register) => self.debugged.has_field(self.function, *register, name),
+            Term::Making(fields) => fields.iter().any(|(field, _)| field == name),
+            _ => false,
+        };
+        has.then(|| Term::Field(Box::new(object), name.to_string()))
+    }
+
     fn name(&self, namespace: Option<&str>, name: &str, depth: usize) -> Result<Term, String> {
-        if namespace.is_none() && let Some(variable) = self.variable(name) {
+        if namespace.is_none() && let Some(variable) = self.variable(name).or_else(|| self.field(name)) {
             return Ok(variable);
         }
         let constant = self.source.and_then(|source| self.debugged.constant(source, namespace, name));
         let (source, value) = constant.ok_or_else(|| format!("There is no `{name}` here."))?;
-        Names { debugged: self.debugged, seen: &[], source: Some(source) }.term(&value, depth + 1)
+        Names { debugged: self.debugged, function: self.function, seen: &[], source: Some(source) }.term(&value, depth + 1)
     }
 
     fn binary(&self, op: BinaryOp, left: &Expr, right: &Expr, depth: usize) -> Result<Term, String> {

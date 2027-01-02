@@ -105,6 +105,9 @@
   variables, constants (`Debugged::constant`, from the sources) and cases; the result is a `sparrow_core::debug::Term`, which
   `sparrow-core/src/debug/eval.rs` works out over the words of the stopped run with the operators of `okkama_runtime_core::ops`. Each variable
   sent to the client has the expression that gives it again. Tests: `debug_adapter.rs`, from `a_breakpoint_waits_for_what_it_is_told` on.
+- #1875, the terminal: `okkama debug FILE` (`debug/terminal.rs`) starts `okkama debug --dap` as a process and is its client. One queue (`Heard`) brings
+  messages and interrupts; a thread waits for SIGINT, which all threads block. Lines come from `repl::Input`, the same editor as the REPL's.
+  Tests: `okkama-cli/tests/debug_terminal.rs` with commands from a pipe, `tests/terminal/interrupt.py` in a pseudo-terminal.
 - Measured for #1865 (release, macOS arm64): `okkama` 25,609,120 → 25,661,152 bytes (+0.2%), the machine code of the ordinary loop is the same but
   for one `nop` after its end.
 

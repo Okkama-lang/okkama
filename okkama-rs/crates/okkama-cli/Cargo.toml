@@ -49,7 +49,7 @@ nix = { version = "0.29.0", default-features = false, features = ["fs"] }
 # The doctest child monitors its whole-process RSS as a backstop for natives; `okkama debug` moves the
 # program's streams apart from its own (#1870).
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.29.0", default-features = false, features = ["resource", "poll"] }
+nix = { version = "0.29.0", default-features = false, features = ["resource", "poll", "signal"] }
 
 [lints]
 workspace = true

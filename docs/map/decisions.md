@@ -68,11 +68,14 @@ every command, so the rest is lowered too and then dropped. A file without `main
   place sees; hidden fields are read, as the variables show them.
 - A breakpoint's condition comes before its count (#1874): only the times it is true are counted. A condition without an answer stops the program
   and says why in the console, because a breakpoint that never stops would say nothing. In a message such an expression is `<why>`.
+- The debugger in a terminal is a client of the adapter (#1875), not a second user of the session API as the ticket said: what an editor can do it can, a
+  program that dies does not take it along, and the program starts again in a fresh process. The program has no terminal: input is a file, as in an
+  editor. The adapter stands in a process group of its own, so Ctrl-C reaches the debugger only, which asks for a pause; the second ends the program.
 - A breakpoint that cannot be read is unverified with the reason when it is set. One that a client sends again unchanged keeps its number and its count.
 - A breakpoint on an action goes by the name in the stack, in all types of a generic object; `Order.new` is every constructor.
 - An uncaught error stops the run after its end, when everything is destroyed: with the stack of the report, and no variables. Causes and failures of a
   cleanup are in the report, which comes with the exit, the same as of `okkama run`. On by default; the filter for every error is off.
-- P0 keeps the metadata in memory. Attach, several processes, JIT and recording are in the Backlog.
+- P0 keeps the metadata in memory. Tasks, attach, optimized code and recording (#1876–#1879) come after it, in v0.13 (the owner, 2027-01-02).
 
 ## `run` and `build` leave out the imports of tests (#1934, 2027-01-01)
 

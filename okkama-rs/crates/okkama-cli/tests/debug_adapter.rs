@@ -952,8 +952,8 @@ fn files_keep_the_names_of_the_editor() {
 }
 
 #[test]
-fn only_an_editor_starts_it() {
-    for arguments in [&["debug"][..], &["debug", "main.ok"], &["debug", "--dap", "main.ok"]] {
+fn an_editor_starts_it_without_arguments() {
+    for arguments in [&["debug"][..], &["debug", "--dap", "main.ok"]] {
         let run = tree::okkama().args(arguments).stdin(Stdio::null()).output().unwrap();
         assert_eq!(run.status.code(), Some(2), "{arguments:?}");
         assert!(String::from_utf8_lossy(&run.stderr).contains("okkama help debug"), "{arguments:?}");
@@ -1223,9 +1223,21 @@ fn an_object_in_the_making_is_watched() {
     editor.start();
     editor.stop("breakpoint");
     assert_eq!(editor.watch("self.size + 1").as_deref(), Ok("5"));
-    assert_eq!(editor.watch("self.name").unwrap_err(), "`name` is not bound yet.");
+    for name in ["self.name", "name"] {
+        assert_eq!(editor.watch(name).unwrap_err(), "`name` is not bound yet.");
+    }
     assert_eq!(editor.watch("self").as_deref(), Ok("Box { size: 4, name: <not bound> }"));
     assert!(editor.watch("self == self").is_err());
+
+    // An action may call a field by its name alone, and so may an expression in it; `main` has none.
+    editor.set(&main, json!([{ "line": 10, "condition": "size == 4 && by + size == 7" }, { "line": 16 }]));
+    editor.go("continue");
+    editor.stop("breakpoint");
+    assert_eq!(editor.watch("size * by").as_deref(), Ok("12"));
+    assert_eq!(editor.watch("name + name").as_deref(), Ok("\"bb\""));
+    editor.go("continue");
+    editor.stop("breakpoint");
+    assert_eq!(editor.watch("size").unwrap_err(), "There is no `size` here.");
     editor.go("continue");
     editor.exits(0);
 }

@@ -227,6 +227,12 @@ impl<'m> Debugged<'m> {
         })
     }
 
+    /// Whether the object in `register` of an action has a field `name`.
+    pub fn has_field(&self, function: u32, register: u32, name: &str) -> bool {
+        let ty = self.module.functions.get(function as usize).and_then(|function| function.value_type(ir::ValueId(register as usize)));
+        matches!(ty, Some(ir::Type::Object(object)) if self.module.objects[object.0].fields.iter().any(|field| field.name == name))
+    }
+
     /// Whether `name.case` is a case of an enum, and then whether it carries data.
     pub fn case(&self, name: &str, case: &str) -> Option<bool> {
         let is = |declared: &str| variant_name(declared, case) == format!("{name}.{case}");

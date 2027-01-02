@@ -83,7 +83,7 @@ USAGE:
     okkama lint <FILE>...
     okkama man [MODULE [NAME | NAME.ACTION] | -k QUERY | --all] [--format FORMAT]
     okkama lsp
-    okkama debug --dap
+    okkama debug [-t] <FILE> [FILE.ok...] [ARGS...] | okkama debug --dap
     okkama repl
     okkama env
     okkama ext declare LIB
@@ -108,7 +108,8 @@ COMMANDS:
     ext       Print native declarations from an extension library
     env       Show where okkama finds std and ICU
     lsp       Run the language server (LSP over stdio) for editors
-    debug     Debug a program from an editor (Debug Adapter Protocol over stdio)
+    debug     Debug a program in the terminal: breakpoints, steps, variables;
+              with `--dap` for an editor (Debug Adapter Protocol over stdio)
     repl      Read-eval-print loop: statements, expressions and declarations
               in one live Sparrow session (:help inside)
     ir        Lower a source module to IR and print its functions
@@ -525,6 +526,17 @@ fn main() -> ExitCode {
     if args.len() == 2 && args[0] == "debug" && args[1] == "--dap" {
         return debug::run();
     }
+    // In a terminal it writes as it goes.
+    #[cfg(unix)]
+    if args.len() > 1 && args[0] == "debug" && !["-h", "--help"].contains(&args[1].as_str()) {
+        match debug::terminal::run(&args[1..]) {
+            Ok(code) => return code,
+            Err(why) => {
+                let _ = io::stderr().write_all(Outcome::usage(&why).stderr.as_bytes());
+                return ExitCode::from(EXIT_USAGE);
+            }
+        }
+    }
     // The REPL reads stdin and writes as it goes.
     if args.first().is_some_and(|a| a == "repl")
         && let Some(limits) = repl::options(&args[1..])
@@ -586,7 +598,7 @@ fn run(args: &[String]) -> Outcome {
         #[cfg(unix)]
         "debug" => match rest {
             [flag] if flag == "--help" || flag == "-h" => Outcome::success(debug::HELP.to_string()),
-            _ => Outcome::usage("an editor starts the debugger, as `okkama debug --dap`: see `okkama help debug`"),
+            _ => Outcome::usage("name a file to debug: see `okkama help debug`"),
         },
         "-v" => Outcome::success(okkama_build_info::short("okkama")),
         "--version" | "-V" => Outcome::success(version::full(&stdlib_dir())),

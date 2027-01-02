@@ -10,7 +10,7 @@ pub const RUNS: &str = "The program is not stopped.";
 
 /// The stack of a program whose tasks all wait, and of one that ended outside every action.
 const WAITS: &str = "waits for a timer, a socket or an answer";
-const NOBODY: &str = "No action is in progress here, so nothing has a value.";
+pub const NOBODY: &str = "No action is in progress here, so nothing has a value.";
 const ENDED: &str = "has ended";
 
 /// The longest text of one value: a client shows it on a line, and its parts below it.

@@ -7,6 +7,7 @@
 mod breakpoints;
 mod launch;
 mod streams;
+pub mod terminal;
 mod terms;
 mod values;
 mod wire;
@@ -32,12 +33,39 @@ use streams::Streams;
 use values::Values;
 use wire::{Client, Request};
 
-pub const HELP: &str = "okkama debug — the debugger, for editors
+pub const HELP: &str = "okkama debug — the debugger, in a terminal and for editors
 
 USAGE:
+    okkama debug [OPTIONS] FILE [FILE.ok...] [ARGS...]
+    okkama debug --project DIR [OPTIONS] [ARGS...]
     okkama debug --dap
 
-Speaks the Debug Adapter Protocol on standard input and output: an editor
+OPTIONS:
+    -t, --tests     Debug the tests of the file, not its main
+    --filter TEXT   With -t: only the tests with TEXT in their names
+    --input FILE    What the program reads from standard input; else nothing
+    --cwd DIR       The program's directory
+    --app NAME      With --project: which app, when it has several
+
+The program stops before its first statement and waits for commands:
+
+  break PLACE [if EXPR] [hits COUNT] [log TEXT]
+                      stop at a line (12, shop.ok:12) or an action (Order.total)
+  break               list the breakpoints          delete N   remove one
+  continue            run on                        next       to the next line
+  step                into the action it calls      out        out of the action
+  where               the stack                     frame N    look at action N
+  vars                the variables of the action   list [N]   the source
+  print EXPR          a value                       parts EXPR what it holds
+  errors all|uncaught|none [TYPES]                  which errors stop it
+  run                 start again                   quit       leave
+One letter is enough: b d c n s o w f v l p x e r q. An empty line repeats
+next and step. Ctrl-C stops a program that runs; a second one ends it.
+
+What the program writes is printed between them. Commands can also come from a
+pipe. The debugger ends with the program's exit status.
+
+With --dap it speaks the Debug Adapter Protocol on standard input and output: an editor
 starts it, launches one program in it, sets breakpoints, steps, and shows the
 stack and the variables. The program runs on the interpreter without
 optimizations: loops and calls are 20 to 190 times slower than in

@@ -6598,6 +6598,32 @@ main() is int { 0; }
 процессе. Другие редакторы запускают `okkama debug --dap`, который говорит по
 Debug Adapter Protocol; `okkama help debug` перечисляет параметры запуска.
 
+`okkama debug FILE` — тот же отладчик в терминале (#1875). Программа
+останавливается перед первой инструкцией, и отладчик ждёт команд:
+
+```text
+$ okkama debug account.ok
+main, account.ok:36
+   36 >     let opened = Account(owner: "Ada");
+(debug) break 20 if amount > 100
+Breakpoint 1 account.ok:20 if amount > 100
+(debug) continue
+Breakpoint 1
+Account.withdrawn, account.ok:20
+   20 >         confirm amount <= cents else throw Refused.overdrawn(cents, amount);
+(debug) vars
+self is Account = Account { owner: "Ada", cents: 500 }
+amount is int = 200
+(debug) print cents - amount
+300
+```
+
+`next`, `step` и `out` ведут дальше по строкам, `where` показывает стек, `help`
+перечисляет остальное; хватает и одной буквы. **Ctrl-C** приостанавливает
+программу, которая выполняется, второй раз — завершает её. Терминал программа не
+читает: ввод ей даёт `--input FILE`. С `-t` отлаживаются тесты файла, с
+`--project DIR` — Blade-проект. Команды можно подать и через pipe.
+
 ## Глава 29. Чего в Okkama сознательно нет
 
 Явно не входит в Okkama 1.0 — это решения, а не пробелы:

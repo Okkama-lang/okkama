@@ -11,7 +11,7 @@ work on the same day: the tickets move to the milestone v0.13 one at a time. P0 
 2. In the editor: #1870, #1871. Neither waits for #1867 or #1869.
 3. Ready for a release: #1867, #1869, #1872.
 4. After P0: #1873, #1874, #1875.
-5. Backlog, no work planned: #1876, #1877, #1878, #1879.
+5. Then #1876, #1877, #1878, #1879: in v0.13 too, to a sensible implementation (the owner, 2027-01-02). Each ticket says what is built before the code.
 
 **Amendments.**
 
@@ -35,7 +35,7 @@ stops at a statement, answers questions there, goes on and ends. #1866: breakpoi
 lists what a launch takes. #1871: F5 in VS Code, for a program, the tests of a file and a Blade project. #1867: a program
 that only waits can be paused, a web server of one process too. #1869: a stop where an error arises, and one when the program ends with it.
 #1874: breakpoints with a condition, a hit count or a message, breakpoints on actions, and filters for some types of errors. #1873: expressions in
-watches, hovers and the console. The two came together: a condition is such an expression.
+watches, hovers and the console. The two came together: a condition is such an expression. #1875: `okkama debug FILE`, the debugger in a terminal.
 
 **Acceptance (#1872, 2027-01-02; Apple M2 Max, plain release builds, `okkama-work/bin/debugger-gate.sh`).** Ordinary runs against the build before the
 first change, 7e5387a01: the 17 kernels of `bench/loops` retire the same instructions per step on the interpreter, and by default within 1% but for `alloc`, which

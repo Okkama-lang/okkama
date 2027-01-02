@@ -100,12 +100,12 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/codegen/sparrow/mod.rs` 852 — Проверенный IR → программа Sparrow (SPB).
 - `okkama-compiler/src/codegen/sparrow/registers.rs` 279 — Регистры Sparrow: значения IR, которые никогда не живут одновременно,
 
-## compiler — 24 files, 9095 lines
+## compiler — 24 files, 9099 lines
 
 - `okkama-compiler/src/commands.rs` 506 — What the read-only commands report, as values (#1078): `okkama check`, `fmt`, `tokens`, `ast`, `ir` and
 - `okkama-compiler/src/host.rs` 125 — What the compiler asks of the machine it runs on besides the sources and the loader its caller hands it
 - `okkama-compiler/src/lib.rs` 21 — Okkama compiler library: source text to verified Sparrow bytecode (SPB).
-- `okkama-compiler/src/commands/debugger.rs` 339 — What a debugger asks the compiler about a program built for it ([`super::lower_debug`]): where it stops (#1866
+- `okkama-compiler/src/commands/debugger.rs` 343 — What a debugger asks the compiler about a program built for it ([`super::lower_debug`]): where it stops (#1866
 - `okkama-compiler/src/commands/locations.rs` 287 — The places of a built program's instructions, kept beside its SPB (#1403).
 - `okkama-compiler/src/commands/regex.rs` 144 — `okkama check` validates the Regex patterns it can know before the run (#1221): a string literal passed
 - `okkama-compiler/src/commands/trace.rs` 97 — Место и стек вызовов неперехваченного отказа — для диагностики запуска.
@@ -259,19 +259,19 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-devtrace/src/instructions.rs` 61 — #1404: native process counters, never estimates from elapsed time. The process includes all threads;
 - `okkama-devtrace/src/lib.rs` 332 — Development instrumentation (owner, 2026-11-20): events, counters, timers and dumps at every step of the
 
-## cli — 25 files, 9759 lines
+## cli — 26 files, 10419 lines
 
 - `okkama-cli/src/agents.rs` 568 — `okkama agents` (#1190): the entry point for AI agents. Nobody but its authors knows Okkama, so the toolchain
 - `okkama-cli/src/core.rs` 98 — The Sparrow core (`sparrow-core`) behind `okkama exec`, `okkama run`
-- `okkama-cli/src/debug.rs` 585 — `okkama debug --dap` (#1870): a debug adapter, the program an editor starts to debug another. It speaks the De
+- `okkama-cli/src/debug.rs` 609 — `okkama debug --dap` (#1870): a debug adapter, the program an editor starts to debug another. It speaks the De
 - `okkama-cli/src/doctest.rs` 328 — Compile-first documentation tests (#514), using the compiler doc model.
 - `okkama-cli/src/ext.rs` 20 — Editable declarations from a validated native extension descriptor.
 - `okkama-cli/src/import_paths.rs` 181 — Подсказки путей зависимостей в `import "pkg/…"` (spec §5.2.2): `pkg/`,
 - `okkama-cli/src/lsp.rs` 1345 — `okkama lsp` — сервер языка (Language Server Protocol, stdio).
-- `okkama-cli/src/main.rs` 1924 — `okkama` — command-line front end for the Okkama compiler library.
+- `okkama-cli/src/main.rs` 1935 — `okkama` — command-line front end for the Okkama compiler library.
 - `okkama-cli/src/man.rs` 541 — `okkama man` (#512): reference pages from the doc comments of modules, read
 - `okkama-cli/src/ocs.rs` 619 — Native endpoint протокола `ocs-adapter/2` (`conformance/adapters/PROTOCOL.md`).
-- `okkama-cli/src/repl.rs` 564 — `okkama repl` on Sparrow (#588): one long-lived session, one heap.
+- `okkama-cli/src/repl.rs` 565 — `okkama repl` on Sparrow (#588): one long-lived session, one heap.
 - `okkama-cli/src/stack_map.rs` 48 — The source places of a built artifact's stack (#1403): `okkama build` writes `OUTPUT.map` beside the SPB, and
 - `okkama-cli/src/version.rs` 37 — `okkama --version` (#1500): what this binary was built from, and which standard library it uses.
 - `okkama-cli/src/workers.rs` 361 — `okkama run -t --workers N` (#938): every selected test in a process of its
@@ -281,7 +281,8 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/debug/breakpoints.rs` 220 — The breakpoints of a client (#1874) and the filters of errors: what each waits for, and what it does when the 
 - `okkama-cli/src/debug/launch.rs` 216 — What a client asks to run, and the program built from it.
 - `okkama-cli/src/debug/streams.rs` 117 — The program's standard streams, apart from the protocol's.
-- `okkama-cli/src/debug/terms.rs` 189 — What a client writes, a condition, a watched expression or a message, as a [`Term`] of one place of the progra
+- `okkama-cli/src/debug/terminal.rs` 614 — `okkama debug FILE` (#1875): the debugger in a terminal. It is a client of `okkama debug --dap`, which it star
+- `okkama-cli/src/debug/terms.rs` 199 — What a client writes, a condition, a watched expression or a message, as a [`Term`] of one place of the progra
 - `okkama-cli/src/debug/values.rs` 229 — The stack of a stopped program and its values, as a client shows them.
 - `okkama-cli/src/debug/wire.rs` 105 — Messages of the Debug Adapter Protocol: `Content-Length: N`, an empty line and N bytes of JSON.
 - `okkama-cli/src/lsp/source_set.rs` 108 — The files `okkama lsp` and `okkama lint` analyse with a file as one module (#1399, #1640).

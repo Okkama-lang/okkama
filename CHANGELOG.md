@@ -2388,7 +2388,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   shown as it is stored: nothing of the program runs to show it, and a field of a view is `<not evaluated>`. A breakpoint can have a
   condition, a hit count or a message that is written without a stop, or stand on an action by its name, `Order.total` (#1874). Watches,
   hovers and the Debug Console work out names, fields, items, constants and operators (#1873). The program runs on the
-  interpreter without optimizations, so loops and calls are 20 to 190 times slower than in `okkama run`, whose own speed is unchanged. Other editors start
+  interpreter without optimizations, so loops and calls are 20 to 190 times slower than in `okkama run`, whose own speed is unchanged.
+  `okkama debug FILE` is the same debugger in a terminal (#1875): `break`, `next`, `vars`, `print` and others, one letter each or in
+  full, typed or from a pipe; Ctrl-C pauses the program. Other editors start
   `okkama debug --dap`, a debug adapter on standard input and output; `okkama help debug` lists what a launch takes. Linux and macOS. Needs the extension 0.16.
 - **Breaking (#1676)** `blade test` runs every test of the project, not only those of the entry module: each module with a
   `test` or a checked documentation example once, the imported ones and those that nothing imports too. The files of one

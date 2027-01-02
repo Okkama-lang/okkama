@@ -6379,6 +6379,32 @@ The program runs on the interpreter without optimizations: loops and calls are
 one process. Other editors start `okkama debug --dap`, which speaks the Debug
 Adapter Protocol; `okkama help debug` lists what a launch takes.
 
+`okkama debug FILE` is the same debugger in a terminal (#1875). The program stops
+before its first statement, and the debugger waits for commands:
+
+```text
+$ okkama debug account.ok
+main, account.ok:36
+   36 >     let opened = Account(owner: "Ada");
+(debug) break 20 if amount > 100
+Breakpoint 1 account.ok:20 if amount > 100
+(debug) continue
+Breakpoint 1
+Account.withdrawn, account.ok:20
+   20 >         confirm amount <= cents else throw Refused.overdrawn(cents, amount);
+(debug) vars
+self is Account = Account { owner: "Ada", cents: 500 }
+amount is int = 200
+(debug) print cents - amount
+300
+```
+
+`next`, `step` and `out` go on by lines, `where` shows the stack, `help` lists the
+rest, and one letter of each is enough. **Ctrl-C** pauses a program that runs; a
+second one ends it. The program does not read the terminal: `--input FILE` gives
+it an input. `-t` debugs the tests of the file, and `--project DIR` a Blade
+project. Commands can also come from a pipe.
+
 ## Chapter 29. What Okkama Deliberately Leaves Out
 
 Explicitly not part of Okkama 1.0 — these are decisions, not gaps:
