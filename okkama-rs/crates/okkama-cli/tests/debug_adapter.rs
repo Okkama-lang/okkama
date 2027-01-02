@@ -295,15 +295,19 @@ fn a_server_stops_between_requests_and_in_one() {
             }
             std::thread::sleep(Duration::from_millis(5));
         };
-        write!(socket, "GET /?name={name} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").unwrap();
+        let _ = write!(socket, "GET /?name={name} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
         socket.set_read_timeout(Some(LIMIT)).unwrap();
         std::thread::spawn(move || {
             let mut answer = String::new();
-            socket.read_to_string(&mut answer).unwrap();
+            let _ = socket.read_to_string(&mut answer);
             answer.rsplit("\r\n").next().unwrap().to_string()
         })
     };
-    assert_eq!(ask("Ann").join().unwrap(), "Hello, Ann");
+    // A process another test starts holds the listener above until its exec, and takes the first request then (#1938).
+    let begun = Instant::now();
+    while ask("Ann").join().unwrap() != "Hello, Ann" {
+        assert!(begun.elapsed() < LIMIT, "no answer");
+    }
     editor.waits();
     assert_eq!(editor.breakpoints(&main, &[10]), [Ok(10)]);
     let waiting = ask("Bob");

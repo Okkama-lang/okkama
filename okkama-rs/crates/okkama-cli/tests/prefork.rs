@@ -302,7 +302,8 @@ fn okkama_run_starts_workers_too() {
 #[test]
 fn the_command_says_nothing_of_processes() {
     for arguments in [&["help"][..], &["help", "exec"], &["help", "run"]] {
-        let output = tree::okkama().args(arguments).output().unwrap();
+        let child = spawned(tree::okkama().args(arguments).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()));
+        let output = child.wait_with_output().unwrap();
         assert!(!text(&output.stdout).contains("--processes"), "{output:?}");
     }
 }

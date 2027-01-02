@@ -18,10 +18,15 @@
   HTTP/1.1 connection with `resting()`. `rested()` wakes `place()`, and costs a read of `crowded` for a request otherwise.
 - `allow_more_files` in `sparrow-core/src/host/native_network.rs`, called where a TCP or Unix listener begins. Test: `signals.rs`.
 
+## A test's port is held by any child before its exec (2027-01-02; #1938)
+
+- `signals.rs`, `prefork.rs`: every process starts through `spawned`, under the lock `free_port` takes. `okkama build` in `drain_bytecode` did not: its child
+  held another way's listener, which took the request instead of the server ("never said notes started" after 60 s). No defect of the server.
+
 ## The web server under load (2027-01-01; #1923)
 
 - `bench/soak`: the server and the load (LLM-GUIDE, "Load test"). Found and fixed: #1939 (finished tasks kept), #1940 (a reset connection ended
-  the server), #1941 (no free file ended it). Found and open: #1942 (64 connections by default, the others wait in silence), #1943
+  the server), #1941 (no free file ended it). Found later fixed: #1942 (64 connections by default, the others wait in silence), #1943
   (failures nobody takes pile up).
 - develop df59594d3, 8 clients, 338,000 requests of 13 kinds in 40 s: no wrong answer, 132.6 MiB from the first window to the last, p50 0.51 and
   p99 6.5 ms. HTTP/2 was looked at only in memory (`bench/micro/std/http2-server-lifecycle.ok`): nothing stays.

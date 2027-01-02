@@ -495,7 +495,13 @@ fn drain_bytecode() -> &'static Path {
     BUILT.get_or_init(|| {
         let path = std::env::temp_dir().join(format!("okkama-signals-drain-{}.spb", std::process::id()));
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/signals/drain.ok");
-        let output = tree::okkama().arg("build").arg(&source).arg("-o").arg(&path).output().expect("okkama build");
+        // Through `spawned` as every other child: this one starts while other ways look for their ports, and before
+        // its exec it held one of them open, so a way was "connected" before its program ran (#1938).
+        let mut command = tree::okkama();
+        command.arg("build").arg(&source).arg("-o").arg(&path);
+        let output = spawned(command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()))
+            .and_then(Child::wait_with_output)
+            .expect("okkama build");
         assert!(output.status.success(), "build drain.ok: {}", String::from_utf8_lossy(&output.stderr));
         path
     })
