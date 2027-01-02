@@ -43,6 +43,8 @@ okkama-wasm = { path = "../okkama-wasm" }
 sparrow-wasm = { path = "../sparrow-wasm" }
 # A client that resets its connection (#1940), tests/signals.rs.
 socket2 = "0.6"
+# The pipe of tests/debug_adapter.rs.
+nix = { version = "0.29.0", default-features = false, features = ["fs"] }
 
 # The doctest child monitors its whole-process RSS as a backstop for natives; `okkama debug` moves the
 # program's streams apart from its own (#1870).

@@ -7,6 +7,9 @@ use sparrow_core::debug::{Path, Shown};
 
 pub const RUNS: &str = "The program is not stopped.";
 
+/// The stack of a program whose tasks all wait.
+const WAITS: &str = "waits for a timer, a socket or an answer";
+
 /// The longest text of one value: a client shows it on a line, and its parts below it.
 const TEXT: usize = 1 << 10;
 /// A value with more parts is shown in pages of this many.
@@ -22,6 +25,8 @@ pub struct Values {
 
 #[derive(Debug, Clone)]
 enum Holder {
+    /// No action: every task waits.
+    Waiting,
     /// An action in progress, 0 the innermost: what it sees.
     Action(usize),
     /// The object that the constructor of an action makes.
@@ -57,6 +62,14 @@ impl Running<'_> {
         let from = count(&arguments["startFrame"]).unwrap_or(0);
         let levels = count(&arguments["levels"]).filter(|&levels| levels != 0).unwrap_or(usize::MAX);
         let mut frames = Vec::new();
+        if stop.frames.is_empty() {
+            if from == 0 {
+                frames.push(json!({
+                    "id": self.values.give(Holder::Waiting), "name": WAITS, "line": 0, "column": 0, "presentationHint": "label",
+                }));
+            }
+            return Ok(json!({ "stackFrames": frames, "totalFrames": 1 }));
+        }
         for (index, frame) in stop.frames.iter().enumerate().skip(from).take(levels) {
             let mut shown = json!({
                 "id": self.values.give(Holder::Action(index)), "name": self.debugged.name(frame.function), "line": 0, "column": 0,
@@ -84,6 +97,7 @@ impl Running<'_> {
             Holder::Action(_) => Ok(json!({ "scopes": [{
                 "name": "Variables", "presentationHint": "locals", "variablesReference": number, "expensive": false,
             }] })),
+            Holder::Waiting => Ok(json!({ "scopes": [] })),
             _ => Err(RUNS.to_string()),
         }
     }
@@ -112,6 +126,7 @@ impl Running<'_> {
                     }
                 }
             }
+            Holder::Waiting => {}
             Holder::Making { frame, fields } => shown = self.fields(frame, &fields)?,
             Holder::Value(path) => {
                 let from = count(&arguments["start"]).unwrap_or(0);

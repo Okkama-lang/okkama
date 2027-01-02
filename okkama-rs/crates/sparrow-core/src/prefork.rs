@@ -108,7 +108,7 @@ pub(crate) fn supervise(processes: i64) -> Result<impl Future<Output = Result<()
         return Err(if std::env::var_os(WORKER).is_some() {
             "a process that a worker started cannot start workers".into()
         } else {
-            "only a program that `okkama run` or `okkama exec` runs can start workers".into()
+            "only a program that `okkama run` or `okkama exec` runs can start workers; a debugged one runs in one process".into()
         });
     };
     let mut current = held(&GROUP);

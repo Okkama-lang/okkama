@@ -1168,6 +1168,11 @@ impl Runtime {
                 }
                 // #1391: the end waits only for timers and I/O that can wake its own work.
                 if (!CLEANUP || self.end_may_be_woken(end)) && self.wait_external() {
+                    // #1867: after the wait, so that a pause of a program about to go on finds it at a place.
+                    #[cfg(not(target_family = "wasm"))]
+                    if self.ready.is_empty() && self.idles(ctx) {
+                        return;
+                    }
                     continue;
                 }
                 // A runtime failure of the run, worded as the IR engine and

@@ -358,15 +358,35 @@ impl Runtime {
     #[cfg(not(target_family = "wasm"))]
     pub(crate) fn hold(&mut self, hold: Box<crate::debug::Hold>) {
         let interp = self.interp.as_ref().expect("the interpreter").ptr();
-        // SAFETY: a live interpreter, and nothing runs yet.
+        // SAFETY: a live interpreter, and nothing of it runs: before the run, or while its scheduler waits.
         unsafe { (*interp).hold = Some(hold) };
     }
 
-    /// The debugger's hold, for another run.
+    /// The debugger's hold, for another run or for [`Runtime::idles`].
     #[cfg(not(target_family = "wasm"))]
     pub(crate) fn release(&mut self) -> Option<Box<crate::debug::Hold>> {
-        // SAFETY: as for `hold`; the run is over.
+        // SAFETY: as for `hold`.
         self.interp.as_ref().and_then(|interp| unsafe { (*interp.ptr()).hold.take() })
+    }
+
+    /// Whether a debugger holds this run.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn is_held(&self) -> bool {
+        // SAFETY: as for `hold`, and this only reads.
+        self.interp.as_ref().is_some_and(|interp| unsafe { (*interp.ptr()).hold.is_some() })
+    }
+
+    /// No task is ready (#1867): true when the debugger, if there is one, ended the run.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn idles(&mut self, ctx: *mut Ctx) -> bool {
+        let Some(mut hold) = self.release() else { return false };
+        let after = hold.idles(self);
+        self.hold(hold);
+        if after == crate::debug::After::Go {
+            return false;
+        }
+        self.exhaust(unsafe { &mut *ctx }, Exhausted::Interrupted);
+        true
     }
 
     /// A new closure of `closure`'s function over the same captures (`worker.bind`).

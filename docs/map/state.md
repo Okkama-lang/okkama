@@ -56,7 +56,7 @@
 
 ## #1859 — the debugger: the plan and the expected stops (2027-01-01)
 
-- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. Next ticket: #1867.
+- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. Next ticket: #1869.
 - #1862: `okkama-cli/tests/debugger/`, a program with named lines and a `.steps` file for each case: what a user does, where the program stops, the stack
   and the variables. The format stands in `tests/debugger.rs`, which keeps the files sound and runs the programs with and without passes. The
   speed before any change is in `okkama-docs/benchmarks/debugger-baseline-2027-01-01.json`.
@@ -74,7 +74,9 @@
   stops only at places (`Function::points`) and where a step comes back to (#1866). `Session::ask` runs a function on the VM
   thread while the run is stopped, and `Stopped` is what it sees. `interp::run<HELD>` is compiled twice; the held
   one publishes `pc` at each instruction, because a `destroy` runs inside an instruction that no call published. Not in the WASM build.
-  Tests: `okkama-cli/tests/debugger_session.rs`. A run that waits for input or a timer stops only when it comes to a place (#1867).
+  Tests: `okkama-cli/tests/debugger_session.rs`.
+- #1867, a program that waits: when no task is ready, `schedule_until` (`tasks.rs`) asks the hold after each `wait_external` (`Runtime::idles`, `Hold::idles`);
+  a held run wakes every `INTERRUPT_LOOK` for it, as an interruptible one does. The stop has no frames, and the adapter shows one label in their place.
 - #1866, breakpoints and steps: `commands::debugger::Debugged` (compiler) works out for each shown function its `okkama_sparrow::stops::Stops`, resolves
   a breakpoint on a line (`At`, or `Nowhere` with the reason), and names the actions and lines of a stack. `Session::breakpoints` replaces the whole
   set while the program runs; `Session::go(number, Way::{On, Into, Over, Out})`. The step itself lives in `Hold` (`looks`, `left`, `parks`, `arrive`), so the VM

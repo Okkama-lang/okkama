@@ -280,16 +280,14 @@ impl Runtime {
     }
 
     /// The earliest moment a waiting scheduler wakes: the earliest timer, and,
-    /// in an interruptible run, `INTERRUPT_LOOK` from now to look at its flag.
+    /// in an interruptible or debugged run, `INTERRUPT_LOOK` from now to look at its flag.
     #[cfg(not(target_family = "wasm"))]
     fn wake_by(&self, earliest: Option<Instant>) -> Option<Instant> {
-        match self.limits.interrupt {
-            Some(_) => {
-                let look = Instant::now() + INTERRUPT_LOOK;
-                Some(earliest.map_or(look, |deadline| deadline.min(look)))
-            }
-            None => earliest,
+        if self.limits.interrupt.is_none() && !self.is_held() {
+            return earliest;
         }
+        let look = Instant::now() + INTERRUPT_LOOK;
+        Some(earliest.map_or(look, |deadline| deadline.min(look)))
     }
 
     /// The host's wait: block in Tokio until a waker fires or `earliest`.

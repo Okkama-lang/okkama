@@ -11,6 +11,9 @@
 //! It stops where a breakpoint is, where a step ends (#1866) and where it was paused. A step goes by lines: it ends where a
 //! line begins, or in the middle of one that an action has come back to. The run keeps the step, so no stop of it is a message.
 //!
+//! A run that only waits, for a timer, a socket or a native answer, comes to no place. Its scheduler looks at the debugger
+//! meanwhile (#1867), and such a stop has no frames. What it waits for goes on outside; nothing of the program runs.
+//!
 //! Each stop has a number. A question or an order to go on names it, so one that comes late is refused instead of
 //! meeting another stop.
 
@@ -39,7 +42,7 @@ pub struct Stop {
     /// Counts from 1.
     pub number: u64,
     pub reason: Reason,
-    /// The innermost first.
+    /// The innermost first. None: every task waits, and a step from here ends at the next place of any.
     pub frames: Vec<Frame>,
 }
 
@@ -284,7 +287,7 @@ impl Session {
         }
     }
 
-    /// Stop at the next place. Nothing happens before the program comes to one.
+    /// Stop at the next place, or where the program only waits. Inside a native call nothing happens until it returns.
     pub fn pause(&self) {
         self.signals.pause.store(true, Ordering::Release);
     }
@@ -312,7 +315,7 @@ impl Session {
         self.orders.send(Order::Go(way)).map_err(|_| Gone)
     }
 
-    /// End the run, as an interrupt does: at once when it is stopped, at the next place otherwise. [`Session::stop`] gives
+    /// End the run, as an interrupt does: at once when it is stopped, where [`Session::pause`] would stop it otherwise. [`Session::stop`] gives
     /// `None` when it is over.
     pub fn end(&self) {
         self.at.set(0);
@@ -430,22 +433,37 @@ impl Hold {
         } else {
             return After::Go;
         };
+        let (frames, registers): (Vec<Frame>, Vec<&[Word]>) = frames().into_iter().unzip();
+        self.stands(reason, &Stopped { frames: &frames, registers: &registers, runtime }, Some(place), depth)
+    }
+
+    /// Nothing of the program can run before something outside happens (#1867).
+    pub(crate) fn idles(&mut self, runtime: &Runtime) -> After {
+        if self.signals.end.load(Ordering::Acquire) {
+            return After::End;
+        }
+        if !self.signals.pause.load(Ordering::Acquire) {
+            return After::Go;
+        }
+        self.stands(Reason::Pause, &Stopped { frames: &[], registers: &[], runtime }, None, 0)
+    }
+
+    /// The run is stopped until the debugger lets it go on; a step begins at `from`, with `depth` actions in progress.
+    fn stands(&mut self, reason: Reason, stopped: &Stopped<'_>, from: Option<Place>, depth: usize) -> After {
         self.signals.pause.store(false, Ordering::Release);
         self.step = None;
         self.number += 1;
-        let (frames, registers): (Vec<Frame>, Vec<&[Word]>) = frames().into_iter().unzip();
-        if self.stops.send(Stop { number: self.number, reason, frames: frames.clone() }).is_err() {
+        if self.stops.send(Stop { number: self.number, reason, frames: stopped.frames.to_vec() }).is_err() {
             return After::End;
         }
-        if let Some(stopped) = &self.stopped {
-            stopped();
+        if let Some(told) = &self.stopped {
+            told();
         }
-        let stopped = Stopped { frames: &frames, registers: &registers, runtime };
         loop {
             match self.orders.recv() {
-                Ok(Order::Ask(question)) => question(&stopped),
+                Ok(Order::Ask(question)) => question(stopped),
                 Ok(Order::Go(way)) => {
-                    self.step = (way != Way::On).then_some(Step { way, from: Some(place), depth, hidden: false, returned: false, parked: None });
+                    self.step = (way != Way::On).then_some(Step { way, from, depth, hidden: false, returned: false, parked: None });
                     return After::Go;
                 }
                 Ok(Order::End) | Err(_) => return After::End,

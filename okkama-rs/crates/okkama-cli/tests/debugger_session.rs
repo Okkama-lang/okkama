@@ -201,6 +201,118 @@ fn a_running_program_can_be_paused_and_ended() {
     assert_eq!(run.join().unwrap(), Err("Execution interrupted".to_string()));
 }
 
+/// Nothing runs for a second, then line 10 does; main then waits for an hour.
+const WAITING: &str = "module main;
+import \"time\" take Duration, Hour, Millisecond, SystemClock;
+object Work {
+    has clock is SystemClock;
+
+    Work(:clock);
+
+    async late() is int {
+        await clock.wait(Duration(1000 * Millisecond));
+        let one = 1;
+        one + 1;
+    }
+}
+async main() is int {
+    let work = spawn Work(clock: SystemClock()).late();
+    let done = await work;
+    await SystemClock().wait(Duration(Hour));
+    done;
+}
+";
+
+/// Every task waits: the run stops without a frame, answers, goes on, and stops there again.
+#[test]
+fn a_waiting_program_can_be_paused() {
+    let built = Built::new(&WAITING.replace("1000 * Millisecond", "Hour"));
+    let (session, run) = built.start(true, false);
+    assert!(session.stop_within(Duration::from_millis(50)).is_err(), "it waits");
+    for number in 1..=3 {
+        session.pause();
+        let stop = session.stop().unwrap();
+        assert_eq!(stop, Stop { number, reason: Reason::Pause, frames: Vec::new() });
+        let nothing = Path { frame: 0, register: 0, parts: Vec::new() };
+        assert_eq!(session.ask(number, move |stopped| (stopped.frames.len(), stopped.value(&nothing, 10))), Ok((0, None)));
+        session.go(number, Way::On).unwrap();
+        assert_eq!(session.go(number, Way::On), Err(Gone), "it goes already");
+    }
+    session.end();
+    assert_eq!(session.stop(), None);
+    assert_eq!(run.join().unwrap(), Err("Execution interrupted".to_string()));
+}
+
+/// The stop of a run once all its tasks wait.
+fn waits(session: &Session) -> Stop {
+    loop {
+        session.pause();
+        let stop = session.stop().unwrap();
+        if stop.frames.is_empty() {
+            return stop;
+        }
+        session.go(stop.number, Way::On).unwrap();
+    }
+}
+
+/// Whatever the step, it ends where a task goes on first. Time does not stop with the program.
+#[test]
+fn a_step_from_a_waiting_program_ends_at_the_next_place() {
+    let built = Built::new(WAITING);
+    std::thread::scope(|scope| {
+        for way in [Way::Into, Way::Over, Way::Out] {
+            let built = &built;
+            scope.spawn(move || {
+                let (session, run) = built.start(true, false);
+                session.go(waits(&session).number, way).unwrap();
+                let stop = session.stop().unwrap();
+                assert_eq!((stop.reason, built.line(stop.frames[0])), (Reason::Step, 10), "{way:?}");
+                drop(session);
+                assert_eq!(run.join().unwrap(), Err("Execution interrupted".to_string()));
+            });
+        }
+    });
+}
+
+/// Given while it runs and waits, they hold when a task goes on.
+#[test]
+fn a_waiting_program_takes_breakpoints() {
+    let built = Built::new(WAITING);
+    let debugged = Debugged::new(&built.module, |source| source.name() == "main.ok");
+    let (session, hold) = session(debugged.stops(), false);
+    let run = built.run(hold);
+    session.go(waits(&session).number, Way::On).unwrap();
+    let Breakpoint::At { places, .. } = debugged.breakpoint("main.ok", 11) else { panic!("line 11") };
+    session.breakpoints(places);
+    let stop = session.stop().unwrap();
+    assert_eq!((stop.reason, built.line(stop.frames[0])), (Reason::Breakpoint, 11));
+    drop(session);
+    assert_eq!(run.join().unwrap(), Err("Execution interrupted".to_string()));
+}
+
+/// A future nobody awaits yet runs nothing: a step passes the line that makes it, and its body comes at the `await`.
+#[test]
+fn a_cold_future_is_entered_where_it_is_awaited() {
+    let text = "module main;
+object Work {
+    Work();
+
+    async one() is int {
+        1;
+    }
+}
+async main() is int {
+    let work = Work();
+    let made = work.one();
+    let other = 2;
+    let one = await made;
+    one + other;
+}
+";
+    assert_eq!(lines(text, 11, &[Way::Into, Way::Into, Way::Into]), [11, 12, 13, 6]);
+    assert_eq!(lines(text, 13, &[Way::Over]), [13, 14]);
+}
+
 /// Ended where it is stopped, also when nobody has heard of the stop, and by a debugger that goes away.
 #[test]
 fn a_stopped_program_can_be_ended() {

@@ -4,7 +4,9 @@ mod tree;
 
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
+use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, channel};
@@ -402,6 +404,123 @@ async main() is int {
 }
 ";
 
+/// A program whose tasks all wait stops too: it has no line, and says so.
+#[test]
+fn a_waiting_program_pauses() {
+    let folder = Folder::new("waiting");
+    let main = folder.file("main.ok", WAIT);
+    let mut editor = Editor::running(&main, "begun");
+    for _ in 0..2 {
+        editor.go("pause");
+        editor.stop("pause");
+        let frames = editor.frames();
+        assert_eq!(frames.len(), 1);
+        let id = frames[0]["id"].clone();
+        assert_eq!(frames[0], json!({
+            "id": id, "name": "waits for a timer, a socket or an answer", "line": 0, "column": 0, "presentationHint": "label",
+        }));
+        assert_eq!(editor.ask("scopes", json!({ "frameId": id })), json!({ "scopes": [] }));
+        assert_eq!(editor.variables(&id), [] as [Value; 0]);
+        assert_eq!(editor.ask("stackTrace", json!({ "threadId": 1, "startFrame": 1 }))["stackFrames"], json!([]));
+        editor.go("continue");
+        assert!(editor.tries("scopes", json!({ "frameId": id })).is_err(), "it goes on");
+    }
+    editor.leaves();
+}
+
+const SERVER: &str = "module main;
+import \"web/app\" take Prefork, WebApplication;
+import \"web\" take Get, TextReply, WebRequest, WebRoutes;
+import \"http\" take Responding;
+object Greeter {
+    Greeter();
+
+    async hello(request is WebRequest) is Responding {
+        let name = request.query().maybe(\"name\").text() else \"nobody\";
+        TextReply(\"Hello, \" + name);
+    }
+}
+async main() is int {
+    let routes = WebRoutes(Get(\"/\", Greeter().hello));
+    await WebApplication(routes: routes, prefork: Prefork(processes: PROCESSES)).listen(PORT);
+    0;
+}
+";
+
+/// A server stands still between requests, a step from there ends in the next one, and a breakpoint stops a request.
+#[test]
+fn a_server_stops_between_requests_and_in_one() {
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let folder = Folder::new("server");
+    let main = folder.file("main.ok", &SERVER.replace("PROCESSES", "1").replace("PORT", &port.to_string()));
+    let mut editor = Editor::launched(json!({ "program": main }));
+    editor.start();
+    let ask = |name: &str| {
+        let begun = Instant::now();
+        let mut socket = loop {
+            match TcpStream::connect(("127.0.0.1", port)) {
+                Ok(socket) => break socket,
+                Err(error) => assert!(begun.elapsed() < LIMIT, "{error}"),
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        write!(socket, "GET /?name={name} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").unwrap();
+        socket.set_read_timeout(Some(LIMIT)).unwrap();
+        std::thread::spawn(move || {
+            let mut answer = String::new();
+            socket.read_to_string(&mut answer).unwrap();
+            answer.rsplit("\r\n").next().unwrap().to_string()
+        })
+    };
+    assert_eq!(ask("Ann").join().unwrap(), "Hello, Ann");
+    editor.go("pause");
+    editor.stop("pause");
+    assert_eq!(editor.frames()[0]["presentationHint"], "label");
+    let waiting = ask("Bob");
+    editor.go("next");
+    editor.stop("step");
+    assert_eq!(editor.frames()[0]["line"], 9);
+    assert_eq!(editor.breakpoints(&main, &[10]), [Ok(10)]);
+    editor.go("continue");
+    editor.stop("breakpoint");
+    assert!(texts(&editor.seen(0)).contains(&"name = \"Bob\"".to_string()));
+    assert!(!waiting.is_finished(), "the answer comes after the stop");
+    editor.go("continue");
+    assert_eq!(waiting.join().unwrap(), "Hello, Bob");
+    editor.leaves();
+}
+
+#[test]
+fn a_debugged_server_starts_no_processes() {
+    let folder = Folder::new("prefork");
+    let main = folder.file("main.ok", &SERVER.replace("PROCESSES", "2").replace("PORT", "0"));
+    let mut editor = Editor::launched(json!({ "program": main }));
+    editor.start();
+    editor.event("exited");
+    editor.event("terminated");
+    assert!(editor.output("stderr").contains("a debugged one runs in one process"), "{}", editor.output("stderr"));
+    editor.leaves();
+}
+
+/// A native call is not cut: the pause waits for its end and nothing says that the program has stopped before.
+#[test]
+fn a_pause_in_a_native_call_comes_after_it() {
+    let folder = Folder::new("native");
+    let (main, pipe) = folder.blocking();
+    let (mut editor, mut writer) = Editor::blocked(&main, &pipe);
+    editor.go("pause");
+    assert!(editor.messages.recv_timeout(Duration::from_millis(200)).is_err(), "it is not stopped");
+    assert!(editor.tries("stackTrace", json!({ "threadId": 1 })).is_err());
+    writer.write_all(b"told").unwrap();
+    drop(writer);
+    editor.stop("pause");
+    assert_eq!(editor.frames()[0]["line"], 7);
+    assert!(texts(&editor.seen(0)).contains(&"text = \"told\"".to_string()));
+    editor.go("continue");
+    editor.exits(0);
+    assert_eq!(editor.output("stdout"), "begun\ntold\n");
+}
+
 /// A client leaves in every state of the program, by a request or without a word, and nothing stays behind.
 #[test]
 fn a_client_may_leave_at_any_time() {
@@ -432,23 +551,41 @@ fn a_client_may_leave_at_any_time() {
     editor.leaves();
 }
 
-const BUSY: &str = "module main;
+const BLOCKED: &str = "module main;
 import \"io/stdout\" take Stdout;
+import \"fs\" take File;
 main() is int {
-    let power = (0..TIMES).reduce(3) -> value, _step { value * value; };
     Stdout().writeln(\"begun\");
-    power.string().length() - power.string().length();
+    let text = File(\"PIPE\").text();
+    Stdout().writeln(text);
+    0;
 }
 ";
 
-/// The digits of so large a number take seconds, and nothing interrupts them: the client does not wait for it.
+impl Folder {
+    /// A program that reads a pipe in one native call, which ends when whoever writes into it is done.
+    fn blocking(&self) -> (PathBuf, PathBuf) {
+        let pipe = self.0.join("pipe");
+        nix::unistd::mkfifo(&pipe, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        (self.file("main.ok", &BLOCKED.replace("PIPE", pipe.to_str().unwrap())), pipe)
+    }
+}
+
+impl Editor {
+    /// One whose program is inside that call, and the other end of the pipe: it opens when the program reads.
+    fn blocked(program: &Path, pipe: &Path) -> (Self, File) {
+        let editor = Self::running(program, "begun");
+        (editor, File::options().write(true).open(pipe).unwrap())
+    }
+}
+
+/// Nothing interrupts a native call: the client does not wait for it.
 #[test]
 fn a_program_that_hears_nothing_is_left() {
-    let folder = Folder::new("busy");
-    // A debug build of the arithmetic is 20 times slower.
-    let main = folder.file("main.ok", &BUSY.replace("TIMES", if cfg!(debug_assertions) { "21" } else { "24" }));
+    let folder = Folder::new("blocked");
+    let (main, pipe) = folder.blocking();
     for request in ["terminate", "disconnect"] {
-        let mut editor = Editor::running(&main, "begun");
+        let (mut editor, _writer) = Editor::blocked(&main, &pipe);
         let asked = Instant::now();
         editor.ask(request, json!({}));
         editor.event("terminated");

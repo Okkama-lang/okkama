@@ -56,11 +56,14 @@ LAUNCH ARGUMENTS (one of `program` and `project` is required):
 
 A breakpoint on a line where no statement begins moves to the next one below
 it in the same block. The debugger shows std in the stack and steps over it.
-Actions that run in another process are not debugged, and a server cannot
-start worker processes (`Prefork`).
+A pause also stops a program that waits for a timer, a socket or an answer;
+it then has no line, and a step from there ends at the next statement that
+runs. Inside a native call the program stops when the call returns. Actions
+that run in another process are not debugged, and a debugged server cannot
+start worker processes (`Prefork`): it serves from one.
 ";
 
-/// How long a program may take to end when it is told to. One that waits for something does not hear it.
+/// How long a program may take to end when it is told to. One inside a native call may not hear it.
 const PATIENCE: Duration = Duration::from_secs(1);
 /// How much may wait for the client before who sends it waits too.
 const QUEUE: usize = 64;
@@ -305,7 +308,7 @@ impl<'a> Running<'a> {
                     self.leaving = Some(None);
                     self.end();
                 }
-                // It waits for something and has not heard. The process ends with the client's next word.
+                // It is in a native call and has not heard. The process ends with the client's next word.
                 None => self.finish(None),
                 Some(Event::Built(_)) => {}
             }
