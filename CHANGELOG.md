@@ -2394,6 +2394,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   project that uses it. The next `blade sync` may report such a package as changed once.
 - When the directory of such a package has changed since it was installed, a build says so and names the file; `blade sync` takes the change
   over (#1955). Before, the old copy ran in silence.
+- `blade sync --check` says whether `pkg/` and `blade.lock` are as `blade sync` leaves them, and what differs; it writes, fetches and runs
+  nothing (#1957). For CI, and for a project that commits `pkg/`.
+- `blade tree` shows what the project, or one app of it, depends on, and `blade why NAME` who asks for a package, for which version, and
+  whether `blade.lock` keeps a higher one (#1961, #1962).
+- A package that does not parse is refused with the compiler's message: the file, the line, the column and what to write instead, and the
+  way the project came to the package (#1958). Before, the message was `src/bad.ok has syntax errors`.
 - Blade says that a package in `pkg/` was changed by hand, and in which file, each time it builds with it (#1950). The change is used and
   stays, as before.
 - An unstable build has a version that names it: `0.13-20270102-1`, the line, the day and the number of the build on that day, instead of

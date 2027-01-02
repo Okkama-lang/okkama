@@ -767,3 +767,222 @@ fn a_change_in_a_packages_directory_is_told_until_it_is_taken_over() {
     std::fs::remove_dir_all(lab.0.join("moved/facade")).unwrap();
     assert_eq!(text(&lab.blade("moved/local", &["run"]).stderr), "");
 }
+
+// ----- what is wrong in a package (#1958) -----
+
+/// The compiler's own message, where the file is in the package and how the project came to it; no scratch directory is named.
+#[test]
+fn a_package_that_does_not_parse_is_told_as_the_compiler_tells_it() {
+    let lab = neighbours("parse");
+    let before = lab.state("local");
+    lab.write("corelib/src/bad.ok", "module corelib/bad;\nobject Broken {\n    cap Spec {\n    }\n}\n");
+    let expected = "src/bad.ok:3:5: syntax error at \"cap\": Replace 'cap' with 'shows' to declare a view.\n";
+    let chain = "\n  sample → facade 1.0.0 → corelib\n";
+    let error = lab.fails("local", &["sync"]);
+    assert!(error.contains(&format!("corelib 1.0.0 (path+../corelib): {expected}")) && error.ends_with(chain), "{error}");
+    assert_eq!(lab.state("local"), before);
+
+    // The first install of a project, and a package from git, say the same.
+    std::fs::remove_file(lab.0.join("local/blade.lock")).unwrap();
+    let first = lab.fails("local", &["sync"]);
+    assert_eq!(first, error);
+    lab.release("money", "1.0.0", &[]);
+    lab.write("money/src/bad.ok", "module money/bad; object Broken {");
+    lab.release("money", "1.1.0", &[]);
+    lab.release("tax", "1.0.0", &[("money", "1.1.0")]);
+    lab.project("app", &lab.git_needs(&[("tax", "1.0.0")]), &["tax"]);
+    let error = lab.fails("app", &["sync"]);
+    assert!(error.contains("money v1.1.0 (git+") && error.contains("): src/bad.ok:1:34: syntax error"), "{error}");
+    assert!(error.ends_with("\n  sample → tax 1.0.0 → money\n"), "{error}");
+    for scratch in [std::env::temp_dir().display().to_string(), "package-".into()] {
+        assert!(!error.contains(&scratch), "{error}");
+    }
+    assert!(!lab.0.join("app/blade.lock").exists() && !lab.0.join("app/pkg").exists());
+}
+
+// ----- blade sync --check (#1957) -----
+
+/// `blade sync --check` of `project` fails with every one of `expected`, and leaves the project as it is.
+fn differs(lab: &Lab, project: &str, expected: &[&str]) {
+    let before = (lab.state(project), lab.0.join(project).join("target").exists());
+    let error = lab.fails(project, &["sync", "--check"]);
+    for part in expected {
+        assert!(error.contains(part), "no {part:?} in {error}");
+    }
+    assert_eq!((lab.state(project), lab.0.join(project).join("target").exists()), before);
+}
+
+#[test]
+fn a_check_says_what_sync_would_do_and_does_nothing() {
+    const SAME: &str = "dependencies are up to date";
+    let lab = Lab::store("verify");
+    differs(&lab, "store", &["is not installed (there is no blade.lock); run `blade sync`"]);
+    said(&lab.blade("store", &["sync"]));
+    let (good, lock) = (lab.state("store"), lab.read("store/blade.lock"));
+    // Where the packages came from is not asked: a project with its pkg/ is checked without a network.
+    for package in ["cart", "tax", "ledger", "money"] {
+        std::fs::rename(lab.0.join(package), lab.0.join(format!("{package}-away"))).unwrap();
+    }
+    assert_eq!(said(&lab.blade("store", &["sync", "--check"])), SAME);
+    assert_eq!(lab.state("store"), good);
+    assert!(!lab.0.join("store/target").exists());
+
+    // What a build stops at.
+    std::fs::rename(lab.0.join("store/pkg/money"), lab.0.join("kept")).unwrap();
+    differs(&lab, "store", &["pkg/money is missing — run `blade sync`"]);
+    std::fs::rename(lab.0.join("kept"), lab.0.join("store/pkg/money")).unwrap();
+
+    // What a build only tells, or does not look at: all of it at once.
+    let source = lab.read("store/pkg/money/src/api.ok");
+    lab.write("store/pkg/money/src/api.ok", &format!("{source}\n"));
+    lab.write("store/pkg/mine/note.txt", "mine");
+    differs(&lab, "store", &["money: the files of pkg/money are not those blade.lock has (src/api.ok was changed)", "pkg/mine is not in blade.lock"]);
+    std::fs::remove_dir_all(lab.0.join("store/pkg/mine")).unwrap();
+    // The lock is the measure, not the record beside the files: without it the change is still one.
+    let record = lab.read("store/pkg/.blade-installed");
+    std::fs::remove_file(lab.0.join("store/pkg/.blade-installed")).unwrap();
+    differs(&lab, "store", &["money: the files of pkg/money are not those blade.lock has\n"]);
+    lab.write("store/pkg/.blade-installed", &record);
+    lab.write("store/pkg/money/src/api.ok", &source);
+    assert_eq!(said(&lab.blade("store", &["sync", "--check"])), SAME);
+
+    // A package that nothing asks for any more.
+    lab.write("store/blade.toml", &manifest("sample", "1.0.0", &lab.git_needs(&[("cart", "1.0.0")])));
+    differs(&lab, "store", &["ledger: no longer required — run `blade update`"]);
+    assert_eq!(lab.read("store/blade.lock"), lock);
+
+    assert!(lab.fails("store", &["sync", "--chek"]).starts_with("blade — "));
+}
+
+#[test]
+fn a_check_knows_packages_from_directories_and_projects_without_packages() {
+    let lab = neighbours("verify-near");
+    assert_eq!(said(&lab.blade("local", &["sync", "--check"])), "dependencies are up to date");
+    lab.write("corelib/src/more.ok", "module corelib/more;\n");
+    differs(&lab, "local", &["../corelib (src/more.ok was added) is not what pkg/corelib was made from — run `blade sync`"]);
+    std::fs::remove_dir_all(lab.0.join("corelib")).unwrap();
+    assert_eq!(said(&lab.blade("local", &["sync", "--check"])), "dependencies are up to date");
+
+    lab.project("plain", "", &[]);
+    assert_eq!(said(&lab.blade("plain", &["sync", "--check"])), "dependencies are up to date");
+    assert_eq!(lab.state("plain").len(), 1);
+}
+
+// ----- several apps of one project (#1466, #1956) -----
+
+#[test]
+fn apps_share_one_installation_and_each_builds_from_what_it_imports() {
+    let lab = Lab::store("apps");
+    let app = |name: &str, needs: Needs| format!("[apps.{name}.dependencies]\n{}", lab.git_needs(needs));
+    let toml = |books: Needs, shop: Needs| format!("[module]\nname = \"sample\"\n\n{}\n{}", app("books", books), app("shop", shop));
+    lab.write("twins/blade.toml", &toml(&[("money", "1.0.0")], &[("cart", "1.0.0")]));
+    // Both read a module of the project that imports what only `books` declares: declared once, a package is the project's.
+    let shared = "module prices;\nimport \"pkg/money/src/api\" take Money;\nobject Price { Price(); text() is string { \"price \" + Money().label(); } }\n";
+    let entry = |name: &str, used: &str, says: &str| {
+        format!("module {name};\nimport \"src/prices\" take Price;\nimport \"io/stdout\" take Stdout;\n{used}main() is int {{ Stdout().writeln({says}); 0; }}\n")
+    };
+    lab.write("twins/src/prices.ok", shared);
+    lab.write("twins/src/books.ok", &entry("books", "", "Price().text()"));
+    lab.write("twins/src/shop.ok", &entry("shop", "import \"pkg/cart/src/api\" take Cart;\n", "Price().text() + \" \" + Cart().label()"));
+    said(&lab.blade("twins", &["sync"]));
+    assert_eq!(said(&lab.blade("twins", &["run", "books"])), "price money-1.0.0");
+    assert!(said(&lab.blade("twins", &["run", "shop"])).starts_with("price money-1.0.0 cart-1.0.0"));
+    said(&lab.blade("twins", &["check", "--all"]));
+
+    // A package that does not compile stops the app that reads it, alone or among all, and no other.
+    let tax = lab.read("twins/pkg/tax/src/api.ok");
+    lab.write("twins/pkg/tax/src/api.ok", "module tax/api; object {");
+    assert_eq!(said(&lab.blade("twins", &["run", "books"])), "price money-1.0.0");
+    for args in [["check", "shop"], ["check", "--all"]] {
+        assert!(lab.fails("twins", &args).contains("pkg/tax/src/api.ok:1:"), "{args:?}");
+    }
+    lab.write("twins/pkg/tax/src/api.ok", &tax);
+
+    // An import of a package that nobody declares is an error of the app that has it.
+    lab.write("twins/src/shop.ok", &entry("shop", "import \"pkg/stamps/src/api\" take Stamps;\n", "Stamps().label()"));
+    let error = lab.fails("twins", &["check", "shop"]);
+    assert!(error.contains("stamps"), "{error}");
+    assert_eq!(said(&lab.blade("twins", &["run", "books"])), "price money-1.0.0");
+
+    // One installation: a minimum of one app is met for all, and two majors cannot be.
+    lab.write("twins/blade.toml", &toml(&[("money", "1.5.0")], &[("cart", "1.0.0")]));
+    said(&lab.blade("twins", &["update"]));
+    assert_eq!(said(&lab.blade("twins", &["run", "books"])), "price money-1.5.0");
+    lab.write("twins/blade.toml", &toml(&[("money", "2.0.0")], &[("cart", "1.0.0")]));
+    let before = lab.state("twins");
+    let error = lab.fails("twins", &["update"]);
+    assert!(error.contains("money") && error.contains("2.0.0") && error.contains("1."), "{error}");
+    assert_eq!(lab.state("twins"), before);
+
+    // `add` moves a package where it is declared; `remove` takes it from every app, and what only it needed with it.
+    lab.write("twins/blade.toml", &toml(&[("money", "1.0.0")], &[("cart", "1.0.0"), ("ledger", "1.0.0")]));
+    said(&lab.blade("twins", &["update"]));
+    said(&lab.blade("twins", &["add", "money", &lab.0.join("money").display().to_string(), "1.5.0"]));
+    let moved = lab.read("twins/blade.toml");
+    assert!(moved.contains("version = \"1.5.0\"") && !moved.contains("\n[dependencies]"), "{moved}");
+    said(&lab.blade("twins", &["remove", "cart"]));
+    assert!(!lab.read("twins/blade.toml").contains("cart") && !lab.0.join("twins/pkg/cart").exists() && !lab.0.join("twins/pkg/tax").exists());
+    assert!(lab.0.join("twins/pkg/ledger").exists() && lab.0.join("twins/pkg/money").exists());
+}
+
+// ----- blade tree (#1961) and blade why (#1962) -----
+
+/// What a command that only reads says, with the directory of the lab as `LAB`.
+fn shown(lab: &Lab, project: &str, args: &[&str]) -> String {
+    let before = lab.state(project);
+    let output = lab.blade(project, args);
+    assert_eq!(text(&output.stderr), "", "{args:?}");
+    assert_eq!(lab.state(project), before);
+    text(&output.stdout).replace(&lab.0.display().to_string(), "LAB")
+}
+
+#[test]
+fn a_tree_shows_each_package_once_in_full() {
+    let lab = Lab::store("tree");
+    assert!(lab.fails("store", &["tree"]).contains("run `blade sync`"));
+    said(&lab.blade("store", &["sync"]));
+    let expected = "sample\n\
+        ├── cart 1.0.0 (LAB/cart)\n\
+        │   └── tax 1.0.0 (LAB/tax)\n\
+        │       └── money 1.2.0 (LAB/money)\n\
+        └── ledger 1.0.0 (LAB/ledger)\n    \
+            └── money 1.2.0 (above)\n";
+    assert_eq!(shown(&lab, "store", &["tree"]), expected);
+
+    lab.project("plain", "", &[]);
+    assert_eq!(shown(&lab, "plain", &["tree"]), "sample\nno dependencies\n");
+    // Directories, and packages that ask for each other.
+    lab.write("left/blade.toml", &manifest("left", "1.0.0", "right = { path = \"../right\", version = \"1.0.0\" }\n"));
+    lab.write("left/src/api.ok", "module left/api;\n");
+    lab.write("right/blade.toml", &manifest("right", "1.1.0", "left = { path = \"../left\", version = \"1.0.0\" }\n"));
+    lab.write("right/src/api.ok", "module right/api;\n");
+    lab.project("ring", "left = { path = \"../left\", version = \"1.0.0\" }\n", &[]);
+    said(&lab.blade("ring", &["sync"]));
+    assert_eq!(shown(&lab, "ring", &["tree"]), "sample\n└── left 1.0.0 (../left)\n    └── right 1.1.0 (../right)\n        └── left 1.0.0 (above)\n");
+    assert_eq!(shown(&lab, "ring", &["why", "left"]), "left 1.0.0 (../left)\n  sample → left ≥ 1.0.0\n  sample → left 1.0.0 → right 1.1.0 → left ≥ 1.0.0\n");
+
+    // One app of several: what its own build looks at.
+    let app = |name: &str, needs: Needs| format!("[apps.{name}.dependencies]\n{}", lab.git_needs(needs));
+    lab.write("twins/blade.toml", &format!("[module]\nname = \"sample\"\n\n{}\n{}", app("books", &[("money", "1.0.0")]), app("shop", &[("cart", "1.0.0")])));
+    said(&lab.blade("twins", &["sync"]));
+    assert_eq!(shown(&lab, "twins", &["tree", "books"]), "books\n└── money 1.0.0 (LAB/money)\n");
+    assert_eq!(shown(&lab, "twins", &["tree"]).lines().count(), 5);
+    assert!(lab.fails("twins", &["tree", "nobody"]).contains("nobody"));
+}
+
+#[test]
+fn why_names_who_asks_and_what_holds_the_version() {
+    let lab = Lab::store("why");
+    said(&lab.blade("store", &["sync"]));
+    let asked = "money 1.2.0 (LAB/money)\n  sample → cart 1.0.0 → tax 1.0.0 → money ≥ 1.0.0\n";
+    assert_eq!(shown(&lab, "store", &["why", "money"]), format!("{asked}  sample → ledger 1.0.0 → money ≥ 1.2.0\n"));
+    assert_eq!(shown(&lab, "store", &["why", "cart"]), "cart 1.0.0 (LAB/cart)\n  sample → cart ≥ 1.0.0\n");
+    assert!(lab.fails("store", &["why", "stamps"]).contains("nothing in this project depends on \"stamps\""));
+
+    // The lock keeps what was chosen for a package that has left.
+    said(&lab.blade("store", &["remove", "ledger"]));
+    let kept = "1.0.0 would do; blade.lock has 1.2.0, the lowest there was or one that was needed before. `blade update money` chooses again\n";
+    assert_eq!(shown(&lab, "store", &["why", "money"]), format!("{asked}{kept}"));
+    said(&lab.blade("store", &["update", "money"]));
+    assert_eq!(shown(&lab, "store", &["why", "money"]), asked.replace("money 1.2.0", "money 1.0.0"));
+}

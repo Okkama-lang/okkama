@@ -1,5 +1,14 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## `blade tree` and `blade why` show what is installed (#1961, #1962, 2027-01-02; settled by me)
+
+- They answer only for a project whose `blade.toml`, `blade.lock` and `pkg/` agree, and otherwise say what to run, as a build does: a tree of a stale lock would
+  look like the truth. So they need no network, and a fresh clone needs `blade sync` first.
+- A package stands in full where it is met first, `(above)` after that; `why` has one line for each manifest that asks, by the shortest way to it. Both are
+  bounded by the number of dependencies, and packages that ask for each other end.
+- `why` does not guess how the lock came to a version above what is asked: it names the two ways there are. The lock keeps no history for it.
+- No JSON, filters or depth limit until somebody needs them.
+
 ## What files a package has (#1953, #1954, 2027-01-02)
 
 | | From git | From a directory |
@@ -22,6 +31,14 @@ a broken edit in the library would stop the app before its author asked for it. 
 ## The program is linked to libSystem and libiconv only on macOS (#1914, 2027-01-02)
 
 A framework costs every start, also of programs that never use it. What needs one opens it with `dlopen` at the first use: `collation.rs`, `roots.rs`.
+
+## `blade sync --check` is the check for CI (#1957, 2027-01-02; settled by me)
+
+- A flag of the command whose result it checks, as `okkama fmt --check`, and not a command `blade verify` nor a strict mode of builds: one question, "would
+  `blade sync` change anything?". It reads the project alone: no network, no writes, no generator, no native build. 0, or 2 as for every refusal of Blade.
+- The measure is `blade.lock`: files that Blade's record calls unchanged and the lock does not are still an error. A missing record alone is none.
+- A directory that is not there is none either (a project carries its copies). A clean restore is `blade sync` and a look whether `blade.lock` changed.
+- Builds stay as they were decided in #1950 and #1955: they tell of a changed file and use it.
 
 ## What Blade does when `pkg/` is not what it installed (#1949, #1950, 2027-01-02)
 

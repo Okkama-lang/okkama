@@ -216,9 +216,12 @@ pub fn sync(root: &Path) -> Result<Report, String> {
     let mut work = Work::new()?;
     let mut kept: BTreeMap<String, Package> = BTreeMap::new();
     let mut fetched: BTreeMap<String, Package> = BTreeMap::new();
+    let top = manifest.name.as_deref().unwrap_or("the project");
+    let mut ways: BTreeMap<String, String> = roots.iter().map(|want| (want.name.clone(), top.to_string())).collect();
     let mut queue = roots;
     while let Some(want) = queue.pop() {
         let name = want.name.clone();
+        let way = ways[&name].clone();
         if kept.contains_key(&name) || fetched.contains_key(&name) {
             continue;
         }
@@ -243,7 +246,7 @@ pub fn sync(root: &Path) -> Result<Report, String> {
                     ));
                     continue;
                 }
-                work.fetch_locked(&name, &want.source, locked)?
+                work.fetch_locked(&name, &want.source, locked).map_err(|error| on_the_way(&error, &way, &name))?
             }
             Source::Git(_)
                 if installed_matches(root, &name, &lock, &locked.checksum)? == Some(true) =>
@@ -259,11 +262,16 @@ pub fn sync(root: &Path) -> Result<Report, String> {
                     checksum: locked.checksum.clone(),
                 }
             }
-            Source::Git(_) => work.fetch_locked(&name, &want.source, locked)?,
+            Source::Git(_) => {
+                work.fetch_locked(&name, &want.source, locked).map_err(|error| on_the_way(&error, &way, &name))?
+            }
         };
         let by = format!("{name} {}", locked.version);
         let wants = wants_of(&package.manifest, package.base(), &project, &by)?;
         disagreements(&wants, &lock, &mut lines);
+        for want in &wants {
+            ways.entry(want.name.clone()).or_insert_with(|| format!("{way} → {by}"));
+        }
         queue.extend(wants);
         if installed_matches(root, &name, &lock, &package.checksum)? == Some(true) {
             kept.insert(name, package);
@@ -483,6 +491,40 @@ pub fn outdated(root: &Path) -> Result<Vec<String>, String> {
     Ok(found)
 }
 
+/// `blade sync --check` (#1957): whether the project has its packages as `blade sync` would leave them, for CI and for a project that
+/// carries its `pkg/`. What a build stops at is an error here, and so is what a build only tells or leaves to `blade sync`: files
+/// that are not those of `blade.lock`, a directory that has changed since, entries that nothing asks for. Nothing is written,
+/// fetched, generated or run.
+pub fn verify(root: &Path) -> Result<(), String> {
+    check_installed(root, None)?;
+    let manifest = Manifest::read(root)?;
+    let lock = Lock::read(root)?;
+    crate::native::consent(&manifest, &lock)?;
+    let mut lines = Vec::new();
+    let mut required = BTreeSet::new();
+    let mut queue: Vec<String> = manifest.dependencies.keys().cloned().collect();
+    while let Some(name) = queue.pop() {
+        if required.insert(name.clone()) {
+            queue.extend(Manifest::read_package(&root.join(PKG).join(&name))?.dependencies.into_keys());
+        }
+    }
+    unrequired(&lock, &required, &mut lines);
+    if !lines.is_empty() {
+        return Err(disagree(&lines));
+    }
+    // Against the lock and not against Blade's record in pkg/: the lock is what a reviewer sees.
+    let record = Files::read(root)?;
+    for (name, locked) in &lock.packages {
+        if installed_matches(root, name, &lock, &locked.checksum)? != Some(true) {
+            let detail = record.difference(root, name, &lock)?.map(|detail| format!(" ({detail})")).unwrap_or_default();
+            lines.push(format!("{name}: the files of {PKG}/{name} are not those {LOCK} has{detail}"));
+        }
+    }
+    lines.extend(unknown_entries(root, &lock)?.iter().map(|entry| format!("{PKG}/{entry} is not in {LOCK}")));
+    lines.extend(outdated(root)?.iter().map(|package| format!("{package} — run `blade sync`")));
+    if lines.is_empty() { Ok(()) } else { Err(format!("{PKG}/ does not match {LOCK}:\n  {}", lines.join("\n  "))) }
+}
+
 /// Locked packages that nothing requires any more.
 fn unrequired(lock: &Lock, required: &BTreeSet<String>, lines: &mut Vec<String>) {
     for name in lock
@@ -681,7 +723,7 @@ fn lowest(available: &BTreeMap<Version, Option<String>>, min: Version) -> Option
 }
 
 /// The minimum that `by` declares of its dependency `name`.
-fn requirement_of(name: &str, dependency: &Dependency, by: &str) -> Result<Requirement, String> {
+pub(crate) fn requirement_of(name: &str, dependency: &Dependency, by: &str) -> Result<Requirement, String> {
     let version = dependency.version.as_deref().ok_or_else(|| {
         format!("dependency \"{name}\" of {by} has no version: add version = \"MAJOR.MINOR.PATCH\", the lowest that works")
     })?;
@@ -781,11 +823,12 @@ fn resolve(
             if nodes.contains_key(&node) {
                 continue;
             }
-            let fetched = fetch_checked(work, &want, version, lock, unlock).and_then(|package| {
+            let fetched = fetch_checked(work, &want, version, lock, unlock);
+            if let Ok(package) = &fetched {
                 let by = format!("{} → {} {version}", want.by, want.name);
-                queue.extend(wants_of(&package.manifest, package.base(), &base, &by)?);
-                Ok(package)
-            });
+                // Pass 2 reports what is wrong with them, if it goes there.
+                queue.extend(wants_of(&package.manifest, package.base(), &base, &by).unwrap_or_default());
+            }
             nodes.insert(node, fetched);
         }
     }
@@ -831,7 +874,8 @@ fn resolve(
         let package = nodes
             .get(&(want.name.clone(), want.source.id(), version))
             .cloned()
-            .unwrap_or_else(|| fetch_checked(work, &want, version, lock, unlock))?;
+            .unwrap_or_else(|| fetch_checked(work, &want, version, lock, unlock))
+            .map_err(|error| on_the_way(&error, &want.by, &want.name))?;
         let by = format!("{} → {} {version}", want.by, want.name);
         queue.extend(wants_of(&package.manifest, package.base(), &base, &by)?);
         chosen.insert(want.name.clone(), (want, package));
@@ -840,6 +884,11 @@ fn resolve(
         .into_iter()
         .map(|(name, (_, package))| (name, package))
         .collect())
+}
+
+/// `error` of the package `name`, and how the project `by` came to it when that was through another package (#1958).
+fn on_the_way(error: &str, by: &str, name: &str) -> String {
+    if by.contains(" → ") { format!("{error}\n  {by} → {name}") } else { error.to_string() }
 }
 
 /// The locked version of a package that is not being updated, when it is
@@ -1324,7 +1373,7 @@ fn check_package(dir: &Path, name: &str) -> Result<(), String> {
         let source =
             SourceFile::new(file.clone(), text).map_err(|error| format!("{file}: {error}"))?;
         let program = syntax::parse(&source, &ParseOptions::default())
-            .map_err(|_| format!("{file} has syntax errors"))?;
+            .map_err(|found| okkama_compiler::commands::Report::syntax(&found, &source).text.trim_end().to_string())?;
         let module: Vec<&str> = program
             .module
             .path

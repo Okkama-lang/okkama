@@ -2,6 +2,7 @@
 
 pub mod install;
 pub mod generate;
+pub mod graph;
 pub mod lock;
 pub mod manifest;
 mod native;
@@ -30,10 +31,19 @@ USAGE:
                                      is declared ([dependencies] or apps' own)
     blade sync                       install exactly what blade.lock records into
                                      pkg/; without blade.lock, resolve and write it
+    blade sync --check               only say whether pkg/ and blade.lock are as
+                                     blade sync leaves them, and if not, what
+                                     differs (exit code 2); writes, fetches and
+                                     runs nothing
     blade update [NAME...]           resolve NAMEs again, the others staying where
                                      they are; without NAME, everything
     blade remove NAME                drop a dependency (from [dependencies] and
                                      every app) and what only it needed
+    blade tree [APP]                 show what the project, or one app of it,
+                                     depends on: each package under those that
+                                     ask for it, with its version and source
+    blade why NAME                   show who asks for the package NAME, and for
+                                     which version
     blade generate                   run code generators declared by [[generate]]
     blade test [APP|--all]           generate, then run every test of the project,
                                      the files found under its root, one module
@@ -129,6 +139,14 @@ struct CommandNew {
 
 struct CommandAdd {
     args: Vec<String>,
+}
+
+struct CommandTree {
+    args: Vec<String>
+}
+
+struct CommandWhy {
+    args: Vec<String>
 }
 
 struct CommandSync {
@@ -273,13 +291,51 @@ impl Command for CommandAdd {
     }
 }
 
+/// Print `lines`, or the error.
+fn show(lines: Result<Vec<String>, String>) -> ExitCode {
+    match lines {
+        Ok(lines) => {
+            println!("{}", lines.join("\n"));
+            ExitCode::SUCCESS
+        }
+        Err(error) => failure(&error),
+    }
+}
+
+impl Command for CommandTree {
+    fn execute(&self) -> ExitCode {
+        match self.args.as_slice() {
+            [] => show(project_root().and_then(|root| graph::tree(&root, None))),
+            [app] if !app.starts_with('-') => show(project_root().and_then(|root| graph::tree(&root, Some(app)))),
+            _ => failure("usage: blade tree [APP]"),
+        }
+    }
+}
+
+impl Command for CommandWhy {
+    fn execute(&self) -> ExitCode {
+        match self.args.as_slice() {
+            [name] if !name.starts_with('-') => show(project_root().and_then(|root| graph::why(&root, name))),
+            _ => failure("usage: blade why NAME"),
+        }
+    }
+}
+
 impl Command for CommandSync {
     fn execute(&self) -> ExitCode {
-        if !self.args.is_empty() {
+        let check = self.args == ["--check"];
+        if !check && !self.args.is_empty() {
             eprint!("{HELP}");
             return ExitCode::from(2);
         }
         match project_root() {
+            Ok(root) if check => match install::verify(&root) {
+                Ok(()) => {
+                    println!("dependencies are up to date");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => failure(&e),
+            },
             Ok(root) => finish(&root, install::sync(&root)),
             Err(e) => failure(&e),
         }
@@ -561,6 +617,8 @@ impl Cli {
             Some("new")                           => Box::new(CommandNew::new(args)),
             Some("add")                           => Box::new(CommandAdd { args }),
             Some("sync")                          => Box::new(CommandSync { args }),
+            Some("tree")                          => Box::new(CommandTree { args }),
+            Some("why")                           => Box::new(CommandWhy { args }),
             Some("remove")                        => Box::new(CommandRemove { args }),
             Some("update")                        => Box::new(CommandUpdate { args }),
             Some("generate")                      => Box::new(CommandGenerate { args }),

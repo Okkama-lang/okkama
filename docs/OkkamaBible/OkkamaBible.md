@@ -19253,7 +19253,9 @@ from `args` in its `[apps."NAME"]`. An app's own dependencies join the project's
 one `pkg/` and one version of each package for the whole project, so a
 package declared in two places must be declared alike. An app's table says what
 Blade installs for it, not what it may import: every app of the project sees
-every package the project has.
+every package the project has. A build of one app looks only at the packages
+its own program reads, so a package missing or broken for the web app does not
+stop the tool either.
 
 ### A package is a repository
 
@@ -19362,6 +19364,28 @@ dependent, so a program can hold two incompatible `Money` types without
 knowing it; Cargo allows several semver-incompatible versions of one crate
 in a build and unifies compatible ones.
 
+Two commands show what was chosen. `blade tree` prints each package under
+those that ask for it, for the whole project or, with a name, for one app;
+`blade why NAME` prints who asks for a package, and for which version:
+
+```
+$ blade tree
+shop
+├── cart 1.0.0 (https://example.org/cart)
+│   └── tax 1.0.0 (https://example.org/tax)
+│       └── money 1.2.0 (https://example.org/money)
+└── ledger 1.0.0 (https://example.org/ledger)
+    └── money 1.2.0 (above)
+$ blade why money
+money 1.2.0 (https://example.org/money)
+  shop → cart 1.0.0 → tax 1.0.0 → money ≥ 1.0.0
+  shop → ledger 1.0.0 → money ≥ 1.2.0
+```
+
+Here `ledger` is what holds `money` at 1.2.0. When nothing holds it there any
+more, `blade why` says that too: the lock keeps the version until
+`blade update money`.
+
 ### The lock and sync
 
 `blade.lock` records each installed package: version, source, the git commit
@@ -19400,6 +19424,20 @@ there in another version than the lock has to `blade sync`:
 ```
 pkg/ does not match blade.lock:
   json: pkg/json is 1.4.2, blade.lock has 1.5.0 — run `blade sync`
+```
+
+`blade sync --check` answers the same question for the whole project and for
+every file: is everything as `blade sync` would leave it? It exits with 0, or
+with 2 and the list of what differs, which also has what a build lets pass: a
+file changed in `pkg/`, a directory newer than its copy, a package that nothing
+asks for. It writes nothing, fetches nothing and runs no generator, so a project
+that commits `pkg/` is checked in CI with this one command and no network. A
+project that does not commit it restores it there from the lock, and then checks
+that the lock was complete:
+
+```sh
+blade sync
+test -z "$(git status --porcelain blade.lock)"
 ```
 
 Building a native extension may separately fetch its Cargo dependencies
