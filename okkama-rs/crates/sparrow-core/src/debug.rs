@@ -200,7 +200,6 @@ struct Signals {
 }
 
 /// The run's end, for `run_held`.
-#[derive(Debug)]
 pub struct Hold {
     functions: Vec<Function>,
     breakpoints: Vec<(u32, u32)>,
@@ -209,6 +208,13 @@ pub struct Hold {
     stops: Sender<Stop>,
     signals: Arc<Signals>,
     number: u64,
+    stopped: Option<Box<dyn Fn() + Send>>,
+}
+
+impl std::fmt::Debug for Hold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Hold").field("number", &self.number).field("step", &self.step).finish_non_exhaustive()
+    }
 }
 
 /// What an instruction is to a debugger.
@@ -254,7 +260,7 @@ pub fn session(stops: &[Stops], paused: bool) -> (Session, Hold) {
     }).collect();
     (
         Session { orders, stops: at, signals: signals.clone(), at: Cell::new(0) },
-        Hold { functions, breakpoints: Vec::new(), step: None, orders: taken, stops: told, signals, number: 0 },
+        Hold { functions, breakpoints: Vec::new(), step: None, orders: taken, stops: told, signals, number: 0, stopped: None },
     )
 }
 
@@ -352,6 +358,12 @@ impl Step {
 }
 
 impl Hold {
+    /// The run calls `stopped` on its own thread at each stop, when [`Session::stop`] has it: a debugger that waits for other
+    /// things too need not wait there.
+    pub fn on_stop(self, stopped: impl Fn() + Send + 'static) -> Self {
+        Self { stopped: Some(Box::new(stopped)), ..self }
+    }
+
     /// Whether the run looks at the debugger before this instruction: `depth` actions are in progress, and `task` is the
     /// frame of the innermost when it is a task's.
     #[inline(always)]
@@ -424,6 +436,9 @@ impl Hold {
         let (frames, registers): (Vec<Frame>, Vec<&[Word]>) = frames().into_iter().unzip();
         if self.stops.send(Stop { number: self.number, reason, frames: frames.clone() }).is_err() {
             return After::End;
+        }
+        if let Some(stopped) = &self.stopped {
+            stopped();
         }
         let stopped = Stopped { frames: &frames, registers: &registers, runtime };
         loop {

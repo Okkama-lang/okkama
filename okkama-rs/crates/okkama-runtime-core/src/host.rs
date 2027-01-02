@@ -19,7 +19,7 @@ pub struct Context {
 
 impl Context {
     /// Снимок процесса: его текущий каталог и окружение плюс переменные
-    /// запускающего ([`default_environment`]), которых у процесса нет.
+    /// запускающего ([`default_environment`]), которых у процесса нет, и те, что он задал сам ([`set_environment`]).
     /// A variable whose name or value is not UTF-8 is left out (#1467): a program's environment is text, and
     /// such a variable must not panic the process (`std::env::vars` does). A switch the runtime reads keeps its
     /// own error naming it (`env_switch`, #1205).
@@ -28,6 +28,14 @@ impl Context {
         if let Ok(defaults) = DEFAULTS.lock() {
             for (name, value) in defaults.iter() {
                 environment.entry(name.clone()).or_insert_with(|| value.clone());
+            }
+        }
+        if let Ok(given) = GIVEN.lock() {
+            for (name, value) in given.iter() {
+                match value {
+                    Some(value) => environment.insert(name.clone(), value.clone()),
+                    None => environment.remove(name),
+                };
             }
         }
         Self { cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/")), environment }
@@ -58,6 +66,17 @@ static DEFAULTS: std::sync::Mutex<BTreeMap<String, String>> = std::sync::Mutex::
 pub fn default_environment(name: &str, value: &str) {
     if let Ok(mut defaults) = DEFAULTS.lock() {
         defaults.insert(name.into(), value.into());
+    }
+}
+
+/// What a launcher set for the program itself, `None` a variable taken away (#1870).
+static GIVEN: std::sync::Mutex<BTreeMap<String, Option<String>>> = std::sync::Mutex::new(BTreeMap::new());
+
+/// The program sees `name` with this value, or without one, whatever the process has. What the process reads for itself
+/// stays as it was.
+pub fn set_environment(name: &str, value: Option<&str>) {
+    if let Ok(mut given) = GIVEN.lock() {
+        given.insert(name.into(), value.map(Into::into));
     }
 }
 

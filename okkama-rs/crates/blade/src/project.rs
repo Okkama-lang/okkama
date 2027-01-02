@@ -548,20 +548,35 @@ pub fn check(project: &Project) -> Result<(), String> {
 /// are no tests to run.
 pub fn test(apps: &Apps, only: Option<&Project>) -> Result<Option<crate::suite::Summary>, String> {
     let root = &apps.programs[0].root;
-    for project in only.map_or_else(|| apps.programs.iter().collect(), |project| vec![project]) {
-        check_installed(project)?;
-        check_entry(project)?;
-    }
-    generate(&apps.programs[0])?;
+    generated(apps, only)?;
     let units = crate::suite::units(root, &apps.programs, only)?;
     if units.is_empty() {
         return Ok(None);
     }
-    let libraries = match only.and_then(|project| project.dependencies.as_ref()) {
-        None => crate::native::build(root)?,
-        Some(names) => crate::native::build_only(root, Some(&with_their_own(root, names)?))?,
-    };
-    crate::suite::run(root, &units, &libraries).map(Some)
+    crate::suite::run(root, &units, &libraries(root, only)?).map(Some)
+}
+
+/// What a program of the project needs to run from its sources, as a debugger runs it (okkama #1870): the dependencies
+/// installed, the generated modules made and the native libraries built, which it returns. Those of one app, or with `None` of
+/// them all.
+pub fn ready(apps: &Apps, only: Option<&Project>) -> Result<Vec<PathBuf>, String> {
+    generated(apps, only)?;
+    libraries(&apps.programs[0].root, only)
+}
+
+fn generated(apps: &Apps, only: Option<&Project>) -> Result<(), String> {
+    for project in only.map_or_else(|| apps.programs.iter().collect(), |project| vec![project]) {
+        check_installed(project)?;
+        check_entry(project)?;
+    }
+    generate(&apps.programs[0])
+}
+
+fn libraries(root: &Path, only: Option<&Project>) -> Result<Vec<PathBuf>, String> {
+    match only.and_then(|project| project.dependencies.as_ref()) {
+        None => crate::native::build(root),
+        Some(names) => crate::native::build_only(root, Some(&with_their_own(root, names)?)),
+    }
 }
 
 /// The installed packages `names` and those they depend on.

@@ -100,12 +100,12 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/codegen/sparrow/mod.rs` 852 — Проверенный IR → программа Sparrow (SPB).
 - `okkama-compiler/src/codegen/sparrow/registers.rs` 279 — Регистры Sparrow: значения IR, которые никогда не живут одновременно,
 
-## compiler — 24 files, 9020 lines
+## compiler — 24 files, 9024 lines
 
 - `okkama-compiler/src/commands.rs` 506 — What the read-only commands report, as values (#1078): `okkama check`, `fmt`, `tokens`, `ast`, `ir` and
 - `okkama-compiler/src/host.rs` 125 — What the compiler asks of the machine it runs on besides the sources and the loader its caller hands it
 - `okkama-compiler/src/lib.rs` 21 — Okkama compiler library: source text to verified Sparrow bytecode (SPB).
-- `okkama-compiler/src/commands/debugger.rs` 264 — What a debugger asks the compiler about a program built for it ([`super::lower_debug`]): where it stops (#1866
+- `okkama-compiler/src/commands/debugger.rs` 268 — What a debugger asks the compiler about a program built for it ([`super::lower_debug`]): where it stops (#1866
 - `okkama-compiler/src/commands/locations.rs` 287 — The places of a built program's instructions, kept beside its SPB (#1403).
 - `okkama-compiler/src/commands/regex.rs` 144 — `okkama check` validates the Regex patterns it can know before the run (#1221): a string literal passed
 - `okkama-compiler/src/commands/trace.rs` 97 — Место и стек вызовов неперехваченного отказа — для диагностики запуска.
@@ -147,7 +147,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/packets.rs` 348 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
 - `sparrow-core/src/tasks.rs` 1444 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 102 files, 51923 lines
+## sparrow — 102 files, 51938 lines
 
 - `sparrow-core/src/budget.rs` 483 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 873 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
@@ -155,7 +155,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/code_memory.rs` 253 — Memory for machine code: one reserved region per kind, filled in order.
 - `sparrow-core/src/contracts.rs` 578 — Load-time contracts of intrinsics: what the core assumes about the SPB
 - `sparrow-core/src/csv.rs` 425 — CSV (RFC 4180, #1714): a parser for whole texts and for streams, and the writer. `runtime/csv`'s natives
-- `sparrow-core/src/debug.rs` 336 — A debugger's hold on a run (#1865): the run stops at a place, answers questions, and goes on.
+- `sparrow-core/src/debug.rs` 347 — A debugger's hold on a run (#1865): the run stops at a place, answers questions, and goes on.
 - `sparrow-core/src/discarding.rs` 341 — `DiscardingFutureGroup` (#1291, owner's decision B, design by Fable): a group that lets go of a child when it
 - `sparrow-core/src/drivers.rs` 1428 — Drivers: the bodies of async natives and intrinsics (see `tasks`).
 - `sparrow-core/src/dump.rs` 579 — The text of a value for people (`runtime/debug`, #1717): one walk over the core's own words and their program
@@ -165,7 +165,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/intrinsics.rs` 1337 — Runtime-provided functions (SPB `intrinsic`). Synchronous ones run here;
 - `sparrow-core/src/io.rs` 402 — External waits: native I/O requests (Rust futures of the providers) and
 - `sparrow-core/src/jit.rs` 4973 — Whole-function compilation to machine code (Cranelift), lazily on first call.
-- `sparrow-core/src/lib.rs` 1052 — Sparrow execution core (rebuild journal: okkama-docs `runtime/new-runtime/core-rebuild.md`).
+- `sparrow-core/src/lib.rs` 1056 — Sparrow execution core (rebuild journal: okkama-docs `runtime/new-runtime/core-rebuild.md`).
 - `sparrow-core/src/literals.rs` 45 — #1222: a literal of the loaded program is one heap value per runtime, named by the `(function, pc)` of the
 - `sparrow-core/src/maps.rs` 466 — The entries of a map value (#252–#254): a persistent B+ tree whose nodes
 - `sparrow-core/src/natives.rs` 463 — The natives the core serves itself, and the dispatch to the host's
@@ -258,28 +258,33 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-devtrace/src/instructions.rs` 61 — #1404: native process counters, never estimates from elapsed time. The process includes all threads;
 - `okkama-devtrace/src/lib.rs` 332 — Development instrumentation (owner, 2026-11-20): events, counters, timers and dumps at every step of the
 
-## cli — 18 files, 8085 lines
+## cli — 23 files, 9101 lines
 
 - `okkama-cli/src/agents.rs` 568 — `okkama agents` (#1190): the entry point for AI agents. Nobody but its authors knows Okkama, so the toolchain
 - `okkama-cli/src/core.rs` 98 — The Sparrow core (`sparrow-core`) behind `okkama exec`, `okkama run`
+- `okkama-cli/src/debug.rs` 424 — `okkama debug --dap` (#1870): a debug adapter, the program an editor starts to debug another. It speaks the De
 - `okkama-cli/src/doctest.rs` 328 — Compile-first documentation tests (#514), using the compiler doc model.
 - `okkama-cli/src/ext.rs` 20 — Editable declarations from a validated native extension descriptor.
 - `okkama-cli/src/import_paths.rs` 181 — Подсказки путей зависимостей в `import "pkg/…"` (spec §5.2.2): `pkg/`,
 - `okkama-cli/src/lsp.rs` 1345 — `okkama lsp` — сервер языка (Language Server Protocol, stdio).
-- `okkama-cli/src/main.rs` 1906 — `okkama` — command-line front end for the Okkama compiler library.
+- `okkama-cli/src/main.rs` 1922 — `okkama` — command-line front end for the Okkama compiler library.
 - `okkama-cli/src/man.rs` 541 — `okkama man` (#512): reference pages from the doc comments of modules, read
 - `okkama-cli/src/ocs.rs` 619 — Native endpoint протокола `ocs-adapter/2` (`conformance/adapters/PROTOCOL.md`).
-- `okkama-cli/src/repl.rs` 569 — `okkama repl` on Sparrow (#588): one long-lived session, one heap.
+- `okkama-cli/src/repl.rs` 564 — `okkama repl` on Sparrow (#588): one long-lived session, one heap.
 - `okkama-cli/src/stack_map.rs` 48 — The source places of a built artifact's stack (#1403): `okkama build` writes `OUTPUT.map` beside the SPB, and
 - `okkama-cli/src/version.rs` 37 — `okkama --version` (#1500): what this binary was built from, and which standard library it uses.
 - `okkama-cli/src/workers.rs` 361 — `okkama run -t --workers N` (#938): every selected test in a process of its
 - `okkama-cli/src/agents/evaluate.rs` 120 — `okkama agents evaluate` (#1734): the design evaluation guide, offline. It prints the method and nothing else:
 - `okkama-cli/src/agents/idioms.rs` 231 — `okkama agents idioms` (#1730): the accepted idioms, offline. Each record of `docs/agents/idioms/` holds the
 - `okkama-cli/src/agents/reading.rs` 303 — Reading a long guide in pieces (#1736). A tool that runs a command shows only so much of its output, so every 
+- `okkama-cli/src/debug/launch.rs` 208 — What a client asks to run, and the program built from it.
+- `okkama-cli/src/debug/streams.rs` 117 — The program's standard streams, apart from the protocol's.
+- `okkama-cli/src/debug/values.rs` 151 — The stack of a stopped program and its values, as a client shows them.
+- `okkama-cli/src/debug/wire.rs` 105 — Messages of the Debug Adapter Protocol: `Content-Length: N`, an empty line and N bytes of JSON.
 - `okkama-cli/src/lsp/source_set.rs` 108 — The files `okkama lsp` and `okkama lint` analyse with a file as one module (#1399, #1640).
 - `okkama-cli/src/lsp/template.rs` 702 — Virtual template modules and the generator's scalar source map (#1624).
 
-## other — 105 files, 33912 lines
+## other — 105 files, 33935 lines
 
 - `blade/src/generate.rs` 464 — Trusted, incremental package code generators (#1621).
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
@@ -287,7 +292,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `blade/src/lock.rs` 149 — `blade.lock` — the exact versions a project was installed with.
 - `blade/src/manifest.rs` 477 — `blade.toml` — the manifest of a Blade project or package, and the project
 - `blade/src/native.rs` 180 — Root consent and source builds for native packages. Installation never runs Cargo.
-- `blade/src/project.rs` 876 — `blade build` and `blade run`: the `[build]` and `[run]` sections of
+- `blade/src/project.rs` 885 — `blade build` and `blade run`: the `[build]` and `[run]` sections of
 - `blade/src/suite.rs` 234 — `blade test` (#1676): the tests of a whole project, without a list of files to keep.
 - `blade/src/supervise.rs` 253 — `blade run --all` (#1406): one process per app, started together and watched until they end.
 - `blade/src/toolchain.rs` 578 — The toolchain behind a build (#1080, #1087): the `okkama` Blade runs, its
@@ -336,7 +341,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-runtime-core/src/failure.rs` 458 — Engine-independent failure records carried on exceptional control-flow edges. A record's kind and
 - `okkama-runtime-core/src/float.rs` 300 — `float` (OIR-1 §16.2): конечное binary64. Неконечный результат и делитель 0 —
 - `okkama-runtime-core/src/heap.rs` 1657 — Values used by the Sparrow native bridge and its providers.
-- `okkama-runtime-core/src/host.rs` 317 — Состояние хоста для providers: текущий каталог
+- `okkama-runtime-core/src/host.rs` 331 — Состояние хоста для providers: текущий каталог
 - `okkama-runtime-core/src/integer.rs` 225 — Exact integer arithmetic shared by Sparrow, natives and compiler constants.
 - `okkama-runtime-core/src/interpolation.rs` 287 — Interpolated strings (#1811). The checker and Sparrow share the grammar.
 - `okkama-runtime-core/src/lib.rs` 148 — Shared runtime values; no source syntax, IR, or execution-engine dependency.

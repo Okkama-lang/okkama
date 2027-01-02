@@ -31,6 +31,8 @@ use okkama_devtrace::env_switch;
 mod stack_map;
 mod agents;
 mod core;
+#[cfg(unix)]
+mod debug;
 mod doctest;
 mod ext;
 mod import_paths;
@@ -516,6 +518,11 @@ fn main() -> ExitCode {
     if args.len() == 1 && args[0] == "lsp" {
         return lsp::run();
     }
+    // The debugger takes them for its client, and gives the program others (#1870).
+    #[cfg(unix)]
+    if args.len() == 2 && args[0] == "debug" && args[1] == "--dap" {
+        return debug::run();
+    }
     // The REPL reads stdin and writes as it goes.
     if args.first().is_some_and(|a| a == "repl")
         && let Some(limits) = repl::options(&args[1..])
@@ -560,6 +567,8 @@ fn run(args: &[String]) -> Outcome {
             Some("env") => Outcome::success(ENV_HELP.to_string()),
             Some("lsp") => Outcome::success(LSP_HELP.to_string()),
             Some("repl") => Outcome::success(repl::help()),
+            #[cfg(unix)]
+            Some("debug") => Outcome::success(debug::HELP.to_string()),
             Some(other) => Outcome::usage(&format!("unknown command `{other}`")),
         },
         "lsp" | "repl" => match rest {
@@ -571,6 +580,11 @@ fn run(args: &[String]) -> Outcome {
                     .or_else(|| rest.get(1)).unwrap_or(command);
                 Outcome::usage(&format!("unexpected argument `{argument}` for `{command}`"))
             }
+        },
+        #[cfg(unix)]
+        "debug" => match rest {
+            [flag] if flag == "--help" || flag == "-h" => Outcome::success(debug::HELP.to_string()),
+            _ => Outcome::usage("an editor starts the debugger, as `okkama debug --dap`: see `okkama help debug`"),
         },
         "-v" => Outcome::success(okkama_build_info::short("okkama")),
         "--version" | "-V" => Outcome::success(version::full(&stdlib_dir())),
@@ -1825,35 +1839,12 @@ fn run_command(args: &[String]) -> Outcome {
         return report_failure(report);
     }
     let mut plan = test_report::TestPlan { seed, ..Default::default() };
-    if let Some(tests) = module.tests.as_mut()
-        && !filters.is_empty()
-    {
-        // `--filter` (#277): the tests whose names contain one of the texts,
-        // whole. A text `T/S` (#809) also runs a test whose name contains T,
-        // and of its sub-cases only those whose names contain S.
-        tests.retain(|(name, _)| {
-            if filters.iter().any(|text| name.contains(text.as_str())) {
-                return true;
-            }
-            let parts: Vec<String> = filters
-                .iter()
-                .filter_map(|text| text.split_once('/'))
-                .filter(|(test, _)| name.contains(test))
-                .map(|(_, case)| case.to_owned())
-                .collect();
-            if parts.is_empty() {
-                return false;
-            }
-            plan.only.insert(name.clone(), parts);
-            true
-        });
-        if tests.is_empty() {
-            if !docs.stdout.is_empty() { return docs; }
-            let texts: Vec<String> = filters.iter().map(|text| format!("{text:?}")).collect();
-            // The owner's review of #339: a filter that selects nothing keeps
-            // its existing error behaviour, exit 1 with this diagnostic.
-            return Outcome::failure(format!("okkama: no test name contains {}\n", texts.join(" or ")), EXIT_DIAGNOSTICS);
-        }
+    if !select_tests(&mut module, &filters, &mut plan) {
+        if !docs.stdout.is_empty() { return docs; }
+        let texts: Vec<String> = filters.iter().map(|text| format!("{text:?}")).collect();
+        // The owner's review of #339: a filter that selects nothing keeps
+        // its existing error behaviour, exit 1 with this diagnostic.
+        return Outcome::failure(format!("okkama: no test name contains {}\n", texts.join(" or ")), EXIT_DIAGNOSTICS);
     }
     if let (Some(name), Some(tests)) = (&worker_test, module.tests.as_mut()) {
         tests.retain(|(test, _)| test == name);
@@ -1888,11 +1879,7 @@ fn run_command(args: &[String]) -> Outcome {
         }
         return outcome;
     }
-    if std::env::var_os("OKKAMA_ICU_LIBDIR").is_none()
-        && let Some(icu) = pinned_icu()
-    {
-        sparrow_core::default_environment("OKKAMA_ICU_LIBDIR", &icu.display().to_string());
-    }
+    provide_icu();
     let program = match codegen::sparrow::generate(&module) {
         Ok(program) => program,
         Err(error) => return unrun(Outcome::failure(format!("okkama: {error}\n"), EXIT_DIAGNOSTICS)),
@@ -1951,6 +1938,40 @@ fn run_command(args: &[String]) -> Outcome {
     // Номера функций и инструкций ядра совпадают с OIR: место — по исходнику.
     let (outcome, trace) = core_described(sparrow_core::run_described(bytes, arguments, false, command, limits));
     with_trace(outcome, trace, |sites| okkama_compiler::commands::trace::render_trace(&module, sites, current_dir().as_deref()))
+}
+
+/// Leave the tests `filters` select, or all without any; `false` when none is left.
+fn select_tests(module: &mut ir::Module, filters: &[String], plan: &mut test_report::TestPlan) -> bool {
+    let Some(tests) = module.tests.as_mut().filter(|_| !filters.is_empty()) else { return true };
+    // `--filter` (#277): the tests whose names contain one of the texts,
+    // whole. A text `T/S` (#809) also runs a test whose name contains T,
+    // and of its sub-cases only those whose names contain S.
+    tests.retain(|(name, _)| {
+        if filters.iter().any(|text| name.contains(text.as_str())) {
+            return true;
+        }
+        let parts: Vec<String> = filters
+            .iter()
+            .filter_map(|text| text.split_once('/'))
+            .filter(|(test, _)| name.contains(test))
+            .map(|(_, case)| case.to_owned())
+            .collect();
+        if parts.is_empty() {
+            return false;
+        }
+        plan.only.insert(name.clone(), parts);
+        true
+    });
+    !tests.is_empty()
+}
+
+/// The program finds the pinned ICU when nothing names another.
+fn provide_icu() {
+    if std::env::var_os("OKKAMA_ICU_LIBDIR").is_none()
+        && let Some(icu) = pinned_icu()
+    {
+        sparrow_core::default_environment("OKKAMA_ICU_LIBDIR", &icu.display().to_string());
+    }
 }
 
 /// The usage error of an argument after the files of `run -t` (#1280). Its

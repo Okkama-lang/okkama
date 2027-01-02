@@ -67,7 +67,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - OKKAMA_EXT_BYTES_VIEW — sparrow: `ext.rs`, `host/native_ext.rs`
 - OKKAMA_EXT_CANCEL_WATCH — sparrow: `host/native_ext.rs`
 - OKKAMA_EXT_CHECK — sparrow: `host/native_ext.rs`
-- OKKAMA_ICU_LIBDIR — cli: `main.rs`, `repl.rs`
+- OKKAMA_ICU_LIBDIR — cli: `main.rs`
 - OKKAMA_IMPORT_DIRS — cli: `main.rs`
 - OKKAMA_IR_PASSES — lower: `lowering/mod.rs`
 - OKKAMA_MAPS — other: `heap.rs`

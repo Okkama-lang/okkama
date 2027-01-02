@@ -158,16 +158,22 @@ impl<'m> Debugged<'m> {
         seen
     }
 
-    /// The line an action of a stopped run is at: the innermost at its statement, one that waits at the call it made.
+    /// The line an action of a stopped run is at ([`Debugged::place`]).
     pub fn line(&self, function: u32, pc: u32, innermost: bool) -> Option<u32> {
+        self.place(function, pc, innermost).map(|(source, span)| source.location(span.start).line)
+    }
+
+    /// Where an action of a stopped run is: the innermost at its statement, one that waits at the call it made.
+    pub fn place(&self, function: u32, pc: u32, innermost: bool) -> Option<(&'m SourceFile, Span)> {
         let func = FuncId(function as usize);
-        let Stops { places, returns } = self.stops.get(func.0)?;
-        if innermost {
-            let returned = returns.binary_search_by_key(&pc, |(at, _)| *at).map(|found| places[returns[found].1 as usize].line);
-            return places.iter().find(|place| place.pc == pc).map(|place| place.line).or(returned.ok());
-        }
-        let span = self.module.functions[func.0].span_at(pc)?;
-        Some(self.module.source_of(func)?.location(span.start).line)
+        let code = self.module.functions.get(func.0)?;
+        let statement = |Stops { places, returns }: &Stops| {
+            let returned = || returns.binary_search_by_key(&pc, |(at, _)| *at).ok().map(|found| returns[found].1 as usize);
+            let place = places.binary_search_by_key(&pc, |place| place.pc).ok().or_else(returned)?;
+            code.span_at(places[place].pc)
+        };
+        let span = if innermost { self.stops.get(func.0).and_then(statement) } else { code.span_at(pc) };
+        Some((self.module.source_of(func)?, span?))
     }
 
     /// The breakpoint on `line` of the source named `file`.

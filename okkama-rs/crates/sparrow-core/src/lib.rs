@@ -1155,6 +1155,12 @@ pub fn default_environment(name: &str, value: &str) {
     okkama_runtime_core::host::default_environment(name, value);
 }
 
+/// A variable of the program's environment as a debugger's launch gives it (#1870), `None` to take it away.
+#[cfg(feature = "host")]
+pub fn set_environment(name: &str, value: Option<&str>) {
+    okkama_runtime_core::host::set_environment(name, value);
+}
+
 /// Natives and whether this core provides them (`--native-capabilities`).
 pub fn native_capabilities() -> impl Iterator<Item = (&'static str, bool)> {
     okkama_runtime_abi::Native::ALL.iter().map(|&n| (n.symbol(), natives::supported(n)))

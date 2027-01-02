@@ -44,9 +44,10 @@ sparrow-wasm = { path = "../sparrow-wasm" }
 # A client that resets its connection (#1940), tests/signals.rs.
 socket2 = "0.6"
 
-# The doctest child monitors its whole-process RSS as a backstop for natives.
+# The doctest child monitors its whole-process RSS as a backstop for natives; `okkama debug` moves the
+# program's streams apart from its own (#1870).
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.29.0", default-features = false, features = ["resource"] }
+nix = { version = "0.29.0", default-features = false, features = ["resource", "poll"] }
 
 [lints]
 workspace = true

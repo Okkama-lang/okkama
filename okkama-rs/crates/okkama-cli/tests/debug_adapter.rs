@@ -1,0 +1,712 @@
+//! `okkama debug --dap` (#1870) as an editor uses it: the real binary, and the protocol on its standard streams.
+#![cfg(unix)]
+mod tree;
+
+use serde_json::{Value, json};
+use std::collections::{HashMap, VecDeque};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ExitStatus, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+/// No step of these tests needs as long, on any machine.
+const LIMIT: Duration = Duration::from_secs(60);
+
+struct Editor {
+    child: Child,
+    input: Option<ChildStdin>,
+    messages: Receiver<Value>,
+    sent: i64,
+    /// The events that came while an answer was awaited.
+    events: VecDeque<Value>,
+    /// What the program has written, by stream.
+    output: HashMap<String, String>,
+}
+
+impl Editor {
+    fn new() -> Self {
+        let mut child = tree::okkama().args(["debug", "--dap"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let (sender, messages) = channel();
+        std::thread::spawn(move || {
+            let mut header = String::new();
+            while output.read_line(&mut header).unwrap() != 0 {
+                let length = header.strip_prefix("Content-Length: ").unwrap_or_else(|| panic!("{header:?}")).trim().parse().unwrap();
+                header.clear();
+                output.read_line(&mut header).unwrap();
+                assert_eq!(header, "\r\n");
+                header.clear();
+                let mut body = vec![0; length];
+                output.read_exact(&mut body).unwrap();
+                let _ = sender.send(serde_json::from_slice(&body).unwrap());
+            }
+        });
+        let input = child.stdin.take();
+        let mut editor = Self { child, input, messages, sent: 0, events: VecDeque::new(), output: HashMap::new() };
+        let capabilities = editor.ask("initialize", json!({ "adapterID": "okkama", "linesStartAt1": true, "columnsStartAt1": true }));
+        assert_eq!(capabilities, json!({ "supportsConfigurationDoneRequest": true, "supportsTerminateRequest": true }));
+        editor
+    }
+
+    /// An editor that has launched a program and may set breakpoints.
+    fn launched(arguments: Value) -> Self {
+        let mut editor = Self::new();
+        editor.ask("launch", arguments);
+        editor.event("initialized");
+        editor
+    }
+
+    fn send(&mut self, command: &str, arguments: Value) -> i64 {
+        self.sent += 1;
+        let body = json!({ "seq": self.sent, "type": "request", "command": command, "arguments": arguments }).to_string();
+        self.write(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+        self.sent
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        self.input.as_mut().unwrap().write_all(bytes).unwrap();
+    }
+
+    fn message(&mut self) -> Value {
+        let message = self.messages.recv_timeout(LIMIT).unwrap_or_else(|error| panic!("no message: {error}, output {:?}", self.output));
+        if message["event"] == "output" {
+            let body = &message["body"];
+            self.output.entry(body["category"].as_str().unwrap().to_string()).or_default().push_str(body["output"].as_str().unwrap());
+        }
+        message
+    }
+
+    fn answer(&mut self, request: i64) -> Result<Value, String> {
+        loop {
+            let message = self.message();
+            if message["type"] == "response" {
+                assert_eq!(message["request_seq"], request, "{message}");
+                return if message["success"] == true { Ok(message["body"].clone()) } else { Err(message["message"].as_str().unwrap().to_string()) };
+            }
+            if message["event"] != "output" {
+                self.events.push_back(message);
+            }
+        }
+    }
+
+    fn ask(&mut self, command: &str, arguments: Value) -> Value {
+        self.tries(command, arguments).unwrap_or_else(|error| panic!("{command}: {error}"))
+    }
+
+    fn tries(&mut self, command: &str, arguments: Value) -> Result<Value, String> {
+        let request = self.send(command, arguments);
+        self.answer(request)
+    }
+
+    /// The next event that is not output: it must be this one.
+    fn event(&mut self, name: &str) -> Value {
+        let event = loop {
+            let event = self.events.pop_front().unwrap_or_else(|| self.message());
+            if event["event"] != "output" {
+                break event;
+            }
+        };
+        assert_eq!(event["event"], name, "{event}, output {:?}", self.output);
+        event["body"].clone()
+    }
+
+    fn stop(&mut self, reason: &str) {
+        let body = self.event("stopped");
+        assert_eq!(body, json!({ "reason": reason, "threadId": 1, "allThreadsStopped": true }));
+    }
+
+    /// Set breakpoints: for each line, the one it is on, or why it is nowhere.
+    fn breakpoints(&mut self, file: &Path, lines: &[u32]) -> Vec<Result<u64, String>> {
+        let lines: Vec<Value> = lines.iter().map(|line| json!({ "line": line })).collect();
+        let answer = self.ask("setBreakpoints", json!({ "source": { "path": file }, "breakpoints": lines }));
+        answer["breakpoints"].as_array().unwrap().iter().map(|breakpoint| match breakpoint["verified"] == true {
+            true => Ok(breakpoint["line"].as_u64().unwrap()),
+            false => Err(breakpoint["message"].as_str().unwrap().to_string()),
+        }).collect()
+    }
+
+    fn start(&mut self) {
+        self.ask("configurationDone", json!({}));
+    }
+
+    fn go(&mut self, way: &str) {
+        self.ask(way, json!({ "threadId": 1 }));
+    }
+
+    fn frames(&mut self) -> Vec<Value> {
+        self.ask("stackTrace", json!({ "threadId": 1 }))["stackFrames"].as_array().unwrap().clone()
+    }
+
+    /// The stack as `name file:line:column`, the innermost first.
+    fn stack(&mut self) -> Vec<String> {
+        self.frames().iter().map(|frame| {
+            format!("{} {}:{}:{}", frame["name"].as_str().unwrap(), frame["source"]["name"].as_str().unwrap(), frame["line"], frame["column"])
+        }).collect()
+    }
+
+    fn variables(&mut self, number: &Value) -> Vec<Value> {
+        self.ask("variables", json!({ "variablesReference": number }))["variables"].as_array().unwrap().clone()
+    }
+
+    /// What frame `index` sees.
+    fn seen(&mut self, index: usize) -> Vec<Value> {
+        let frame = self.frames()[index]["id"].clone();
+        let scopes = self.ask("scopes", json!({ "frameId": frame }));
+        assert_eq!(scopes["scopes"].as_array().unwrap().len(), 1);
+        self.variables(&scopes["scopes"][0]["variablesReference"])
+    }
+
+    fn output(&self, stream: &str) -> &str {
+        self.output.get(stream).map_or("", String::as_str)
+    }
+
+    /// The program ends by itself with this code.
+    fn exits(&mut self, code: i64) {
+        assert_eq!(self.event("exited"), json!({ "exitCode": code }));
+        self.event("terminated");
+        self.leaves();
+    }
+
+    fn leaves(&mut self) {
+        self.ask("disconnect", json!({}));
+        assert!(self.ended().success());
+    }
+
+    fn ended(&mut self) -> ExitStatus {
+        let begun = Instant::now();
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                return status;
+            }
+            assert!(begun.elapsed() < LIMIT, "the adapter does not end");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+impl Drop for Editor {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// `name = value` of each variable.
+fn texts(variables: &[Value]) -> Vec<String> {
+    variables.iter().map(|variable| format!("{} = {}", variable["name"].as_str().unwrap(), variable["value"].as_str().unwrap())).collect()
+}
+
+/// An empty directory of one test.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("debug-adapter-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn file(&self, name: &str, text: &str) -> PathBuf {
+        let path = self.0.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const SHOP: &str = "module main;
+import \"io/stdout\" take Stdout;
+import \"money\" take Price;
+main() is int {
+    let price = Price(cents: 250);
+    Stdout().writeln(\"first\");
+    /* 😀 */ let doubled = price.times(2);
+    Stdout().writeln(`{doubled} ж`);
+    3;
+}
+";
+
+const MONEY: &str = "module money;
+object Price {
+    has cents is int;
+    Price(:cents);
+    times(count is int) is int {
+        let all = cents * count;
+
+        all;
+    }
+}
+";
+
+/// The whole of a session: breakpoints in two files, the stack, the variables, a step, the output and the exit code.
+#[test]
+fn a_program_stops_shows_and_goes_on() {
+    let folder = Folder::new("shop");
+    let (main, money) = (folder.file("main.ok", SHOP), folder.file("money.ok", MONEY));
+    let mut editor = Editor::launched(json!({ "program": main }));
+    assert_eq!(editor.breakpoints(&money, &[7, 1]), [Ok(8), Err("There is no statement here to stop at.".to_string())]);
+    assert_eq!(editor.breakpoints(&main, &[7]), [Ok(7)]);
+    assert_eq!(editor.breakpoints(&folder.file("other.ok", "module other;\n"), &[1]), [Err("The program does not use this file.".to_string())]);
+    editor.start();
+    editor.stop("breakpoint");
+    assert_eq!(editor.output("stdout"), "first\n", "what was written before a stop comes before it");
+    assert_eq!(editor.stack(), ["main main.ok:7:14"], "columns count UTF-16 units");
+    editor.go("continue");
+    editor.stop("breakpoint");
+    assert_eq!(editor.stack(), ["Price.times money.ok:8:9", "main main.ok:7:28"]);
+    let seen = editor.seen(0);
+    assert_eq!(texts(&seen), ["self = Price { cents: 250 }", "count = 2", "all = 500"]);
+    assert_eq!((&seen[0]["type"], &seen[2]["type"]), (&json!("Price"), &json!("int")));
+    assert_eq!(seen[2]["variablesReference"], 0);
+    assert_eq!(texts(&editor.variables(&seen[0]["variablesReference"])), ["cents = 250"]);
+    assert_eq!(texts(&editor.seen(1)), ["price = Price { cents: 250 }"]);
+    editor.go("stepOut");
+    editor.stop("step");
+    assert_eq!(editor.frames()[0]["line"], 8);
+    editor.go("next");
+    editor.stop("step");
+    assert_eq!(editor.output("stdout"), "first\n500 ж\n");
+    editor.go("continue");
+    editor.exits(3);
+    assert_eq!(editor.output("stderr"), "");
+}
+
+/// Numbers of one stop mean nothing at the next, and a running or ended program answers no question.
+#[test]
+fn a_question_is_of_its_own_stop() {
+    let folder = Folder::new("stale");
+    let main = folder.file("main.ok", SHOP);
+    folder.file("money.ok", MONEY);
+    let mut editor = Editor::launched(json!({ "program": main, "stopOnEntry": true }));
+    assert!(editor.tries("stackTrace", json!({ "threadId": 1 })).is_err());
+    assert!(editor.tries("next", json!({ "threadId": 1 })).is_err());
+    editor.start();
+    assert!(editor.tries("configurationDone", json!({})).is_err());
+    editor.stop("entry");
+    let first = editor.frames()[0]["id"].clone();
+    editor.go("next");
+    editor.stop("step");
+    for command in ["scopes", "variables"] {
+        for number in [first.clone(), json!(0), json!(-1), json!(1i64 << 40), json!("x"), Value::Null] {
+            assert!(editor.tries(command, json!({ "frameId": number, "variablesReference": number })).is_err(), "{command} {number}");
+        }
+    }
+    assert!(editor.tries("evaluate", json!({ "expression": "1" })).unwrap_err().contains("evaluate"));
+    editor.go("continue");
+    editor.event("exited");
+    editor.event("terminated");
+    assert!(editor.tries("pause", json!({ "threadId": 1 })).is_err());
+    assert!(editor.tries("continue", json!({ "threadId": 1 })).is_err());
+    editor.leaves();
+}
+
+const LIST: &str = "module main;
+object Pair {
+    has left is int;
+    has right is string;
+    Pair(left is int) {
+        self.left = left;
+        self.right = \"r\";
+    }
+}
+main() is int {
+    let numbers = [1..=1000];
+    let pair = Pair(left: 1);
+    numbers.size() - 1000;
+}
+";
+
+/// A long array comes in pages, and a constructor shows what it has bound.
+#[test]
+fn values_come_in_pages_and_in_the_making() {
+    let folder = Folder::new("pages");
+    let main = folder.file("main.ok", LIST);
+    let mut editor = Editor::launched(json!({ "program": main }));
+    editor.breakpoints(&main, &[7]);
+    editor.start();
+    editor.stop("breakpoint");
+    let making = editor.seen(0);
+    assert_eq!(texts(&making), ["self = Pair { left: 1, right: <not bound> }", "left = 1"]);
+    assert_eq!(texts(&editor.variables(&making[0]["variablesReference"])), ["left = 1", "right = <not bound>"]);
+    let numbers = editor.seen(1).remove(0);
+    assert_eq!(numbers["indexedVariables"], 1000);
+    let all = editor.variables(&numbers["variablesReference"]);
+    assert_eq!((all.len(), all[100]["value"].as_str().unwrap()), (101, "900 more"));
+    let page = json!({ "variablesReference": numbers["variablesReference"], "filter": "indexed", "start": 995, "count": 100 });
+    let page = editor.ask("variables", page);
+    assert_eq!(texts(page["variables"].as_array().unwrap()).iter().map(|text| text.rsplit_once(' ').unwrap().1).collect::<Vec<_>>(), ["996", "997", "998", "999", "1000"]);
+    editor.go("continue");
+    editor.exits(0);
+}
+
+const LOOP: &str = "module main;
+import \"io/stdout\" take Stdout;
+main() is int {
+    Stdout().writeln(\"begun\");
+    loop {
+        let count = 1;
+        let more = count + 1;
+        last if more < count;
+    }
+    0;
+}
+";
+
+impl Editor {
+    /// One whose program has begun and goes on.
+    fn running(program: &Path, mark: &str) -> Self {
+        let mut editor = Self::launched(json!({ "program": program }));
+        editor.start();
+        while !editor.output("stdout").contains(mark) {
+            editor.message();
+        }
+        editor
+    }
+}
+
+#[test]
+fn a_running_program_pauses_takes_breakpoints_and_ends() {
+    let folder = Folder::new("loop");
+    let main = folder.file("main.ok", LOOP);
+    let mut editor = Editor::running(&main, "begun");
+    editor.go("pause");
+    editor.stop("pause");
+    editor.go("pause");
+    editor.go("continue");
+    assert_eq!(editor.breakpoints(&main, &[8]), [Ok(8)]);
+    editor.stop("breakpoint");
+    assert_eq!(editor.breakpoints(&main, &[]), []);
+    editor.go("continue");
+    editor.ask("terminate", json!({}));
+    editor.event("exited");
+    editor.event("terminated");
+    assert_eq!(editor.output("stderr"), "", "that it ended is no failure");
+    editor.leaves();
+}
+
+const WAIT: &str = "module main;
+import \"io/stdout\" take Stdout;
+import \"time\" take Duration, Hour, SystemClock;
+async main() is int {
+    Stdout().writeln(\"begun\");
+    await SystemClock().wait(Duration(Hour));
+    0;
+}
+";
+
+/// A client leaves in every state of the program, by a request or without a word, and nothing stays behind.
+#[test]
+fn a_client_may_leave_at_any_time() {
+    let folder = Folder::new("leave");
+    let (looping, waiting) = (folder.file("loop.ok", LOOP), folder.file("wait.ok", WAIT));
+    let states: [&dyn Fn() -> Editor; 5] = [
+        &Editor::new,
+        &|| Editor::launched(json!({ "program": looping })),
+        &|| {
+            let mut editor = Editor::launched(json!({ "program": looping, "stopOnEntry": true }));
+            editor.start();
+            editor.stop("entry");
+            editor
+        },
+        &|| Editor::running(&looping, "begun"),
+        &|| Editor::running(&waiting, "begun"),
+    ];
+    for state in states {
+        state().leaves();
+        let mut silent = state();
+        drop(silent.input.take());
+        assert!(silent.ended().success());
+    }
+    let mut editor = Editor::running(&waiting, "begun");
+    editor.ask("terminate", json!({}));
+    editor.event("exited");
+    editor.event("terminated");
+    editor.leaves();
+}
+
+const BUSY: &str = "module main;
+import \"io/stdout\" take Stdout;
+main() is int {
+    let power = (0..TIMES).reduce(3) -> value, _step { value * value; };
+    Stdout().writeln(\"begun\");
+    power.string().length() - power.string().length();
+}
+";
+
+/// The digits of so large a number take seconds, and nothing interrupts them: the client does not wait for it.
+#[test]
+fn a_program_that_hears_nothing_is_left() {
+    let folder = Folder::new("busy");
+    // A debug build of the arithmetic is 20 times slower.
+    let main = folder.file("main.ok", &BUSY.replace("TIMES", if cfg!(debug_assertions) { "21" } else { "24" }));
+    for request in ["terminate", "disconnect"] {
+        let mut editor = Editor::running(&main, "begun");
+        let asked = Instant::now();
+        editor.ask(request, json!({}));
+        editor.event("terminated");
+        assert!(asked.elapsed() > Duration::from_millis(900), "it was given no time to end");
+        if request == "terminate" {
+            editor.ask("disconnect", json!({}));
+        }
+        assert!(editor.ended().success());
+    }
+}
+
+#[test]
+fn what_is_no_message_ends_the_adapter() {
+    let mut editor = Editor::new();
+    editor.write(b"GET / HTTP/1.1\r\n\r\n");
+    assert!(editor.ended().success());
+    while let Ok(message) = editor.messages.recv_timeout(LIMIT) {
+        editor.output.insert("said".to_string(), message.to_string());
+    }
+    assert!(editor.output("said").contains("is not a header"), "{:?}", editor.output);
+}
+
+/// A program that cannot start is refused with the report of `okkama run`, and the next launch may be right.
+#[test]
+fn a_launch_that_fails_says_why() {
+    let folder = Folder::new("fails");
+    let wrong = folder.file("wrong.ok", "module wrong;\nmain() is int { nothing; }\n");
+    let module = folder.file("module.ok", "module lib;\nobject A { A(); }\n");
+    let right = folder.file("right.ok", "module right;\nmain() is int { 0; }\n");
+    let mut editor = Editor::new();
+    assert!(editor.tries("launch", json!({ "program": wrong })).unwrap_err().contains("nothing"));
+    assert!(editor.output("stderr").contains("wrong.ok:2"), "{:?}", editor.output);
+    assert!(editor.tries("launch", json!({ "program": module })).unwrap_err().contains("main"));
+    assert!(editor.tries("launch", json!({ "program": folder.0.join("absent.ok") })).unwrap_err().contains("absent.ok"));
+    assert!(editor.tries("launch", json!({ "program": right, "input": "/absent" })).unwrap_err().contains("/absent"));
+    assert!(editor.tries("launch", json!({})).unwrap_err().contains("program"));
+    assert!(editor.tries("attach", json!({})).unwrap_err().contains("attach"));
+    assert!(editor.tries("threads", json!({})).is_err());
+    editor.ask("launch", json!({ "program": right }));
+    editor.event("initialized");
+    editor.start();
+    editor.exits(0);
+}
+
+const SURROUNDED: &str = "module main;
+import \"cli/arguments\" take ProcessArguments;
+import \"io/stdin\" take Stdin;
+import \"io/stdout\" take Stdout;
+import \"os/command\" take Command;
+import \"os/environment\" take Environment;
+async main() is int {
+    let environment = Environment();
+    Stdout().writeln(ProcessArguments().strings().join(\",\"));
+    Stdout().writeln(environment.text(\"GIVEN\") + (\"HOME\" in environment).string());
+    Stdout().writeln(Stdin().text());
+    let exit = await Command(\"sh\", \"-c\", \"echo Content-Length: 3; echo $GIVEN $PWD >&2\").exit();
+    0;
+}
+";
+
+/// The program has the arguments, the directory, the variables and the input of its launch. What a process it starts writes is
+/// output too, and no message.
+#[test]
+fn a_launch_gives_the_program_its_surroundings() {
+    let folder = Folder::new("surroundings");
+    folder.file("here/main.ok", SURROUNDED);
+    folder.file("here/input.txt", "typed");
+    let here = std::fs::canonicalize(folder.0.join("here")).unwrap();
+    for plain in [false, true] {
+        let mut editor = Editor::launched(json!({
+            "program": "main.ok", "cwd": here, "args": ["a", "b c"], "env": { "GIVEN": "g", "HOME": null }, "input": "input.txt", "noDebug": plain,
+        }));
+        editor.start();
+        editor.exits(0);
+        assert_eq!(editor.output("stdout"), "a,b c\ngfalse\ntyped\nContent-Length: 3\n");
+        assert_eq!(editor.output("stderr"), format!("g {}\n", here.display()));
+    }
+}
+
+/// However much a program writes, all of it comes, and before the stop after it.
+#[test]
+fn a_stop_waits_for_the_output() {
+    let folder = Folder::new("flood");
+    let main = folder.file("main.ok", "module main;
+import \"io/stdout\" take Stdout;
+main() is int {
+    let sum = (1..=20000).reduce(0) -> sum, number {
+        Stdout().writeln(`line {number} жжжжжжжжжжжжжжжжжжжжжжжжжжжжжж`);
+        sum + 1;
+    };
+    sum - 20000;
+}
+");
+    let mut editor = Editor::launched(json!({ "program": main }));
+    editor.breakpoints(&main, &[8]);
+    editor.start();
+    editor.stop("breakpoint");
+    let expected: String = (1..=20000).map(|number| format!("line {number} {}\n", "ж".repeat(30))).collect();
+    assert!(editor.output("stdout") == expected, "{} of {} bytes", editor.output("stdout").len(), expected.len());
+    editor.go("continue");
+    editor.exits(0);
+}
+
+const FAILS: &str = "module main;
+enum Bad is Error = (low(by is int));
+object Work {
+    Work();
+    go(by is int) is int {
+        throw Bad.low(by) if by > 2;
+        by;
+    }
+}
+main() is int {
+    Work().go(3);
+}
+";
+
+#[test]
+fn a_failure_is_reported_as_run_reports_it() {
+    let folder = Folder::new("failure");
+    let main = folder.file("main.ok", FAILS);
+    let run = tree::okkama().arg("run").arg(&main).output().unwrap();
+    let mut editor = Editor::launched(json!({ "program": main }));
+    editor.start();
+    editor.exits(1);
+    assert_eq!(editor.output("stderr"), String::from_utf8(run.stderr).unwrap());
+    assert!(editor.output("stderr").contains("main.ok:6"), "{}", editor.output("stderr"));
+}
+
+const TESTS: &str = "module main;
+main() is int { 0; }
+test \"first\" {
+    let one = 1;
+    test.is(one, 1);
+}
+test \"second\" {
+    let two = 2;
+    test.is(two, 3);
+}
+";
+
+#[test]
+fn the_tests_of_a_file_run_and_stop() {
+    let folder = Folder::new("tests");
+    let main = folder.file("main.ok", TESTS);
+    let mut editor = Editor::launched(json!({ "program": main, "tests": true, "filter": ["sec"] }));
+    assert_eq!(editor.breakpoints(&main, &[5, 9]), [Ok(5), Ok(9)]);
+    editor.start();
+    editor.stop("breakpoint");
+    assert_eq!(editor.stack(), ["test \"second\" main.ok:9:5"]);
+    assert_eq!(texts(&editor.seen(0)), ["two = 2"]);
+    editor.go("continue");
+    editor.exits(1);
+    assert!(editor.output("stdout").contains("second") && !editor.output("stdout").contains("first"), "{:?}", editor.output);
+    let mut editor = Editor::new();
+    assert!(editor.tries("launch", json!({ "program": main, "tests": true, "filter": ["third"] })).unwrap_err().contains("third"));
+}
+
+const BLADE: &str = "[module]
+name = \"shop\"
+
+[apps.web]
+args = [\"one\"]
+env = { GIVEN = \"g\", OTHER = \"o\" }
+
+[apps.cli]
+";
+
+/// A Blade project: its app with the arguments and the variables it sets, and a file of it with its tests.
+#[test]
+fn a_project_is_launched_by_its_manifest() {
+    let folder = Folder::new("project");
+    folder.file("blade.toml", BLADE);
+    let money = folder.file("src/shop/money.ok", &format!("{}test \"price\" {{\n    test.is(Price(cents: 2).times(2), 4);\n}}\n", MONEY.replace("module money", "module shop/money")));
+    folder.file("src/cli.ok", "module cli;\nmain() is int { 0; }\n");
+    folder.file("src/web.ok", "module web;
+import \"src/shop/money\" take Price;
+import \"cli/arguments\" take ProcessArguments;
+import \"io/stdout\" take Stdout;
+import \"os/environment\" take Environment;
+main() is int {
+    let environment = Environment();
+    Stdout().writeln(ProcessArguments().strings().join(\",\") + environment.text(\"GIVEN\") + environment.text(\"OTHER\"));
+    Price(cents: 7).times(1);
+}
+");
+    let mut editor = Editor::new();
+    let error = editor.tries("launch", json!({ "project": folder.0 })).unwrap_err();
+    assert!(error.contains("2 apps"), "{error}");
+    editor.ask("launch", json!({ "project": folder.0, "app": "web", "env": { "OTHER": "x" } }));
+    editor.event("initialized");
+    assert_eq!(editor.breakpoints(&money, &[6]), [Ok(6)]);
+    editor.start();
+    editor.stop("breakpoint");
+    assert_eq!(editor.stack(), ["Price.times money.ok:6:9", "main web.ok:9:5"]);
+    assert_eq!(editor.output("stdout"), "onegx\n");
+    editor.go("continue");
+    editor.exits(7);
+
+    let mut editor = Editor::launched(json!({ "project": folder.0, "program": money, "tests": true }));
+    assert_eq!(editor.breakpoints(&money, &[6]), [Ok(6)]);
+    editor.start();
+    editor.stop("breakpoint");
+    assert_eq!(editor.stack()[1], "test \"price\" money.ok:12:13");
+    editor.go("continue");
+    editor.exits(0);
+}
+
+const CLOCK: &str = "module main;
+import \"time\" take Duration, Instant, MonotonicInstant, Now, Second, SystemClock, Timing;
+object Stopped does Timing {
+    Stopped();
+    instant() is Instant {
+        Instant(Duration(3 * Second));
+    }
+    monotonic_instant() is MonotonicInstant { SystemClock().monotonic_instant(); }
+    async wait(duration is Duration) is void { await SystemClock().wait(duration); }
+}
+main() is int {
+    let now = Now(clock: Stopped()).instant();
+    3;
+}
+";
+
+/// A file has the path its editor gave it, and std is shown in the stack but never stopped in.
+#[test]
+fn files_keep_the_names_of_the_editor() {
+    let folder = Folder::new("names");
+    let main = folder.file("real/main.ok", CLOCK);
+    std::os::unix::fs::symlink(folder.0.join("real"), folder.0.join("link")).unwrap();
+    let link = folder.0.join("link/main.ok");
+    let mut editor = Editor::launched(json!({ "program": main }));
+    assert_eq!(editor.breakpoints(&link, &[6]), [Ok(6)]);
+    let time = tree::std_dir().join("time.ok");
+    assert_eq!(editor.breakpoints(&time, &[1]), [Err("The debugger does not stop in std.".to_string())]);
+    editor.start();
+    editor.stop("breakpoint");
+    let frames = editor.frames();
+    let names: Vec<_> = frames.iter().map(|frame| (frame["name"].as_str().unwrap(), frame["presentationHint"].as_str())).collect();
+    assert_eq!(names, [("Stopped.instant", None), ("Now.instant", Some("subtle")), ("main", None)]);
+    assert_eq!((&frames[0]["source"]["path"], &frames[1]["source"]["path"]), (&json!(link), &json!(time)));
+    editor.go("stepOut");
+    editor.stop("step");
+    assert_eq!(editor.stack(), ["main main.ok:13:5"]);
+    std::fs::write(&main, "changed").unwrap();
+    let source = editor.ask("source", json!({ "source": { "path": link }, "sourceReference": 0 }));
+    assert!(source["content"].as_str().unwrap().starts_with("module main;"));
+    editor.go("continue");
+    editor.exits(3);
+}
+
+#[test]
+fn only_an_editor_starts_it() {
+    for arguments in [&["debug"][..], &["debug", "main.ok"], &["debug", "--dap", "main.ok"]] {
+        let run = tree::okkama().args(arguments).stdin(Stdio::null()).output().unwrap();
+        assert_eq!(run.status.code(), Some(2), "{arguments:?}");
+        assert!(String::from_utf8_lossy(&run.stderr).contains("okkama help debug"), "{arguments:?}");
+    }
+    let help = tree::okkama().args(["help", "debug"]).output().unwrap();
+    assert!(help.status.success() && String::from_utf8_lossy(&help.stdout).contains("stopOnEntry"));
+}

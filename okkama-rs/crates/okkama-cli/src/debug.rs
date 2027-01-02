@@ -1,0 +1,494 @@
+//! `okkama debug --dap` (#1870): a debug adapter, the program an editor starts to debug another. It speaks the Debug Adapter
+//! Protocol on standard input and output and runs the program in this process.
+//!
+//! One thread answers the client. Everything it waits for comes through one queue, [`Event`]: requests, what the program
+//! writes, its stops and its end. So what a program has written before it stops reaches the client before the stop does.
+
+mod launch;
+mod streams;
+mod values;
+mod wire;
+
+use crate::{EXIT_IO, EXIT_TEST_RUN, Outcome, core_described, with_trace};
+use launch::{Built, Launch, Run};
+use okkama_compiler::commands::debugger::{At, Breakpoint, Debugged, Nowhere};
+use okkama_compiler::ir::Module;
+use okkama_runtime_core::stdout::{self, Buffered};
+use serde_json::{Value, json};
+use sparrow_core::debug::{Hold, Reason, Session, Stop, Way, session};
+use sparrow_core::{Error, Uncaught, test_report::TestReport};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::{BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::time::{Duration, Instant};
+use streams::Streams;
+use values::Values;
+use wire::{Client, Request};
+
+pub const HELP: &str = "okkama debug — the debugger, for editors
+
+USAGE:
+    okkama debug --dap
+
+Speaks the Debug Adapter Protocol on standard input and output: an editor
+starts it, launches one program in it, sets breakpoints, steps, and shows the
+stack and the variables. The program runs on the interpreter without
+optimizations. What it prints comes to the editor as output.
+
+LAUNCH ARGUMENTS (one of `program` and `project` is required):
+    program       The file to run, or a list: the files of one module
+    project       The directory of a Blade project: its generated modules,
+                  packages and native libraries are made ready. Without
+                  `program` its entry runs, with the args and env it sets
+    app           Which app of the project, when it has several
+    args          The program's arguments, a list
+    cwd           Its directory; the project's when there is one
+    env           Variables to add to its environment; null removes one
+    input         A file to read standard input from; empty without it
+    tests         true: run the tests of `program`, not its main
+    filter        With `tests`: only those whose names contain one of these
+    stopOnEntry   true: stop before the first statement
+    noDebug       true: run as `okkama run` does, without stops
+
+A breakpoint on a line where no statement begins moves to the next one below
+it in the same block. The debugger shows std in the stack and steps over it.
+Actions that run in another process are not debugged, and a server cannot
+start worker processes (`Prefork`).
+";
+
+/// How long a program may take to end when it is told to. One that waits for something does not hear it.
+const PATIENCE: Duration = Duration::from_secs(1);
+/// How much may wait for the client before who sends it waits too.
+const QUEUE: usize = 64;
+
+pub fn run() -> ExitCode {
+    let (events, inbox) = sync_channel(QUEUE);
+    let taken = streams::take(&events).and_then(|(requests, answers, streams)| {
+        let events = events.clone();
+        std::thread::Builder::new().name("okkama-requests".into()).spawn(move || {
+            let mut input = BufReader::new(requests);
+            loop {
+                let (event, last) = match wire::read(&mut input) {
+                    Ok(Some(message)) => match Request::of(message) {
+                        Some(request) => (Event::Request(request), false),
+                        None => continue,
+                    },
+                    Ok(None) => (Event::Closed(None), true),
+                    Err(error) => (Event::Closed(Some(error)), true),
+                };
+                if events.send(event).is_err() || last {
+                    return;
+                }
+            }
+        })?;
+        Ok((Client::new(answers), streams))
+    });
+    let (client, streams) = match taken {
+        Ok(taken) => taken,
+        Err(error) => {
+            let _ = writeln!(std::io::stderr(), "okkama debug: {error}");
+            return ExitCode::from(EXIT_IO);
+        }
+    };
+    // Nothing the program writes waits for a full block.
+    let _ = stdout::write_through();
+    let mut adapter = Adapter { client, events, inbox, early: VecDeque::new(), streams };
+    if let Some((request, built)) = adapter.launched() {
+        let Built { module, run, paused, plain } = built;
+        Running::new(&mut adapter, &module, run, paused, plain).serve(&request);
+    }
+    ExitCode::SUCCESS
+}
+
+/// What the adapter waits for.
+enum Event {
+    Request(Request),
+    /// No request follows; why, when the client did not just close its end.
+    Closed(Option<String>),
+    Output { category: &'static str, text: String },
+    Built(Result<Box<Built>, String>),
+    /// The session has a stop.
+    Stopped,
+    Ended(Ended),
+}
+
+/// How a run ended.
+enum Ended {
+    Program(Result<Result<i64, (Error, Option<Uncaught>)>, Error>),
+    Tests(Result<TestReport, Error>),
+}
+
+struct Adapter {
+    client: Client,
+    events: SyncSender<Event>,
+    inbox: Receiver<Event>,
+    /// Requests that came before the program was built.
+    early: VecDeque<Request>,
+    streams: Arc<Streams>,
+}
+
+impl Adapter {
+    /// The launched program and the request to answer; `None` when the client left without one.
+    fn launched(&mut self) -> Option<(Request, Built)> {
+        let mut building = None;
+        loop {
+            match self.inbox.recv().ok()? {
+                Event::Request(request) => match request.command.as_str() {
+                    "initialize" if ["linesStartAt1", "columnsStartAt1"].iter().any(|counts| request.arguments[counts] == false) => {
+                        self.client.refuse(&request, "okkama debug counts lines and columns from 1.");
+                    }
+                    "initialize" => self.client.answer(&request, json!({
+                        "supportsConfigurationDoneRequest": true,
+                        "supportsTerminateRequest": true,
+                    })),
+                    "disconnect" => {
+                        self.client.answer(&request, json!({}));
+                        return None;
+                    }
+                    _ if building.is_some() => self.early.push_back(request),
+                    "launch" => match Launch::read(&request.arguments) {
+                        Ok(launch) => {
+                            let events = self.events.clone();
+                            // Its output comes here meanwhile.
+                            std::thread::spawn(move || {
+                                let _ = events.send(Event::Built(launch.build().map(Box::new)));
+                            });
+                            building = Some(request);
+                        }
+                        Err(why) => self.client.refuse(&request, &format!("launch: {why}")),
+                    },
+                    "attach" => self.client.refuse(&request, "okkama debug launches a program: it cannot attach to one that runs."),
+                    _ => self.client.refuse(&request, "No program has been launched."),
+                },
+                Event::Output { category, text } => self.output(category, &text),
+                Event::Built(Ok(built)) => return building.map(|request| (request, *built)),
+                Event::Built(Err(report)) => {
+                    self.output("stderr", &format!("{}\n", report.trim_end()));
+                    if let Some(request) = building.take() {
+                        self.client.refuse(&request, report.lines().next().unwrap_or("The program cannot be built."));
+                    }
+                }
+                Event::Closed(why) => {
+                    self.complain(why);
+                    return None;
+                }
+                Event::Stopped | Event::Ended(_) => {}
+            }
+        }
+    }
+
+    fn output(&mut self, category: &str, text: &str) {
+        self.client.event("output", json!({ "category": category, "output": text }));
+    }
+
+    fn complain(&mut self, why: Option<String>) {
+        if let Some(why) = why {
+            self.output("important", &format!("okkama debug: {why}\n"));
+        }
+    }
+
+    /// The next event, or `None` at `deadline`.
+    fn next(&mut self, deadline: Option<Instant>) -> Option<Event> {
+        if let Some(request) = self.early.pop_front() {
+            return Some(Event::Request(request));
+        }
+        let Some(deadline) = deadline else { return self.inbox.recv().ok() };
+        self.inbox.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()
+    }
+}
+
+/// The source files of a program, as it names them and as the client does.
+struct Files {
+    names: HashMap<PathBuf, String>,
+    /// The path a client gave for a file: another path of the same file is another file to it.
+    paths: HashMap<String, String>,
+    /// Those a debugger stops in: all but the files of std, and of std the one that was launched.
+    shown: HashSet<String>,
+}
+
+impl Files {
+    fn new(module: &Module) -> Self {
+        let real = |name: &str| std::fs::canonicalize(name).unwrap_or_else(|_| name.into());
+        let stdlib = std::fs::canonicalize(crate::stdlib_dir()).ok();
+        let (mut names, mut shown) = (HashMap::new(), HashSet::new());
+        for (index, source) in module.debug.sources.iter().enumerate() {
+            let Some(source) = source else { continue };
+            let path = real(source.name());
+            if index >= module.debug.first_root || !stdlib.as_ref().is_some_and(|stdlib| path.starts_with(stdlib)) {
+                shown.insert(source.name().to_string());
+            }
+            names.insert(path, source.name().to_string());
+        }
+        Self { names, paths: HashMap::new(), shown }
+    }
+
+    /// The program's name for the file a client calls `path`.
+    fn name(&self, path: &str) -> Option<&String> {
+        self.names.get(&std::fs::canonicalize(path).ok()?)
+    }
+
+    fn path(&self, name: &str) -> String {
+        let own = || std::path::absolute(name).map_or_else(|_| name.to_string(), |path| path.to_string_lossy().into_owned());
+        self.paths.get(name).cloned().unwrap_or_else(own)
+    }
+}
+
+/// A launched program.
+struct Running<'a> {
+    adapter: &'a mut Adapter,
+    module: &'a Module,
+    debugged: Debugged<'a>,
+    files: Files,
+    /// `None`: it runs without a debugger.
+    session: Option<Session>,
+    /// Until the client has configured it.
+    waiting: Option<(Run, Option<Hold>)>,
+    breakpoints: HashMap<String, Vec<At>>,
+    /// Where it stands now.
+    stop: Option<Stop>,
+    values: Values,
+    /// The first stop is the one a launch with `stopOnEntry` asked for.
+    entry: bool,
+    interrupt: Option<Arc<AtomicBool>>,
+    /// It has been told to end.
+    ending: bool,
+    over: bool,
+    /// The client leaves: with the request to answer, if it said so.
+    leaving: Option<Option<Request>>,
+    deadline: Option<Instant>,
+}
+
+type Answer = Result<Value, String>;
+
+impl<'a> Running<'a> {
+    fn new(adapter: &'a mut Adapter, module: &'a Module, run: Run, paused: bool, plain: bool) -> Self {
+        let files = Files::new(module);
+        let debugged = Debugged::new(module, |source| files.shown.contains(source.name()));
+        let (session, hold) = if plain { (None, None) } else {
+            let (session, hold) = session(debugged.stops(), paused);
+            let (events, streams) = (adapter.events.clone(), adapter.streams.clone());
+            let hold = hold.on_stop(move || {
+                let _ = stdout::flush_with_logs();
+                streams.drain(false);
+                let _ = events.send(Event::Stopped);
+            });
+            (Some(session), Some(hold))
+        };
+        let interrupt = run.limits.interrupt.clone();
+        Self {
+            adapter, module, debugged, files, session, waiting: Some((run, hold)), breakpoints: HashMap::new(), stop: None, values: Values::default(),
+            entry: paused, interrupt, ending: false, over: false, leaving: None, deadline: None,
+        }
+    }
+
+    fn serve(&mut self, launch: &Request) {
+        self.adapter.client.answer(launch, json!({}));
+        self.adapter.client.event("initialized", json!({}));
+        loop {
+            if self.over && let Some(request) = &self.leaving {
+                if let Some(request) = request {
+                    self.adapter.client.answer(request, json!({}));
+                }
+                return;
+            }
+            match self.adapter.next(self.deadline) {
+                Some(Event::Request(request)) => self.request(request),
+                Some(Event::Output { category, text }) => self.adapter.output(category, &text),
+                Some(Event::Stopped) => self.stopped(),
+                Some(Event::Ended(ended)) => self.ended(ended),
+                Some(Event::Closed(why)) => {
+                    self.adapter.complain(why);
+                    self.leaving = Some(None);
+                    self.end();
+                }
+                // It waits for something and has not heard. The process ends with the client's next word.
+                None => self.finish(None),
+                Some(Event::Built(_)) => {}
+            }
+        }
+    }
+
+    fn request(&mut self, request: Request) {
+        let answer = match request.command.as_str() {
+            "configurationDone" => self.start(),
+            "setBreakpoints" => self.set_breakpoints(&request.arguments),
+            // There is no filter to choose.
+            "setExceptionBreakpoints" => Ok(json!({})),
+            "threads" => Ok(json!({ "threads": [{ "id": 1, "name": "main" }] })),
+            "stackTrace" => self.stack(&request.arguments),
+            "scopes" => self.scopes(&request.arguments),
+            "variables" => self.variables(&request.arguments),
+            "source" => self.source(&request.arguments),
+            "continue" => self.go(Way::On).map(|()| json!({ "allThreadsContinued": true })),
+            "next" => self.go(Way::Over).map(|()| json!({})),
+            "stepIn" => self.go(Way::Into).map(|()| json!({})),
+            "stepOut" => self.go(Way::Out).map(|()| json!({})),
+            "pause" => match &self.session {
+                Some(session) if !self.over => {
+                    // A program that stands still has nothing to do.
+                    if self.stop.is_none() {
+                        session.pause();
+                    }
+                    Ok(json!({}))
+                }
+                _ => Err("There is no program to pause.".to_string()),
+            },
+            "terminate" => {
+                self.adapter.client.answer(&request, json!({}));
+                return self.end();
+            }
+            "disconnect" => {
+                self.leaving = Some(Some(request));
+                return self.end();
+            }
+            "launch" | "attach" => Err("One program has been launched: another needs an adapter of its own.".to_string()),
+            other => Err(format!("okkama debug does not know the request {other:?}.")),
+        };
+        match answer {
+            Ok(body) => self.adapter.client.answer(&request, body),
+            Err(why) => self.adapter.client.refuse(&request, &why),
+        }
+    }
+
+    /// Start the program.
+    fn start(&mut self) -> Answer {
+        let (run, hold) = self.waiting.take().ok_or("The program has started.")?;
+        let (events, streams) = (self.adapter.events.clone(), self.adapter.streams.clone());
+        let started = std::thread::Builder::new().name("okkama-debugged".into()).spawn(move || {
+            let Run { bytes, arguments, workers, worker_file, limits, plan } = run;
+            let ended = match (plan, hold) {
+                (None, Some(hold)) => Ended::Program(sparrow_core::run_held(bytes, arguments, workers, limits, hold)),
+                (None, None) => Ended::Program(sparrow_core::run_described(bytes, arguments, false, workers, limits)),
+                (Some(plan), Some(hold)) => Ended::Tests(sparrow_core::run_tests_held(bytes, plan, Some(Box::new(Buffered)), workers, limits, hold)),
+                (Some(plan), None) => Ended::Tests(sparrow_core::run_test_report_limited(bytes, plan, Some(Box::new(Buffered)), workers, limits)),
+            };
+            drop(worker_file);
+            let _ = stdout::flush_with_logs();
+            streams.drain(true);
+            let _ = events.send(Event::Ended(ended));
+        });
+        started.map(|_| json!({})).map_err(|error| error.to_string())
+    }
+
+    fn set_breakpoints(&mut self, arguments: &Value) -> Answer {
+        let path = arguments["source"]["path"].as_str().ok_or("setBreakpoints needs the path of a source.")?;
+        let asked: Vec<u32> = arguments["breakpoints"].as_array().into_iter().flatten()
+            .map(|breakpoint| breakpoint["line"].as_u64().and_then(|line| u32::try_from(line).ok()).unwrap_or(0))
+            .collect();
+        let name = self.files.name(path).cloned();
+        let mut places = Vec::new();
+        let answers: Vec<Value> = asked.into_iter().map(|line| {
+            let found = match &name {
+                _ if self.session.is_none() => Err("The program runs without a debugger.".to_string()),
+                None => Err(Nowhere::File.to_string()),
+                Some(name) if !self.files.shown.contains(name) => Err("The debugger does not stop in std.".to_string()),
+                Some(name) => match self.debugged.breakpoint(name, line) {
+                    Breakpoint::At { line, places: at } => {
+                        places.extend(at);
+                        Ok(line)
+                    }
+                    Breakpoint::Nowhere(why) => Err(why.to_string()),
+                },
+            };
+            match found {
+                Ok(line) => json!({ "verified": true, "line": line }),
+                Err(why) => json!({ "verified": false, "line": line, "message": why }),
+            }
+        }).collect();
+        if let Some(name) = name {
+            self.files.paths.insert(name.clone(), path.to_string());
+            self.breakpoints.insert(name, places);
+        }
+        if let Some(session) = &self.session {
+            session.breakpoints(self.breakpoints.values().flatten().copied().collect());
+        }
+        Ok(json!({ "breakpoints": answers }))
+    }
+
+    /// The text of a file as it was built: it may have changed since.
+    fn source(&self, arguments: &Value) -> Answer {
+        let name = arguments["source"]["path"].as_str().and_then(|path| self.files.name(path)).ok_or("The program does not use this file.")?;
+        let source = self.module.debug.sources.iter().flatten().find(|source| source.name() == name);
+        source.map(|source| json!({ "content": source.text() })).ok_or_else(|| "The program does not use this file.".to_string())
+    }
+
+    fn go(&mut self, way: Way) -> Result<(), String> {
+        let (Some(session), Some(stop)) = (&self.session, self.stop.take()) else { return Err(values::RUNS.to_string()) };
+        self.values.forget();
+        session.go(stop.number, way).map_err(|_| values::RUNS.to_string())
+    }
+
+    fn stopped(&mut self) {
+        let Some(Ok(Some(stop))) = self.session.as_ref().map(|session| session.stop_within(Duration::ZERO)) else { return };
+        if self.ending {
+            return;
+        }
+        let reason = match stop.reason {
+            Reason::Breakpoint => "breakpoint",
+            Reason::Step => "step",
+            Reason::Pause if self.entry => "entry",
+            Reason::Pause => "pause",
+        };
+        self.entry = false;
+        self.stop = Some(stop);
+        self.adapter.client.event("stopped", json!({ "reason": reason, "threadId": 1, "allThreadsStopped": true }));
+    }
+
+    /// Tell the program to end.
+    fn end(&mut self) {
+        if self.waiting.take().is_some() {
+            return self.finish(None);
+        }
+        self.ending = true;
+        self.stop = None;
+        self.values.forget();
+        if let Some(interrupt) = &self.interrupt {
+            interrupt.store(true, Ordering::Relaxed);
+        }
+        if let Some(session) = &self.session {
+            session.end();
+        }
+        if !self.over {
+            self.deadline.get_or_insert_with(|| Instant::now() + PATIENCE);
+        }
+    }
+
+    fn ended(&mut self, ended: Ended) {
+        let outcome = match ended {
+            Ended::Program(result) => {
+                let (outcome, uncaught) = core_described(result);
+                with_trace(outcome, uncaught, |sites| okkama_compiler::commands::trace::render_trace(self.module, sites, crate::current_dir().as_deref()))
+            }
+            Ended::Tests(Ok(report)) => Outcome { stdout: String::new(), stderr: String::new(), code: u8::from(!report.passed()) },
+            Ended::Tests(Err(error)) => Outcome::failure(format!("okkama: {}\n", error.0), EXIT_TEST_RUN),
+        };
+        self.finish(Some(outcome));
+    }
+
+    /// The program is over, or nobody waits for it any more.
+    fn finish(&mut self, outcome: Option<Outcome>) {
+        self.deadline = None;
+        if std::mem::replace(&mut self.over, true) {
+            return;
+        }
+        self.stop = None;
+        self.values.forget();
+        if let Some(outcome) = outcome {
+            // That it was told to end is no news.
+            if !self.ending && !outcome.stderr.is_empty() {
+                self.adapter.output("stderr", &outcome.stderr);
+            }
+            self.adapter.client.event("exited", json!({ "exitCode": outcome.code }));
+        }
+        self.adapter.client.event("terminated", json!({}));
+    }
+}
+
+/// Where a client is shown `path`.
+fn file_name(path: &str) -> String {
+    Path::new(path).file_name().map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned())
+}

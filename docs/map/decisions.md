@@ -45,6 +45,12 @@ every command, so the rest is lowered too and then dropped. A file without `main
 - A debugger runs nothing of the program to show a value (#1868). The views of an object are its parts after the fields, and their fields are
   `<not evaluated>`. A role and `any` show the object they hold, with its own type. A closure is `<action>`: what it holds is seen inside it.
 - A source that is not shown (std) has no stops. A step over the last line of an action called back by one ends at the next call of it.
+- The program runs in the adapter's process (#1870) and its streams are pipes, so what a native library or a started process writes is output too. A launch
+  has a file or nothing for standard input.
+- A launch names a `program`, a Blade `project`, or both: a file, with its tests too, and the packages of its project. Without `program` the project's own entry
+  runs, with the arguments and variables of its manifest. `noDebug` runs as `okkama run` does.
+- A program that is told to end has one second. Then the client is told it is over, and the process ends with it.
+- A breakpoint in std is refused: std is in the stack, and a debugger does not stop there. A launch whose program is a file of std shows that file.
 - P0 keeps the metadata in memory. Attach, several processes, JIT and recording are in the Backlog.
 
 ## `run` and `build` leave out the imports of tests (#1934, 2027-01-01)

@@ -16,7 +16,6 @@
 //!
 //! On a terminal, input is line-edited (arrows, history in `~/.okkama_history`). Without one, stdin is read line
 //! by line and nothing but the program's output goes to stdout.
-use super::pinned_icu;
 use okkama_compiler::codegen;
 use okkama_compiler::commands;
 use okkama_compiler::lowering::ModuleLoader;
@@ -161,11 +160,7 @@ pub(crate) fn run(limits: sparrow_core::budget::Limits) -> ExitCode {
 }
 
 fn repl(limits: sparrow_core::budget::Limits) -> ExitCode {
-    if std::env::var_os("OKKAMA_ICU_LIBDIR").is_none()
-        && let Some(icu) = pinned_icu()
-    {
-        sparrow_core::default_environment("OKKAMA_ICU_LIBDIR", &icu.display().to_string());
-    }
+    crate::provide_icu();
     let mut input = if io::stdin().is_terminal() {
         match rustyline::DefaultEditor::new() {
             Ok(mut editor) => {
