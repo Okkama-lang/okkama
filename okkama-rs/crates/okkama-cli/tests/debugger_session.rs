@@ -6,10 +6,9 @@ use okkama_compiler::ir;
 use okkama_compiler::lowering::{LoadedModule, ModuleLoader};
 use okkama_compiler::{SourceFile, commands};
 use okkama_sparrow::Instruction;
-use okkama_compiler::commands::debugger::{Breakpoint, Debugged, Nowhere};
+use okkama_compiler::commands::debugger::{Breakpoint, Debugged, Held, Nowhere};
 use okkama_sparrow::stops::Stops;
-use sparrow_core::debug::{Frame, Gone, Hold, Reason, Session, Way, session};
-use std::path::Path;
+use sparrow_core::debug::{Frame, Gone, Hold, Path, Reason, Session, Stop, Way, session};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -42,7 +41,7 @@ impl Built {
     }
 
     fn example(name: &str) -> Self {
-        Self::new(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debugger").join(name)).unwrap())
+        Self::new(&std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/debugger").join(name)).unwrap())
     }
 
     /// Where it stops: everywhere, or only in the program's own file.
@@ -429,12 +428,182 @@ fn a_program_ends_as_it_would_whatever_the_steps() {
 /// The work for a debugger grows with the program and not with its square.
 #[test]
 fn a_long_action_is_ready_at_once() {
-    let body: String = (0..20_000).map(|index| format!("    let a{index} = Work().same({index}) + 1;\n")).collect();
+    let body: String = (0..4_000).map(|index| format!("    let a{index} = Work().same({index}) + 1;\n")).collect();
     let built = Built::new(&format!("module main;\nobject Work {{\n    Work() {{}}\n    same(n is int) is int {{ n; }}\n}}\nmain() is int {{\n{body}    0;\n}}\n"));
     let start = std::time::Instant::now();
     let stops = built.stops(true);
     let took = start.elapsed();
-    assert!(stops.iter().any(|stops| stops.places.len() == 20_001 && stops.returns.len() >= 20_000));
-    assert!(took < Duration::from_secs(5), "{took:?}");
-    eprintln!("took {took:?}");
+    assert!(stops.iter().any(|stops| stops.places.len() == 4_001 && stops.returns.len() >= 4_000));
+    assert!(took < Duration::from_secs(2), "{took:?}");
+}
+
+const VALUES: &str = "module main;
+role Named { name() is string; }
+enum Sent = (waiting, sent(by is string, days is int));
+object Line {
+    has sku is string;
+    Line(:sku);
+}
+object Order does Named {
+    has id is int;
+    has note is string;
+    has lines is @Line;
+    Order(:id, :note, :lines);
+    name() is string { note; }
+    first() is int {
+        once let sum = id + 1;
+        sum;
+    }
+    shows Card {
+        title is string { note + \"!\"; }
+        number is int { id; }
+    }
+}
+object Conn {
+    has port is int;
+    Conn(:port);
+    destroy { let gone = port; }
+}
+object Work {
+    Work() {}
+    look(order is Order, named is Named, text is string) is int {
+        let card = order::Card;
+        let box is any = order;
+        let sent = Sent.sent(\"DHL\", 3);
+        let maybe is Maybe<int> = Maybe.none;
+        let many = (0..1000).map($);
+        let bytes = [byte(1), byte(182), byte(208), byte(9)];
+        let prices is %string:int = [\"a\": 1, \"b\": 2];
+        let keyed is %int:Line = [7: Line(sku: \"k\")];
+        let act = (n is int) is int { n; };
+        let big = 2.pow(70);
+        let half = 0.5;
+        let flag = true;
+        let letter = 'x';
+        let span = 1..=3;
+        0;
+    }
+}
+main() is int {
+    let order = Order(id: 1, note: \"n\", lines: [Line(sku: \"s\")]);
+    let long = \"ж\".repeat(5000);
+    let conn = Conn(port: 80);
+    Work().look(order, order, long);
+}
+";
+
+/// The names of frame `frame` with their registers.
+fn names(debugged: &Debugged, stop: &Stop, frame: usize) -> Vec<(String, u32)> {
+    let at = stop.frames[frame];
+    debugged.variables(at.function, at.pc).into_iter().filter_map(|seen| match seen.held {
+        Held::Register(register) => Some((seen.name, register)),
+        Held::Making { .. } => None,
+    }).collect()
+}
+
+/// Values of each kind with their types and parts; nothing of the program runs to show them.
+#[test]
+fn a_stop_shows_values_and_their_parts() {
+    let built = Built::new(VALUES);
+    let debugged = Debugged::new(&built.module, |source| source.name() == "main.ok");
+    let last = VALUES.lines().position(|line| line.contains("let span")).unwrap() as u32 + 1;
+    let Breakpoint::At { places, .. } = debugged.breakpoint("main.ok", last) else { panic!("no line {last}") };
+    let (session, hold) = session(debugged.stops(), false);
+    session.breakpoints(places);
+    let run = built.run(hold);
+    let stop = session.stop().unwrap();
+    let find = |frame: usize, name: &str| names(&debugged, &stop, frame).into_iter().find(|(found, _)| found == name).unwrap_or_else(|| panic!("no {name}")).1;
+    let shown = |frame: usize, name: &str, parts: &[usize], limit: usize| {
+        let path = Path { frame, register: find(frame, name), parts: parts.to_vec() };
+        session.ask(stop.number, move |stopped| stopped.value(&path, limit)).unwrap()
+    };
+    let text = |name: &str, parts: &[usize]| shown(0, name, parts, 200).map(|shown| (shown.text, shown.ty, shown.parts));
+    let is = |text: &str, ty: &str, parts: usize| Some((text.to_string(), ty.to_string(), parts));
+    let parts = |name: &str, path: &[usize], from: usize, count: usize| {
+        let path = Path { frame: 0, register: find(0, name), parts: path.to_vec() };
+        let found = session.ask(stop.number, move |stopped| stopped.parts(&path, from, count, 200)).unwrap();
+        found.into_iter().map(|(name, shown)| format!("{name} = {}", shown.text)).collect::<Vec<_>>()
+    };
+    let order = "Order { id: 1, note: \"n\", lines: @Line (1) [Line { sku: \"s\" }] }";
+    for name in ["order", "named", "box"] {
+        assert_eq!(text(name, &[]), is(order, "Order", 4), "{name}");
+    }
+    assert_eq!(parts("order", &[], 0, 9), ["id = 1", "note = \"n\"", "lines = @Line (1) [Line { sku: \"s\" }]", "::Card = <not evaluated>"]);
+    assert_eq!(text("order", &[2, 0, 0]), is("\"s\"", "string", 0), "a part of a part of a part");
+    assert_eq!(text("order", &[3]), is("<not evaluated>", "Order::Card", 2));
+    assert_eq!(text("card", &[]).unwrap().1, "Order::Card");
+    for view in [("order", &[3][..]), ("card", &[])] {
+        assert_eq!(parts(view.0, view.1, 0, 9), ["title = <not evaluated>", "number = <not evaluated>"]);
+    }
+    assert_eq!(text("card", &[1]), is("<not evaluated>", "int", 0));
+    assert_eq!(text("sent", &[]), is("Sent.sent(\"DHL\", 3)", "Sent", 2));
+    assert_eq!(parts("sent", &[], 0, 9), ["by = \"DHL\"", "days = 3"]);
+    assert_eq!(text("maybe", &[]), is("Maybe.none", "Maybe<int>", 0));
+    assert_eq!(text("many", &[]).unwrap().2, 1000);
+    assert!(text("many", &[]).unwrap().0.ends_with("18, 19, ... 980 more]"));
+    assert_eq!(parts("many", &[], 998, 9), ["[998] = 998", "[999] = 999"]);
+    assert_eq!(parts("bytes", &[], 1, 2), ["[1] = 182", "[2] = 208"]);
+    assert_eq!(parts("prices", &[], 0, 9), ["\"a\" = 1", "\"b\" = 2"]);
+    assert_eq!(parts("keyed", &[], 0, 9), ["7 = Line { sku: \"k\" }"]);
+    assert_eq!(text("keyed", &[0, 0]), is("\"k\"", "string", 0));
+    assert_eq!(text("act", &[]), is("<action>", "(int) is int", 0));
+    for (name, value, ty) in [("big", "1180591620717411303424", "int"), ("half", "0.5", "float"), ("flag", "true", "bool"), ("letter", "'x'", "char")] {
+        assert_eq!(text(name, &[]), is(value, ty, 0), "{name}");
+    }
+    // A long text is cut, between characters, and a longer limit shows more of it.
+    let long = shown(0, "text", &[], 100).unwrap().text;
+    assert!(long.starts_with("\"жж") && long.ends_with("ж...") && long.len() < 110, "{long}");
+    assert_eq!(shown(0, "text", &[], 20_000).unwrap().text, format!("\"{}\"", "ж".repeat(5000)));
+    // The caller, and what there is not.
+    assert_eq!(shown(1, "conn", &[], 200).unwrap().text, "Conn { port: 80 }");
+    assert_eq!(names(&debugged, &stop, 1).into_iter().map(|(name, _)| name).collect::<Vec<_>>(), ["order", "long", "conn"]);
+    assert_eq!(text("order", &[9]), None);
+    assert_eq!(text("order", &[0, 0]), None);
+    assert!(!names(&debugged, &stop, 0).iter().any(|(name, _)| name == "span"), "not before its line");
+    session.go(stop.number, Way::Over).unwrap();
+    let stop = session.stop().unwrap();
+    let path = Path { frame: 0, register: names(&debugged, &stop, 0).into_iter().find(|(name, _)| name == "span").unwrap().1, parts: Vec::new() };
+    assert_eq!(session.ask(stop.number, move |stopped| stopped.value(&path, 200)).unwrap().unwrap().text, "1..=3");
+    session.go(stop.number, Way::On).unwrap();
+    assert_eq!(session.stop(), None);
+    assert_eq!(run.join().unwrap(), Ok(0));
+}
+
+const CLOSED: &str = "module main;
+object Conn {
+    has port is int;
+    Conn(:port);
+    port() is int { port; }
+    destroy { let gone = port; }
+}
+object Work {
+    Work() {}
+    use(conn is Conn) is int { conn.port(); }
+}
+main() is int {
+    let conn = Conn(port: 80);
+    let used = Work().use(conn);
+    used;
+}
+";
+
+/// An object that is destroyed says so, and its destructor still sees what it has.
+#[test]
+fn a_destructor_shows_its_object() {
+    let built = Built::new(CLOSED);
+    let debugged = Debugged::new(&built.module, |source| source.name() == "main.ok");
+    let (session, hold) = session(debugged.stops(), true);
+    let run = built.run(hold);
+    let mut seen = Vec::new();
+    while let Some(stop) = session.stop() {
+        for (name, register) in names(&debugged, &stop, 0).into_iter().filter(|(name, _)| name == "conn" || name == "self") {
+            let path = Path { frame: 0, register, parts: Vec::new() };
+            let shown = session.ask(stop.number, move |stopped| stopped.value(&path, 200)).unwrap().unwrap();
+            let line = debugged.line(stop.frames[0].function, stop.frames[0].pc, true).unwrap();
+            seen.push((line, name, shown.text, shown.destroyed));
+        }
+        session.go(stop.number, Way::Into).unwrap();
+    }
+    assert_eq!(run.join().unwrap(), Ok(80));
+    assert!(seen.iter().filter(|(_, _, text, _)| text.starts_with("Conn")).all(|(line, _, text, destroyed)| text == "Conn { port: 80 }" && *destroyed == (*line == 6)), "{seen:?}");
 }

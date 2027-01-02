@@ -26,7 +26,7 @@ impl Heap {
             Native::DebugDataText => {
                 let bound = |slot: Slot| Ok::<_, Error>(self.integer(slot)?.to_i64().map_or(usize::MAX, |n| n.max(0) as usize));
                 let depth = bound(args[1])?.min(crate::dump::DEEPEST);
-                values.text(word, ty, Bounds { depth, items: bound(args[2])?, lines: args[3].bits != 0 })
+                values.text(word, ty, Bounds { depth, items: bound(args[2])?, lines: args[3].bits != 0, limit: usize::MAX })
             }
             Native::DebugDataDump => match values.primitive(word, ty) {
                 Ok(text) => text,

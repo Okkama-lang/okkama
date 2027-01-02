@@ -539,6 +539,12 @@ impl Runtime {
         self.resources.identities.get(&object).map(|identity| identity.owner)
     }
 
+    /// Whether `object` was destroyed: its fields are still there as long as something names it.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn is_destroyed(&self, object: Word) -> bool {
+        self.raw_owner(object) == Some(Owner::Dead)
+    }
+
     /// The owner of `object`'s identity, if it has one; a packet member's is its packet's (#1250).
     fn owner_of(&self, object: Word) -> Option<Owner> {
         okkama_devtrace::count!("cleanup-count", "owner_of");

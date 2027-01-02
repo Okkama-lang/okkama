@@ -3,10 +3,11 @@
 //! A statement can stand in several functions, one for each type a generic object is made for. A breakpoint on a
 //! line is at the first statement that begins there, in all of them.
 
-use crate::ir::{self, FuncId, InstKind, Module};
+use crate::ir::{self, BindingRole, FuncId, InstKind, Module};
 use crate::source::{SourceFile, Span};
 use crate::syntax::print::{Node, Value, program_node};
 use crate::syntax::{self, ParseOptions};
+use okkama_runtime_core::testing::display_name;
 use okkama_sparrow::stops::{Place, Stops};
 use std::collections::{HashMap, HashSet};
 
@@ -41,6 +42,30 @@ impl std::fmt::Display for Nowhere {
             Nowhere::Unreached => "The program never reaches this line.",
         })
     }
+}
+
+/// A name an action sees, and where its value is (#1868).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seen {
+    /// `self`, `total`, or `^total` for what a successor gives the field `total`.
+    pub name: String,
+    pub held: Held,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// In this register of the action.
+    Register(u32),
+    /// The object a constructor makes is not there yet: what it has is what its fields have.
+    Making { object: String, fields: Vec<Field> },
+}
+
+/// A field of an object in the making.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Field {
+    pub name: String,
+    /// The register of its value, and the one that says whether it has been bound. `None`: nothing was bound on the way here.
+    pub at: Option<(u32, u32)>,
 }
 
 /// The places of a program where a debugger stops.
@@ -100,6 +125,37 @@ impl<'m> Debugged<'m> {
         let symbol = &self.module.functions[func.0].symbol;
         let action = symbol.rsplit_once("::").map_or(symbol.as_str(), |(_, action)| action);
         action.split_once('#').map_or(action, |(action, _)| action).to_string()
+    }
+
+    /// The names an action sees at `pc`, in the order of their declarations; `self` is first. A name without a value there is left out.
+    pub fn variables(&self, function: u32, pc: u32) -> Vec<Seen> {
+        let func = FuncId(function as usize);
+        let variables = self.module.variables(func, pc);
+        let register = |value: ir::ValueId| value.0 as u32;
+        let mut seen = Vec::new();
+        let makes = self.module.debug.bindings.get(func.0).is_some_and(|all| all.iter().any(|binding| matches!(binding.role, BindingRole::Field { .. })));
+        if makes && let ir::ResultType::Value(ir::Type::Object(object)) = &self.module.functions[func.0].result {
+            let object = &self.module.objects[object.0];
+            let fields = object.fields.iter().filter(|field| !field.once).map(|field| {
+                let at = variables.iter().find_map(|variable| match variable.role {
+                    BindingRole::Field { bound } if variable.name == field.name => Some((register(variable.value), register(bound))),
+                    _ => None,
+                });
+                Field { name: field.name.clone(), at }
+            });
+            let held = Held::Making { object: display_name(&object.name), fields: fields.collect() };
+            seen.push(Seen { name: "self".to_string(), held });
+        }
+        for variable in &variables {
+            let name = match variable.role {
+                BindingRole::Field { .. } => continue,
+                BindingRole::Next => format!("^{}", variable.name),
+                BindingRole::Receiver | BindingRole::Local => variable.name.to_string(),
+            };
+            let at = if variable.role == BindingRole::Receiver { 0 } else { seen.len() };
+            seen.insert(at, Seen { name, held: Held::Register(register(variable.value)) });
+        }
+        seen
     }
 
     /// The line an action of a stopped run is at: the innermost at its statement, one that waits at the call it made.

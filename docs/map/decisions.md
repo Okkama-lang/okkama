@@ -42,6 +42,8 @@ every command, so the rest is lowered too and then dropped. A file without `main
   where nothing begins gives its breakpoint to the next statement of the same block, and to no other action.
 - A step that leaves an action stops in the middle of the caller's line only when the program still says something there (`does_something`): a `let`
   does not. What the action left behind is destroyed without a stop, unless the step goes into it.
+- A debugger runs nothing of the program to show a value (#1868). The views of an object are its parts after the fields, and their fields are
+  `<not evaluated>`. A role and `any` show the object they hold, with its own type. A closure is `<action>`: what it holds is seen inside it.
 - A source that is not shown (std) has no stops. A step over the last line of an action called back by one ends at the next call of it.
 - P0 keeps the metadata in memory. Attach, several processes, JIT and recording are in the Backlog.
 

@@ -38,7 +38,7 @@ enum Node {
     Native,
 }
 
-/// The value does not fit on the line.
+/// The value does not fit on the line, or is longer than [`Bounds::limit`].
 struct Wide;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -59,6 +59,20 @@ pub(crate) struct Bounds {
     pub items: usize,
     /// Several lines are allowed.
     pub lines: bool,
+    /// The text ends with `...` once it has this many bytes. Only for a text on one line.
+    pub limit: usize,
+}
+
+/// A part of a value: a field, an item, what a case carries, or something of an object that is worked out.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) enum Part {
+    Value(Word, TypeRef),
+    /// A field that a constructor has not bound yet.
+    Unbound(TypeRef),
+    /// A view of an object.
+    View(okkama_sparrow::CapRef),
+    /// A field of a view: to know it would be to run it.
+    Computed(Option<TypeRef>),
 }
 
 #[derive(Clone, Copy)]
@@ -168,6 +182,8 @@ impl Values<'_> {
             Some(T::Role(role)) => display_name(&self.program.roles[role.0 as usize].name),
             Some(T::Enum(e)) => display_name(&self.program.enums[e.0 as usize].name),
             Some(T::Variant(variant)) => self.variant_type(*variant),
+            #[cfg(not(target_family = "wasm"))]
+            Some(T::Cap(view)) => self.view_name(*view),
             Some(T::Handle(handle)) => display_name(&self.program.handles[*handle as usize]),
             Some(T::Future(value)) => format!("Future<{}>", result(value)),
             Some(T::Fn { params, result: value }) => {
@@ -259,17 +275,25 @@ impl Values<'_> {
 
     /// The whole value; one that has no parts is followed by its type.
     pub fn text(&self, word: Word, ty: TypeRef, bounds: Bounds) -> String {
-        let layout = if bounds.lines { Layout::Lines } else { Layout::Line };
-        let mut writer = Writer { values: *self, bounds, layout, out: String::new(), line: 0 };
-        // Only `Fitting` is ever too wide, and the writer leaves it before it returns.
-        let _ = writer.value(word, ty, 0, 0);
-        let mut out = writer.out;
+        let mut out = self.alone(word, ty, bounds);
         match self.node(word, ty).0 {
             Node::Array(..) | Node::Map(..) | Node::Object(..) => {}
             Node::Str(text) => out.push_str(&format!(" (string, {} chars)", self.heap.text(text).chars().count())),
             _ => out.push_str(&format!(" ({})", self.type_name(word, ty))),
         }
         out
+    }
+
+    /// The value without its type after it: `3`, `"a"`, `Point { x: 1, y: 2 }`.
+    pub fn alone(&self, word: Word, ty: TypeRef, bounds: Bounds) -> String {
+        let (limit, layout) = (bounds.limit, if bounds.lines { Layout::Lines } else { Layout::Line });
+        let mut writer = Writer { values: *self, bounds, layout, out: String::new(), line: 0 };
+        // `Fitting` is left before the writer returns, so the text is whole or longer than the limit.
+        if writer.value(word, ty, 0, 0).is_err() {
+            writer.out.truncate(writer.out.floor_char_boundary(limit));
+            writer.out.push_str("...");
+        }
+        writer.out
     }
 
     /// `data_dump` (#965): scalars, enums, arrays and maps of them, as literals; the value it refuses otherwise.
@@ -328,6 +352,95 @@ impl Values<'_> {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
+impl Values<'_> {
+    /// How many parts a value has.
+    pub fn count(&self, word: Word, ty: TypeRef) -> usize {
+        match self.node(word, ty) {
+            (Node::Str(_), _) => 0,
+            (Node::Object(_, object), _) => self.fields(object).count() + self.views(object).count(),
+            (Node::Case(variant, case, _), _) => self.fields(self.program.variants[variant.0 as usize].cases[case].1).count(),
+            (Node::Native, ty) if let Some(T::Cap(view)) = self.program.ty(ty) => self.computed(*view).len(),
+            _ => self.size(word, ty),
+        }
+    }
+
+    /// `count` parts of a value from part `from` on, each with its name: a field, `[0]`, or the key of a map. A key has at
+    /// most `limit` bytes. Then the views of an object, which are its parts too.
+    pub fn parts(&self, word: Word, ty: TypeRef, from: usize, count: usize, limit: usize) -> Vec<(String, Part)> {
+        let field = |word: Word, (index, name, ty): (usize, &str, TypeRef)| {
+            let value = self.heap.field(word, index);
+            let bound = value != unbound(Kind::of(self.program, ty).repr());
+            (name.to_string(), if bound { Part::Value(value, ty) } else { Part::Unbound(ty) })
+        };
+        match self.node(word, ty) {
+            (Node::Array(array, element), _) if self.heap.is_bytes(array) => {
+                let bytes = self.heap.bytes(array).iter().enumerate().skip(from).take(count);
+                bytes.map(|(index, &byte)| (format!("[{index}]"), Part::Value(Word::from(byte), element))).collect()
+            }
+            (Node::Array(array, element), _) => {
+                let elements = self.heap.elements(array);
+                let items = elements.iter().enumerate().skip(from).take(count);
+                items.map(|(index, &item)| (format!("[{index}]"), Part::Value(item, element))).collect()
+            }
+            (Node::Map(map, key, value), _) => {
+                let entries = self.heap.payload::<MapValue>(map).into_iter().flat_map(|map| map.entries.values());
+                let name = |word: Word| self.alone(word, key, Bounds { depth: 1, items: 3, lines: false, limit });
+                entries.skip(from).take(count).map(|&(k, v)| (name(k), Part::Value(v, value))).collect()
+            }
+            (Node::Object(word, object), _) => {
+                let fields = self.fields(object).map(|declared| field(word, declared));
+                let views = self.views(object).map(|(view, name)| (format!("::{name}"), Part::View(view)));
+                fields.chain(views).skip(from).take(count).collect()
+            }
+            (Node::Case(variant, case, word), _) => {
+                let object = self.program.variants[variant.0 as usize].cases[case].1;
+                self.fields(object).map(|declared| field(word, declared)).skip(from).take(count).collect()
+            }
+            (Node::Native, ty) if let Some(T::Cap(view)) = self.program.ty(ty) => {
+                self.computed(*view).into_iter().skip(from).take(count).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The fields of a view; none of them is run.
+    pub fn computed(&self, view: okkama_sparrow::CapRef) -> Vec<(String, Part)> {
+        let fields = self.program.caps[view.0 as usize].fields.iter();
+        fields.map(|(name, body)| (name.clone(), Part::Computed(self.program.functions[body.0 as usize].result))).collect()
+    }
+
+    /// The type a part is declared with, without modules.
+    pub fn declared(&self, ty: TypeRef) -> String {
+        self.static_name(ty)
+    }
+
+    pub fn view_name(&self, view: okkama_sparrow::CapRef) -> String {
+        let declared = &self.program.caps[view.0 as usize];
+        let owner = display_name(&self.program.objects[declared.owner.0 as usize].name);
+        format!("{owner}::{}", view_label(&declared.name))
+    }
+
+    fn views(&self, object: ObjectRef) -> impl Iterator<Item = (okkama_sparrow::CapRef, &str)> {
+        let views = self.program.caps.iter().enumerate().filter(move |(_, view)| view.owner == object);
+        views.map(|(index, view)| (okkama_sparrow::CapRef(index as u32), view_label(&view.name)))
+    }
+
+    /// The object in a value, for its owner to say whether it is destroyed.
+    pub fn object(&self, word: Word, ty: TypeRef) -> Option<Word> {
+        match self.node(word, ty).0 {
+            Node::Object(word, _) => Some(word),
+            _ => None,
+        }
+    }
+}
+
+/// `Card` of `shop::Order::Card`.
+#[cfg(not(target_family = "wasm"))]
+fn view_label(name: &str) -> &str {
+    name.rsplit("::").next().unwrap_or(name)
+}
+
 /// A float always shows that it is one: `42.0`, `0.1`, `1e+20`, `NaN`.
 fn float_text(value: f64) -> String {
     let mut text = crate::scalar::float_text(value);
@@ -353,6 +466,9 @@ impl Writer<'_> {
             return Err(Wide);
         }
         self.out.push_str(text);
+        if self.out.len() > self.bounds.limit {
+            return Err(Wide);
+        }
         let line = &self.out[self.line..];
         if self.layout == Layout::Fitting && line.len() > WIDTH && line.chars().count() > WIDTH {
             return Err(Wide);
@@ -375,6 +491,14 @@ impl Writer<'_> {
             && values.heap.text(text).len() > 4 * WIDTH
         {
             return Err(Wide);
+        }
+        if let Node::Str(text) = node
+            && let text = values.heap.text(text)
+            && text.len() > self.bounds.limit
+        {
+            // Only what is shown is copied; there is more of it than the limit, so this is the end of the text.
+            let shown = literal(&text[..text.floor_char_boundary(self.bounds.limit)]);
+            return self.push(shown.strip_suffix('"').unwrap_or(&shown)).and(Err(Wide));
         }
         if let Some(text) = values.scalar(node) {
             return self.push(&text);

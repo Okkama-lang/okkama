@@ -939,13 +939,21 @@ fn enter_loop(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> 
 fn held(ctx: *mut Ctx, interp: *mut Interp) -> bool {
     // SAFETY: as for `run`; the hold runs no code of the program, so nothing else reaches the interpreter meanwhile.
     let Interp { activations, hold, .. } = unsafe { &mut *interp };
-    let frames = || activations.iter().rev().map(|at| crate::debug::Frame { function: at.function, pc: at.pc }).collect();
+    let (runtime, _) = unsafe { parts(ctx) };
+    let stopped: &Runtime = runtime;
+    let frame = |at: &Activation| {
+        let count = stopped.loaded.program.functions[at.function as usize].registers.len();
+        // SAFETY: the registers of an activation, and each is a root, so the collector leaves what they name. Nothing of the
+        // program runs while the debugger looks at them.
+        let registers = unsafe { std::slice::from_raw_parts(at.regs.cast_const(), count) };
+        (crate::debug::Frame { function: at.function, pc: at.pc }, registers)
+    };
+    let frames = || activations.iter().rev().map(frame).collect();
     let at = activations.last().expect("an activation");
     let at = crate::debug::Frame { function: at.function, pc: at.pc };
-    if hold.as_mut().expect("a debugger").arrive(at, activations.len(), frames) == crate::debug::After::Go {
+    if hold.as_mut().expect("a debugger").arrive(at, activations.len(), frames, stopped) == crate::debug::After::Go {
         return false;
     }
-    let (runtime, _) = unsafe { parts(ctx) };
     runtime.exhaust(unsafe { &mut *ctx }, crate::budget::Exhausted::Interrupted);
     true
 }

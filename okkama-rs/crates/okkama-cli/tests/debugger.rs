@@ -17,13 +17,13 @@
 //! it is reached where its line begins, not by a return into the middle of it.
 //!
 //! The stops are written by hand from the meaning of the program. These tests keep the files sound and run them in the
-//! debugger, as far as it has come: the stops (#1866), and next the values (#1868) and the command (#1870). `points.ok` belongs to `debugger_points.rs`.
+//! debugger, as far as it has come: the stops (#1866), the values (#1868), and next the command (#1870). `points.ok` belongs to `debugger_points.rs`.
 mod tree;
 
 use okkama_compiler::ir::{self, BindingRole};
-use okkama_compiler::commands::debugger::{Breakpoint, Debugged};
+use okkama_compiler::commands::debugger::{Breakpoint, Debugged, Held};
 use okkama_compiler::lowering::{LoadedModule, ModuleLoader};
-use sparrow_core::debug::{Reason, Way, session};
+use sparrow_core::debug::{Path as At, Reason, Session, Stop, Way, session};
 use okkama_compiler::{SourceFile, commands};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -227,7 +227,28 @@ fn every_stop_finds_its_variables() {
     }
 }
 
-/// A debugger stops where the scripts say, for the reason they give and with the stack they show (#1866).
+/// What the innermost action shows for `name`; `None` when it has no value there.
+fn value(debugged: &Debugged, session: &Session, stop: &Stop, name: &str) -> Option<String> {
+    let frame = stop.frames[0];
+    let text = |register: u32| {
+        let path = At { frame: 0, register, parts: Vec::new() };
+        session.ask(stop.number, move |stopped| stopped.value(&path, 1000)).unwrap().expect("a value").text
+    };
+    let seen = debugged.variables(frame.function, frame.pc).into_iter().find(|seen| seen.name == name)?;
+    Some(match seen.held {
+        Held::Register(register) => text(register),
+        Held::Making { object, fields } => {
+            let fields: Vec<String> = fields.into_iter().map(|field| {
+                let value = field.at.filter(|&(_, bound)| session.ask(stop.number, move |stopped| stopped.is_true(0, bound)).unwrap());
+                format!("{}: {}", field.name, value.map_or("<not bound>".to_string(), |(value, _)| text(value)))
+            }).collect();
+            format!("{object} {{ {} }}", fields.join(", "))
+        }
+    })
+}
+
+/// A debugger stops where the scripts say, for the reason they give, with the stack (#1866) and the values (#1868)
+/// they show.
 #[test]
 fn the_debugger_stops_where_the_scripts_say() {
     let mut differ = Vec::new();
@@ -277,6 +298,14 @@ fn the_debugger_stops_where_the_scripts_say() {
             }
             let found = session.stop().map(|stop| {
                 at = stop.number;
+                if let End::Stop { values, line, .. } = end {
+                    for (name, expected) in values {
+                        let found = value(&debugged, &session, &stop, name);
+                        if found != *expected {
+                            differ.push(format!("{}: {action} to {line:?}: {name} is {found:?}, not {expected:?}", case.name));
+                        }
+                    }
+                }
                 let inner = stop.frames[0];
                 let func = ir::FuncId(inner.function as usize);
                 let frames: Vec<String> = stop.frames.iter().filter(|frame| !debugged.stops()[frame.function as usize].places.is_empty())

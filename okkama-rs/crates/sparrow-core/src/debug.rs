@@ -14,6 +14,11 @@
 //! Each stop has a number. A question or an order to go on names it, so one that comes late is refused instead of
 //! meeting another stop.
 
+use crate::dump::{Bounds, Part, Values};
+use crate::program::Kind;
+use crate::runtime::Runtime;
+use crate::word::Word;
+use okkama_sparrow::layout::Repr;
 use okkama_sparrow::stops::{Place, Stops};
 use std::cell::Cell;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -59,10 +64,107 @@ pub enum Way {
     Out,
 }
 
-/// What a question sees of the stopped run.
-#[derive(Debug)]
+/// What a question sees of the stopped run (#1868). It reads the program's own words and runs nothing of the program, so what
+/// an object would have to work out is named and not known. What it gives holds no value of the program.
 pub struct Stopped<'a> {
     pub frames: &'a [Frame],
+    /// The registers of each frame.
+    pub(crate) registers: &'a [&'a [Word]],
+    pub(crate) runtime: &'a Runtime,
+}
+
+/// A value of a stopped run: what register `register` of frame `frame` holds (0 is the innermost), or a part of it, or a part of
+/// that. It names the value at this stop only.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Path {
+    pub frame: usize,
+    pub register: u32,
+    /// The place of each part in the one before, as [`Stopped::parts`] counts them.
+    pub parts: Vec<usize>,
+}
+
+/// A value as a debugger shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    /// On one line: `3`, `"a"`, `Point { x: 1, y: 2 }`, `<not bound>`, `<not evaluated>`.
+    pub text: String,
+    /// The type of the value itself, also where a role or `any` holds it.
+    pub ty: String,
+    /// How many parts it has.
+    pub parts: usize,
+    /// The object's destructor has begun; what it had is still there.
+    pub destroyed: bool,
+}
+
+/// Nested values deeper than this are `...`, and longer arrays and maps show their first items: the parts show the rest.
+const DEPTH: usize = 3;
+const ITEMS: usize = 20;
+
+impl Stopped<'_> {
+    /// The value at `path`, its text no longer than `limit` bytes; `None` when there is none.
+    pub fn value(&self, path: &Path, limit: usize) -> Option<Shown> {
+        Some(self.shown(&self.part(path)?, limit))
+    }
+
+    /// `count` parts of the value at `path` from part `from` on, each with its name.
+    pub fn parts(&self, path: &Path, from: usize, count: usize, limit: usize) -> Vec<(String, Shown)> {
+        let Some(part) = self.part(path) else { return Vec::new() };
+        self.parts_of(&part, from, count, limit).into_iter().map(|(name, part)| (name, self.shown(&part, limit))).collect()
+    }
+
+    /// Whether the bool in a register is true: a constructor keeps there whether it has bound a field.
+    pub fn is_true(&self, frame: usize, register: u32) -> bool {
+        matches!(self.part(&Path { frame, register, parts: Vec::new() }), Some(Part::Value(word, _)) if word != 0)
+    }
+
+    fn values(&self) -> Values<'_> {
+        Values { heap: &self.runtime.heap, program: &self.runtime.loaded.program }
+    }
+
+    fn part(&self, path: &Path) -> Option<Part> {
+        let values = self.values();
+        let function = &values.program.functions[self.frames.get(path.frame)?.function as usize];
+        let ty = *function.registers.get(path.register as usize)?;
+        let word = self.registers[path.frame][path.register as usize];
+        if word == 0 && Kind::of(values.program, ty).repr() == Repr::Ref {
+            return None;
+        }
+        let mut part = Part::Value(word, ty);
+        for &index in &path.parts {
+            part = self.parts_of(&part, index, 1, 0).pop()?.1;
+        }
+        Some(part)
+    }
+
+    fn parts_of(&self, part: &Part, from: usize, count: usize, limit: usize) -> Vec<(String, Part)> {
+        match *part {
+            Part::Value(word, ty) => self.values().parts(word, ty, from, count, limit),
+            Part::View(view) => self.values().computed(view).into_iter().skip(from).take(count).collect(),
+            Part::Unbound(_) | Part::Computed(_) => Vec::new(),
+        }
+    }
+
+    fn shown(&self, part: &Part, limit: usize) -> Shown {
+        let values = self.values();
+        let plain = |text: &str, ty: String, parts: usize| Shown { text: text.to_string(), ty, parts, destroyed: false };
+        match *part {
+            Part::Value(word, ty) => Shown {
+                text: values.alone(word, ty, Bounds { depth: DEPTH, items: ITEMS, lines: false, limit }),
+                ty: values.type_name(word, ty),
+                parts: values.count(word, ty),
+                destroyed: values.object(word, ty).is_some_and(|object| self.runtime.is_destroyed(object)),
+            },
+            Part::Unbound(ty) => plain("<not bound>", values.declared(ty), 0),
+            Part::View(view) => plain("<not evaluated>", values.view_name(view), values.computed(view).len()),
+            Part::Computed(ty) => plain("<not evaluated>", ty.map_or_else(String::new, |ty| values.declared(ty)), 0),
+        }
+    }
+}
+
+impl std::fmt::Debug for Stopped<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Stopped").field("frames", &self.frames).finish_non_exhaustive()
+    }
 }
 
 /// The run is not at the stop the debugger speaks of: it goes on, is at another, or has ended.
@@ -289,9 +391,9 @@ impl Hold {
         }
     }
 
-    /// The run is at `at`, an instruction [`Hold::looks`] named, with `depth` actions in progress; `frames` lists them, the
-    /// innermost first.
-    pub(crate) fn arrive(&mut self, at: Frame, depth: usize, frames: impl FnOnce() -> Vec<Frame>) -> After {
+    /// The run is at `at`, an instruction [`Hold::looks`] named, with `depth` actions in progress; `frames` lists them with
+    /// their registers, the innermost first.
+    pub(crate) fn arrive<'r>(&mut self, at: Frame, depth: usize, frames: impl FnOnce() -> Vec<(Frame, &'r [Word])>, runtime: &'r Runtime) -> After {
         if self.signals.end.load(Ordering::Acquire) {
             return After::End;
         }
@@ -319,11 +421,11 @@ impl Hold {
         self.signals.pause.store(false, Ordering::Release);
         self.step = None;
         self.number += 1;
-        let frames = frames();
+        let (frames, registers): (Vec<Frame>, Vec<&[Word]>) = frames().into_iter().unzip();
         if self.stops.send(Stop { number: self.number, reason, frames: frames.clone() }).is_err() {
             return After::End;
         }
-        let stopped = Stopped { frames: &frames };
+        let stopped = Stopped { frames: &frames, registers: &registers, runtime };
         loop {
             match self.orders.recv() {
                 Ok(Order::Ask(question)) => question(&stopped),
