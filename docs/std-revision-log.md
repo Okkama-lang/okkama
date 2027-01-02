@@ -46,7 +46,9 @@ The start: #1713 linked CoreFoundation and Security to the program for the roots
 
 **On Linux** (arm64 in Docker on the same machine, the protocol of `bench/micro`, two layouts of each binary, in the order before, after, after, before), `75cb1f142`
 against `fc20dd04f`, 70 programs: all that were slower above, and examples of what was faster. The geometric mean of time is 0.63; 36 are faster, 18 the same, 16
-slower. `Cancellation`, `Barrier` and the parallel map are the same there. Slower are the kinds named above, and these, a fifth to a third for one small value:
+slower. Only 24 of the 70 are `VALID` in all four runs by the protocol: their mean is 0.73, 12 faster and 6 slower. The others are `INCONCLUSIVE`, 66 of the 80 such
+cells for a spread over 10 % within a run and 14 for a sample under 10 ms, so their figures, in the table below too, say the direction and not the size; the medians
+of the two layouts agree. `Cancellation`, `Barrier` and the parallel map are the same there. Slower are the kinds named above, and these, a fifth to a third for one small value:
 
 | One round | Before | After |
 |---|---|---|
