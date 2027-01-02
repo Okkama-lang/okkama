@@ -855,7 +855,7 @@ fn resolve(
             if nodes.contains_key(&node) {
                 continue;
             }
-            let fetched = fetch_checked(work, &want, version, lock, unlock);
+            let fetched = fetch_checked(root, work, &want, version, lock, unlock);
             if let Ok(package) = &fetched {
                 let by = format!("{} → {} {version}", want.by, want.name);
                 // Pass 2 reports what is wrong with them, if it goes there.
@@ -906,7 +906,7 @@ fn resolve(
         let package = nodes
             .get(&(want.name.clone(), want.source.id(), version))
             .cloned()
-            .unwrap_or_else(|| fetch_checked(work, &want, version, lock, unlock))
+            .unwrap_or_else(|| fetch_checked(root, work, &want, version, lock, unlock))
             .map_err(|error| on_the_way(&error, &want.by, &want.name))?;
         let by = format!("{} → {} {version}", want.by, want.name);
         queue.extend(wants_of(&package.manifest, package.base(), &base, &by)?);
@@ -937,17 +937,37 @@ fn floor(lock: &Lock, unlock: &Unlock, want: &Want) -> Option<Version> {
 /// Fetch a version and check that it is the package the requirement names;
 /// a version `blade.lock` records is checked against its commit and files.
 fn fetch_checked(
+    root: &Path,
     work: &mut Work,
     want: &Want,
     version: Version,
     lock: &Lock,
     unlock: &Unlock,
 ) -> Result<Package, String> {
+    if let Some(kept) = installed_as_tagged(root, work, want, version, lock)? {
+        return Ok(kept);
+    }
     // `blade update` rewrites the lock entry instead of checking against it.
     let expected = lock.packages.get(&want.name).filter(|locked| {
         locked.source == want.source.id() && locked.version == version && !unlock.allows(&want.name)
     });
     work.fetch(&want.name, &want.source, &version, expected)
+}
+
+/// The package in `pkg/`, when it is the commit that the tag of `version` names now and its files are those of the lock (#1966): a
+/// clone would bring the same bytes, and cloning is nearly all the time of an install.
+fn installed_as_tagged(root: &Path, work: &mut Work, want: &Want, version: Version, lock: &Lock) -> Result<Option<Package>, String> {
+    let Some(locked) = lock.packages.get(&want.name).filter(|locked| locked.source == want.source.id() && locked.version == version) else {
+        return Ok(None);
+    };
+    if !matches!(want.source, Source::Git(_)) || locked.commit.is_none() || work.versions(&want.source)?.get(&version) != Some(&locked.commit)
+        || installed_matches(root, &want.name, lock, &locked.checksum)? != Some(true)
+    {
+        return Ok(None);
+    }
+    let dir = root.join(PKG).join(&want.name);
+    let manifest = Manifest::read_package(&dir)?;
+    Ok(Some(Package { version, source: want.source.clone(), commit: locked.commit.clone(), dir, manifest, checksum: locked.checksum.clone() }))
 }
 
 // ----- загрузка -----

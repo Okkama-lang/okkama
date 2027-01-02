@@ -2400,6 +2400,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   whether `blade.lock` keeps a higher one (#1961, #1962).
 - `blade outdated` asks the repositories which packages have newer versions and changes nothing (#1963). `blade update` still chooses the
   lowest versions that meet every minimum, and its help says so.
+- `blade update`, `add` and `remove` do not clone again a package that is installed as its tag names it (#1966): an update of 24 packages
+  with nothing new takes 0.33 s instead of 1.17 with local repositories, and fetches only their tags.
 - A package that does not parse is refused with the compiler's message: the file, the line, the column and what to write instead, and the
   way the project came to the package (#1958). Before, the message was `src/bad.ok has syntax errors`.
 - Blade says that a package in `pkg/` was changed by hand, and in which file, each time it builds with it (#1950). The change is used and

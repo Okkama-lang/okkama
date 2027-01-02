@@ -14,6 +14,7 @@
   (`Files`), so the changed file is named without the repository; an earlier Blade reads such a record.
 - The loader asks twice about an import: `check_import` by its path, before the file is looked for, and `check_found` by the file (#1951).
 - `manifest::installed_in` gives the project and the name of an installed package. Names with a slash are looked up in `blade.lock`.
+- `installed_as_tagged` in `install.rs`: what is in `pkg/` stands for a clone when tag, lock and files agree (#1966). Costs: `okkama-work/bin/blade-cost.py`.
 - `blade/src/graph.rs`: `blade tree` and `blade why` (#1961, #1962), from the manifests in `pkg/` and the lock, after `check_installed`.
 - `install::verify` is `blade sync --check` (#1957): `check_installed` and then every file against `blade.lock`, not against `.blade-installed`.
 - `check_package` gives the compiler's own text of a syntax error (`commands::Report::syntax`), and `on_the_way` the chain to the package (#1958).

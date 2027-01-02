@@ -1,5 +1,12 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## What installing costs (#1966, 2027-01-02; settled by me)
+
+- Local repositories, a package of one file each, macOS arm64, medians of five: 24 packages are installed in 1.2 s, 50 ms each, nearly all of it three calls of git;
+  a sync with nothing to do takes 14 ms, `sync --check` 7. One package of 500 files: 0.6 s, 61 and 13 ms.
+- The redundant work was cloning what is installed already, and it is gone. No cache shared by projects and no parallel clones: a first install is rare, and nothing
+  measured over a network asks for them. `blade outdated` does ask several repositories at a time, because it only waits.
+
 ## No Okkama version in `blade.toml` for now (#1959, #1960, 2027-01-02; settled by me)
 
 - okkama-sql-migrate 0.2.0 works with Okkama 0.12.9 and not with develop: `cap` is `shows`, `db/connection` is in `db`. A lowest version in its manifest would not have

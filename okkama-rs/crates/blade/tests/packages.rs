@@ -1036,3 +1036,24 @@ fn outdated_names_newer_releases_and_only_add_raises_a_minimum() {
     let near = neighbours("outdated-near");
     assert_eq!(shown(&near, "local", &["outdated"]), "no newer versions\n");
 }
+
+/// A package that is installed as its tag names it is not cloned again (#1966): here its repository has its tags and nothing else.
+#[test]
+fn what_is_installed_as_tagged_is_not_fetched_again() {
+    let lab = Lab::store("again");
+    said(&lab.blade("store", &["sync"]));
+    lab.release("stamps", "1.0.0", &[]);
+    for package in ["cart", "tax", "ledger", "money"] {
+        let objects = lab.0.join(package).join(".git/objects");
+        std::fs::remove_dir_all(&objects).unwrap();
+        std::fs::create_dir(&objects).unwrap();
+    }
+    assert_eq!(said(&lab.blade("store", &["update"])), "dependencies are up to date");
+    assert_eq!(said(&lab.blade("store", &["add", "stamps", &lab.0.join("stamps").display().to_string()])), "+ stamps 1.0.0");
+    assert_eq!(said(&lab.blade("store", &["remove", "stamps"])), "- stamps 1.0.0");
+    assert_eq!(said(&lab.blade("store", &["sync", "--check"])), "dependencies are up to date");
+    // What has to be fetched still is, and a repository that cannot give it is an error that changes nothing.
+    let before = lab.state("store");
+    assert!(lab.fails("store", &["add", "money", &lab.0.join("money").display().to_string(), "1.5.0"]).contains("git "));
+    assert_eq!(lab.state("store")[Path::new("blade.lock")], before[Path::new("blade.lock")]);
+}
