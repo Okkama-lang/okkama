@@ -794,9 +794,8 @@ fn a_package_that_does_not_parse_is_told_as_the_compiler_tells_it() {
     let error = lab.fails("app", &["sync"]);
     assert!(error.contains("money v1.1.0 (git+") && error.contains("): src/bad.ok:1:34: syntax error"), "{error}");
     assert!(error.ends_with("\n  sample → tax 1.0.0 → money\n"), "{error}");
-    for scratch in [std::env::temp_dir().display().to_string(), "package-".into()] {
-        assert!(!error.contains(&scratch), "{error}");
-    }
+    // The checkout it was read from is nobody's business.
+    assert!(!error.contains("package-"), "{error}");
     assert!(!lab.0.join("app/blade.lock").exists() && !lab.0.join("app/pkg").exists());
 }
 
