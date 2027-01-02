@@ -6371,6 +6371,12 @@ and the variables, and steps over, into and out of actions.
   the end of the task it goes on where the task is awaited.
 - A program that only waits, for a timer or a request, can be paused, and its
   stack says where it waits. Time goes on while a program is stopped.
+- **Step Back** goes to the line before, **Reverse** to the breakpoint before
+  (#1879). The program does not run backwards: the debugger shows the stack
+  and the variables as they were at its last 10,000 statements. Nothing is
+  undone, and what was printed stays. Steps and **Continue** then go forward
+  again through what is kept, and the program runs on from where it stands.
+  After an error that nothing caught, a step back shows the variables.
 - An error that nothing catches stops the program after its end, with the way
   the error took and without variables. The filter **Every Error** stops where
   an error arises, with the variables, also when it is caught later. Either
@@ -6379,7 +6385,8 @@ and the variables, and steps over, into and out of actions.
 
 The program's own code runs on the interpreter without optimizations: its loops
 and calls are 20 to 190 times slower than in `okkama run`. Most of std is as fast
-as there, except with **Every Error** on. A debugged web server serves from
+as there, except with **Every Error** on. Keeping the last statements about
+doubles the time of short loops; `history`, 0, turns it off. A debugged web server serves from
 one process. Other editors start `okkama debug --dap`, which speaks the Debug
 Adapter Protocol; `okkama help debug` lists what a launch takes.
 
@@ -6403,8 +6410,8 @@ amount is int = 200
 300
 ```
 
-`next`, `step` and `out` go on by lines, `where` shows the stack, `help` lists the
-rest, and one letter of each is enough. **Ctrl-C** pauses a program that runs; a
+`next`, `step` and `out` go on by lines, `back` and `rewind` look at the line and
+the breakpoint before, `where` shows the stack, `help` lists the rest, and one letter of each is enough. **Ctrl-C** pauses a program that runs; a
 second one ends it. `tasks` lists the tasks and `task 2` looks at one. The
 program does not read the terminal: `--input FILE` gives
 it an input. `-t` debugs the tests of the file, and `--project DIR` a Blade

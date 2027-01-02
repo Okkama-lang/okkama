@@ -21,7 +21,7 @@ use okkama_compiler::commands::debugger::{self, At, Debugged, Nowhere};
 use okkama_compiler::ir::Module;
 use okkama_runtime_core::stdout::{self, Buffered};
 use serde_json::{Value, json};
-use sparrow_core::debug::{Hold, Reason, Session, Stop, Task, Way, session};
+use sparrow_core::debug::{Back, Hold, Reason, Session, Stop, Task, Way, session};
 use sparrow_core::{Error, Uncaught, test_report::TestReport};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufReader, Write};
@@ -51,6 +51,7 @@ OPTIONS:
     --input FILE    What the program reads from standard input; else nothing
     --cwd DIR       The program's directory
     --app NAME      With --project: which app, when it has several
+    --history N     How many of the last statements `back` can look at: 10000; 0 none
     --listen        Run the program here, and let debuggers come and go
     --wait          With --listen: it starts when the first debugger has come
     --attach [N]    Debug the program of process N, or the only one that listens
@@ -63,14 +64,18 @@ The program stops before its first statement and waits for commands:
   break               list the breakpoints          delete N   remove one
   continue            run on                        next       to the next line
   step                into the action it calls      out        out of the action
+  back                look at the line before       rewind     at the breakpoint before
   where               the stack                     frame N    look at action N
   vars                the variables of the action   list [N]   the source
   print EXPR          a value                       parts EXPR what it holds
   tasks               all tasks                     task N     look at task N
   errors all|uncaught|none [TYPES]                  which errors stop it
   run                 start again                   quit       leave
-One letter is enough: b d c n s o w f v l p x t e r q. An empty line repeats
-next and step, which go on in the task you look at. Ctrl-C stops a program that runs; a second one ends it.
+One letter is enough: b d c n s o u z w f v l p x t e r q, with u for back and z for
+rewind. An empty line repeats next, step and back, which stay in the task you look at. Ctrl-C stops a program that runs; a second one ends it.
+
+Looking back undoes nothing: it shows the stack and the variables as they were.
+Steps and continue go forward again to where the program stands, and on.
 
 What the program writes is printed between them. Commands can also come from a
 pipe. The debugger ends with the program's exit status.
@@ -102,6 +107,8 @@ LAUNCH ARGUMENTS (one of `program` and `project` is required):
     tests         true: run the tests of `program`, not its main
     filter        With `tests`: only those whose names contain one of these
     stopOnEntry   true: stop before the first statement
+    history       How many of the last statements are kept to step back to:
+                  10000 without it. 0 for none makes short loops twice as fast
     noDebug       true: run as `okkama run` does, without stops
 
 ATTACH ARGUMENTS:
@@ -141,6 +148,13 @@ const UNCAUGHT: &str = "uncaught";
 /// What the condition of a filter is.
 const TYPES: &str = "The types of errors to stop at: Missing, NativeFailure. All others: !Missing";
 const OVER: &str = "The program has ended, so its variables are gone. The stack is the way the error took.";
+const BEFORE: &str = "Step Back shows what there was before it.";
+
+/// How many statements a program remembers when nobody says.
+pub const REMEMBERED: usize = 10_000;
+const FORGETS: &str = "The program was started to remember nothing (`history`: 0).";
+const PAST: &str = "Looking back";
+const EARLIEST: &str = "Looking back: nothing before this is remembered";
 
 const GONE: &str = "The program has gone.";
 const PLAIN: &str = "The program runs without a debugger.";
@@ -188,8 +202,10 @@ pub fn run() -> ExitCode {
     let _ = stdout::write_through();
     let mut adapter = Adapter { client, events, inbox, early: VecDeque::new(), streams: Some(streams) };
     if let Some((request, built)) = adapter.launched() {
-        let Built { module, run, paused, plain } = built;
-        Running::new(&mut adapter, &module, run, paused, plain).serve(&request);
+        let Built { module, run, paused, plain, history } = built;
+        let mut running = Running::new(&mut adapter, &module, run, paused, plain, history);
+        running.remember(history);
+        running.serve(&request);
     }
     ExitCode::SUCCESS
 }
@@ -203,7 +219,7 @@ fn listen(launch: Launch, waits: bool) -> ExitCode {
         ExitCode::from(code)
     };
     let program = launch.name();
-    let Built { module, run, .. } = match launch.build() {
+    let Built { module, run, history, .. } = match launch.build() {
         Ok(built) => built,
         Err(report) => return fails(EXIT_DIAGNOSTICS, &report),
     };
@@ -216,7 +232,7 @@ fn listen(launch: Launch, waits: bool) -> ExitCode {
     let process = std::process::id();
     let _ = writeln!(std::io::stderr(), "okkama debug: process {process} {}: okkama debug --attach {process}", if waits { "waits for a debugger" } else { "can be debugged" });
     let mut adapter = Adapter { client: Client::nobody(), events, inbox, early: VecDeque::new(), streams: None };
-    ExitCode::from(Running::new(&mut adapter, &module, run, false, false).listen(endpoint, waits))
+    ExitCode::from(Running::new(&mut adapter, &module, run, false, false, history).listen(endpoint, waits))
 }
 
 /// What the adapter waits for.
@@ -267,6 +283,7 @@ impl Adapter {
                         "supportsConfigurationDoneRequest": true,
                         "supportsTerminateRequest": true,
                         "supportTerminateDebuggee": true,
+                        "supportsStepBack": true,
                         "supportsExceptionInfoRequest": true,
                         "supportsConditionalBreakpoints": true,
                         "supportsHitConditionalBreakpoints": true,
@@ -280,7 +297,7 @@ impl Adapter {
                             "supportsCondition": true, "conditionDescription": TYPES,
                         }, {
                             "filter": UNCAUGHT, "label": "Uncaught Errors", "default": true,
-                            "description": "Stops when the program or a test ends with an error. It is over then: the stack is there, and no variables.",
+                            "description": "Stops when the program or a test ends with an error. It is over then: the stack is there, and no variables. Step Back shows what there was before.",
                             "supportsCondition": true, "conditionDescription": TYPES,
                         }],
                     })),
@@ -488,6 +505,8 @@ struct Running<'a> {
     deadline: Option<Instant>,
     /// Of a program that debuggers attach to.
     endpoint: Option<Endpoint>,
+    /// How many statements it remembers while a debugger is there.
+    history: usize,
     /// The client that attaches wants it to stop.
     halts: bool,
     /// What the program has ended with.
@@ -497,7 +516,7 @@ struct Running<'a> {
 type Answer = Result<Value, String>;
 
 impl<'a> Running<'a> {
-    fn new(adapter: &'a mut Adapter, module: &'a Module, run: Run, paused: bool, plain: bool) -> Self {
+    fn new(adapter: &'a mut Adapter, module: &'a Module, run: Run, paused: bool, plain: bool, history: usize) -> Self {
         let files = Files::new(module);
         let debugged = Debugged::new(module, |source| files.shown.contains(source.name()));
         let watch = Arc::new(Watch::default());
@@ -526,7 +545,7 @@ impl<'a> Running<'a> {
         Self {
             adapter, module, debugged, files, session, waiting: Some((run, hold)), breakpoints: HashMap::new(), numbered: 0, watch, stop: None, tasks: None, threads: Vec::new(), values: Values::default(),
             entry: paused, interrupt, ending: false, over: false, leaving: None, deadline: None,
-            endpoint: None, halts: false, code: INTERRUPTED,
+            endpoint: None, history, halts: false, code: INTERRUPTED,
         }
     }
 
@@ -595,6 +614,7 @@ impl<'a> Running<'a> {
         self.watch();
         self.watch.filter(Filters::default());
         self.errors(false);
+        self.remember(0);
         self.files.paths.clear();
         self.files.changed.clear();
         self.halts = false;
@@ -605,6 +625,10 @@ impl<'a> Running<'a> {
         }
     }
 
+    fn remember(&self, statements: usize) {
+        self.session.as_ref().inspect(|session| session.remember(statements));
+    }
+
     /// Which errors stop the program when no filter was sent.
     fn errors(&self, uncaught: bool) {
         self.session.as_ref().inspect(|session| session.errors(false, uncaught));
@@ -613,6 +637,7 @@ impl<'a> Running<'a> {
     fn attached(&mut self, attach: &Request) {
         self.halts = attach.arguments["stopOnAttach"] == true;
         self.errors(true);
+        self.remember(self.history);
         self.adapter.client.answer(attach, json!({}));
         for name in self.files.shown.iter().cloned().collect::<std::collections::BTreeSet<_>>() {
             self.compare(&name);
@@ -652,6 +677,8 @@ impl<'a> Running<'a> {
             "next" => self.go(Way::Over, &request.arguments).map(|()| json!({})),
             "stepIn" => self.go(Way::Into, &request.arguments).map(|()| json!({})),
             "stepOut" => self.go(Way::Out, &request.arguments).map(|()| json!({})),
+            "stepBack" => self.back(Back::Line, &request.arguments),
+            "reverseContinue" => self.back(Back::Breakpoint, &request.arguments),
             "pause" => match &self.session {
                 Some(session) if !self.over => {
                     // A program that stands still has nothing to do.
@@ -834,7 +861,11 @@ impl<'a> Running<'a> {
         let stop = self.stop.as_ref().ok_or(values::RUNS)?;
         let error = stop.error.as_ref().ok_or("The program has not stopped at an error.")?;
         let uncaught = stop.reason == Reason::Uncaught;
-        let end = if uncaught { format!("\n\n{OVER}") } else { String::new() };
+        let end = match uncaught {
+            true if self.history != 0 => format!("\n\n{OVER} {BEFORE}"),
+            true => format!("\n\n{OVER}"),
+            false => String::new(),
+        };
         Ok(json!({
             "exceptionId": error.ty, "description": format!("{}{end}", error.text),
             "breakMode": if uncaught { "unhandled" } else { "always" },
@@ -847,6 +878,18 @@ impl<'a> Running<'a> {
         let name = arguments["source"]["path"].as_str().and_then(|path| self.files.name(path)).ok_or("The program does not use this file.")?;
         let source = self.module.debug.sources.iter().flatten().find(|source| source.name() == name);
         source.map(|source| json!({ "content": source.text() })).ok_or_else(|| "The program does not use this file.".to_string())
+    }
+
+    /// Look at what the program has passed: it stays where it is.
+    fn back(&mut self, back: Back, arguments: &Value) -> Answer {
+        if self.history == 0 {
+            return Err(FORGETS.to_string());
+        }
+        let (Some(session), Some(stop)) = (&self.session, self.stop.take()) else { return Err(values::RUNS.to_string()) };
+        self.values.forget();
+        self.tasks = None;
+        session.back(stop.number, arguments["threadId"].as_u64().unwrap_or(stop.task), back).map_err(|_| values::RUNS.to_string())?;
+        Ok(json!({}))
     }
 
     /// A step is one of the task that the client names; the others go on too.
@@ -873,6 +916,7 @@ impl<'a> Running<'a> {
             Reason::Pause if self.entry => "entry",
             Reason::Pause => "pause",
             Reason::Raised | Reason::Uncaught => "exception",
+            Reason::First => "step",
         };
         self.entry = false;
         let mut body = json!({ "reason": reason, "threadId": stop.task, "allThreadsStopped": true });
@@ -885,6 +929,11 @@ impl<'a> Running<'a> {
                 body["reason"] = "function breakpoint".into();
             }
             body["hitBreakpointIds"] = met.iter().map(|breakpoint| breakpoint.id).collect();
+        }
+        if stop.reason == Reason::First {
+            body["description"] = EARLIEST.into();
+        } else if stop.past {
+            body["description"] = PAST.into();
         }
         if let Some(error) = &stop.error {
             body["description"] = if stop.reason == Reason::Uncaught { "Ended with an error" } else { "An error arose" }.into();

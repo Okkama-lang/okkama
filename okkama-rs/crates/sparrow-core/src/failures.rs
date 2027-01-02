@@ -565,6 +565,10 @@ impl Runtime {
             }
         }
         self.write_owner(object, owner);
+        #[cfg(not(target_family = "wasm"))]
+        if owner == Owner::Dead {
+            self.tell_destroyed(object);
+        }
     }
 
     /// Write `object`'s owner word as it is.

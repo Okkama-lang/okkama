@@ -89,6 +89,8 @@ every command, so the rest is lowered too and then dropped. A file without `main
 - A breakpoint on an action goes by the name in the stack, in all types of a generic object; `Order.new` is every constructor.
 - An uncaught error stops the run after its end, when everything is destroyed: with the stack of the report, and no variables. Causes and failures of a
   cleanup are in the report, which comes with the exit, the same as of `okkama run`. On by default; the filter for every error is off.
+- Looking back (#1879) shows remembered statements and replays nothing: a replay needs every effect recorded, and values that never change make the registers enough. In the
+  past a breakpoint stops each time and a log message is not written again; the same steps go forward to where the run stands. 10,000 statements by default.
 - P0 keeps the metadata in memory. Tasks, attach, optimized code and recording (#1876–#1879) come after it, in v0.13 (the owner, 2027-01-02).
 
 ## `run` and `build` leave out the imports of tests (#1934, 2027-01-01)

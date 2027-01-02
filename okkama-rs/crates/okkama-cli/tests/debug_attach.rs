@@ -178,6 +178,12 @@ fn debuggers_come_and_go() {
     // One that leaves a stopped program lets it go, and takes its breakpoints away.
     program.write("second");
     editor.stop("breakpoint");
+    // What it has passed since the debugger came is remembered, and who leaves while looking back leaves the program where it stands.
+    editor.go("stepBack");
+    assert_eq!(editor.event("stopped")["description"], "Looking back");
+    assert_eq!(editor.stack(), ["main echo.ok:6:9"]);
+    editor.go("reverseContinue");
+    editor.event("stopped");
     editor.leaves();
     program.says("second 6");
     program.echoes("alone");

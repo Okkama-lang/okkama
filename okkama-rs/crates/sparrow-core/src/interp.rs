@@ -453,6 +453,18 @@ impl Interp {
         }
     }
 
+    /// What the debugger remembers is kept (#1879).
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn remembered(&self, loaded: &crate::program::Loaded, visit: &mut dyn FnMut(Word, Repr)) {
+        let Some(history) = self.hold.as_ref().and_then(|hold| hold.history()) else { return };
+        let mut objects = Vec::new();
+        history.roots(|function, registers| {
+            let kinds = &loaded.functions[function as usize].kinds;
+            kinds.iter().zip(registers).filter(|(kind, _)| kind.traced()).for_each(|(kind, &word)| visit(word, kind.repr()));
+        }, |object| objects.push(object));
+        objects.into_iter().for_each(|object| visit(object, Repr::Ref));
+    }
+
     /// Tell the debugger, if there is one, that activations were left ([`crate::debug::Hold::left`]).
     #[cfg(not(target_family = "wasm"))]
     fn left(&mut self, back: bool, heir: Option<(u32, Word)>) {
@@ -1492,6 +1504,10 @@ fn run<const HELD: bool>(ctx: *mut Ctx, interp: *mut Interp, base: usize, start:
                 set!(dst.0, value);
             }
             I::ObjInit { object, field, value } => {
+                #[cfg(not(target_family = "wasm"))]
+                if HELD && let Some(history) = it!().hold.as_mut().and_then(|hold| hold.remembers()) {
+                    history.binds(get!(object), *field as usize, rt!().heap.field(get!(object), *field as usize));
+                }
                 store(get!(object) + 8 + u64::from(*field) * 8, get!(value));
             }
             I::ObjNext { dst, object, updates } => {

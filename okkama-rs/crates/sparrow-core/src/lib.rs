@@ -843,7 +843,8 @@ fn test_program(
             host.test_cases = test_report::SubCaseState::new(only);
         }
         #[cfg(not(target_family = "wasm"))]
-        if let Some(hold) = setup.hold.take() {
+        if let Some(mut hold) = setup.hold.take() {
+            hold.begins();
             runtime.hold(hold);
             #[cfg(feature = "jit")]
             if let Some(tier) = Tier::from_env().map_err(Error)? {

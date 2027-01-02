@@ -1443,6 +1443,12 @@ impl Heap {
     pub fn field(&self, object: Word, index: usize) -> Word {
         unsafe { *((object + 8 + index as Word * 8) as *const u64) }
     }
+    /// Put `value` into a field for what it has. Only while nothing of the program runs: a debugger looks at what was (#1879).
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn exchange_field(&self, object: Word, index: usize, value: Word) -> Word {
+        // SAFETY: a field of a live object, as for `set_field`.
+        unsafe { std::ptr::replace((object + 8 + index as Word * 8) as *mut u64, value) }
+    }
     pub fn set_field(&mut self, object: Word, index: usize, value: Word) {
         unsafe { *((object + 8 + index as Word * 8) as *mut u64) = value }
     }

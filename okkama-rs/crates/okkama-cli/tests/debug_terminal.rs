@@ -77,6 +77,57 @@ main() is int {
 ";
 
 #[test]
+fn a_program_is_stepped_back_through() {
+    let folder = Folder::with("back", "counts.ok", COUNTS);
+    let commands = ["b 14", "c", "c", "back", "", "vars", "rewind", "s", "s", "s", "z", "c", "c", "q"];
+    folder.says(&["counts.ok"], &commands, 0, "\
+main, counts.ok:12
+   12 >     for [1..=3] -> n {
+Breakpoint 1 counts.ok:14
+Breakpoint 1
+main, counts.ok:14
+   14 >         Stdout().writeln(`n {n}`);
+n 1
+Breakpoint 1
+main, counts.ok:14
+   14 >         Stdout().writeln(`n {n}`);
+Looking back.
+main, counts.ok:13
+   13 >         let counter = Counter(count: n).up(n);
+Looking back.
+main, counts.ok:14
+   14 >         Stdout().writeln(`n {n}`);
+n is int = 1
+counter is Counter = Counter { count: 2 }
+Looking back: nothing before this is remembered.
+main, counts.ok:12
+   12 >     for [1..=3] -> n {
+Looking back.
+main, counts.ok:13
+   13 >         let counter = Counter(count: n).up(n);
+Looking back.
+Counter.new, counts.ok:5
+    5 >     Counter(:count);
+Looking back.
+Counter.up, counts.ok:7
+    7 >         let more = self.count + by;
+Looking back: nothing before this is remembered.
+main, counts.ok:12
+   12 >     for [1..=3] -> n {
+Looking back.
+Breakpoint 1
+main, counts.ok:14
+   14 >         Stdout().writeln(`n {n}`);
+Breakpoint 1
+main, counts.ok:14
+   14 >         Stdout().writeln(`n {n}`);
+");
+    let (out, _, code) = folder.debug(&["--history", "0", "counts.ok"], &["back", "c"]);
+    assert!(out.contains("remember nothing") && code == 3, "{out}");
+    assert!(folder.debug(&["--history", "few", "counts.ok"], &[]).1.contains("--history needs a number"));
+}
+
+#[test]
 fn a_program_is_stepped_through() {
     let folder = Folder::with("steps", "counts.ok", COUNTS);
     // An empty line repeats a step, and no other command.

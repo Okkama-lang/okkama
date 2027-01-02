@@ -106,6 +106,7 @@ For arguments, variables or an input file, add a configuration to `.vscode/launc
 | `input` | A file to read standard input from. Without it the input is empty; the Debug Console takes no input. |
 | `tests`, `filter` | `true` runs the tests of `program`; `filter` keeps those whose names contain one of its texts. |
 | `stopOnEntry` | `true` stops before the first statement. |
+| `history` | How many of the last statements are kept to look back at, 10000 when unset; `0` keeps none. |
 
 To debug a program that runs in a terminal of its own, or serves already, start it with `okkama debug --listen FILE` and attach to it:
 
@@ -126,6 +127,12 @@ the same machine can be attached to.
 `n is {n}` is written to the Debug Console and the program goes on. **Add Function Breakpoint** takes an action by the name the stack
 gives it: `main`, `Order.total`, `Order.new` for the constructors. **Watch**, hovers and the Debug Console work out names, constants,
 fields, items, literals, operators, `size()`, `length()` and number conversions, and call no action of the program.
+
+**Step Back** goes to the line before, **Reverse** to the breakpoint before, or to the earliest statement that is kept. The program does not run
+backwards: the editor shows the stack and the variables as they were, nothing is undone, and what was printed stays. Steps and **Continue** go
+forward again through what is kept, then the program runs on from where it stands. On the way a breakpoint stops each time, whatever its hit
+count, and one with a log message does not write it again. After an uncaught error a step back shows the variables. Keeping the statements
+about doubles the time of short loops: `"history": 0` turns it off.
 
 The debugger is part of the Okkama CLI (`okkama debug`) and uses the same executable, standard library and import directories as the
 language server. Over Remote SSH and in a Dev Container it runs beside the program. **Breakpoints** has two filters for errors.

@@ -521,6 +521,82 @@ main() is int {
     editor.exits(0);
 }
 
+const TURNS: &str = "module main;
+import \"io/stdout\" take Stdout;
+enum Bad is Error = (low(by is int));
+main() is int {
+    for [1, 2, 3] -> n {
+        let twice = n * 2;
+        Stdout().writeln(`{n}`);
+        confirm twice < 6 else throw Bad.low(twice);
+    }
+    0;
+}
+";
+
+/// The editor goes back through what the program has passed and on again; the program itself stays where it is (#1879).
+#[test]
+fn a_program_is_looked_back_at() {
+    let folder = Folder::new("back");
+    let main = folder.file("main.ok", TURNS);
+    let mut editor = Editor::launched(json!({ "program": main }));
+    let set = editor.set(&main, json!([{ "line": 6, "hitCondition": ">= 3" }, { "line": 7, "logMessage": "says {n}" }]));
+    assert!(set.iter().all(|breakpoint| breakpoint["verified"] == true), "{set:?}");
+    editor.start();
+    editor.stop("breakpoint");
+    assert_eq!(editor.stack(), ["main main.ok:6:9"]);
+    let printed = (editor.output("stdout").to_string(), editor.output("console").to_string());
+    assert_eq!(printed, ("1\n2\n".to_string(), "says 1\nsays 2\n".to_string()));
+    let past = |editor: &mut Editor, way: &str, line: &str, variables: &[&str]| {
+        editor.go(way);
+        let body = editor.event("stopped");
+        assert_eq!(editor.stack(), [format!("main main.ok:{line}")], "{way}");
+        assert_eq!(texts(&editor.seen(0)), variables, "{way}");
+        body["description"].as_str().unwrap_or_default().to_string()
+    };
+    assert_eq!(past(&mut editor, "stepBack", "8:9", &["n = 2", "twice = 4"]), "Looking back");
+    assert_eq!(editor.watch("twice + n"), Ok("6".to_string()));
+    // It counts no more and says nothing again: in the past the breakpoint is where it is.
+    for n in ["n = 2", "n = 1"] {
+        assert_eq!(past(&mut editor, "reverseContinue", "6:9", &[n]), "Looking back");
+    }
+    assert!(past(&mut editor, "reverseContinue", "5:5", &[]).contains("nothing before this"));
+    past(&mut editor, "next", "6:9", &["n = 1"]);
+    past(&mut editor, "next", "7:9", &["n = 1", "twice = 2"]);
+    past(&mut editor, "continue", "6:9", &["n = 2"]);
+    // To where the program stands, and only then on.
+    assert_eq!(past(&mut editor, "continue", "6:9", &["n = 3"]), "");
+    assert_eq!((editor.output("stdout"), editor.output("console")), (printed.0.as_str(), printed.1.as_str()));
+    editor.go("continue");
+    editor.fails("Ended with an error", "Bad");
+    assert_eq!(editor.output("stdout"), "1\n2\n3\n");
+    past(&mut editor, "stepBack", "8:9", &["n = 3", "twice = 6"]);
+    editor.go("continue");
+    editor.fails("Ended with an error", "Bad");
+    editor.go("continue");
+    editor.exits(1);
+}
+
+/// One that is to remember nothing says so, and a wrong number is refused.
+#[test]
+fn a_program_may_remember_nothing() {
+    let folder = Folder::new("forgets");
+    let main = folder.file("main.ok", SHOP);
+    folder.file("money.ok", MONEY);
+    let mut editor = Editor::launched(json!({ "program": main, "history": 0, "stopOnEntry": true }));
+    editor.start();
+    editor.stop("entry");
+    for way in ["stepBack", "reverseContinue"] {
+        assert!(editor.tries(way, json!({ "threadId": 1 })).unwrap_err().contains("remember nothing"));
+    }
+    assert_eq!(editor.stack(), ["main main.ok:5:5"], "it stands where it was");
+    editor.go("continue");
+    editor.exits(3);
+    let mut editor = Editor::new();
+    editor.ask("initialize", json!({}));
+    assert!(editor.tries("launch", json!({ "program": main, "history": -1 })).unwrap_err().contains("history"));
+}
+
 const FAILS: &str = "module main;
 enum Bad is Error = (low(by is int));
 object Work {
@@ -563,7 +639,7 @@ fn a_failure_is_reported_as_run_reports_it() {
             assert_eq!(editor.ask("scopes", json!({ "frameId": id })), json!({ "scopes": [] }));
             let error = editor.ask("exceptionInfo", json!({ "threadId": 1 }));
             assert_eq!(error["breakMode"], "unhandled");
-            assert!(error["description"].as_str().unwrap().ends_with("its variables are gone. The stack is the way the error took."), "{error}");
+            assert!(error["description"].as_str().unwrap().contains("its variables are gone. The stack is the way the error took. Step Back shows"), "{error}");
             assert_eq!(editor.output("stderr"), "", "the report comes with the exit");
             editor.go("continue");
         }

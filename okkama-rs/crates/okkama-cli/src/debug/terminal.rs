@@ -25,14 +25,15 @@ const COMMANDS: &str = "\
   break               list the breakpoints          delete N   remove one
   continue            run on                        next       to the next line
   step                into the action it calls      out        out of the action
+  back                look at the line before       rewind     at the breakpoint before
   where               the stack                     frame N    look at action N
   vars                the variables of the action   list [N]   the source
   print EXPR          a value                       parts EXPR what it holds
   tasks               all tasks                     task N     look at task N
   errors all|uncaught|none [TYPES]                  which errors stop it
   run                 start again                   quit       leave
-One letter is enough: b d c n s o w f v l p x t e r q. An empty line repeats
-next and step, which go on in the task you look at. Ctrl-C stops a program that runs; a second one ends it.
+One letter is enough: b d c n s o u z w f v l p x t e r q, with u for back and z for
+rewind. An empty line repeats next, step and back, which stay in the task you look at. Ctrl-C stops a program that runs; a second one ends it.
 ";
 
 /// The lines around the one a stopped program is at.
@@ -103,6 +104,7 @@ fn launch(args: &[String]) -> Result<Value, String> {
             }
             "--filter" => filters.push(value()?),
             "--input" | "--project" | "--app" | "--cwd" => launch[&option[2..]] = value()?.into(),
+            "--history" => launch["history"] = value()?.parse::<u32>().map_err(|_| "--history needs a number of statements")?.into(),
             "--" => {
                 rest = tail;
                 break;
@@ -252,7 +254,7 @@ impl Terminal {
             };
             let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((&line, ""));
             let rest = rest.trim();
-            last = if matches!(word, "n" | "next" | "s" | "step") { line.clone() } else { String::new() };
+            last = if matches!(word, "n" | "next" | "s" | "step" | "u" | "back") { line.clone() } else { String::new() };
             let done = match word {
                 "" => Ok(()),
                 "b" | "break" if rest.is_empty() => self.list_breakpoints(),
@@ -262,6 +264,8 @@ impl Terminal {
                 "n" | "next" => self.go("next"),
                 "s" | "step" => self.go("stepIn"),
                 "o" | "out" => self.go("stepOut"),
+                "u" | "back" => self.go("stepBack"),
+                "z" | "rewind" => self.go("reverseContinue"),
                 "w" | "where" => self.stack(),
                 "f" | "frame" => self.frame(rest),
                 "v" | "vars" => self.variables(),
@@ -485,7 +489,7 @@ impl Terminal {
             // The value of an error names its type.
             self.say(&if text.starts_with(ty) { format!("{what}: {text}") } else { format!("{what}: {ty}: {text}") });
         }
-        if body["reason"] == "pause" && let Some(what) = body["description"].as_str() {
+        if body["reason"] != "exception" && let Some(what) = body["description"].as_str() {
             self.say(&format!("{what}."));
         }
         for id in body["hitBreakpointIds"].as_array().into_iter().flatten() {

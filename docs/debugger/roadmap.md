@@ -37,7 +37,8 @@ that only waits can be paused, a web server of one process too. #1869: a stop wh
 #1874: breakpoints with a condition, a hit count or a message, breakpoints on actions, and filters for some types of errors. #1873: expressions in
 watches, hovers and the console. The two came together: a condition is such an expression. #1875: `okkama debug FILE`, the debugger in a terminal. #1876:
 each task is a thread with the stack of its awaits, and steps stay in their task. #1877: `okkama debug --listen`, a program that debuggers attach to and leave.
-#1878: what the debugger cannot show is compiled; why the rest is not is in [Debugging compiled code](optimized.md).
+#1878: what the debugger cannot show is compiled; why the rest is not is in [Debugging compiled code](optimized.md). #1879: steps back,
+through the last statements the run remembers; why nothing is replayed is in [Looking back](history.md).
 
 **Acceptance (#1872, 2027-01-02; Apple M2 Max, plain release builds, `okkama-work/bin/debugger-gate.sh`).** Ordinary runs against the build before the
 first change, 7e5387a01: the 17 kernels of `bench/loops` retire the same instructions per step on the interpreter, and by default within 1% but for `alloc`, which

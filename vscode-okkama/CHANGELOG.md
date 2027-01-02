@@ -8,6 +8,7 @@
   without running the program (#1873, #1874).
 - Call Stack shows each async task with the actions that wait for each other (#1876).
 - Attach to a program that runs: start it with `okkama debug --listen`, and use an `attach` configuration (#1877).
+- **Step Back** and **Reverse** look at what the program has passed, with the variables it had (#1879). `history` says how many statements are kept.
 
 ## 0.15.6
 

@@ -1,6 +1,6 @@
 //! What a client asks to run, and the program built from it.
 
-use super::streams;
+use super::{REMEMBERED, streams};
 use crate::core::WorkerFile;
 use crate::{CommandLine, Outcome, core, test_report};
 use blade::project::{Apps, Selection};
@@ -30,6 +30,8 @@ pub struct Launch {
     pub paused: bool,
     /// Run as `okkama run` does, and never stop.
     pub plain: bool,
+    /// How many statements it remembers.
+    pub history: usize,
 }
 
 /// A program that waits for its start.
@@ -38,6 +40,7 @@ pub struct Built {
     pub run: Run,
     pub paused: bool,
     pub plain: bool,
+    pub history: usize,
 }
 
 /// What the thread of the run takes.
@@ -111,6 +114,10 @@ impl Launch {
             filters: argument("filter").texts()?.unwrap_or_default(),
             paused: argument("stopOnEntry").flag()?,
             plain: argument("noDebug").flag()?,
+            history: match &arguments["history"] {
+                Value::Null => REMEMBERED,
+                count => count.as_u64().and_then(|count| usize::try_from(count).ok()).ok_or("`history` must be a number of statements")?,
+            },
         };
         if launch.files.is_empty() && launch.project.is_none() {
             return Err("name a `program` or a `project` to debug".to_string());
@@ -176,7 +183,7 @@ impl Launch {
         let (workers, worker_file) = core::workers_for(&program, &bytes, &limits)?;
         let arguments = self.arguments.into_iter().flatten().map(String::into_bytes).collect();
         let run = Run { bytes, arguments, workers, worker_file, limits, plan };
-        Ok(Built { module, run, paused: self.paused, plain: self.plain })
+        Ok(Built { module, run, paused: self.paused, plain: self.plain, history: self.history })
     }
 
     /// Take from the Blade project at `directory` what the launch does not say itself, and make ready what its programs need.

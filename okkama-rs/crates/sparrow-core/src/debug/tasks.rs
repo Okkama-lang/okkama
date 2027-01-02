@@ -51,6 +51,11 @@ impl Numbers {
         self.last += 1;
         self.of.insert(future, self.last);
     }
+
+    /// The number of the task that a spawned Future is.
+    pub(crate) fn of(&self, future: Word) -> u64 {
+        self.of.get(&future).copied().unwrap_or(MAIN)
+    }
 }
 
 /// A task with what a debugger reads of it.
@@ -107,7 +112,7 @@ impl<'r> Tasks<'_, 'r> {
     }
 
     fn number(&self, root: Word) -> u64 {
-        self.numbers.of.get(&root).copied().filter(|_| root != UNBOUND && get(root, FLAGS) & SPAWNED != 0).unwrap_or(MAIN)
+        if is_spawned(root) { self.numbers.of(root) } else { MAIN }
     }
 
     /// The Future a task began with: that of `active[index]`. `UNBOUND`: a program without tasks.
@@ -140,7 +145,7 @@ impl<'r> Tasks<'_, 'r> {
         begun.inspect(|&first| active.truncate(first + 1));
         let running = active.len();
         if begun.is_none() && let Some(&outermost) = self.runtime.running.first() {
-            active.extend(self.awaiting(outermost).filter_map(|future| self.waiting(future)));
+            active.extend(self.awaiting(outermost).filter_map(|future| self.runtime.waiting(future)));
         }
         self.told(root, active, running, below.len(), None)
     }
@@ -149,7 +154,7 @@ impl<'r> Tasks<'_, 'r> {
     fn flow(&self, root: Word) -> Flow<'r> {
         let (mut active, mut future, mut joined) = (Vec::new(), root, None);
         loop {
-            active.extend(self.waiting(future));
+            active.extend(self.runtime.waiting(future));
             let next = get(future, AWAITING);
             if next == UNBOUND || get(next, STATE) != RUNNING || !self.runtime.waiters_of(next).contains(&future) {
                 break;
@@ -164,16 +169,6 @@ impl<'r> Tasks<'_, 'r> {
         self.told(root, active, 0, 0, joined)
     }
 
-    /// The action of `future` at its `await`; `None` for a native one, and for one that has ended and only lets go of what it holds.
-    fn waiting(&self, future: Word) -> Option<Active<'r>> {
-        let pc = get(future, RESUME).checked_sub(1)?;
-        if self.runtime.is_driver(future) || get(future, FLAGS) & COMPLETING != 0 {
-            return None;
-        }
-        let at = Frame { function: self.runtime.function_of(future) as u32, pc: pc as u32 };
-        Some(Active { at, registers: self.runtime.registers_of(future), future })
-    }
-
     fn told(&self, root: Word, active: Vec<Active<'r>>, running: usize, depth: usize, waits_for: Option<u64>) -> Flow<'r> {
         let frames = active.iter().map(|active| active.at).collect();
         let cancelled = root != UNBOUND && get(root, FLAGS) & CANCEL_REQUESTED != 0;
@@ -181,7 +176,22 @@ impl<'r> Tasks<'_, 'r> {
     }
 }
 
+/// Whether `future` is what a task began with, other than the program's entry.
+pub(super) fn is_spawned(future: Word) -> bool {
+    future != UNBOUND && get(future, FLAGS) & SPAWNED != 0
+}
+
 impl Runtime {
+    /// The action of `future` at its `await`; `None` for a native one, and for one that has ended and only lets go of what it holds.
+    pub(super) fn waiting(&self, future: Word) -> Option<Active<'_>> {
+        let pc = get(future, RESUME).checked_sub(1)?;
+        if self.is_driver(future) || get(future, FLAGS) & COMPLETING != 0 {
+            return None;
+        }
+        let at = Frame { function: self.function_of(future) as u32, pc: pc as u32 };
+        Some(Active { at, registers: self.registers_of(future), future })
+    }
+
     /// The Future that waits for `future` as the caller of its action; a spawned one has none.
     pub(crate) fn awaiter(&self, future: Word) -> Option<Word> {
         if get(future, FLAGS) & SPAWNED != 0 {

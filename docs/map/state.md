@@ -125,6 +125,12 @@
 - #1878, compiled std: `debug/closed.rs` finds the functions that lead to no shown one, `Runtime::tier_unseen` lets the tier compile those (`Interp::tier_only` refuses the
   others), by `SPARROW_CORE_TIER` as in any run. `Interp::forgets` keeps every register of a waiting activation under a debugger. Tests: `what_a_debugger_cannot_see_is_compiled`,
   `debug::closed::tests`; the Wave runs the debugger's tests with `2,2` too, since `cargo test` itself has the tier off.
+- #1879, looking back: `sparrow-core/src/debug/history.rs`. `Hold::arrive` hands each statement to `History::passes`, which keeps the registers of its action;
+  the actions below are kept once per call. `Runtime` marks them as roots (`Interp::remembered`). `ObjInit` and `set_owner` tell it of the two things of an object
+  that change. `Hold::waits` is the loop of a stop: `goes_back` and `goes_on` move through the history, `looks_at` answers questions there with a `Stopped` that has
+  `past`. In the adapter: `stepBack`, `reverseContinue`, launch argument `history`; in the terminal `back`, `rewind`, `--history`. Why and what it costs:
+  `docs/debugger/history.md`. Tests: `tests/debugger_history.rs` compares each statement of several programs, seen later, with what was seen at it. Under
+  `SPARROW_CORE_GC_STRESS=1` `a_stop_waits_for_the_output` takes minutes: each collection walks the history.
 - Measured for #1865 (release, macOS arm64): `okkama` 25,609,120 → 25,661,152 bytes (+0.2%), the machine code of the ordinary loop is the same but
   for one `nop` after its end.
 

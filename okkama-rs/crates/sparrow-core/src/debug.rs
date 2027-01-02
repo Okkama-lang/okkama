@@ -23,6 +23,9 @@
 //! Who made the hold may look at a breakpoint first ([`Hold::on_breakpoint`], #1874): it counts, tests a condition or writes a line,
 //! on the VM thread, and the run goes on without a message when it says so. What it may ask the program is a [`Term`] (#1873).
 //!
+//! A run that is told to ([`Session::remember`], #1879) keeps what it has passed, and a stopped one is looked at there: an order to go
+//! back, or on from there, moves the look and not the run ([`history`]).
+//!
 //! A function that no way leads from to a place runs as machine code once it is hot, in any run (#1878, [`closed`]): most of std does.
 //!
 //! Each stop has a number. A question or an order to go on names it, so one that comes late is refused instead of
@@ -31,6 +34,7 @@
 #[cfg(feature = "jit")]
 mod closed;
 mod eval;
+mod history;
 mod tasks;
 
 use crate::Uncaught;
@@ -42,12 +46,14 @@ use okkama_sparrow::layout::Repr;
 use okkama_sparrow::stops::{Place, Stops};
 use std::cell::{Cell, OnceCell};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
+use history::History;
 use tasks::{Flow, Numbers, Tasks};
 
 pub use eval::{Arithmetic, Term};
+pub use history::Back;
 pub use tasks::{MAIN, Task};
 pub(crate) use tasks::Active;
 pub use okkama_runtime_core::ops::{Cmp, Scalar};
@@ -74,6 +80,8 @@ pub struct Stop {
     pub running: usize,
     /// What [`Reason::Raised`] and [`Reason::Uncaught`] are about.
     pub error: Option<Raised>,
+    /// The run stands further on, and this is what it has passed.
+    pub past: bool,
 }
 
 /// Why a run has stopped. A breakpoint on the way of a step is the reason, and so it is where a pause was asked for too.
@@ -86,6 +94,8 @@ pub enum Reason {
     Raised,
     /// The program, or a test of it, has ended with an error.
     Uncaught,
+    /// Nothing before this is remembered.
+    First,
 }
 
 impl Reason {
@@ -129,6 +139,8 @@ pub struct Stopped<'a> {
     numbers: Option<&'a Numbers>,
     /// All actions in progress.
     running: &'a [Active<'a>],
+    /// What is looked at is this statement, and the run stands further on.
+    past: Option<(&'a History, usize)>,
 }
 
 /// A value of a stopped run: what register `register` of frame `frame` holds (0 is the innermost), or a part of it, or a part of
@@ -162,7 +174,7 @@ const ITEMS: usize = 20;
 
 impl<'a> Stopped<'a> {
     fn new(frames: &'a [Frame], active: &'a [Active<'a>], runtime: &'a Runtime) -> Self {
-        Self { frames, active, runtime, tasks: OnceCell::new(), numbers: None, running: &[] }
+        Self { frames, active, runtime, tasks: OnceCell::new(), numbers: None, running: &[], past: None }
     }
 
     /// The tasks that have not ended, in the order of their numbers. None where the run is over.
@@ -207,7 +219,7 @@ impl<'a> Stopped<'a> {
         let function = &values.program.functions[frame.at.function as usize];
         let ty = *function.registers.get(path.register as usize)?;
         let word = frame.registers[path.register as usize];
-        if word == 0 && Kind::of(values.program, ty).repr() == Repr::Ref {
+        if word == 0 && Kind::of(values.program, ty).repr() != Repr::Raw {
             return None;
         }
         let mut part = Part::Value(word, ty);
@@ -233,7 +245,9 @@ impl<'a> Stopped<'a> {
                 text: values.alone(word, ty, Bounds { depth: DEPTH, items: ITEMS, lines: false, limit }),
                 ty: values.type_name(word, ty),
                 parts: values.count(word, ty),
-                destroyed: values.object(word, ty).is_some_and(|object| self.runtime.is_destroyed(object)),
+                destroyed: values.object(word, ty).is_some_and(|object| {
+                    self.runtime.is_destroyed(object) && self.past.is_none_or(|(history, index)| history.had_destroyed(object, index))
+                }),
             },
             Part::Unbound(ty) => plain("<not bound>", values.declared(ty), 0),
             Part::View(view) => plain("<not evaluated>", values.view_name(view), values.computed(view).len()),
@@ -257,6 +271,7 @@ type Question = Box<dyn FnOnce(&Stopped<'_>) + Send>;
 enum Order {
     Ask(Question),
     Go(Option<u64>, Way),
+    Back(u64, Back),
     End,
 }
 
@@ -283,6 +298,8 @@ struct Signals {
     breakpoints: Mutex<Vec<(u32, u32)>>,
     /// A step that has not ended is nobody's. Seen with `changed`.
     forget: AtomicBool,
+    /// How many statements the run remembers. Seen with `changed`.
+    remember: AtomicUsize,
 }
 
 /// The run's end, for `run_held`.
@@ -298,6 +315,7 @@ pub struct Hold {
     stopped: Option<Box<dyn Fn() + Send>>,
     wanted: Option<Wanted>,
     heeded: Option<Heeded>,
+    history: History,
     /// The functions that may be machine code, once a runtime has asked. One program has the same in each of its runs.
     #[cfg(feature = "jit")]
     closed: Option<Arc<[bool]>>,
@@ -357,7 +375,7 @@ pub fn session(stops: &[Stops], paused: bool) -> (Session, Hold) {
     }).collect();
     (
         Session { orders, stops: at, signals: signals.clone(), at: Cell::new(0) },
-        Hold { functions, breakpoints: Vec::new(), step: None, orders: taken, stops: told, signals, number: 0, tasks: Numbers::default(), stopped: None, wanted: None, heeded: None, #[cfg(feature = "jit")] closed: None },
+        Hold { functions, breakpoints: Vec::new(), step: None, orders: taken, stops: told, signals, number: 0, tasks: Numbers::default(), stopped: None, wanted: None, heeded: None, history: History::default(), #[cfg(feature = "jit")] closed: None },
     )
 }
 
@@ -406,6 +424,12 @@ impl Session {
         self.signals.uncaught.store(uncaught, Ordering::Release);
     }
 
+    /// The run keeps the last `statements` it passes, for [`Session::back`]; 0, as at first: none. It holds from the next place the run comes to.
+    pub fn remember(&self, statements: usize) {
+        self.signals.remember.store(statements, Ordering::Release);
+        self.signals.changed.store(true, Ordering::Release);
+    }
+
     /// Ask about stop `number`. The VM thread runs `question` and the run stays where it is.
     pub fn ask<T: Send + 'static>(&self, number: u64, question: impl FnOnce(&Stopped<'_>) -> T + Send + 'static) -> Result<T, Gone> {
         self.stands_at(number)?;
@@ -413,6 +437,12 @@ impl Session {
         let question = move |stopped: &Stopped<'_>| drop(answer.send(question(stopped)));
         self.orders.send(Order::Ask(Box::new(question))).map_err(|_| Gone)?;
         answered.recv().map_err(|_| Gone)
+    }
+
+    /// Look at what `task` has passed before stop `number`. The run stays where it is, and the next stop is there. [`Session::go`] then goes on
+    /// through what the run has passed, and stops once more where it stands.
+    pub fn back(&self, number: u64, task: u64, back: Back) -> Result<(), Gone> {
+        self.orders(number, Order::Back(task, back))
     }
 
     /// Go on from stop `number`.
@@ -427,9 +457,13 @@ impl Session {
     }
 
     fn goes(&self, number: u64, task: Option<u64>, way: Way) -> Result<(), Gone> {
+        self.orders(number, Order::Go(task, way))
+    }
+
+    fn orders(&self, number: u64, order: Order) -> Result<(), Gone> {
         self.stands_at(number)?;
         self.at.set(0);
-        self.orders.send(Order::Go(task, way)).map_err(|_| Gone)
+        self.orders.send(order).map_err(|_| Gone)
     }
 
     /// End the run, as an interrupt does: at once when it is stopped, where [`Session::pause`] would stop it otherwise. [`Session::stop`] gives
@@ -543,6 +577,7 @@ impl Hold {
     /// of them. `back`: the instruction that called it goes on. `heir`: the function and the Future of the action that waits for it
     /// and is not in progress.
     pub(crate) fn left(&mut self, depth: usize, below: Option<u32>, back: bool, heir: Option<(u32, Word)>) {
+        self.history.left(depth);
         let Some(step) = &mut self.step else { return };
         if step.parked.is_none() && depth < step.depth {
             if let Some((function, future)) = heir {
@@ -564,8 +599,23 @@ impl Hold {
         self.tasks.spawned(future);
     }
 
+    /// Another program begins, or the same one again.
+    pub(crate) fn begins(&mut self) {
+        self.history.forget();
+    }
+
+    /// What the run remembers, if it does.
+    pub(crate) fn history(&self) -> Option<&History> {
+        Some(&self.history).filter(|history| history.is_kept())
+    }
+
+    pub(crate) fn remembers(&mut self) -> Option<&mut History> {
+        Some(&mut self.history).filter(|history| history.is_kept())
+    }
+
     /// The task of `frame`, the innermost of `depth` actions, waits and leaves the stack.
     pub(crate) fn parks(&mut self, depth: usize, frame: u64) {
+        self.history.left(depth.saturating_sub(1));
         if let Some(step) = &mut self.step
             && step.depth == depth && step.parked.is_none()
         {
@@ -579,14 +629,14 @@ impl Hold {
         if self.signals.end.load(Ordering::Acquire) {
             return After::End;
         }
-        if self.signals.changed.swap(false, Ordering::AcqRel) {
-            if self.signals.forget.swap(false, Ordering::AcqRel) {
-                self.step = None;
-            }
-            self.take_breakpoints();
-        }
+        self.hears();
         let Function { marks, stops } = &self.functions[at.function as usize];
         let mark = marks[at.pc as usize];
+        if mark & PLACE != 0 && self.history.is_kept()
+            && let Ok(index) = stops.places.binary_search_by_key(&at.pc, |place| place.pc)
+        {
+            self.history.passes(stops.places[index], depth, &frames, runtime, &self.tasks);
+        }
         // The middle of a statement is a stop for a step only.
         let returned = mark & RETURN != 0 && self.step.as_mut().is_some_and(|step| step.depth == depth && std::mem::take(&mut step.returned));
         let index = match returned {
@@ -607,6 +657,17 @@ impl Hold {
             return After::Go;
         };
         self.stands(reason, None, &frames(usize::MAX), runtime, Some(place), depth)
+    }
+
+    /// What the debugger has said since the last place.
+    fn hears(&mut self) {
+        if self.signals.changed.swap(false, Ordering::AcqRel) {
+            if self.signals.forget.swap(false, Ordering::AcqRel) {
+                self.step = None;
+            }
+            self.history.keep(self.signals.remember.load(Ordering::Acquire));
+            self.take_breakpoints();
+        }
     }
 
     /// Whether an error that arises is a stop.
@@ -660,7 +721,7 @@ impl Hold {
         }
         let frames: Vec<Frame> = uncaught.trace.iter().map(|site| Frame { function: site.function, pc: site.pc }).collect();
         // No task is left, and an action that is over has no value.
-        let stop = Stop { number: 0, reason: Reason::Uncaught, task: MAIN, frames, running: 0, error: Some(error) };
+        let stop = Stop { number: 0, reason: Reason::Uncaught, task: MAIN, frames, running: 0, error: Some(error), past: false };
         let stopped = Stopped::new(&[], &[], runtime);
         self.waits(stop, &stopped);
     }
@@ -685,7 +746,7 @@ impl Hold {
             Some(flow) => (flow.task.frames, flow.active, flow.task.number, flow.running),
             None => (Vec::new(), Vec::new(), MAIN, 0),
         };
-        let stop = Stop { number: 0, reason, task: number, frames: frames.clone(), running, error };
+        let stop = Stop { number: 0, reason, task: number, frames: frames.clone(), running, error, past: false };
         let stopped = Stopped { numbers: Some(&numbers), running: active, ..Stopped::new(&frames, &seen, runtime) };
         let gone = self.waits(stop, &stopped);
         let step = gone.map(|(task, way)| {
@@ -718,18 +779,99 @@ impl Hold {
         self.signals.pause.store(false, Ordering::Release);
         self.signals.forget.store(false, Ordering::Release);
         self.step = None;
+        // Where the debugger looks when it is not where the run stands.
+        let mut past: Option<usize> = None;
+        self.tells(stop.clone())?;
+        loop {
+            let order = self.orders.recv().ok()?;
+            let (before, reason) = match (order, past) {
+                (Order::End, _) => return None,
+                (Order::Ask(question), None) => {
+                    question(stopped);
+                    continue;
+                }
+                (Order::Ask(question), Some(index)) => {
+                    self.looks_at(index, stopped, |_, past| question(past));
+                    continue;
+                }
+                (Order::Go(task, way), None) => return Some((task, way)),
+                (Order::Go(task, way), Some(index)) => {
+                    self.hears();
+                    // Who looked back has left, and nothing is remembered any more.
+                    if !self.history.is_kept() {
+                        return Some((None, way));
+                    }
+                    self.goes_on(index, task.unwrap_or_else(|| self.history.task(index)), way, stopped)
+                }
+                (Order::Back(task, back), _) => {
+                    self.hears();
+                    let (at, flows) = (stop.frames.first().copied().filter(|_| !stop.reason.is_error()), stopped.flows());
+                    let depth = flows.iter().find(|flow| flow.task.number == task).map_or(usize::MAX, |flow| flow.active.len());
+                    self.goes_back(past.unwrap_or_else(|| self.history.here(at)), task, depth, back, stopped)
+                }
+            };
+            past = before;
+            self.tells(match past {
+                None => Stop { reason: if reason == Reason::First { reason } else { stop.reason }, ..stop.clone() },
+                Some(index) => {
+                    let (active, running) = self.history.stack(index);
+                    Stop { number: 0, reason, task: self.history.task(index), frames: active.iter().map(|active| active.at).collect(), running, error: None, past: true }
+                }
+            })?;
+        }
+    }
+
+    fn tells(&mut self, stop: Stop) -> Option<()> {
         self.number += 1;
         self.stops.send(Stop { number: self.number, ..stop }).ok()?;
-        if let Some(told) = &self.stopped {
-            told();
+        self.stopped.as_ref().inspect(|told| told());
+        Some(())
+    }
+
+    /// Show `look` what there was when the run came to the statement `index`.
+    fn looks_at<T>(&mut self, index: usize, now: &Stopped<'_>, look: impl FnOnce(&Self, &Stopped<'_>) -> T) -> T {
+        self.history.exchange(index, true, now.runtime);
+        let (active, _) = self.history.stack(index);
+        let frames: Vec<Frame> = active.iter().map(|active| active.at).collect();
+        let past = Stopped { past: Some((&self.history, index)), ..Stopped::new(&frames, &active, now.runtime) };
+        let _ = past.tasks.set(self.history.tasks(index, &now.tasks()));
+        let seen = look(self, &past);
+        drop(past);
+        drop(active);
+        self.history.exchange(index, false, now.runtime);
+        seen
+    }
+
+    /// Whether the run would have stopped at a breakpoint there.
+    fn is_wanted(&mut self, index: usize, now: &Stopped<'_>) -> bool {
+        let at = self.history.at(index);
+        let marked = self.functions[at.function as usize].marks[at.pc as usize] & BREAKPOINT != 0;
+        marked && self.looks_at(index, now, |hold, past| hold.wanted.as_ref().is_none_or(|wanted| wanted(past)))
+    }
+
+    /// From the statement `index` on through what the run has passed; `None`: to where it stands.
+    fn goes_on(&mut self, index: usize, task: u64, way: Way, now: &Stopped<'_>) -> (Option<usize>, Reason) {
+        let end = self.history.after(index, task, way);
+        let to = end.unwrap_or(self.history.len());
+        let met = (index + 1..to).find(|&index| self.is_wanted(index, now));
+        let to = met.or(end);
+        (to.filter(|&to| !self.stands_there(to, now)), if met.is_some() { Reason::Breakpoint } else { Reason::Step })
+    }
+
+    fn goes_back(&mut self, from: usize, task: u64, depth: usize, back: Back, now: &Stopped<'_>) -> (Option<usize>, Reason) {
+        let found = match back {
+            Back::Line => self.history.line_before(from, task, depth).map(|index| (index, Reason::Step)),
+            Back::Breakpoint => (0..from).rev().find(|&index| self.is_wanted(index, now)).map(|index| (index, Reason::Breakpoint)),
+        };
+        match found {
+            Some((index, reason)) => (Some(index), reason),
+            None => ((self.history.len() != 0 && !self.stands_there(0, now)).then_some(0), Reason::First),
         }
-        loop {
-            match self.orders.recv() {
-                Ok(Order::Ask(question)) => question(stopped),
-                Ok(Order::Go(task, way)) => return Some((task, way)),
-                Ok(Order::End) | Err(_) => return None,
-            }
-        }
+    }
+
+    /// The run is at the statement `index` itself.
+    fn stands_there(&self, index: usize, now: &Stopped<'_>) -> bool {
+        index + 1 == self.history.len() && now.active.first().is_some_and(|active| active.at == self.history.at(index))
     }
 
     fn take_breakpoints(&mut self) {

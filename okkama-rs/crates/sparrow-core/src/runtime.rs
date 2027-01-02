@@ -399,6 +399,16 @@ impl Runtime {
         }
     }
 
+    /// A debugger that looks back shows an object as it was before its destructor began (#1879).
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn tell_destroyed(&mut self, object: Word) {
+        let Some(interp) = &self.interp else { return };
+        // SAFETY: as for `tell_spawned`.
+        if let Some(history) = unsafe { &mut (*interp.ptr()).hold }.as_mut().and_then(|hold| hold.remembers()) {
+            history.destroys(object);
+        }
+    }
+
     /// No task is ready (#1867): true when the debugger, if there is one, ended the run.
     #[cfg(not(target_family = "wasm"))]
     pub(crate) fn idles(&mut self, ctx: *mut Ctx) -> bool {
@@ -713,7 +723,8 @@ impl Runtime {
         kept.extend(self.pin_roots());
         // #1250: kept packets live while their token or a member does.
         let packets = &self.resources.packets;
-        let functions = &self.loaded.program.functions;
+        let loaded = &self.loaded;
+        let functions = &loaded.program.functions;
         self.heap.collect_with(|visit| {
             // A group's tasks are kept only while the group is reachable some
             // other way (#503); running and parked tasks are roots of their own.
@@ -726,6 +737,8 @@ impl Runtime {
                 // #1120: the interpreter's active frames are its register stack; `frame` is a Rust frame.
                 Some(interp) => {
                     interp.roots(functions, visit);
+                    #[cfg(not(target_family = "wasm"))]
+                    interp.remembered(loaded, visit);
                     // #1515: a mixed stack's roots are both engines' frames; each walk skips the other's.
                     #[cfg(feature = "jit")]
                     if interp.tier.is_some() {
@@ -779,6 +792,13 @@ impl Runtime {
             // A provider has the host (`with_host`), and no collection runs inside one: here the host would miss
             // its released handles and the heap the settled native bytes it subtracts on a later release (#1324).
             debug_assert!(false, "a collection while a native provider holds the host");
+        }
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(interp) = &self.interp
+            // SAFETY: as above, and the walk is over.
+            && let Some(history) = unsafe { &mut (*interp.ptr()).hold }.as_mut().and_then(|hold| hold.remembers())
+        {
+            history.collected(self.heap.held_bytes());
         }
         if let (Some(allocations), Some(started)) = (&mut self.heap.allocations, started) {
             allocations.around_nanos += started.elapsed().as_nanos() as u64;

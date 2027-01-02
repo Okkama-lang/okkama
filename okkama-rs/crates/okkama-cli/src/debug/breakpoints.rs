@@ -135,6 +135,10 @@ impl Breakpoint {
     /// Whether the program stops here. One with a message never does, and one whose condition fails does, for somebody to see it.
     fn stops(&self, at: At, stopped: &Stopped<'_>, say: impl Fn(Said)) -> bool {
         let Some(here) = self.places.get(&at) else { return false };
+        // What the run has passed it has counted and told: to look back is not to come there again.
+        if stopped.is_past() {
+            return here.message.is_none() && here.condition.as_ref().is_none_or(|condition| stopped.holds(condition) != Ok(false));
+        }
         let said = |text: String| say(Said { text: format!("{text}\n"), source: here.source.clone() });
         match here.condition.as_ref().map(|condition| stopped.holds(condition)) {
             Some(Ok(false)) => return false,

@@ -201,6 +201,12 @@
                 "type": "boolean",
                 "default": false,
                 "description": "Stop before the first statement."
+              },
+              "history": {
+                "type": "integer",
+                "minimum": 0,
+                "default": 10000,
+                "description": "How many of the last statements are kept for Step Back and Reverse; 0 keeps none."
               }
             }
           },
