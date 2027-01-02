@@ -3,7 +3,7 @@
 ## Accepted plan (the owner, 2027-01-01)
 
 The research is accepted with the amendments below; where a later section of these five documents differs, this section holds. The owner started the
-work on the same day: the tickets move to the milestone v0.13 one at a time. Until P0 is done no release announces the debugger.
+work on the same day: the tickets move to the milestone v0.13 one at a time. P0 is done: 0.14.0 announces the debugger.
 
 **Order.** A debugger that stops on a line and shows variables comes first, then the editor, then the rest of P0:
 
@@ -34,6 +34,15 @@ stops at a statement, answers questions there, goes on and ends. #1866: breakpoi
 #1868: the variables of each action on the stack, and the parts of their values. #1870: `okkama debug --dap`, which an editor starts; `okkama help debug`
 lists what a launch takes. #1871: F5 in VS Code, for a program, the tests of a file and a Blade project. #1867: a program
 that only waits can be paused, a web server of one process too. #1869: a stop where an error arises, and one when the program ends with it.
+
+**Acceptance (#1872, 2027-01-02; Apple M2 Max, plain release builds, `okkama-work/bin/debugger-gate.sh`).** Ordinary runs against the build before the
+first change, 7e5387a01: the 17 kernels of `bench/loops` retire the same instructions per step on the interpreter, and by default within 1% but for `alloc`, which
+varies from run to run in both builds; in random order its median is 9.64 ns before and 9.67 after. A start costs 0.1–0.4% more instructions.
+Fifteen programs of `bench/micro/lang` are within 0.4% on the interpreter and, with the compiler on one thread, within 0.2% in the four that were repeated.
+A debugged run: loops and calls are 20 to 190 times slower than `okkama run`; a stop with its stack and variables takes 0.13 ms, and 8000 stops leave the memory
+where it was. All 380 examples print and exit under the debugger as they do without it, with a stop at each of 177 errors. The debugger's tests pass
+with a collection at every safepoint. F5 is checked in VS Code 1.91.1 on Linux x86-64 in CI and 1.147.0 on macOS by hand; Remote SSH, Dev Containers and
+Linux ARM64 were not tried in an editor.
 
 **Answers to the questions of [Architecture](architecture.md) §8.** Two specialized interpreter paths and a debug profile. Source launch only. All tasks of
 one runtime stop together. Private fields are shown; a computed projection is not run and shows "not evaluated". Input comes from a file or is

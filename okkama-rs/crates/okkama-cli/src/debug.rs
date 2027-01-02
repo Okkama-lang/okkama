@@ -37,7 +37,8 @@ USAGE:
 Speaks the Debug Adapter Protocol on standard input and output: an editor
 starts it, launches one program in it, sets breakpoints, steps, and shows the
 stack and the variables. The program runs on the interpreter without
-optimizations. What it prints comes to the editor as output.
+optimizations: loops and calls are 20 to 190 times slower than in
+`okkama run`. What it prints comes to the editor as output.
 
 LAUNCH ARGUMENTS (one of `program` and `project` is required):
     program       The file to run, or a list: the files of one module

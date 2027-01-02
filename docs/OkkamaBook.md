@@ -6341,6 +6341,32 @@ can be documented in its enum comment with a list entry such as
 is `io/stdout`, `collections/sequence`, `fs` and `json`; see the
 [Phase C record](std-docs-phase-c-514.md) for the baseline and policy details.
 
+### 28.6 The debugger
+
+In VS Code with the Okkama extension, set a breakpoint beside a line and press
+**F5** (#1859). A file with `main()` runs, a file with tests only runs its
+tests, and a file of a Blade project that has neither runs the project. The
+program stops before the line does anything; then the editor shows the stack
+and the variables, and steps over, into and out of actions.
+
+- A breakpoint on a line where no statement begins moves to the next statement
+  below it in the same block. One in code that the program does not use, or in
+  std, stays grey and says why.
+- Nothing of the program runs to show a value. An object is shown with the
+  fields it stores, and a view with `<not evaluated>` for each of its fields. A
+  field that a constructor has not bound yet is `<not bound>`.
+- A program that only waits, for a timer or a request, can be paused. It has no
+  line then, and a step ends at the next statement that runs. Time goes on
+  while a program is stopped.
+- An error that nothing catches stops the program after its end, with the way
+  the error took and without variables. The filter **Every Error** stops where
+  an error arises, with the variables, also when it is caught later.
+
+The program runs on the interpreter without optimizations: loops and calls are
+20 to 190 times slower than in `okkama run`. A debugged web server serves from
+one process. Other editors start `okkama debug --dap`, which speaks the Debug
+Adapter Protocol; `okkama help debug` lists what a launch takes.
+
 ## Chapter 29. What Okkama Deliberately Leaves Out
 
 Explicitly not part of Okkama 1.0 — these are decisions, not gaps:

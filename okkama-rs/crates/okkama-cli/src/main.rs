@@ -83,6 +83,7 @@ USAGE:
     okkama lint <FILE>...
     okkama man [MODULE [NAME | NAME.ACTION] | -k QUERY | --all] [--format FORMAT]
     okkama lsp
+    okkama debug --dap
     okkama repl
     okkama env
     okkama ext declare LIB
@@ -107,6 +108,7 @@ COMMANDS:
     ext       Print native declarations from an extension library
     env       Show where okkama finds std and ICU
     lsp       Run the language server (LSP over stdio) for editors
+    debug     Debug a program from an editor (Debug Adapter Protocol over stdio)
     repl      Read-eval-print loop: statements, expressions and declarations
               in one live Sparrow session (:help inside)
     ir        Lower a source module to IR and print its functions

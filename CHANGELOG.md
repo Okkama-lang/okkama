@@ -2382,6 +2382,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- **A debugger (#1859).** Press F5 in VS Code: a file, its tests or a Blade project runs with breakpoints, steps over, into and out of
+  actions, the stack, and the variables of each action with their fields and items. A program that waits for a timer or a request can be
+  paused, a web server too. It stops when it ends with an error that nothing caught, and on request where any error arises. An object is
+  shown as it is stored: nothing of the program runs to show it, and a field of a view is `<not evaluated>`. The program runs on the
+  interpreter without optimizations, so loops and calls are 20 to 190 times slower than in `okkama run`, whose own speed is unchanged. Other editors start
+  `okkama debug --dap`, a debug adapter on standard input and output; `okkama help debug` lists what a launch takes. Linux and macOS. Needs the extension 0.16.
 - **Breaking (#1676)** `blade test` runs every test of the project, not only those of the entry module: each module with a
   `test` or a checked documentation example once, the imported ones and those that nothing imports too. The files of one
   module run together, a failure does not stop the rest, and the last lines name what failed. Exit status 1: a test failed

@@ -17,7 +17,7 @@
 //! it is reached where its line begins, not by a return into the middle of it.
 //!
 //! The stops are written by hand from the meaning of the program. These tests keep the files sound and run them in the
-//! debugger, as far as it has come: the stops (#1866), the values (#1868), and next the command (#1870). `points.ok` belongs to `debugger_points.rs`.
+//! debugger, as far as it has come: the stops (#1866) and the values (#1868). The command (#1870) has its own in `debug_adapter.rs`. `points.ok` belongs to `debugger_points.rs`.
 mod tree;
 
 use okkama_compiler::ir::{self, BindingRole};

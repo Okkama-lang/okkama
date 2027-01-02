@@ -79,8 +79,8 @@ runs: its `main()`, its tests when it has no `main()`, or the Blade project of a
 the editor runs the file, debugs it, or debugs its tests; **Run and Debug** lists the programs of a Blade project.
 
 While the program is stopped, the editor shows the stack and the variables of each action, and steps over, into and out of actions.
-What the program prints appears in the Debug Console. The program runs on the interpreter without optimizations, so it is slower
-than `okkama run`; **Run Without Debugging** is not.
+What the program prints appears in the Debug Console. The program runs on the interpreter without optimizations: loops and
+calls are 20 to 190 times slower than with `okkama run`. **Run Without Debugging** runs at full speed.
 
 For arguments, variables or an input file, add a configuration to `.vscode/launch.json`:
 
