@@ -1,4 +1,4 @@
-// Launches the Rust Okkama language server and connects it to VS Code.
+// Launches the Rust Okkama language server and the debugger, and connects them to VS Code.
 
 const childProcess = require("child_process");
 const fs = require("fs");
@@ -6,6 +6,7 @@ const os = require("os");
 const path = require("path");
 const vscode = require("vscode");
 const { LanguageClient } = require("vscode-languageclient/node");
+const { launchOf, projectLaunches, projectOf } = require("./debug");
 
 let client;
 
@@ -108,6 +109,118 @@ async function start() {
   }
 }
 
+/** The launch of the file in the editor, as `launchOf` has it. */
+function launchOfEditor(what) {
+  const document = vscode.window.activeTextEditor && vscode.window.activeTextEditor.document;
+  if (!document || document.languageId !== "okkama" || document.uri.scheme !== "file") {
+    throw new Error("Open the .ok file to debug, or name one in launch.json.");
+  }
+  const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+  return launchOf(document.uri.fsPath, document.getText(), folder && folder.uri.fsPath, what);
+}
+
+function startDebugging(what, options) {
+  return async () => {
+    try {
+      const configuration = launchOfEditor(what);
+      const folder = vscode.workspace.getWorkspaceFolder(vscode.window.activeTextEditor.document.uri);
+      await vscode.debug.startDebugging(folder, configuration, options);
+    } catch (error) {
+      vscode.window.showErrorMessage(`Okkama: ${error.message}`);
+    }
+  };
+}
+
+const configurations = {
+  /** F5 without a launch.json comes with an empty configuration. */
+  resolveDebugConfiguration(folder, configuration) {
+    if (configuration.type || configuration.request) {
+      return configuration;
+    }
+    try {
+      return launchOfEditor();
+    } catch (error) {
+      vscode.window.showErrorMessage(`Okkama: ${error.message}`);
+      return undefined;
+    }
+  },
+
+  /** What a launch leaves out: the project of its program, where it runs, and which app of several. */
+  async resolveDebugConfigurationWithSubstitutedVariables(folder, configuration) {
+    const program = [configuration.program].flat()[0];
+    if (!configuration.project && typeof program === "string" && path.isAbsolute(program)) {
+      configuration.project = projectOf(path.dirname(program));
+    }
+    if (!configuration.project) {
+      if (folder && !configuration.cwd) {
+        configuration.cwd = folder.uri.fsPath;
+      }
+      return configuration;
+    }
+    if (!program && !configuration.app) {
+      const apps = projectLaunches(configuration.project).map(launch => launch.app).filter(Boolean);
+      if (apps.length > 1) {
+        configuration.app = await vscode.window.showQuickPick(apps, { placeHolder: "Which app of the project?" });
+        return configuration.app && configuration;
+      }
+    }
+    return configuration;
+  },
+};
+
+/** The lists of Run and Debug. */
+const launches = {
+  provideDebugConfigurations(folder) {
+    const found = folder ? projectLaunches(folder.uri.fsPath) : [];
+    for (const what of ["program", "tests"]) {
+      try {
+        const launch = launchOfEditor(what);
+        if (launch.program) {
+          found.push(launch);
+        }
+      } catch (error) {
+        // The file has no such thing to run.
+      }
+    }
+    return found;
+  },
+};
+
+const adapters = {
+  createDebugAdapterDescriptor() {
+    const config = vscode.workspace.getConfiguration("okkama");
+    const command = serverPath(config);
+    try {
+      childProcess.execFileSync(command, ["help", "debug"], { timeout: 3000, stdio: "ignore" });
+    } catch (error) {
+      throw new Error(
+        `${command} has no debugger: update Okkama, or set okkama.serverPath to the executable of a newer one.`
+      );
+    }
+    const env = {};
+    const stdlib = stdlibPath(config);
+    if (stdlib) {
+      env.OKKAMA_STDLIB_DIR = stdlib;
+    }
+    const dirs = [...(config.get("importDirs") || []), process.env.OKKAMA_IMPORT_DIRS].filter(Boolean);
+    if (dirs.length > 0) {
+      env.OKKAMA_IMPORT_DIRS = dirs.join(":");
+    }
+    return new vscode.DebugAdapterExecutable(command, ["debug", "--dap"], { env });
+  },
+};
+
+function registerDebugger(context) {
+  context.subscriptions.push(
+    vscode.debug.registerDebugConfigurationProvider("okkama", configurations),
+    vscode.debug.registerDebugConfigurationProvider("okkama", launches, vscode.DebugConfigurationProviderTriggerKind.Dynamic),
+    vscode.debug.registerDebugAdapterDescriptorFactory("okkama", adapters),
+    vscode.commands.registerCommand("okkama.debugFile", startDebugging("program")),
+    vscode.commands.registerCommand("okkama.debugTests", startDebugging("tests")),
+    vscode.commands.registerCommand("okkama.runFile", startDebugging("program", { noDebug: true }))
+  );
+}
+
 async function activate(context) {
   if (vscode.extensions.getExtension(FORMER_ID)) {
     offerToRemoveFormerCopy();
@@ -121,6 +234,7 @@ async function activate(context) {
       await start();
     })
   );
+  registerDebugger(context);
   await start();
 }
 

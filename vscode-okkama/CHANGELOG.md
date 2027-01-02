@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.0
+
+- Debug Okkama programs (#1871): breakpoints, steps, the stack and the variables. F5 runs the file in the editor, its tests, or the
+  Blade project it belongs to; **Run and Debug** lists the apps of a project. Needs an Okkama with `okkama debug`.
+
 ## 0.15.6
 
 - Highlight backtick strings, nested expressions and format specifications (#1811).

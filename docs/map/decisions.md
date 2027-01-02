@@ -49,6 +49,8 @@ every command, so the rest is lowered too and then dropped. A file without `main
   has a file or nothing for standard input.
 - A launch names a `program`, a Blade `project`, or both: a file, with its tests too, and the packages of its project. Without `program` the project's own entry
   runs, with the arguments and variables of its manifest. `noDebug` runs as `okkama run` does.
+- F5 without a `launch.json` runs the `main()` of the file in the editor, else its tests, else the program of its Blade project (#1871). A file that an
+  app begins with runs as that app. A launch without a `project` gets the one its program lies in.
 - A program that is told to end has one second. Then the client is told it is over, and the process ends with it.
 - A breakpoint in std is refused: std is in the stack, and a debugger does not stop there. A launch whose program is a file of std shows that file.
 - P0 keeps the metadata in memory. Attach, several processes, JIT and recording are in the Backlog.

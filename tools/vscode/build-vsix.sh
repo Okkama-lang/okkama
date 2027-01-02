@@ -35,6 +35,7 @@ cd "$root/vscode-okkama"
 if [[ $test == 1 ]]; then
     npm test
     npm run test:tokens
+    npm run test:debug
 fi
 rm -f "$out"
 # Issue numbers in the README and CHANGELOG stay as written (vsce would link only some of them).

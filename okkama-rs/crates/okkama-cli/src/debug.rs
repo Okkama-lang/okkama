@@ -43,7 +43,7 @@ LAUNCH ARGUMENTS (one of `program` and `project` is required):
     program       The file to run, or a list: the files of one module
     project       The directory of a Blade project: its generated modules,
                   packages and native libraries are made ready. Without
-                  `program` its entry runs, with the args and env it sets
+                  `program`, or with its entry as one, its args and env hold
     app           Which app of the project, when it has several
     args          The program's arguments, a list
     cwd           Its directory; the project's when there is one

@@ -258,7 +258,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-devtrace/src/instructions.rs` 61 — #1404: native process counters, never estimates from elapsed time. The process includes all threads;
 - `okkama-devtrace/src/lib.rs` 332 — Development instrumentation (owner, 2026-11-20): events, counters, timers and dumps at every step of the
 
-## cli — 23 files, 9101 lines
+## cli — 23 files, 9109 lines
 
 - `okkama-cli/src/agents.rs` 568 — `okkama agents` (#1190): the entry point for AI agents. Nobody but its authors knows Okkama, so the toolchain
 - `okkama-cli/src/core.rs` 98 — The Sparrow core (`sparrow-core`) behind `okkama exec`, `okkama run`
@@ -277,7 +277,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/agents/evaluate.rs` 120 — `okkama agents evaluate` (#1734): the design evaluation guide, offline. It prints the method and nothing else:
 - `okkama-cli/src/agents/idioms.rs` 231 — `okkama agents idioms` (#1730): the accepted idioms, offline. Each record of `docs/agents/idioms/` holds the
 - `okkama-cli/src/agents/reading.rs` 303 — Reading a long guide in pieces (#1736). A tool that runs a command shows only so much of its output, so every 
-- `okkama-cli/src/debug/launch.rs` 208 — What a client asks to run, and the program built from it.
+- `okkama-cli/src/debug/launch.rs` 216 — What a client asks to run, and the program built from it.
 - `okkama-cli/src/debug/streams.rs` 117 — The program's standard streams, apart from the protocol's.
 - `okkama-cli/src/debug/values.rs` 151 — The stack of a stopped program and its values, as a client shows them.
 - `okkama-cli/src/debug/wire.rs` 105 — Messages of the Debug Adapter Protocol: `Content-Length: N`, an empty line and N bytes of JSON.

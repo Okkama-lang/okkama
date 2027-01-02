@@ -195,9 +195,36 @@ jobs:
   vscode:
     uses: ./.github/workflows/vscode.yml
 
+  # F5 as a user presses it (#1871): this run's extension and package in the oldest VS Code the extension names
+  # (`engines`), with the installation's own std.
+  debugger:
+    name: F5 in VS Code
+    needs: [build, vscode]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          name: okkama-linux-x86_64
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: okkama-vscode
+          path: dist
+      - name: Press F5
+        run: |
+          curl -fsSL --retry 3 -o code.tar.gz https://update.code.visualstudio.com/1.91.1/linux-x64/stable
+          echo "8049c311aadce5893c1311db0b9254df6c1d44fe7f7281976a9d21563987f045  code.tar.gz" | sha256sum -c
+          mkdir installed
+          tar -C installed -xzf code.tar.gz
+          tar -C installed -xzf dist/okkama-*-linux-x86_64.tar.gz
+          xvfb-run -a python3 tools/vscode/debug-smoke.py dist/okkama-vscode-*.vsix installed/okkama-*/bin/okkama \
+            --code installed/VSCode-linux-x64/bin/code
+
   publish:
     name: Publish
-    needs: [build, gate, vscode]
+    needs: [build, gate, vscode, debugger]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20

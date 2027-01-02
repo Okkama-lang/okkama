@@ -81,6 +81,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
           docker run --rm -v "$PWD:/extension:ro" -w /extension perl:5.42-slim perl t/grammar.t
           npm run test:tokens
+          npm run test:debug
       - name: Build and check
         run: tools/vscode/build-vsix.sh "dist/okkama-vscode-${{ steps.version.outputs.version }}.vsix"
       - name: Upgrade from ${{ steps.previous.outputs.tag || 'the previous release' }}

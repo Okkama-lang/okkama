@@ -177,17 +177,27 @@ impl Launch {
     fn prepare(&mut self, directory: &Path, limits: &mut Limits) -> Result<(), String> {
         let root = std::path::absolute(directory).map_err(|error| format!("{}: {error}", directory.display()))?;
         let apps = Apps::read(&root)?;
-        // The tests of a file need no one app: they have the packages of them all.
+        let base = self.directory.as_ref().map_or_else(|| root.clone(), |directory| std::path::absolute(directory).unwrap_or_default());
+        let real = |file: PathBuf| std::fs::canonicalize(&file).unwrap_or(file);
+        let given: Vec<PathBuf> = self.files.iter().map(|file| real(base.join(file))).collect();
+        // A file that an app begins with is that app. The tests of a file, or another program, need no one app: they have the packages
+        // of them all.
         let app = match self.app.take() {
             Some(app) => Some(apps.select(&Selection::App(app))?[0]),
-            None if self.files.is_empty() => Some(apps.select(&Selection::Default)?[0]),
-            None => None,
+            None if given.is_empty() => Some(apps.select(&Selection::Default)?[0]),
+            None if self.tests => None,
+            None => apps.programs.iter().find(|app| {
+                let entry: Vec<PathBuf> = app.entry.iter().map(|file| real(root.join(file))).collect();
+                given.iter().all(|file| entry.contains(file))
+            }),
         };
+        let begins = app.is_some_and(|app| given.iter().all(|file| app.entry.iter().any(|entry| real(root.join(entry)) == *file)));
         for library in blade::project::ready(&apps, app)? {
             limits.option("--ext", &library.to_string_lossy())?;
         }
         if let Some(app) = app {
-            if self.files.is_empty() {
+            // All the files of its module, where one was named.
+            if begins && !self.tests {
                 self.files = app.entry.iter().map(|file| root.join(file).to_string_lossy().into_owned()).collect();
             }
             if self.arguments.is_none() && !self.tests {

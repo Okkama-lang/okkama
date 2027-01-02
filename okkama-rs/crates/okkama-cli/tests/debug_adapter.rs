@@ -648,6 +648,12 @@ main() is int {
     editor.go("continue");
     editor.exits(7);
 
+    // A file that an app begins with is the app.
+    let mut editor = Editor::launched(json!({ "project": folder.0, "program": "src/web.ok" }));
+    editor.start();
+    editor.exits(7);
+    assert_eq!(editor.output("stdout"), "onego\n");
+
     let mut editor = Editor::launched(json!({ "project": folder.0, "program": money, "tests": true }));
     assert_eq!(editor.breakpoints(&money, &[6]), [Ok(6)]);
     editor.start();

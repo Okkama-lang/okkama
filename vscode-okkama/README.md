@@ -1,6 +1,6 @@
 # Okkama for Visual Studio Code
 
-Syntax highlighting and language tooling for Okkama (`.ok` files) and typed HTML templates (`.tok` files).
+Syntax highlighting, a debugger and language tooling for Okkama (`.ok` files) and typed HTML templates (`.tok` files).
 
 ## Getting started
 
@@ -72,6 +72,44 @@ first, set `okkama.serverPath` to that release's executable, for example
 - **Format Document** via the language server. To format on save, add
   `"[okkama]": { "editor.formatOnSave": true }` to VS Code settings.
 
+## Debugging
+
+Set a breakpoint beside a line of an `.ok` file and press **F5**. Without a `launch.json` the file in the editor decides what
+runs: its `main()`, its tests when it has no `main()`, or the Blade project of a file that has neither. The arrow menu at the top right of
+the editor runs the file, debugs it, or debugs its tests; **Run and Debug** lists the programs of a Blade project.
+
+While the program is stopped, the editor shows the stack and the variables of each action, and steps over, into and out of actions.
+What the program prints appears in the Debug Console. The program runs on the interpreter without optimizations, so it is slower
+than `okkama run`; **Run Without Debugging** is not.
+
+For arguments, variables or an input file, add a configuration to `.vscode/launch.json`:
+
+```json
+{
+  "type": "okkama",
+  "request": "launch",
+  "name": "Import orders",
+  "program": "${workspaceFolder}/src/import.ok",
+  "args": ["--dry-run"],
+  "env": { "LOG_LEVEL": "debug" },
+  "input": "${workspaceFolder}/orders.csv"
+}
+```
+
+| Attribute | What it says |
+| --- | --- |
+| `program` | The file to run, or a list: the files of one module. |
+| `project` | The directory of a Blade project. Its generated modules, packages and native libraries are made ready. Found from `program` when unset; without `program` the project's own entry runs, with its `args` and `env`. |
+| `app` | Which app of the project, when it has several. |
+| `args`, `env`, `cwd` | The program's arguments, more variables for its environment (`null` removes one), and its directory. |
+| `input` | A file to read standard input from. Without it the input is empty; the Debug Console takes no input. |
+| `tests`, `filter` | `true` runs the tests of `program`; `filter` keeps those whose names contain one of its texts. |
+| `stopOnEntry` | `true` stops before the first statement. |
+
+The debugger is part of the Okkama CLI (`okkama debug`) and uses the same executable, standard library and import directories as the
+language server. Over Remote SSH and in a Dev Container it runs beside the program. A program that waits for input, a timer or the
+network pauses only when it goes on. Actions that run in another process are not debugged.
+
 ## Typed HTML templates
 
 `.tok` files combine HTML highlighting with Okkama in `%` lines, `<% … %>`
@@ -104,6 +142,7 @@ To test the grammar from the extension directory:
 npm ci
 npm test
 npm run test:tokens
+npm run test:debug
 ```
 
 The first test command runs Perl grammar checks. The second exercises real

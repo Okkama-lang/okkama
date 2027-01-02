@@ -56,7 +56,7 @@
 
 ## #1859 — the debugger: the plan and the expected stops (2027-01-01)
 
-- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. Next ticket: #1871.
+- `docs/debugger/`: research, architecture, semantics, roadmap, tests. Start with the accepted plan in `roadmap.md`. Next ticket: #1867.
 - #1862: `okkama-cli/tests/debugger/`, a program with named lines and a `.steps` file for each case: what a user does, where the program stops, the stack
   and the variables. The format stands in `tests/debugger.rs`, which keeps the files sound and runs the programs with and without passes. The
   speed before any change is in `okkama-docs/benchmarks/debugger-baseline-2027-01-01.json`.
@@ -90,6 +90,10 @@
   output, stops and the end; `Hold::on_stop` empties the pipes before it reports a stop, so output never comes after the stop it precedes. The launch's
   variables go to the program through `host::set_environment`. `okkama help debug` lists the launch arguments; the main help and the CHANGELOG are silent
   until P0 is done. Tests: `okkama-cli/tests/debug_adapter.rs`, the real binary with a client; by hand `okkama-work/bin/dap.py`.
+- #1871, VS Code: the extension (`vscode-okkama`, 0.16.0) contributes the debugger `okkama`. `debug.js` chooses what F5 runs for a file (its program, its
+  tests, its Blade project) and has no VS Code in it; `extension.js` starts `okkama debug --dap` with the executable, std and import directories of the language
+  server. Tests: `t/debug.cjs`; `tools/vscode/debug-smoke.py` installs a VSIX into a profile of its own and presses F5 in a real VS Code: by hand with the
+  current one, in `packages.yml` (job `debugger`) with the package of the run and VS Code 1.91.1 on Linux.
 - Measured for #1865 (release, macOS arm64): `okkama` 25,609,120 → 25,661,152 bytes (+0.2%), the machine code of the ordinary loop is the same but
   for one `nop` after its end.
 

@@ -1,8 +1,8 @@
 {
   "name": "okkama-vscode",
   "displayName": "Okkama",
-  "description": "Okkama: syntax highlighting and language server (diagnostics, lint, hover, completion, signature help, go to definition, references, rename, outline, formatting)",
-  "version": "0.15.6",
+  "description": "Okkama: syntax highlighting, debugger and language server (diagnostics, lint, hover, completion, signature help, go to definition, references, rename, outline, formatting)",
+  "version": "0.16.0",
   "publisher": "Okkama-lang",
   "license": "GPL-3.0-only",
   "repository": {
@@ -14,11 +14,13 @@
     "vscode": "^1.91.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Debuggers"
   ],
   "scripts": {
     "test": "perl t/grammar.t",
-    "test:tokens": "node t/tokenization.cjs"
+    "test:tokens": "node t/tokenization.cjs",
+    "test:debug": "node t/debug.cjs"
   },
   "contributes": {
     "languages": [
@@ -67,6 +69,27 @@
       {
         "command": "okkama.restartServer",
         "title": "Okkama: Restart Language Server"
+      },
+      {
+        "command": "okkama.debugFile",
+        "title": "Debug Okkama File",
+        "category": "Okkama",
+        "icon": "$(debug-alt)",
+        "enablement": "resourceLangId == okkama"
+      },
+      {
+        "command": "okkama.debugTests",
+        "title": "Debug Tests in This File",
+        "category": "Okkama",
+        "icon": "$(beaker)",
+        "enablement": "resourceLangId == okkama"
+      },
+      {
+        "command": "okkama.runFile",
+        "title": "Run Okkama File",
+        "category": "Okkama",
+        "icon": "$(play)",
+        "enablement": "resourceLangId == okkama"
       }
     ],
     "configuration": {
@@ -91,12 +114,163 @@
           "description": "Additional directories to search for Okkama imports."
         }
       }
+    },
+    "breakpoints": [
+      {
+        "language": "okkama"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "okkama",
+        "label": "Okkama",
+        "languages": [
+          "okkama"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "program": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ],
+                "description": "The file to run, or the files of one module.",
+                "default": "${file}"
+              },
+              "project": {
+                "type": "string",
+                "description": "The directory of a Blade project (blade.toml): its generated modules, packages and native libraries are made ready. Without \"program\" its entry runs, with the arguments and the variables it sets.",
+                "default": "${workspaceFolder}"
+              },
+              "app": {
+                "type": "string",
+                "description": "Which app of the project, when it has several."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The arguments of the program.",
+                "default": []
+              },
+              "cwd": {
+                "type": "string",
+                "description": "The directory the program runs in. Default: the project, or the workspace folder.",
+                "default": "${workspaceFolder}"
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "default": {},
+                "description": "Variables to add to the environment of the program; null removes one."
+              },
+              "input": {
+                "type": "string",
+                "description": "A file to read standard input from. Without it the input is empty."
+              },
+              "tests": {
+                "type": "boolean",
+                "default": false,
+                "description": "Run the tests of the program instead of its main()."
+              },
+              "filter": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "With \"tests\": only those whose names contain one of these texts."
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": false,
+                "description": "Stop before the first statement."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "okkama",
+            "request": "launch",
+            "name": "Debug Okkama File",
+            "program": "${file}"
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Okkama: Program",
+            "description": "Debug the file in the editor",
+            "body": {
+              "type": "okkama",
+              "request": "launch",
+              "name": "Debug Okkama File",
+              "program": "^\"\\${file}\""
+            }
+          },
+          {
+            "label": "Okkama: Tests",
+            "description": "Debug the tests of the file in the editor",
+            "body": {
+              "type": "okkama",
+              "request": "launch",
+              "name": "Debug Okkama Tests",
+              "program": "^\"\\${file}\"",
+              "tests": true
+            }
+          },
+          {
+            "label": "Okkama: Blade Project",
+            "description": "Debug the program of a Blade project, or one of its apps",
+            "body": {
+              "type": "okkama",
+              "request": "launch",
+              "name": "Debug Blade Project",
+              "project": "^\"\\${workspaceFolder}\""
+            }
+          }
+        ]
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "okkama.runFile",
+          "when": "resourceLangId == okkama",
+          "group": "1_run@1"
+        },
+        {
+          "command": "okkama.debugFile",
+          "when": "resourceLangId == okkama",
+          "group": "1_run@2"
+        },
+        {
+          "command": "okkama.debugTests",
+          "when": "resourceLangId == okkama",
+          "group": "1_run@3"
+        }
+      ]
     }
   },
   "main": "./extension.js",
   "activationEvents": [
     "onLanguage:okkama",
-    "onLanguage:okkama-template"
+    "onLanguage:okkama-template",
+    "onDebugResolve:okkama",
+    "onDebugDynamicConfigurations:okkama"
   ],
   "dependencies": {
     "vscode-languageclient": "^11.0.0"

@@ -1,0 +1,9 @@
+{
+  "name": "okkama-debug-smoke",
+  "description": "Holds the test that tools/vscode/debug-smoke.py runs inside VS Code; never packaged.",
+  "version": "0.0.1",
+  "publisher": "local",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "engines": { "vscode": "^1.91.0" }
+}

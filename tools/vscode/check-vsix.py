@@ -26,6 +26,7 @@ ALLOWED_LICENSES = {"MIT", "ISC", "BlueOak-1.0.0", "Apache-2.0", "BSD-2-Clause",
 COPIED = {
     "package.json": "package.json",
     "extension.js": "extension.js",
+    "debug.js": "debug.js",
     "syntaxes/okkama.tmLanguage.json": "syntaxes/okkama.tmLanguage.json",
     "language-configuration.json": "language-configuration.json",
     "syntaxes/okkama-template.tmLanguage.json": "syntaxes/okkama-template.tmLanguage.json",
